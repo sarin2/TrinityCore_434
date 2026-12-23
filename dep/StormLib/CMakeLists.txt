@@ -284,6 +284,10 @@ if (MSVC)
     target_compile_definitions(storm
             PRIVATE
             -D_CRT_SECURE_CPP_OVERLOAD_STANDARD_NAMES=0)
+    # trinity-compile-option-interface defines the same macro as 1 later on the command line, drop that definition
+    target_compile_options(storm
+            PRIVATE
+            /U_CRT_SECURE_CPP_OVERLOAD_STANDARD_NAMES)
 endif()
 
 target_link_libraries(storm
