@@ -173,7 +173,9 @@ private:
     }
 
     std::array<AuthHandler, 10> _handlers;
-} inline constexpr Handlers;
+};
+
+inline constexpr AuthHandlerTable Handlers;
 
 void AccountInfo::LoadResult(Field* fields)
 {
