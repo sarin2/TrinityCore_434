@@ -8530,15 +8530,49 @@ void Unit::RemoveAllPursuers()
     }
 }
 
+// Combo points on a dead target can still be used for this long (Redirect, finishing moves on the player)
+static constexpr Seconds DEAD_TARGET_COMBO_POINTS_DURATION = 10s;
+
 void Unit::setDeathState(DeathState s)
 {
+    bool const wasAlive = IsAlive();
+
     // Death state needs to be updated before RemoveAllAurasOnDeath() is called, to prevent entering combat
     m_deathState = s;
+
+    if (s == JUST_DIED)
+    {
+        for (GuidSet::const_iterator itr = m_ComboPointHolders.begin(); itr != m_ComboPointHolders.end();)
+        {
+            Player* player = ObjectAccessor::GetPlayer(*this, *itr++);
+            if (!player || player->GetComboTarget() != GetGUID())
+                continue;
+
+            // The combo point of a warrior only marks the dodge that allows Overpower
+            if (player->getClass() == CLASS_WARRIOR)
+            {
+                player->ClearComboPoints();
+                continue;
+            }
+
+            player->m_Events.AddEventAtOffset([player, targetGuid = GetGUID()]()
+            {
+                if (player->GetComboTarget() != targetGuid)
+                    return;
+
+                // The target may be back already, points of its new life have to stay
+                Unit const* target = ObjectAccessor::GetUnit(*player, targetGuid);
+                if (!target || !target->IsAlive())
+                    player->ClearComboPoints();
+            }, DEAD_TARGET_COMBO_POINTS_DURATION);
+        }
+    }
+    else if (wasAlive != IsAlive())
+        ClearComboPointHolders();
 
     if (s != ALIVE && s != JUST_RESPAWNED)
     {
         CombatStop();
-        ClearComboPointHolders();                           // any combo points pointed to unit lost at it death
 
         if (IsNonMeleeSpellCast(false))
             InterruptNonMeleeSpells(false);
@@ -9552,7 +9586,12 @@ void Unit::CleanupBeforeRemoveFromMap(bool finalCleanup)
         m_cleanupDone = true;
 
     CombatStop();
-    ClearComboPointHolders();
+
+    // Combo points on a dead unit expire on their own, even if its corpse is gone
+    if (IsAlive())
+        ClearComboPointHolders();
+    else
+        m_ComboPointHolders.clear();
 }
 
 void Unit::CleanupsBeforeDelete(bool finalCleanup)
@@ -10077,24 +10116,24 @@ void Unit::RestoreDisplayId()
 
 void Unit::SendComboPoints()
 {
-    if (!IsPlayer())
+    if (!IsPlayer() || m_comboTarget.IsEmpty())
         return;
 
-    if (Unit* combotarget = ObjectAccessor::GetUnit(*this, m_comboTarget))
+    // The target itself may be gone already when its combo points expire
+    PackedGuid const comboTarget(m_comboTarget);
+
+    WorldPacket data;
+    Player* movingMe = GetCharmerOrSelfPlayer();
+    if (movingMe != this)
     {
-        WorldPacket data;
-        Player* movingMe = GetCharmerOrSelfPlayer();
-        if (movingMe != this)
-        {
-            data.Initialize(SMSG_PET_UPDATE_COMBO_POINTS, movingMe->GetPackGUID().size() + combotarget->GetPackGUID().size() + 1);
-            data << movingMe->GetPackGUID();
-        }
-        else
-            data.Initialize(SMSG_UPDATE_COMBO_POINTS, combotarget->GetPackGUID().size() + 1);
-        data << combotarget->GetPackGUID();
-        data << uint8(m_comboPoints);
-        ToPlayer()->SendDirectMessage(&data);
+        data.Initialize(SMSG_PET_UPDATE_COMBO_POINTS, movingMe->GetPackGUID().size() + comboTarget.size() + 1);
+        data << movingMe->GetPackGUID();
     }
+    else
+        data.Initialize(SMSG_UPDATE_COMBO_POINTS, comboTarget.size() + 1);
+    data << comboTarget;
+    data << uint8(m_comboPoints);
+    ToPlayer()->SendDirectMessage(&data);
 }
 
 void Unit::AddComboPoints(Unit* target, int8 count, Spell* spell)

@@ -6657,9 +6657,19 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1 /*= nullptr*/, uint
 
     // check if caster has at least 1 combo point for spells that require combo points
     if (m_needComboPoints)
+    {
         if (Player* plrCaster = m_caster->ToPlayer())
+        {
             if (!plrCaster->GetComboPoints())
                 return SPELL_FAILED_NO_COMBO_POINTS;
+
+            // Points on another target (it may be dead) have to be moved with Redirect first
+            if (m_spellInfo->NeedsExplicitUnitTarget())
+                if (Unit const* target = m_targets.GetUnitTarget())
+                    if (target != plrCaster && !plrCaster->GetComboTarget().IsEmpty() && target->GetGUID() != plrCaster->GetComboTarget())
+                        return SPELL_FAILED_NO_COMBO_POINTS;
+        }
+    }
 
     // all ok
     return SPELL_CAST_OK;
