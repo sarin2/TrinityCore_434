@@ -285,12 +285,12 @@ class boss_freya : public CreatureScript
                 elderCount = 0;
 
                 for (uint8 i = 0; i < 3; ++i)
-                    for (uint8 n = 0; n < 2; ++n)
+                    for (uint8 n = 0; n < 3; ++n)
                         ElementalGUID[i][n].Clear();
                 for (uint8 i = 0; i < 6; ++i)
                     for (uint8 n = 0; n < 2; ++n)
                         deforestation[i][n] = 0;
-                for (uint8 n = 0; n < 2; ++n)
+                for (uint8 n = 0; n < 3; ++n)
                 {
                     checkElementalAlive[n] = true;
                     trioDefeated[n] = false;
@@ -299,10 +299,11 @@ class boss_freya : public CreatureScript
                     random[n] = false;
             }
 
-            ObjectGuid ElementalGUID[3][2];
+            // the trio may come up to three times, the second index is the number of the wave
+            ObjectGuid ElementalGUID[3][3];
 
             uint32 deforestation[6][2];
-            uint32 elementalTimer[2];
+            uint32 elementalTimer[3];
             uint32 diffTimer;
             uint8 trioWaveCount;
             uint8 trioWaveController;
@@ -310,8 +311,8 @@ class boss_freya : public CreatureScript
             uint8 elderCount;
             uint8 attunedToNature;
 
-            bool checkElementalAlive[2];
-            bool trioDefeated[2];
+            bool checkElementalAlive[3];
+            bool trioDefeated[3];
             bool random[3];
             bool _encounterFinished;
 
@@ -343,14 +344,14 @@ class boss_freya : public CreatureScript
             {
                 BossAI::JustEngagedWith(who);
                 DoZoneInCombat();
+                uint32 const elderData[3] = { DATA_BRIGHTLEAF, DATA_STONEBARK, DATA_IRONBRANCH };
                 Creature* Elder[3];
                 for (uint8 n = 0; n < 3; ++n)
                 {
-                    Elder[n] = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_BRIGHTLEAF + n));
+                    Elder[n] = ObjectAccessor::GetCreature(*me, instance->GetGuidData(elderData[n]));
                     if (Elder[n] && Elder[n]->IsAlive())
                     {
                         me->AddAura(SPELL_DRAINED_OF_POWER, Elder[n]);
-                        Elder[n]->CastSpell(me, SPELL_IRONBRANCH_ESSENCE, true);
                         Elder[n]->RemoveLootMode(LOOT_MODE_DEFAULT); //! Why?
                         Elder[n]->AI()->AttackStart(who);
                         AddThreat(who, 250.0f, Elder[n]);
@@ -475,8 +476,8 @@ class boss_freya : public CreatureScript
                 diffTimer += diff;                                               // For getting time difference for Deforestation achievement
 
                 // Elementals must be killed within 12 seconds of each other, or they will all revive and heal
-                Creature* Elemental[3][2];
-                for (uint8 i = 0; i < 2; ++i)
+                Creature* Elemental[3][3];
+                for (uint8 i = 0; i < 3; ++i)
                 {
                     if (checkElementalAlive[i])
                         elementalTimer[i] = 0;

@@ -103,7 +103,7 @@ public:
                         break;
                     case EVENT_PUMMEL:
                         DoCastVictim(SPELL_PUMMEL);
-                        events.ScheduleEvent(EVENT_MORTAL_STRIKE, 16 * IN_MILLISECONDS);
+                        events.ScheduleEvent(EVENT_PUMMEL, 16 * IN_MILLISECONDS);
                         break;
                     case EVENT_THROW_AXE:
                         DoCastVictim(SPELL_THROWAXE);

@@ -64,7 +64,7 @@ enum Belnistrasz
     PATH_ESCORT                  = 871710,
     POINT_REACH_IDOL             = 17,
 
-    QUEST_EXTINGUISHING_THE_IDOL = 3525,
+    QUEST_EXTINGUISHING_THE_IDOL = 27022,
 
     SAY_QUEST_ACCEPTED           = 0,
     SAY_EVENT_START              = 1,

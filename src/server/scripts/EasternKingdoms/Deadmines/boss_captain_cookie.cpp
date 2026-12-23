@@ -139,7 +139,7 @@ class boss_captain_cookie : public CreatureScript
             void Initialize()
             {
                 _foodState = FOOD_STATE_DELICIOUS;
-                _foodType = RAND(FOOD_CORN, FOOD_BUN);
+                _foodType = urand(FOOD_CORN, FOOD_BUN);
             }
 
             void Reset() override
@@ -253,7 +253,7 @@ class boss_captain_cookie : public CreatureScript
                                 // Select next random food and make sure that we will
                                 // never get the same food twice
                                 uint8 oldFoodType = _foodType;
-                                _foodType = RAND(FOOD_CORN, FOOD_BUN);
+                                _foodType = urand(FOOD_CORN, FOOD_BUN);
                                 if (_foodType == oldFoodType)
                                     _foodType++;
                                 if (_foodType > FOOD_BUN)

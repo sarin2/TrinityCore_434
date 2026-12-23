@@ -36,7 +36,8 @@ ObjectData const creatureData[] =
 
 ObjectData const gameobjectData[] =
 {
-    { GO_HOURGLASS_OF_TIME, DATA_HOURGLASS_OF_TIME } // END
+    { GO_HOURGLASS_OF_TIME, DATA_HOURGLASS_OF_TIME },
+    { 0,                    0                      } // END
 };
 
 DoorData const doorData[] =

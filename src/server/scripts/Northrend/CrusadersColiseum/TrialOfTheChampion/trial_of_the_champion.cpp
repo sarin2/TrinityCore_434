@@ -15,18 +15,9 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-/* ScriptData
-SDName: Trial Of the Champion
-SD%Complete:
-SDComment:
-SDCategory: trial_of_the_champion
-EndScriptData */
-
-/* ContentData
-npc_announcer_toc5
-EndContentData */
-
 #include "ScriptMgr.h"
+#include "CombatManager.h"
+#include "Containers.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "Map.h"
@@ -37,468 +28,492 @@ EndContentData */
 #include "ScriptedGossip.h"
 #include "TemporarySummon.h"
 #include "trial_of_the_champion.h"
-#include "Vehicle.h"
+#include <cmath>
 
 namespace TrialOfTheChampion
 {
-enum Yells
+enum AnnouncerTexts
 {
-    SAY_INTRO_1         = 0,
-    SAY_INTRO_2         = 1,
-    SAY_INTRO_3         = 2,
-    SAY_AGGRO           = 3,
-    SAY_PHASE_2         = 4,
-    SAY_PHASE_3         = 5,
-    SAY_KILL_PLAYER     = 6,
-    SAY_DEATH           = 7
+    // Jaeren Sunsworn and Arelas Brightstar
+    SAY_ANNOUNCE_EADRIC             = 0,
+    SAY_ANNOUNCE_PALETRESS          = 1,
+    SAY_PRESENT_CONTENDERS          = 2,
+    SAY_BLACK_KNIGHT_RAFTERS        = 8,
+
+    // Highlord Tirion Fordring
+    SAY_TIRION_WELCOME              = 50,
+    SAY_TIRION_GRAND_CHAMPIONS      = 51,
+    SAY_TIRION_BEGIN                = 52,
+    SAY_TIRION_ARGENT_CHALLENGE     = 53,
+    SAY_TIRION_ARGENT_BEGIN         = 54,
+    SAY_TIRION_WELL_DONE            = 55,
+    SAY_TIRION_WHAT_IS_THIS         = 56,
+    SAY_TIRION_OUTRO_1              = 57,
+    SAY_TIRION_OUTRO_2              = 58
 };
 
-#define GOSSIP_START_EVENT1     "I'm ready to start challenge."
-#define GOSSIP_START_EVENT2     "I'm ready for the next challenge."
-
-#define ORIENTATION             4.714f
-
-/*######
-## npc_announcer_toc5
-######*/
-
-const Position SpawnPosition = {746.261f, 657.401f, 411.681f, 4.65f};
-
-class npc_announcer_toc5 : public CreatureScript
+enum AnnouncerEvents
 {
-public:
-    npc_announcer_toc5() : CreatureScript("npc_announcer_toc5") { }
+    // Grand Champions
+    EVENT_TIRION_WELCOME = 1,
+    EVENT_TIRION_GRAND_CHAMPIONS,
+    EVENT_PRESENT_CONTENDERS,
+    EVENT_SUMMON_GRAND_CHAMPION,
+    EVENT_BEGIN_JOUST,
+    EVENT_GATHER_GRAND_CHAMPIONS,
+    EVENT_BEGIN_GROUND_FIGHT,
+    EVENT_FINISH_GRAND_CHAMPIONS,
 
-    struct npc_announcer_toc5AI : public ScriptedAI
+    // Argent Challenge
+    EVENT_ANNOUNCE_ARGENT_CHAMPION,
+    EVENT_SUMMON_ARGENT_CHAMPION,
+    EVENT_BEGIN_ARGENT_CHALLENGE,
+
+    // The Black Knight
+    EVENT_RAFTERS,
+    EVENT_SUMMON_BLACK_KNIGHT,
+    EVENT_TIRION_WHAT_IS_THIS,
+    EVENT_OUTRO_1,
+    EVENT_OUTRO_2,
+
+    EVENT_NEXT_CHALLENGE
+};
+
+enum AnnouncerGossip
+{
+    GOSSIP_MENU_ANNOUNCER           = 10614,
+    GOSSIP_OPTION_READY             = 0,
+    GOSSIP_OPTION_NEXT_CHALLENGE    = 1,
+    GOSSIP_OPTION_SKIP_PAGEANTRY    = 3
+};
+
+uint8 constexpr MAX_GRAND_CHAMPIONS = 3;
+uint8 constexpr LESSER_CHAMPIONS_PER_GROUP = 3;
+uint8 constexpr MAX_ARGENT_SOLDIER_GROUPS = 3;
+uint8 constexpr MAX_ARGENT_SOLDIERS = 9;
+
+Position const AnnouncerCenterPosition  = { 748.309f, 619.487f, 411.171f, 4.712389f };
+Position const AnnouncerSidePosition    = { 735.81f,  661.92f,  412.39f,  4.714f    };
+Position const GryphonSpawnPosition     = { 769.834f, 651.915f, 447.035f, 0.f       };
+
+Position const GrandChampionPositions[MAX_GRAND_CHAMPIONS] =
+{
+    { 778.44f, 601.64f, 411.79f, 2.63f },
+    { 763.55f, 590.52f, 411.71f, 2.11f },
+    { 775.67f, 641.91f, 411.91f, 3.81f }
+};
+
+struct ArgentSoldierPosition
+{
+    uint32 Entry;
+    Position Pos;
+};
+
+ArgentSoldierPosition const ArgentSoldierPositions[MAX_ARGENT_SOLDIERS] =
+{
+    { NPC_ARGENT_LIGHTWIELDER,  { 712.14f, 628.42f, 411.88f, 5.81f } },
+    { NPC_ARGENT_MONK,          { 713.12f, 632.97f, 411.90f, 5.81f } },
+    { NPC_ARGENT_PRIESTESS,     { 715.06f, 637.07f, 411.91f, 5.81f } },
+    { NPC_ARGENT_LIGHTWIELDER,  { 742.44f, 650.29f, 411.79f, 4.60f } },
+    { NPC_ARGENT_MONK,          { 746.73f, 650.24f, 411.56f, 4.60f } },
+    { NPC_ARGENT_PRIESTESS,     { 750.72f, 650.20f, 411.77f, 4.60f } },
+    { NPC_ARGENT_LIGHTWIELDER,  { 783.33f, 615.29f, 411.84f, 2.79f } },
+    { NPC_ARGENT_MONK,          { 781.32f, 610.54f, 411.82f, 2.79f } },
+    { NPC_ARGENT_PRIESTESS,     { 779.77f, 607.03f, 411.81f, 2.79f } }
+};
+
+void EngagePlayers(Creature* creature)
+{
+    creature->SetImmuneToAll(false);
+    creature->SetReactState(REACT_AGGRESSIVE);
+
+    for (MapReference const& ref : creature->GetMap()->GetPlayers())
     {
-        npc_announcer_toc5AI(Creature* creature) : ScriptedAI(creature)
+        Player* player = ref.GetSource();
+        if (!player || !player->IsAlive() || player->IsGameMaster())
+            continue;
+
+        if (CombatManager::CanBeginCombat(creature, player))
+            creature->EngageWithTarget(player);
+
+        if (Unit* mount = player->GetVehicleBase())
+            if (CombatManager::CanBeginCombat(creature, mount))
+                creature->EngageWithTarget(mount);
+    }
+}
+
+struct npc_announcer_toc5 : public ScriptedAI
+{
+    npc_announcer_toc5(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()), _summons(creature),
+        _summonedChampions(0), _defeatedLesserChampions(0), _unhorsedChampions(0), _defeatedChampions(0), _defeatedSoldiers(0), _skipPageantry(false) { }
+
+    void JustAppeared() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        me->SetImmuneToAll(true);
+        UpdateGossipFlag();
+    }
+
+    // The announcer does not take part in the fights
+    void AttackStart(Unit* /*target*/) override { }
+    void MoveInLineOfSight(Unit* /*who*/) override { }
+    void EnterEvadeMode(EvadeReason /*why*/) override { }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        _summons.Despawn(summon);
+    }
+
+    bool GossipHello(Player* player) override
+    {
+        if (_instance->GetBossState(DATA_GRAND_CHAMPIONS) != DONE)
         {
-            instance = creature->GetInstanceScript();
+            AddGossipItemFor(player, GOSSIP_MENU_ANNOUNCER, GOSSIP_OPTION_READY, GOSSIP_SENDER_MAIN, uint32(GOSSIP_ACTION_INFO_DEF) + GOSSIP_OPTION_READY);
+            AddGossipItemFor(player, GOSSIP_MENU_ANNOUNCER, GOSSIP_OPTION_SKIP_PAGEANTRY, GOSSIP_SENDER_MAIN, uint32(GOSSIP_ACTION_INFO_DEF) + GOSSIP_OPTION_SKIP_PAGEANTRY);
+        }
+        else
+            AddGossipItemFor(player, GOSSIP_MENU_ANNOUNCER, GOSSIP_OPTION_NEXT_CHALLENGE, GOSSIP_SENDER_MAIN, uint32(GOSSIP_ACTION_INFO_DEF) + GOSSIP_OPTION_NEXT_CHALLENGE);
 
-            uiSummonTimes = 0;
-            uiPosition = 0;
-            uiLesserChampions = 0;
+        SendGossipMenuFor(player, player->GetGossipTextId(GOSSIP_MENU_ANNOUNCER, me), me->GetGUID());
+        return true;
+    }
 
-            uiFirstBoss = 0;
-            uiSecondBoss = 0;
-            uiThirdBoss = 0;
+    bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 gossipListId) override
+    {
+        uint32 const action = GetGossipActionFor(player, gossipListId);
+        ClearGossipMenuFor(player);
+        CloseGossipMenuFor(player);
 
-            uiArgentChampion = 0;
-
-            uiPhase = 0;
-            uiTimer = 0;
-
-            me->SetReactState(REACT_PASSIVE);
-            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-            me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
-
-            SetGrandChampionsForEncounter();
-            SetArgentChampion();
+        if (me->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP))
+        {
+            _skipPageantry = action == uint32(GOSSIP_ACTION_INFO_DEF) + GOSSIP_OPTION_SKIP_PAGEANTRY;
+            StartNextChallenge();
         }
 
-        InstanceScript* instance;
+        return true;
+    }
 
-        uint8 uiSummonTimes;
-        uint8 uiPosition;
-        uint8 uiLesserChampions;
-
-        uint32 uiArgentChampion;
-
-        uint32 uiFirstBoss;
-        uint32 uiSecondBoss;
-        uint32 uiThirdBoss;
-
-        uint32 uiPhase;
-        uint32 uiTimer;
-
-        ObjectGuid uiVehicle1GUID;
-        ObjectGuid uiVehicle2GUID;
-        ObjectGuid uiVehicle3GUID;
-
-        GuidList Champion1List;
-        GuidList Champion2List;
-        GuidList Champion3List;
-
-        void NextStep(uint32 uiTimerStep, bool bNextStep = true, uint8 uiPhaseStep = 0)
+    void DoAction(int32 action) override
+    {
+        switch (action)
         {
-            uiTimer = uiTimerStep;
-            if (bNextStep)
-                ++uiPhase;
-            else
-                uiPhase = uiPhaseStep;
+            case ACTION_RESET_EVENT:
+                ResetEvent();
+                break;
+            case ACTION_LESSER_CHAMPION_DIED:
+                ++_defeatedLesserChampions;
+                if (_defeatedLesserChampions == MAX_GRAND_CHAMPIONS * LESSER_CHAMPIONS_PER_GROUP)
+                    DoActionForChampions(ACTION_START_JOUST);
+                else if (_defeatedLesserChampions % LESSER_CHAMPIONS_PER_GROUP == 0)
+                    StartLesserChampions(_defeatedLesserChampions / LESSER_CHAMPIONS_PER_GROUP);
+                break;
+            case ACTION_CHAMPION_UNHORSED:
+                if (++_unhorsedChampions == MAX_GRAND_CHAMPIONS)
+                    _events.ScheduleEvent(EVENT_GATHER_GRAND_CHAMPIONS, 3s);
+                break;
+            case ACTION_CHAMPION_DEFEATED:
+                if (++_defeatedChampions == MAX_GRAND_CHAMPIONS)
+                    _events.ScheduleEvent(EVENT_FINISH_GRAND_CHAMPIONS, 3s);
+                break;
+            case ACTION_ARGENT_SOLDIER_DIED:
+                if (++_defeatedSoldiers == MAX_ARGENT_SOLDIERS)
+                    if (Creature* champion = ObjectAccessor::GetCreature(*me, _argentChampionGUID))
+                        champion->AI()->DoAction(ACTION_START_FIGHT);
+                break;
+            case ACTION_ARGENT_CHAMPION_DEFEATED:
+                _instance->SetBossState(DATA_ARGENT_CHALLENGE, DONE);
+                _events.ScheduleEvent(EVENT_NEXT_CHALLENGE, 10s);
+                break;
+            case ACTION_ANNOUNCER_KILLED:
+                me->SetStandState(UNIT_STAND_STATE_DEAD);
+                me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+                break;
+            case ACTION_BLACK_KNIGHT_DEFEATED:
+                _events.ScheduleEvent(EVENT_OUTRO_1, 5s);
+                break;
+            default:
+                break;
         }
+    }
 
-        void SetData(uint32 uiType, uint32 /*uiData*/) override
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
         {
-            switch (uiType)
+            switch (eventId)
             {
-                case DATA_START:
-                    DoSummonGrandChampion(uiFirstBoss);
-                    NextStep(10000, false, 1);
+                case EVENT_TIRION_WELCOME:
+                    TirionTalk(SAY_TIRION_WELCOME);
+                    _events.ScheduleEvent(EVENT_TIRION_GRAND_CHAMPIONS, 8s);
                     break;
-                case DATA_IN_POSITION: //movement done.
-                    me->GetMotionMaster()->MovePoint(1, 735.81f, 661.92f, 412.39f);
-                    if (GameObject* go = ObjectAccessor::GetGameObject(*me, instance->GetGuidData(DATA_MAIN_GATE)))
-                        instance->HandleGameObject(go->GetGUID(), false);
-                    NextStep(10000, false, 3);
+                case EVENT_TIRION_GRAND_CHAMPIONS:
+                    TirionTalk(SAY_TIRION_GRAND_CHAMPIONS);
+                    _events.ScheduleEvent(EVENT_PRESENT_CONTENDERS, 10s);
                     break;
-                case DATA_LESSER_CHAMPIONS_DEFEATED:
-                {
-                    ++uiLesserChampions;
-                    GuidList TempList;
-                    if (uiLesserChampions == 3 || uiLesserChampions == 6)
-                    {
-                        switch (uiLesserChampions)
-                        {
-                            case 3:
-                                TempList = Champion2List;
-                                break;
-                            case 6:
-                                TempList = Champion3List;
-                                break;
-                        }
-
-                        for (GuidList::const_iterator itr = TempList.begin(); itr != TempList.end(); ++itr)
-                            if (Creature* summon = ObjectAccessor::GetCreature(*me, *itr))
-                                AggroAllPlayers(summon);
-                    }else if (uiLesserChampions == 9)
-                        StartGrandChampionsAttack();
-
+                case EVENT_PRESENT_CONTENDERS:
+                    Talk(SAY_PRESENT_CONTENDERS);
+                    SetGateOpen(true);
+                    _events.ScheduleEvent(EVENT_SUMMON_GRAND_CHAMPION, 5s);
                     break;
-                }
-            }
-        }
-
-        void StartGrandChampionsAttack()
-        {
-            Creature* pGrandChampion1 = ObjectAccessor::GetCreature(*me, uiVehicle1GUID);
-            Creature* pGrandChampion2 = ObjectAccessor::GetCreature(*me, uiVehicle2GUID);
-            Creature* pGrandChampion3 = ObjectAccessor::GetCreature(*me, uiVehicle3GUID);
-
-            if (pGrandChampion1 && pGrandChampion2 && pGrandChampion3)
-            {
-                AggroAllPlayers(pGrandChampion1);
-                AggroAllPlayers(pGrandChampion2);
-                AggroAllPlayers(pGrandChampion3);
-            }
-        }
-
-        void MovementInform(uint32 uiType, uint32 uiPointId) override
-        {
-            if (uiType != POINT_MOTION_TYPE)
-                return;
-
-            if (uiPointId == 1)
-                me->SetFacingTo(ORIENTATION);
-        }
-
-        void DoSummonGrandChampion(uint32 uiBoss)
-        {
-            ++uiSummonTimes;
-            uint32 VEHICLE_TO_SUMMON1 = 0;
-            uint32 VEHICLE_TO_SUMMON2 = 0;
-            switch (uiBoss)
-            {
-                case 0:
-                    VEHICLE_TO_SUMMON1 = VEHICLE_MOKRA_SKILLCRUSHER_MOUNT;
-                    VEHICLE_TO_SUMMON2 = VEHICLE_ORGRIMMAR_WOLF;
+                case EVENT_SUMMON_GRAND_CHAMPION:
+                    SummonGrandChampion();
+                    if (_summonedChampions < MAX_GRAND_CHAMPIONS)
+                        _events.ScheduleEvent(EVENT_SUMMON_GRAND_CHAMPION, 9s);
+                    else
+                        _events.ScheduleEvent(EVENT_BEGIN_JOUST, 12s);
                     break;
-                case 1:
-                    VEHICLE_TO_SUMMON1 = VEHICLE_ERESSEA_DAWNSINGER_MOUNT;
-                    VEHICLE_TO_SUMMON2 = VEHICLE_SILVERMOON_HAWKSTRIDER;
+                case EVENT_BEGIN_JOUST:
+                    SetGateOpen(false);
+                    TirionTalk(SAY_TIRION_BEGIN);
+                    StartLesserChampions(0);
                     break;
-                case 2:
-                    VEHICLE_TO_SUMMON1 = VEHICLE_RUNOK_WILDMANE_MOUNT;
-                    VEHICLE_TO_SUMMON2 = VEHICLE_THUNDER_BLUFF_KODO;
+                case EVENT_GATHER_GRAND_CHAMPIONS:
+                    _instance->SetData(DATA_ARENA_MOUNTS, 0);
+                    DoActionForChampions(ACTION_GATHER);
+                    _events.ScheduleEvent(EVENT_BEGIN_GROUND_FIGHT, 15s);
                     break;
-                case 3:
-                    VEHICLE_TO_SUMMON1 = VEHICLE_ZUL_TORE_MOUNT;
-                    VEHICLE_TO_SUMMON2 = VEHICLE_DARKSPEAR_RAPTOR;
+                case EVENT_BEGIN_GROUND_FIGHT:
+                    DoActionForChampions(ACTION_START_FIGHT);
                     break;
-                case 4:
-                    VEHICLE_TO_SUMMON1 = VEHICLE_DEATHSTALKER_VESCERI_MOUNT;
-                    VEHICLE_TO_SUMMON2 = VEHICLE_FORSAKE_WARHORSE;
+                case EVENT_FINISH_GRAND_CHAMPIONS:
+                    _instance->SetBossState(DATA_GRAND_CHAMPIONS, DONE);
+                    SetGateOpen(true);
+                    DoActionForChampions(ACTION_LEAVE);
+                    _events.ScheduleEvent(EVENT_NEXT_CHALLENGE, 10s);
+                    break;
+                case EVENT_ANNOUNCE_ARGENT_CHAMPION:
+                    Talk(_instance->GetData(DATA_ARGENT_CHAMPION) == NPC_EADRIC ? SAY_ANNOUNCE_EADRIC : SAY_ANNOUNCE_PALETRESS);
+                    SetGateOpen(true);
+                    _events.ScheduleEvent(EVENT_SUMMON_ARGENT_CHAMPION, 4s);
+                    break;
+                case EVENT_SUMMON_ARGENT_CHAMPION:
+                    SummonArgentChampion();
+                    _events.ScheduleEvent(EVENT_BEGIN_ARGENT_CHALLENGE, 20s);
+                    break;
+                case EVENT_BEGIN_ARGENT_CHALLENGE:
+                    SetGateOpen(false);
+                    TirionTalk(SAY_TIRION_ARGENT_BEGIN);
+                    for (uint32 entry : { NPC_ARGENT_LIGHTWIELDER, NPC_ARGENT_MONK, NPC_ARGENT_PRIESTESS })
+                        _summons.DoAction(ACTION_START_FIGHT, EntryCheckPredicate(entry));
+                    break;
+                case EVENT_RAFTERS:
+                    Talk(SAY_BLACK_KNIGHT_RAFTERS);
+                    _events.ScheduleEvent(EVENT_SUMMON_BLACK_KNIGHT, 2s);
+                    break;
+                case EVENT_SUMMON_BLACK_KNIGHT:
+                    me->SummonCreature(NPC_BLACK_KNIGHTS_GRYPHON, GryphonSpawnPosition);
+                    _events.ScheduleEvent(EVENT_TIRION_WHAT_IS_THIS, 5s);
+                    break;
+                case EVENT_TIRION_WHAT_IS_THIS:
+                    TirionTalk(SAY_TIRION_WHAT_IS_THIS);
+                    break;
+                case EVENT_OUTRO_1:
+                    TirionTalk(SAY_TIRION_OUTRO_1);
+                    _events.ScheduleEvent(EVENT_OUTRO_2, 8s);
+                    break;
+                case EVENT_OUTRO_2:
+                    TirionTalk(SAY_TIRION_OUTRO_2);
+                    break;
+                case EVENT_NEXT_CHALLENGE:
+                    SetGateOpen(false);
+                    ReturnToCenter();
                     break;
                 default:
-                    return;
-            }
-
-            if (Creature* pBoss = me->SummonCreature(VEHICLE_TO_SUMMON1, SpawnPosition))
-            {
-                switch (uiSummonTimes)
-                {
-                    case 1:
-                    {
-                        uiVehicle1GUID = pBoss->GetGUID();
-                        ObjectGuid uiGrandChampionBoss1;
-                        if (Vehicle* pVehicle = pBoss->GetVehicleKit())
-                            if (Unit* unit = pVehicle->GetPassenger(0))
-                                uiGrandChampionBoss1 = unit->GetGUID();
-                        instance->SetGuidData(DATA_GRAND_CHAMPION_VEHICLE_1, uiVehicle1GUID);
-                        instance->SetGuidData(DATA_GRAND_CHAMPION_1, uiGrandChampionBoss1);
-                        pBoss->AI()->SetData(1, 0);
-                        break;
-                    }
-                    case 2:
-                    {
-                        uiVehicle2GUID = pBoss->GetGUID();
-                        ObjectGuid uiGrandChampionBoss2;
-                        if (Vehicle* pVehicle = pBoss->GetVehicleKit())
-                            if (Unit* unit = pVehicle->GetPassenger(0))
-                                uiGrandChampionBoss2 = unit->GetGUID();
-                        instance->SetGuidData(DATA_GRAND_CHAMPION_VEHICLE_2, uiVehicle2GUID);
-                        instance->SetGuidData(DATA_GRAND_CHAMPION_2, uiGrandChampionBoss2);
-                        pBoss->AI()->SetData(2, 0);
-                        break;
-                    }
-                    case 3:
-                    {
-                        uiVehicle3GUID = pBoss->GetGUID();
-                        ObjectGuid uiGrandChampionBoss3;
-                        if (Vehicle* pVehicle = pBoss->GetVehicleKit())
-                            if (Unit* unit = pVehicle->GetPassenger(0))
-                                uiGrandChampionBoss3 = unit->GetGUID();
-                        instance->SetGuidData(DATA_GRAND_CHAMPION_VEHICLE_3, uiVehicle3GUID);
-                        instance->SetGuidData(DATA_GRAND_CHAMPION_3, uiGrandChampionBoss3);
-                        pBoss->AI()->SetData(3, 0);
-                        break;
-                    }
-                    default:
-                        return;
-                }
-
-                for (uint8 i = 0; i < 3; ++i)
-                {
-                    if (Creature* pAdd = me->SummonCreature(VEHICLE_TO_SUMMON2, SpawnPosition, TEMPSUMMON_CORPSE_DESPAWN))
-                    {
-                        switch (uiSummonTimes)
-                        {
-                            case 1:
-                                Champion1List.push_back(pAdd->GetGUID());
-                                break;
-                            case 2:
-                                Champion2List.push_back(pAdd->GetGUID());
-                                break;
-                            case 3:
-                                Champion3List.push_back(pAdd->GetGUID());
-                                break;
-                        }
-
-                        switch (i)
-                        {
-                            case 0:
-                                pAdd->GetMotionMaster()->MoveFollow(pBoss, 2.0f, float(M_PI));
-                                break;
-                            case 1:
-                                pAdd->GetMotionMaster()->MoveFollow(pBoss, 2.0f, float(M_PI) / 2);
-                                break;
-                            case 2:
-                                pAdd->GetMotionMaster()->MoveFollow(pBoss, 2.0f, float(M_PI) / 2 + float(M_PI));
-                                break;
-                        }
-                    }
-
-                }
-            }
-        }
-
-        void DoStartArgentChampionEncounter()
-        {
-            me->GetMotionMaster()->MovePoint(1, 735.81f, 661.92f, 412.39f);
-
-            if (me->SummonCreature(uiArgentChampion, SpawnPosition))
-            {
-                for (uint8 i = 0; i < 3; ++i)
-                {
-                    if (Creature* pTrash = me->SummonCreature(NPC_ARGENT_LIGHWIELDER, SpawnPosition))
-                        pTrash->AI()->SetData(i, 0);
-                    if (Creature* pTrash = me->SummonCreature(NPC_ARGENT_MONK, SpawnPosition))
-                        pTrash->AI()->SetData(i, 0);
-                    if (Creature* pTrash = me->SummonCreature(NPC_PRIESTESS, SpawnPosition))
-                        pTrash->AI()->SetData(i, 0);
-                }
-            }
-        }
-
-        void SetGrandChampionsForEncounter()
-        {
-            uiFirstBoss = urand(0, 4);
-
-            while (uiSecondBoss == uiFirstBoss || uiThirdBoss == uiFirstBoss || uiThirdBoss == uiSecondBoss)
-            {
-                uiSecondBoss = urand(0, 4);
-                uiThirdBoss = urand(0, 4);
-            }
-        }
-
-        void SetArgentChampion()
-        {
-           uint8 uiTempBoss = urand(0, 1);
-
-           switch (uiTempBoss)
-           {
-                case 0:
-                    uiArgentChampion = NPC_EADRIC;
-                    break;
-                case 1:
-                    uiArgentChampion = NPC_PALETRESS;
-                    break;
-           }
-        }
-
-        void StartEncounter()
-        {
-            me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
-
-            if (instance->GetData(BOSS_BLACK_KNIGHT) == NOT_STARTED)
-            {
-                if (instance->GetData(BOSS_ARGENT_CHALLENGE_E) == NOT_STARTED && instance->GetData(BOSS_ARGENT_CHALLENGE_P) == NOT_STARTED)
-                {
-                    if (instance->GetData(BOSS_GRAND_CHAMPIONS) == NOT_STARTED)
-                        SetData(DATA_START, 0);
-
-                    if (instance->GetData(BOSS_GRAND_CHAMPIONS) == DONE)
-                        DoStartArgentChampionEncounter();
-                }
-
-               if ((instance->GetData(BOSS_GRAND_CHAMPIONS) == DONE &&
-                   instance->GetData(BOSS_ARGENT_CHALLENGE_E) == DONE) ||
-                   instance->GetData(BOSS_ARGENT_CHALLENGE_P) == DONE)
-                    me->SummonCreature(VEHICLE_BLACK_KNIGHT, 769.834f, 651.915f, 447.035f, 0);
-            }
-        }
-
-        void AggroAllPlayers(Creature* temp)
-        {
-            Map::PlayerList const& PlList = me->GetMap()->GetPlayers();
-            if (PlList.isEmpty())
-                return;
-
-            for (Map::PlayerList::const_iterator i = PlList.begin(); i != PlList.end(); ++i)
-            {
-                if (Player* player = i->GetSource())
-                {
-                    if (player->IsGameMaster())
-                        continue;
-
-                    if (player->IsAlive())
-                    {
-                        temp->SetHomePosition(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), me->GetOrientation());
-                        temp->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-                        temp->SetReactState(REACT_AGGRESSIVE);
-                        AddThreat(player, 0.0f, temp);
-                    }
-                }
-            }
-        }
-
-       void UpdateAI(uint32 uiDiff) override
-        {
-            ScriptedAI::UpdateAI(uiDiff);
-
-            if (uiTimer <= uiDiff)
-            {
-                switch (uiPhase)
-                {
-                    case 1:
-                        DoSummonGrandChampion(uiSecondBoss);
-                        NextStep(10000, true);
-                        break;
-                    case 2:
-                        DoSummonGrandChampion(uiThirdBoss);
-                        NextStep(0, false);
-                        break;
-                    case 3:
-                        if (!Champion1List.empty())
-                        {
-                            for (GuidList::const_iterator itr = Champion1List.begin(); itr != Champion1List.end(); ++itr)
-                                if (Creature* summon = ObjectAccessor::GetCreature(*me, *itr))
-                                    AggroAllPlayers(summon);
-                            NextStep(0, false);
-                        }
-                        break;
-                }
-            } else uiTimer -= uiDiff;
-
-            if (!UpdateVictim())
-                return;
-        }
-
-        void JustSummoned(Creature* summon) override
-        {
-            if (instance->GetData(BOSS_GRAND_CHAMPIONS) == NOT_STARTED)
-            {
-                summon->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-                summon->SetReactState(REACT_PASSIVE);
-            }
-        }
-
-        void SummonedCreatureDespawn(Creature* summon) override
-        {
-            switch (summon->GetEntry())
-            {
-                case VEHICLE_DARNASSIA_NIGHTSABER:
-                case VEHICLE_EXODAR_ELEKK:
-                case VEHICLE_STORMWIND_STEED:
-                case VEHICLE_GNOMEREGAN_MECHANOSTRIDER:
-                case VEHICLE_IRONFORGE_RAM:
-                case VEHICLE_FORSAKE_WARHORSE:
-                case VEHICLE_THUNDER_BLUFF_KODO:
-                case VEHICLE_ORGRIMMAR_WOLF:
-                case VEHICLE_SILVERMOON_HAWKSTRIDER:
-                case VEHICLE_DARKSPEAR_RAPTOR:
-                    SetData(DATA_LESSER_CHAMPIONS_DEFEATED, 0);
                     break;
             }
         }
-
-        bool GossipHello(Player* player) override
-        {
-            InstanceScript* instance = me->GetInstanceScript();
-
-            if (instance &&
-                ((instance->GetData(BOSS_GRAND_CHAMPIONS) == DONE &&
-                    instance->GetData(BOSS_BLACK_KNIGHT) == DONE &&
-                    instance->GetData(BOSS_ARGENT_CHALLENGE_E) == DONE) ||
-                    instance->GetData(BOSS_ARGENT_CHALLENGE_P) == DONE))
-                return false;
-
-            if (instance &&
-                instance->GetData(BOSS_GRAND_CHAMPIONS) == NOT_STARTED &&
-                instance->GetData(BOSS_ARGENT_CHALLENGE_E) == NOT_STARTED &&
-                instance->GetData(BOSS_ARGENT_CHALLENGE_P) == NOT_STARTED &&
-                instance->GetData(BOSS_BLACK_KNIGHT) == NOT_STARTED)
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_START_EVENT1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-            else
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_START_EVENT2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-
-            SendGossipMenuFor(player, player->GetGossipTextId(me), me->GetGUID());
-
-            return true;
-        }
-
-        bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 gossipListId) override
-        {
-            uint32 const action = player->PlayerTalkClass->GetGossipOptionAction(gossipListId);
-            ClearGossipMenuFor(player);
-            if (action == GOSSIP_ACTION_INFO_DEF + 1)
-            {
-                CloseGossipMenuFor(player);
-                StartEncounter();
-            }
-            return true;
-        }
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetTrialOfTheChampionAI<npc_announcer_toc5AI>(creature);
     }
+
+private:
+    void UpdateGossipFlag()
+    {
+        if (_instance->GetBossState(DATA_BLACK_KNIGHT) != DONE)
+            me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+        else
+            me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+    }
+
+    void TirionTalk(uint8 textGroup)
+    {
+        if (Creature* tirion = _instance->GetCreature(DATA_TIRION))
+            if (tirion->IsAIEnabled())
+                tirion->AI()->Talk(textGroup);
+    }
+
+    void SetGateOpen(bool open)
+    {
+        if (GameObject* gate = _instance->GetGameObject(DATA_MAIN_GATE))
+            gate->SetGoState(open ? GO_STATE_ACTIVE : GO_STATE_READY);
+    }
+
+    void ReturnToCenter()
+    {
+        me->GetMotionMaster()->MovePoint(0, AnnouncerCenterPosition);
+        UpdateGossipFlag();
+    }
+
+    void StartNextChallenge()
+    {
+        me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+
+        if (_instance->GetBossState(DATA_GRAND_CHAMPIONS) != DONE)
+        {
+            _instance->SetBossState(DATA_GRAND_CHAMPIONS, IN_PROGRESS);
+            me->GetMotionMaster()->MovePoint(0, AnnouncerSidePosition);
+            SelectGrandChampions();
+            if (_skipPageantry)
+                _events.ScheduleEvent(EVENT_PRESENT_CONTENDERS, 2s);
+            else
+                _events.ScheduleEvent(EVENT_TIRION_WELCOME, 2s);
+        }
+        else if (_instance->GetBossState(DATA_ARGENT_CHALLENGE) != DONE)
+        {
+            _instance->SetBossState(DATA_ARGENT_CHALLENGE, IN_PROGRESS);
+            me->GetMotionMaster()->MovePoint(0, AnnouncerSidePosition);
+            TirionTalk(SAY_TIRION_ARGENT_CHALLENGE);
+            _events.ScheduleEvent(EVENT_ANNOUNCE_ARGENT_CHAMPION, 8s);
+        }
+        else if (!_instance->GetCreature(DATA_BLACK_KNIGHT))
+        {
+            TirionTalk(SAY_TIRION_WELL_DONE);
+            _events.ScheduleEvent(EVENT_RAFTERS, 4s);
+        }
+    }
+
+    void ResetEvent()
+    {
+        _events.Reset();
+        _summons.DespawnAll();
+        _summonedChampions = 0;
+        _defeatedLesserChampions = 0;
+        _unhorsedChampions = 0;
+        _defeatedChampions = 0;
+        _defeatedSoldiers = 0;
+
+        for (uint32 encounter : { DATA_GRAND_CHAMPIONS, DATA_ARGENT_CHALLENGE })
+            if (_instance->GetBossState(encounter) == IN_PROGRESS)
+                _instance->SetBossState(encounter, NOT_STARTED);
+
+        if (_instance->GetBossState(DATA_GRAND_CHAMPIONS) != DONE)
+            _instance->SetData(DATA_ARENA_MOUNTS, 1);
+
+        SetGateOpen(false);
+        ReturnToCenter();
+    }
+
+    void SelectGrandChampions()
+    {
+        // The champions of the opposing faction are the contenders
+        GrandChampionInfo const* champions = _instance->GetData(DATA_TEAM_IN_INSTANCE) == ALLIANCE ? HordeChampions : AllianceChampions;
+        _grandChampions.assign(champions, champions + GRAND_CHAMPIONS_PER_FACTION);
+        Trinity::Containers::RandomShuffle(_grandChampions);
+        _grandChampions.resize(MAX_GRAND_CHAMPIONS);
+    }
+
+    void SummonGrandChampion()
+    {
+        uint8 const index = _summonedChampions++;
+        GrandChampionInfo const& info = _grandChampions[index];
+        Position const& position = GrandChampionPositions[index];
+
+        Talk(info.AnnouncementTextGroup);
+
+        if (Creature* champion = me->SummonCreature(info.Entry, GatePosition, TEMPSUMMON_MANUAL_DESPAWN))
+        {
+            _championGUIDs[index] = champion->GetGUID();
+            champion->SetHomePosition(position);
+            champion->GetMotionMaster()->MovePoint(POINT_ARENA, position);
+        }
+
+        // The lesser champions line up behind the grand champion
+        float const angle = std::atan2(position.GetPositionY() - ArenaCenter.GetPositionY(), position.GetPositionX() - ArenaCenter.GetPositionX());
+        for (uint8 i = 0; i < LESSER_CHAMPIONS_PER_GROUP; ++i)
+        {
+            Position lesserPosition = position;
+            float const offsetAngle = angle + (float(i) - 1.f) * 0.9f;
+            lesserPosition.m_positionX += 5.f * std::cos(offsetAngle);
+            lesserPosition.m_positionY += 5.f * std::sin(offsetAngle);
+
+            if (Creature* lesserChampion = me->SummonCreature(info.LesserChampionEntry, GatePosition, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5000))
+            {
+                _lesserChampionGUIDs[index][i] = lesserChampion->GetGUID();
+                lesserChampion->SetHomePosition(lesserPosition);
+                lesserChampion->GetMotionMaster()->MovePoint(POINT_ARENA, lesserPosition);
+            }
+        }
+    }
+
+    void StartLesserChampions(uint8 group)
+    {
+        for (ObjectGuid const& guid : _lesserChampionGUIDs[group])
+            if (Creature* lesserChampion = ObjectAccessor::GetCreature(*me, guid))
+                lesserChampion->AI()->DoAction(ACTION_START_JOUST);
+    }
+
+    void DoActionForChampions(int32 action)
+    {
+        for (uint8 i = 0; i < MAX_GRAND_CHAMPIONS; ++i)
+        {
+            Creature* champion = ObjectAccessor::GetCreature(*me, _championGUIDs[i]);
+            if (!champion)
+                continue;
+
+            if (action == ACTION_GATHER)
+            {
+                Position gatherPosition = GatePosition;
+                gatherPosition.m_positionX += (float(i) - 1.f) * 6.f;
+                champion->SetHomePosition(gatherPosition);
+            }
+
+            champion->AI()->DoAction(action);
+        }
+    }
+
+    void SummonArgentChampion()
+    {
+        if (Creature* champion = me->SummonCreature(_instance->GetData(DATA_ARGENT_CHAMPION), GatePosition, TEMPSUMMON_MANUAL_DESPAWN))
+        {
+            _argentChampionGUID = champion->GetGUID();
+            champion->SetHomePosition(ArenaCenter);
+            champion->SetWalk(true);
+            champion->GetMotionMaster()->MovePoint(POINT_ARENA, ArenaCenter);
+        }
+
+        for (ArgentSoldierPosition const& soldierPosition : ArgentSoldierPositions)
+        {
+            if (Creature* soldier = me->SummonCreature(soldierPosition.Entry, GatePosition, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10000))
+            {
+                soldier->SetHomePosition(soldierPosition.Pos);
+                soldier->GetMotionMaster()->MovePoint(POINT_ARENA, soldierPosition.Pos);
+            }
+        }
+    }
+
+    InstanceScript* _instance;
+    EventMap _events;
+    SummonList _summons;
+    std::vector<GrandChampionInfo> _grandChampions;
+    ObjectGuid _championGUIDs[MAX_GRAND_CHAMPIONS];
+    ObjectGuid _lesserChampionGUIDs[MAX_GRAND_CHAMPIONS][LESSER_CHAMPIONS_PER_GROUP];
+    ObjectGuid _argentChampionGUID;
+    uint8 _summonedChampions;
+    uint8 _defeatedLesserChampions;
+    uint8 _unhorsedChampions;
+    uint8 _defeatedChampions;
+    uint8 _defeatedSoldiers;
+    bool _skipPageantry;
 };
 }
 
 void AddSC_trial_of_the_champion()
 {
     using namespace TrialOfTheChampion;
-    new npc_announcer_toc5();
+    RegisterTrialOfTheChampionCreatureAI(npc_announcer_toc5);
 }

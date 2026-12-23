@@ -821,7 +821,7 @@ struct npc_chogall_malformation final : public ScriptedAI
             switch (eventId)
             {
                 case EVENT_SHADOW_BOLT:
-                    DoCastAOE(EVENT_SHADOW_BOLT);
+                    DoCastAOE(SPELL_SHADOW_BOLT);
                     _events.Repeat(2s);
                     break;
                 default:

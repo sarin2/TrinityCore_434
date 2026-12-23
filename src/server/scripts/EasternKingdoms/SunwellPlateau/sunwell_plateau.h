@@ -107,7 +107,10 @@ enum SWPCreatureIds
 
 enum SWPGameObjectIds
 {
-    GO_ORB_OF_THE_BLUE_DRAGONFLIGHT          = 188415,
+    GO_ORB_OF_THE_BLUE_DRAGONFLIGHT_1        = 187869,
+    GO_ORB_OF_THE_BLUE_DRAGONFLIGHT_2        = 188114,
+    GO_ORB_OF_THE_BLUE_DRAGONFLIGHT_3        = 188115,
+    GO_ORB_OF_THE_BLUE_DRAGONFLIGHT_4        = 188116,
     GO_FORCE_FIELD                           = 188421,
     GO_BOSS_COLLISION_1                      = 188523,
     GO_BOSS_COLLISION_2                      = 188524,

@@ -833,6 +833,7 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
+            _JustDied();
             instance->SetData(DATA_CTHUN_PHASE, PHASE_CTHUN_DONE);
         }
 

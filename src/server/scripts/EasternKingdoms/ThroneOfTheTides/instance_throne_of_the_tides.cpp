@@ -35,6 +35,7 @@ ObjectData const creatureData[] =
     { BOSS_LADY_NAZJAR,                     DATA_LADY_NAZJAR                        },
     { BOSS_COMMANDER_ULTHOK,                DATA_COMMANDER_ULTHOK                   },
     { BOSS_MINDBENDER_GURSHA,               DATA_MINDBENDER_GURSHA                  },
+    { NPC_ERUNAK_STONESPEAKER,              DATA_ERUNAK_STONESPEAKER                },
     { BOSS_OZUMAT,                          DATA_OZUMAT                             },
     { NPC_LADY_NAZJAR,                      DATA_LADY_NAZJAR_GAUNTLET               },
     { NPC_OZUMAT_VEHICLE_BIG,               DATA_OZUMAT_VEHICLE_BIG                 },

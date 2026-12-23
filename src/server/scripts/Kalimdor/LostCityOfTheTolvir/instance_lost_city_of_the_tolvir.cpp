@@ -110,6 +110,10 @@ class instance_lost_city_of_the_tolvir : public InstanceMapScript
                     instance->SetZoneWeather(ZONE_ID_LOST_CITY, WEATHER_STATE_HEAVY_RAIN, 1.0f);
                     instance->SummonCreatureGroup(SUMMON_GROUP_WIND_TUNNEL);
                 }
+
+                // Augh is summoned and not saved, bring him back when only Lockmaw had been defeated
+                if (instance->IsHeroic() && GetBossState(DATA_LOCKMAW) == DONE && GetBossState(DATA_AUGH) != DONE && !heroicAughSpawned)
+                    events.RescheduleEvent(EVENT_SPAWN_AUGH, 4s);
             }
 
             void OnCreatureCreate(Creature* creature) override

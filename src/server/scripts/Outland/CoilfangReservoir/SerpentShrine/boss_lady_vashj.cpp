@@ -24,6 +24,7 @@ EndScriptData */
 
 #include "ScriptMgr.h"
 #include "GameObject.h"
+#include "GameObjectAI.h"
 #include "InstanceScript.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -58,6 +59,9 @@ enum LadyVashj
     SPELL_POISON_BOLT           = 40095,
     SPELL_TOXIC_SPORES          = 38575,
     SPELL_MAGIC_BARRIER         = 38112,
+    SPELL_PARALYZE              = 38132,
+
+    ITEM_TAINTED_CORE           = 31088,
 
     SHIED_GENERATOR_CHANNEL     = 19870,
     ENCHANTED_ELEMENTAL         = 21958,
@@ -229,8 +233,25 @@ public:
             }
 
             instance->SetData(DATA_LADYVASHJEVENT, NOT_STARTED);
+            instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_PARALYZE);
 
             me->SetCorpseDelay(1000*60*60);
+        }
+
+        // The bearer of a tainted core can not move, the core has to be passed on
+        void UpdateCoreBearers()
+        {
+            for (MapReference const& ref : me->GetMap()->GetPlayers())
+            {
+                Player* player = ref.GetSource();
+                if (!player)
+                    continue;
+
+                if (!player->HasItemCount(ITEM_TAINTED_CORE))
+                    player->RemoveAurasDueToSpell(SPELL_PARALYZE);
+                else if (player->IsAlive() && !player->HasAura(SPELL_PARALYZE))
+                    player->CastSpell(player, SPELL_PARALYZE, true);
+            }
         }
 
         // Called when a tainted elemental dies
@@ -535,6 +556,7 @@ public:
                         me->SetHealth(me->CountPctFromMaxHealth(50));
 
                         me->RemoveAurasDueToSpell(SPELL_MAGIC_BARRIER);
+                        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_PARALYZE);
 
                         Talk(SAY_PHASE3);
 
@@ -543,6 +565,9 @@ public:
                         // return to the tank
                         me->GetMotionMaster()->MoveChase(me->GetVictim());
                     }
+                    else
+                        UpdateCoreBearers();
+
                     CheckTimer = 1000;
                 } else CheckTimer -= diff;
             }
@@ -885,6 +910,67 @@ public:
 
 };
 
+// Uses up the tainted core of the player to shut down one of the four shield generators
+static void DeactivateShieldGenerator(Player* player, GameObject* generator)
+{
+    InstanceScript* instance = player->GetInstanceScript();
+    if (!instance)
+    {
+        player->GetSession()->SendNotification(TEXT_NOT_INITIALIZED);
+        return;
+    }
+
+    if (!player->HasItemCount(ITEM_TAINTED_CORE))
+        return;
+
+    Creature* vashj = ObjectAccessor::GetCreature(*player, instance->GetGuidData(DATA_LADYVASHJ));
+    if (!vashj)
+        return;
+
+    boss_lady_vashj::boss_lady_vashjAI* vashjAI = ENSURE_AI(boss_lady_vashj::boss_lady_vashjAI, vashj->AI());
+    if (vashjAI->Phase != 2)
+        return;
+
+    uint32 identifier;
+    uint8 channelIdentifier;
+    switch (generator->GetEntry())
+    {
+        case 185052:
+            identifier = DATA_SHIELDGENERATOR1;
+            channelIdentifier = 0;
+            break;
+        case 185053:
+            identifier = DATA_SHIELDGENERATOR2;
+            channelIdentifier = 1;
+            break;
+        case 185051:
+            identifier = DATA_SHIELDGENERATOR3;
+            channelIdentifier = 2;
+            break;
+        case 185054:
+            identifier = DATA_SHIELDGENERATOR4;
+            channelIdentifier = 3;
+            break;
+        default:
+            return;
+    }
+
+    if (instance->GetData(identifier))
+    {
+        player->GetSession()->SendNotification(TEXT_ALREADY_DEACTIVATED);
+        return;
+    }
+
+    // get and remove channel
+    if (Unit* channel = ObjectAccessor::GetCreature(*vashj, vashjAI->ShieldGeneratorChannel[channelIdentifier]))
+        channel->setDeathState(JUST_DIED); // call Unsummon()
+
+    instance->SetData(identifier, 1);
+
+    player->DestroyItemCount(ITEM_TAINTED_CORE, 1, true);
+    player->RemoveAurasDueToSpell(SPELL_PARALYZE);
+}
+
 class item_tainted_core : public ItemScript
 {
 public:
@@ -892,70 +978,51 @@ public:
 
     bool OnUse(Player* player, Item* /*item*/, SpellCastTargets const& targets) override
     {
-        InstanceScript* instance = player->GetInstanceScript();
-        if (!instance)
+        if (GameObject* generator = targets.GetGOTarget())
         {
-            player->GetSession()->SendNotification(TEXT_NOT_INITIALIZED);
+            DeactivateShieldGenerator(player, generator);
             return true;
         }
 
-        Creature* vashj = ObjectAccessor::GetCreature((*player), instance->GetGuidData(DATA_LADYVASHJ));
-        if (vashj && (ENSURE_AI(boss_lady_vashj::boss_lady_vashjAI, vashj->AI())->Phase == 2))
+        Unit* target = targets.GetUnitTarget();
+        if (!target)
+            return true;
+
+        if (target->GetTypeId() != TYPEID_PLAYER)
+            return false;
+
+        if (target != player)
         {
-            if (GameObject* gObj = targets.GetGOTarget())
-            {
-                uint32 identifier;
-                uint8 channelIdentifier;
-                switch (gObj->GetEntry())
-                {
-                    case 185052:
-                        identifier = DATA_SHIELDGENERATOR1;
-                        channelIdentifier = 0;
-                        break;
-                    case 185053:
-                        identifier = DATA_SHIELDGENERATOR2;
-                        channelIdentifier = 1;
-                        break;
-                    case 185051:
-                        identifier = DATA_SHIELDGENERATOR3;
-                        channelIdentifier = 2;
-                        break;
-                    case 185054:
-                        identifier = DATA_SHIELDGENERATOR4;
-                        channelIdentifier = 3;
-                        break;
-                    default:
-                        return true;
-                }
-
-                if (instance->GetData(identifier))
-                {
-                    player->GetSession()->SendNotification(TEXT_ALREADY_DEACTIVATED);
-                    return true;
-                }
-
-                // get and remove channel
-                if (Unit* channel = ObjectAccessor::GetCreature(*vashj, ENSURE_AI(boss_lady_vashj::boss_lady_vashjAI, vashj->AI())->ShieldGeneratorChannel[channelIdentifier]))
-                    channel->setDeathState(JUST_DIED); // call Unsummon()
-
-                instance->SetData(identifier, 1);
-
-                // remove this item
-                player->DestroyItemCount(31088, 1, true);
-                return true;
-            }
-            else if (targets.GetUnitTarget()->GetTypeId() == TYPEID_UNIT)
-                return false;
-            else if (targets.GetUnitTarget()->GetTypeId() == TYPEID_PLAYER)
-            {
-                player->DestroyItemCount(31088, 1, true);
-                player->CastSpell(targets.GetUnitTarget(), 38134, true);
-                return true;
-            }
+            player->DestroyItemCount(ITEM_TAINTED_CORE, 1, true);
+            player->RemoveAurasDueToSpell(SPELL_PARALYZE);
+            player->CastSpell(target, 38134, true);
         }
         return true;
     }
 
+};
+
+// 185051, 185052, 185053, 185054 - Shield Generator
+class go_vashj_shield_generator : public GameObjectScript
+{
+public:
+    go_vashj_shield_generator() : GameObjectScript("go_vashj_shield_generator") { }
+
+    struct go_vashj_shield_generatorAI : public GameObjectAI
+    {
+        go_vashj_shield_generatorAI(GameObject* go) : GameObjectAI(go) { }
+
+        bool GossipHello(Player* player) override
+        {
+            DeactivateShieldGenerator(player, me);
+            return true;
+        }
+    };
+
+    GameObjectAI* GetAI(GameObject* go) const override
+    {
+        return GetSerpentshrineCavernAI<go_vashj_shield_generatorAI>(go);
+    }
 };
 }
 
@@ -969,4 +1036,5 @@ void AddSC_boss_lady_vashj()
     new npc_toxic_sporebat();
     new npc_shield_generator_channel();
     new item_tainted_core();
+    new go_vashj_shield_generator();
 }

@@ -16,813 +16,513 @@
  */
 
 #include "ScriptMgr.h"
-#include "GridNotifiers.h"
-#include "ScriptedCreature.h"
-#include "SpellScript.h"
-#include "SpellAuraEffects.h"
-#include "halls_of_origination.h"
+#include "Containers.h"
 #include "InstanceScript.h"
+#include "MotionMaster.h"
+#include "ObjectAccessor.h"
+#include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
+#include "SpellInfo.h"
+#include "SpellScript.h"
+#include "halls_of_origination.h"
 
 namespace HallsOfOrigination::Isiset
 {
-enum Spells
-{
-    SPELL_SUPERNOVA                         = 74136,
-    SPELL_SUPERNOVA_EFFECT                  = 74137,
-
-    // Startfall / Astral Rain ability
-    SPELL_ASTRAL_RAIN_CONTROLLER            = 74381,
-    SPELL_ASTRAL_RAIN_1                     = 74134,
-    SPELL_ASTRAL_RAIN_2                     = 74365,
-    SPELL_ASTRAL_RAIN_3                     = 74371,
-
-    // Adds / Celestial Call ability
-    SPELL_ASTRAL_FAMILIAR_CONTROLLER        = 74383,
-    SPELL_CELESTIAL_CALL_1                  = 74362,
-    SPELL_CELESTIAL_CALL_2                  = 74355,
-    SPELL_CELESTIAL_CALL_3                  = 74364,
-
-    // Mana shield / Veil of Sky ability
-    SPELL_MANA_SHIELD_CONTROLLER            = 74382,
-    SPELL_VEIL_OF_SKY_1                     = 74133,
-    SPELL_VEIL_OF_SKY_2                     = 74372,
-    SPELL_VEIL_OF_SKY_3                     = 74373,
-    SPELL_VEIL_OF_SKY_DAMAGE                = 79370,
-
-    // Mirror Images (at 66% and 33%)
-    SPELL_MIRROR_IMAGE_STARRY_SKY_SPAWNER   = 69941,
-    SPELL_MIRROR_IMAGE_STARRY_SKY_N         = 69936,
-    SPELL_MIRROR_IMAGE_STARRY_SKY_E         = 69939,
-    SPELL_MIRROR_IMAGE_STARRY_SKY_W         = 69940,
-    SPELL_ASTRAL_SHIFT                      = 74312,
-    SPELL_ASTRAL_SHIFT_EXPLOSION            = 74333,
-    SPELL_MIRROR_IMAGE_SPAWNER              = 74264,
-    SPELL_MIRROR_IMAGE_N                    = 74263,
-    SPELL_MIRROR_IMAGE_E                    = 74262,
-    SPELL_MIRROR_IMAGE_W                    = 74261,
-    SPELL_ADDS_STATE_VISUAL                 = 74289,
-    SPELL_STARFALL_STATE_VISUAL             = 74265,
-    SPELL_MANA_SHIELD_STATE_VISUAL          = 74266,
-    SPELL_IMAGE_EXPLOSION                   = 74301,
-
-    // Celestial Familiar npc
-    SPELL_ORB_VISUAL                        = 74356, 
-    SPELL_ARCANE_BARRAGE                    = 74374,
-
-    // Starry Sky npc
-    SPELL_STARRY_SKY_VISUAL                 = 74149,
-
-    // Astral Shift Explosion Visual npc
-    SPELL_ASTRAL_SHIFT_EXPLOSION_VISUAL     = 74331,
-
-    // Spatial Flux & Energy Flux (heroic only)
-    SPELL_CALL_OF_SKY                       = 90750  // Summons Spatial Flux (npc script in halls_of_oriignation.cpp)
-};
-
-enum NPCs
-{
-    NPC_CELESTIAL_FAMILIAR                  = 39795,
-    NPC_ASTRAL_RAIN                         = 39720, // N
-    NPC_CELESTIAL_CALL                      = 39721, // E
-    NPC_VEIL_OF_SKY                         = 39722, // W
-    NPC_ISISET_SPATIAL_FLUX                 = 48707  // heroic only
-};
-
 enum Texts
 {
-    SAY_AGGRO                               = 0,
-    SAY_SUPERNOVA                           = 1,
-    SAY_SUPERNOVA_WARNING                   = 2,
-    SAY_PLAYER_KILL                         = 3,
-    SAY_DEATH                               = 4
+    SAY_AGGRO                       = 0,
+    SAY_SUPERNOVA                   = 1,
+    EMOTE_SUPERNOVA                 = 2,
+    SAY_SLAY                        = 3,
+    SAY_DEATH                       = 4,
+    SAY_MIRROR_IMAGE                = 5
+};
+
+enum Spells
+{
+    // Isiset
+    SPELL_SUPERNOVA                 = 74136,
+    SPELL_ASTRAL_SHIFT              = 74312,
+    SPELL_ASTRAL_SHIFT_EXPLOSION    = 74333,
+    SPELL_CALL_OF_SKY               = 90750,
+
+    // Mirror images: one for each of the abilities
+    SPELL_MIRROR_IMAGE_NORTH        = 74263,    // Celestial Call
+    SPELL_MIRROR_IMAGE_EAST         = 74262,    // Astral Rain
+    SPELL_MIRROR_IMAGE_WEST         = 74261,    // Veil of Sky
+    SPELL_CELESTIAL_CALL_VISUAL     = 74289,
+    SPELL_ASTRAL_RAIN_VISUAL        = 74265,
+    SPELL_VEIL_OF_SKY_VISUAL        = 74266,
+
+    // Celestial Familiar
+    SPELL_FAMILIAR_VISUAL           = 74356,
+    SPELL_ARCANE_BARRAGE            = 74374,
+
+    // Astral Shift Explosion Visual
+    SPELL_ASTRAL_SHIFT_VISUAL       = 74331,
+
+    // Veil of Sky
+    SPELL_VEIL_OF_SKY_DAMAGE        = 79370,
+
+    // Energy Flux
+    SPELL_ENERGY_FLUX_PERIODIC      = 74044
+};
+
+enum Creatures
+{
+    NPC_ASTRAL_RAIN                 = 39720,
+    NPC_CELESTIAL_CALL              = 39721,
+    NPC_VEIL_OF_SKY                 = 39722,
+    NPC_ASTRAL_SHIFT_EXPLOSION      = 39787,
+    NPC_SPATIAL_FLUX                = 48707,
+    NPC_ENERGY_FLUX                 = 48709
 };
 
 enum Events
 {
-    EVENT_SUPERNOVA = 1,
+    EVENT_SUPERNOVA                 = 1,
     EVENT_ASTRAL_RAIN,
-    EVENT_ASTRAL_FAMILIAR,
+    EVENT_CELESTIAL_CALL,
     EVENT_VEIL_OF_SKY,
-    EVENT_IMAGES_ATTACK,
-    EVENT_DESPAWN_IMAGES,
+    EVENT_CALL_OF_SKY,
 
-    EVENT_ORB_ADD_VISUAL,
-    EVENT_ORB_SET_AGGRESSIVE,
-    EVENT_ORB_ARCANE_BARRAGE,
-
-    EVENT_IMAGE_ASTRAL_RAIN_ABILITY,
-    EVENT_IMAGE_ARCANE_BARRAGE_ABILITY,
-    EVENT_IMAGE_VEIL_OF_SKY_ABILITY,
-
-    EVENT_STARRY_SKY_ADD_VISUAL,
+    // Mirror images and other summons
+    EVENT_ACTIVATE,
+    EVENT_ABILITY
 };
 
 enum Actions
 {
-    ACTION_IMAGES_SET_AGGRESSIVE,
-    ACTION_MIRROR_IMAGE_DIED,
-    ACTION_IMAGES_SET_PASSIVE,
-    ACTION_IMAGES_DESPAWN
+    ACTION_IMAGE_DIED               = 1         // + ability
 };
 
-class boss_isiset : public CreatureScript
+enum Abilities : uint8
 {
-public:
-    boss_isiset() : CreatureScript("boss_isiset") { }
+    ABILITY_ASTRAL_RAIN             = 0,
+    ABILITY_CELESTIAL_CALL,
+    ABILITY_VEIL_OF_SKY,
+    MAX_ABILITIES
+};
 
-    struct boss_isisetAI : public BossAI
+// The remaining abilities become stronger with each destroyed image
+uint8 constexpr MAX_ABILITY_RANKS = 3;
+
+uint32 const AstralRainSpells[MAX_ABILITY_RANKS]    = { 74134, 74365, 74371 };
+uint32 const VeilOfSkySpells[MAX_ABILITY_RANKS]     = { 74133, 74372, 74373 };
+uint32 const CelestialCallSpells[MAX_ABILITY_RANKS] = { 74353, 74354, 74363 }; // One familiar each
+
+uint32 const MirrorImageSpells[MAX_ABILITIES] = { SPELL_MIRROR_IMAGE_EAST, SPELL_MIRROR_IMAGE_NORTH, SPELL_MIRROR_IMAGE_WEST };
+
+struct boss_isiset : public BossAI
+{
+    boss_isiset(Creature* creature) : BossAI(creature, DATA_ISISET), _lostAbilities{ }, _lostAbilityCount(0), _split(false) { }
+
+    void Reset() override
     {
-        boss_isisetAI(Creature* creature) : BossAI(creature, DATA_ISISET) { }
-
-        void Reset() override
-        {
-            _Reset();
-
-            me->SetReactState(REACT_AGGRESSIVE);
-            _transitionPhase = false;
-            instance->SetData(DATA_ISISET_PHASE, 1);
-            instance->SetData(DATA_ISISET_ASTRAL_RAIN_ALIVE, 1);
-            instance->SetData(DATA_ISISET_CELESTIAL_CALL_ALIVE, 1);
-            instance->SetData(DATA_ISISET_VEIL_OF_SKY_ALIVE, 1);
-        }
-
-        void JustEngagedWith(Unit* who) override
-        {
-            BossAI::JustEngagedWith(who);
-            Talk(SAY_AGGRO);
-            if (IsHeroic())
-                DoCastSelf(SPELL_CALL_OF_SKY);
-            RescheduleEvents();
-            instance->SendEncounterUnit(ENCOUNTER_FRAME_SET_COMBAT_RES_LIMIT, 0);
-        }
-
-        void DamageTaken(Unit* /*attacker*/, uint32 &damage) override
-        {
-            if (_transitionPhase)
-                return;
-
-            // Second transition
-            if (instance->GetData(DATA_ISISET_PHASE) == 2 && me->HealthBelowPctDamaged(33, damage))
-                MirrorImage();
-
-            // First transition
-            if (instance->GetData(DATA_ISISET_PHASE) == 1 && me->HealthBelowPctDamaged(66, damage))
-                MirrorImage();
-        }
-
-        void DoAction(int32 action) override
-        {
-            // We only accept action from the first dying image
-            if (_mirrorImageDied || action != ACTION_MIRROR_IMAGE_DIED)
-                return;
-
-            _mirrorImageDied = true;
-            
-            // Handle despawning
-            DummyEntryCheckPredicate pred;
-            summons.DoAction(ACTION_IMAGES_SET_PASSIVE, pred);
-            events.ScheduleEvent(EVENT_DESPAWN_IMAGES, Seconds(2));
-        }
-
-        void KilledUnit(Unit* who) override
-        {
-            if (who->GetTypeId() == TYPEID_PLAYER)
-                Talk(SAY_PLAYER_KILL);
-        }
-
-        void JustDied(Unit* /*killer*/) override
-        {
-            //instance->SendEncounterUnit(ENCOUNTER_FRAME_SET_COMBAT_RES_LIMIT, ?me?, 1); //from sniff, not sure what it does
-            instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me, 0);
-            _JustDied();
-            Talk(SAY_DEATH);
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            if (!UpdateVictim())
-                return;
-
-            events.Update(diff);
-
-            if (me->HasUnitState(UNIT_STATE_CASTING))
-                return;
-
-            while (uint32 eventId = events.ExecuteEvent())
-            {
-                switch (eventId)
-                {
-                    case EVENT_ASTRAL_RAIN:
-                        DoCastSelf(SPELL_ASTRAL_RAIN_CONTROLLER);
-                        events.Repeat(Seconds(15), Seconds(19));
-                        break;
-                    case EVENT_ASTRAL_FAMILIAR:
-                        DoCastSelf(SPELL_ASTRAL_FAMILIAR_CONTROLLER);
-                        events.Repeat(Seconds(26), Seconds(30));
-                        break;
-                    case EVENT_VEIL_OF_SKY:
-                        DoCastSelf(SPELL_MANA_SHIELD_CONTROLLER);
-                        events.Repeat(Seconds(20), Seconds(25));
-                        break;
-                    case EVENT_SUPERNOVA:
-                        DoCastSelf(SPELL_SUPERNOVA);
-                        Talk(SAY_SUPERNOVA);
-                        Talk(SAY_SUPERNOVA_WARNING);
-                        events.Repeat(Seconds(45), Seconds(50));
-                        break;
-                    case EVENT_IMAGES_ATTACK:
-                    {
-                        DummyEntryCheckPredicate pred;
-                        summons.DoAction(ACTION_IMAGES_SET_AGGRESSIVE, pred);
-                        break;
-                    }
-                    case EVENT_DESPAWN_IMAGES:
-                    {
-                        DummyEntryCheckPredicate pred;
-                        summons.DoAction(ACTION_IMAGES_DESPAWN, pred);
-                        instance->SetData(DATA_ISISET_PHASE, instance->GetData(DATA_ISISET_PHASE) + 1);
-                        _transitionPhase = false;
-                        me->RemoveAurasDueToSpell(SPELL_ASTRAL_SHIFT);
-                        instance->SendEncounterUnit(ENCOUNTER_FRAME_UPDATE_PRIORITY, me, 1);
-                        RescheduleEvents();
-                        break;
-                    }
-                    default:
-                        break;
-                }
-
-                if (me->HasUnitState(UNIT_STATE_CASTING))
-                    return;
-            }
-
-            DoMeleeAttackIfReady();
-        }
-
-    private:
-        void RescheduleEvents()
-        {
-            events.Reset();
-            if (instance->GetData(DATA_ISISET_ASTRAL_RAIN_ALIVE))
-                events.ScheduleEvent(EVENT_ASTRAL_RAIN, Seconds(4), Seconds(6));
-            if (instance->GetData(DATA_ISISET_CELESTIAL_CALL_ALIVE))
-                events.ScheduleEvent(EVENT_ASTRAL_FAMILIAR, Seconds(7));
-            if (instance->GetData(DATA_ISISET_VEIL_OF_SKY_ALIVE))
-                events.ScheduleEvent(EVENT_VEIL_OF_SKY, Seconds(8), Seconds(10));
-            events.ScheduleEvent(EVENT_SUPERNOVA, Seconds(12), Seconds(17));
-        }
-
-        // Mirror Image transition phase
-        void MirrorImage()
-        {
-            _transitionPhase = true;
-
-            events.Reset();
-            instance->SendEncounterUnit(ENCOUNTER_FRAME_UPDATE_PRIORITY, me, 0);
-            _mirrorImageDied = false;
-
-            DoCastSelf(SPELL_ASTRAL_SHIFT);
-            DoCastSelf(SPELL_ASTRAL_SHIFT_EXPLOSION);
-            DoCastSelf(SPELL_MIRROR_IMAGE_STARRY_SKY_SPAWNER);
-            DoCastSelf(SPELL_MIRROR_IMAGE_SPAWNER);
-
-            events.ScheduleEvent(EVENT_IMAGES_ATTACK, Seconds(2));
-        }
-
-        bool _transitionPhase;
-        bool _mirrorImageDied;
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetHallsOfOriginationAI<boss_isisetAI>(creature);
+        _Reset();
+        _lostAbilities = { };
+        _lostAbilityCount = 0;
+        if (_split)
+            Merge();
     }
-};
 
-// 39795 - Celestial Familiar
-class npc_celestial_familiar : public CreatureScript
-{
-public:
-    npc_celestial_familiar() : CreatureScript("npc_celestial_familiar") { }
-
-    struct npc_celestial_familiarAI : public ScriptedAI
+    void JustEngagedWith(Unit* who) override
     {
-        npc_celestial_familiarAI(Creature* creature) : ScriptedAI(creature) { }
-
-        void Reset() override
-        {
-            me->SetReactState(REACT_PASSIVE);
-            DoZoneInCombat();
-            events.Reset();
-            events.ScheduleEvent(EVENT_ORB_ADD_VISUAL, Seconds(1));
-            events.ScheduleEvent(EVENT_ORB_SET_AGGRESSIVE, Seconds(2));
-            events.ScheduleEvent(EVENT_ORB_ARCANE_BARRAGE, Seconds(4), Seconds(6));
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            if (!UpdateVictim())
-                return;
-
-            events.Update(diff);
-
-            if (me->HasUnitState(UNIT_STATE_CASTING))
-                return;
-
-            while (uint32 eventId = events.ExecuteEvent())
-            {
-                switch (eventId)
-                {
-                    case EVENT_ORB_ADD_VISUAL:
-                        DoCastSelf(SPELL_ORB_VISUAL);
-                        break;
-                    case EVENT_ORB_SET_AGGRESSIVE:
-                        me->SetReactState(REACT_AGGRESSIVE);
-                        break;
-                    case EVENT_ORB_ARCANE_BARRAGE:
-                        DoCastSelf(SPELL_ARCANE_BARRAGE);
-                        events.Repeat(Seconds(6), Seconds(7));
-                        break;
-                    default:
-                        break;
-                }
-
-                if (me->HasUnitState(UNIT_STATE_CASTING))
-                    return;
-            }
-        }
-
-    private:
-        EventMap events;
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetHallsOfOriginationAI<npc_celestial_familiarAI>(creature);
+        BossAI::JustEngagedWith(who);
+        instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
+        Talk(SAY_AGGRO);
+        ScheduleAbilities();
     }
-};
 
-// 39720 - Astral Rain
-// 39721 - Celestial Call
-// 39722 - Veil of Sky
-class npc_isiset_mirror_image : public CreatureScript
-{
-public:
-    npc_isiset_mirror_image() : CreatureScript("npc_isiset_mirror_image") { }
-
-    struct npc_isiset_mirror_imageAI : public ScriptedAI
+    void EnterEvadeMode(EvadeReason why) override
     {
-        npc_isiset_mirror_imageAI(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()) { }
+        instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
+        summons.DespawnAll();
+        BossAI::EnterEvadeMode(why);
+    }
 
-        void Reset() override
-        {            
-            me->SetReactState(REACT_PASSIVE);
-            _instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
+    void KilledUnit(Unit* victim) override
+    {
+        if (victim->IsPlayer())
+            Talk(SAY_SLAY);
+    }
 
-            switch (me->GetEntry()) {
-                case NPC_ASTRAL_RAIN:
-                    _events.ScheduleEvent(EVENT_IMAGE_ASTRAL_RAIN_ABILITY, Seconds(3), Seconds(5));
-                    DoCastSelf(SPELL_STARFALL_STATE_VISUAL);
-                    break;
-                case NPC_CELESTIAL_CALL:
-                    _events.ScheduleEvent(EVENT_IMAGE_ARCANE_BARRAGE_ABILITY, Seconds(6));
-                    DoCastSelf(SPELL_ADDS_STATE_VISUAL);
-                    break;
-                case NPC_VEIL_OF_SKY:
-                    _events.ScheduleEvent(EVENT_IMAGE_VEIL_OF_SKY_ABILITY, Seconds(8), Seconds(9));
-                    //DoCastSelf(SPELL_MANA_SHIELD_STATE_VISUAL); // Disabled in sniffs/on retail, too shiny. 
-                    break;
-            }
+    void JustDied(Unit* /*killer*/) override
+    {
+        _JustDied();
+        instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
+        Talk(SAY_DEATH);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        summons.Summon(summon);
+
+        if (summon->GetEntry() == NPC_ASTRAL_SHIFT_EXPLOSION)
+            summon->CastSpell(summon, SPELL_ASTRAL_SHIFT_VISUAL, true);
+    }
+
+    void DoAction(int32 action) override
+    {
+        uint8 const ability = uint8(action - ACTION_IMAGE_DIED);
+        if (!_split || ability >= MAX_ABILITIES)
+            return;
+
+        // The other images disappear, Isiset returns without the ability of the destroyed image
+        _lostAbilities[ability] = true;
+        ++_lostAbilityCount;
+        summons.DespawnEntry(NPC_ASTRAL_RAIN);
+        summons.DespawnEntry(NPC_CELESTIAL_CALL);
+        summons.DespawnEntry(NPC_VEIL_OF_SKY);
+        Merge();
+        ScheduleAbilities();
+    }
+
+    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+    {
+        if (_split)
+        {
+            damage = 0;
+            return;
         }
 
-        void DamageTaken(Unit* /*attacker*/, uint32 &damage) override
-        {
-            // Because only one image explodes, others become passive
-            if (me->GetReactState() != REACT_AGGRESSIVE || me->GetHealth() > damage)
-                return;
+        // 66% and 33%
+        if (_lostAbilityCount < MAX_ABILITIES - 1 && me->HealthBelowPctDamaged(66 - 33 * _lostAbilityCount, damage))
+            Split();
+    }
 
-            me->SetReactState(REACT_PASSIVE);
-            damage = me->GetHealth() - 1;
-            DoCastSelf(SPELL_IMAGE_EXPLOSION);
+    void UpdateAI(uint32 diff) override
+    {
+        if (_split)
+        {
+            if (!me->IsInCombat())
+                EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+            return;
         }
 
-        void DoAction(int32 action) override
+        if (!UpdateVictim())
+            return;
+
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = events.ExecuteEvent())
         {
-            switch (action)
+            switch (eventId)
             {
-                case ACTION_IMAGES_SET_AGGRESSIVE:
-                    me->SetReactState(REACT_AGGRESSIVE);
-                    DoZoneInCombat();
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM))
-                        AttackStart(target);
+                case EVENT_SUPERNOVA:
+                    Talk(SAY_SUPERNOVA);
+                    Talk(EMOTE_SUPERNOVA);
+                    DoCastSelf(SPELL_SUPERNOVA);
+                    events.Repeat(25s, 30s);
                     break;
-                case ACTION_IMAGES_SET_PASSIVE:
-                    me->SetReactState(REACT_PASSIVE);
-                    me->AttackStop();
+                case EVENT_ASTRAL_RAIN:
+                    DoCastSelf(AstralRainSpells[_lostAbilityCount]);
+                    events.Repeat(20s, 24s);
                     break;
-                case ACTION_IMAGES_DESPAWN:
-                    _instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
-                    me->DespawnOrUnsummon();
+                case EVENT_CELESTIAL_CALL:
+                    for (uint8 i = 0; i <= _lostAbilityCount; ++i)
+                        DoCastSelf(CelestialCallSpells[i], true);
+                    events.Repeat(35s, 40s);
+                    break;
+                case EVENT_VEIL_OF_SKY:
+                    DoCastSelf(VeilOfSkySpells[_lostAbilityCount]);
+                    events.Repeat(60s);
+                    break;
+                case EVENT_CALL_OF_SKY:
+                    DoCastSelf(SPELL_CALL_OF_SKY);
+                    events.Repeat(40s);
                     break;
                 default:
                     break;
             }
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            if (!UpdateVictim())
-                return;
-
-            _events.Update(diff);
 
             if (me->HasUnitState(UNIT_STATE_CASTING))
                 return;
+        }
 
-            while (uint32 eventId = _events.ExecuteEvent())
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    void ScheduleAbilities()
+    {
+        events.Reset();
+        events.ScheduleEvent(EVENT_SUPERNOVA, 15s, 20s);
+        if (!_lostAbilities[ABILITY_ASTRAL_RAIN])
+            events.ScheduleEvent(EVENT_ASTRAL_RAIN, 8s, 10s);
+        if (!_lostAbilities[ABILITY_CELESTIAL_CALL])
+            events.ScheduleEvent(EVENT_CELESTIAL_CALL, 12s, 14s);
+        if (!_lostAbilities[ABILITY_VEIL_OF_SKY])
+            events.ScheduleEvent(EVENT_VEIL_OF_SKY, 22s, 24s);
+        if (IsHeroic())
+            events.ScheduleEvent(EVENT_CALL_OF_SKY, 20s);
+    }
+
+    void Split()
+    {
+        _split = true;
+        events.Reset();
+        me->InterruptNonMeleeSpells(true);
+        me->AttackStop();
+        me->GetMotionMaster()->Clear();
+        me->GetMotionMaster()->MoveIdle();
+        for (uint32 spellId : AstralRainSpells)
+            me->RemoveAurasDueToSpell(spellId);
+        for (uint32 spellId : VeilOfSkySpells)
+            me->RemoveAurasDueToSpell(spellId);
+
+        Talk(SAY_MIRROR_IMAGE);
+        DoCastSelf(SPELL_ASTRAL_SHIFT_EXPLOSION, true);
+        for (uint8 i = 0; i < MAX_ABILITIES; ++i)
+            if (!_lostAbilities[i])
+                DoCastSelf(MirrorImageSpells[i], true);
+
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+        DoCastSelf(SPELL_ASTRAL_SHIFT, true);
+    }
+
+    void Merge()
+    {
+        _split = false;
+        me->RemoveAurasDueToSpell(SPELL_ASTRAL_SHIFT);
+        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+    }
+
+    std::array<bool, MAX_ABILITIES> _lostAbilities;
+    uint8 _lostAbilityCount;
+    bool _split;
+};
+
+struct npc_isiset_mirror_image : public ScriptedAI
+{
+    npc_isiset_mirror_image(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()), _ability(GetAbility(creature->GetEntry())) { }
+
+    void JustAppeared() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        me->SetImmuneToAll(true);
+        DoCastSelf(_ability == ABILITY_ASTRAL_RAIN ? SPELL_ASTRAL_RAIN_VISUAL : (_ability == ABILITY_CELESTIAL_CALL ? SPELL_CELESTIAL_CALL_VISUAL : SPELL_VEIL_OF_SKY_VISUAL), true);
+        _events.ScheduleEvent(EVENT_ACTIVATE, 3s);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        if (Creature* isiset = _instance->GetCreature(DATA_ISISET))
+            isiset->AI()->DoAction(ACTION_IMAGE_DIED + _ability);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        if (!me->HasReactState(REACT_PASSIVE) && !UpdateVictim())
+            return;
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
             {
-                switch (eventId)
-                {
-                    case EVENT_IMAGE_ASTRAL_RAIN_ABILITY:
-                        DoCastSelf(SPELL_ASTRAL_RAIN_CONTROLLER);
-                        _events.Repeat(Seconds(16), Seconds(19));
-                        break;
-                    case EVENT_IMAGE_ARCANE_BARRAGE_ABILITY:
-                        DoCastSelf(SPELL_ARCANE_BARRAGE);
-                        _events.Repeat(Seconds(8), Seconds(10));
-                        break;
-                    case EVENT_IMAGE_VEIL_OF_SKY_ABILITY:
-                        DoCastSelf(SPELL_VEIL_OF_SKY_1); // Veil of Sky npc does not cast controller spell!
-                        break;
-                    default:
-                        break;
-                }
-
-                if (me->HasUnitState(UNIT_STATE_CASTING))
-                    return;
+                case EVENT_ACTIVATE:
+                    me->SetImmuneToAll(false);
+                    me->SetReactState(REACT_AGGRESSIVE);
+                    DoZoneInCombat();
+                    _events.ScheduleEvent(EVENT_ABILITY, 1s, 2s);
+                    break;
+                case EVENT_ABILITY:
+                    switch (_ability)
+                    {
+                        case ABILITY_ASTRAL_RAIN:
+                            DoCastSelf(AstralRainSpells[0]);
+                            _events.Repeat(12s);
+                            break;
+                        case ABILITY_CELESTIAL_CALL:
+                            DoCastAOE(SPELL_ARCANE_BARRAGE);
+                            _events.Repeat(4s, 6s);
+                            break;
+                        default:
+                            DoCastSelf(VeilOfSkySpells[0]);
+                            _events.Repeat(30s);
+                            break;
+                    }
+                    break;
+                default:
+                    break;
             }
 
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        if (!me->HasReactState(REACT_PASSIVE))
             DoMeleeAttackIfReady();
-        }
+    }
 
-    private:
-        EventMap _events;
-        InstanceScript* _instance;
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
+private:
+    static uint8 GetAbility(uint32 entry)
     {
-        return GetHallsOfOriginationAI<npc_isiset_mirror_imageAI>(creature);
+        switch (entry)
+        {
+            case NPC_ASTRAL_RAIN:
+                return ABILITY_ASTRAL_RAIN;
+            case NPC_CELESTIAL_CALL:
+                return ABILITY_CELESTIAL_CALL;
+            default:
+                return ABILITY_VEIL_OF_SKY;
+        }
+    }
+
+    InstanceScript* _instance;
+    EventMap _events;
+    uint8 _ability;
+};
+
+struct npc_isiset_celestial_familiar : public ScriptedAI
+{
+    npc_isiset_celestial_familiar(Creature* creature) : ScriptedAI(creature)
+    {
+        SetCombatMovement(false);
+    }
+
+    void JustAppeared() override
+    {
+        DoCastSelf(SPELL_FAMILIAR_VISUAL, true);
+        DoZoneInCombat();
+        _events.ScheduleEvent(EVENT_ABILITY, 2s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        if (_events.ExecuteEvent() == EVENT_ABILITY)
+        {
+            DoCastAOE(SPELL_ARCANE_BARRAGE);
+            _events.Repeat(4s, 6s);
+        }
+    }
+
+private:
+    EventMap _events;
+};
+
+// Heroic only: opened by Call of Sky, releases energy which follows the players
+struct npc_isiset_spatial_flux : public ScriptedAI
+{
+    npc_isiset_spatial_flux(Creature* creature) : ScriptedAI(creature) { }
+
+    void JustAppeared() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        _events.ScheduleEvent(EVENT_ABILITY, 2s);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        summon->SetReactState(REACT_PASSIVE);
+        summon->CastSpell(summon, SPELL_ENERGY_FLUX_PERIODIC, true);
+
+        std::vector<Player*> players;
+        me->GetPlayerListInGrid(players, 60.f);
+        Trinity::Containers::EraseIf(players, [](Player const* player) { return !player->IsAlive() || player->IsGameMaster(); });
+        if (!players.empty())
+            summon->GetMotionMaster()->MoveFollow(Trinity::Containers::SelectRandomContainerElement(players), 0.f, 0.f);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        if (_events.ExecuteEvent() == EVENT_ABILITY)
+        {
+            me->SummonCreature(NPC_ENERGY_FLUX, me->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 12000);
+            _events.Repeat(8s);
+        }
+    }
+
+private:
+    EventMap _events;
+};
+
+// 74137, 76670 - Supernova
+class spell_isiset_supernova : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        // Players who look away are safe
+        WorldObject* caster = GetCaster();
+        targets.remove_if([caster](WorldObject* target)
+        {
+            return !target->HasInArc(float(M_PI), caster);
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_isiset_supernova::FilterTargets, EFFECT_ALL, TARGET_UNIT_SRC_AREA_ENEMY);
     }
 };
 
-// 74381 - Astral Rain Controller Spell 
-class spell_isiset_astral_rain_controller : public SpellScriptLoader
+// 74374 - Arcane Barrage
+class spell_isiset_arcane_barrage : public SpellScript
 {
-public:
-    spell_isiset_astral_rain_controller() : SpellScriptLoader("spell_isiset_astral_rain_controller") { }
-
-    class spell_isiset_astral_rain_controller_SpellScript : public SpellScript
+    void FilterTargets(std::list<WorldObject*>& targets)
     {
-        bool Validate(SpellInfo const* /*spellInfo*/) override
-        {
-            return ValidateSpellInfo({
-                SPELL_ASTRAL_RAIN_1,
-                SPELL_ASTRAL_RAIN_2,
-                SPELL_ASTRAL_RAIN_3
-            });
-        }
+        Trinity::Containers::RandomResize(targets, 1);
+    }
 
-        void HandleDummy(SpellEffIndex /*effIndex*/)
-        {
-            InstanceScript* instance = GetCaster()->GetInstanceScript();
-            if (!instance || !instance->GetData(DATA_ISISET_ASTRAL_RAIN_ALIVE))
-                return;
-
-            uint32 phase = instance->GetData(DATA_ISISET_PHASE);
-            if (phase == 1)
-                GetCaster()->CastSpell(GetCaster(), SPELL_ASTRAL_RAIN_1, true);
-            else if (phase == 2)
-                GetCaster()->CastSpell(GetCaster(), SPELL_ASTRAL_RAIN_2, true);
-            else if (phase == 3)
-                GetCaster()->CastSpell(GetCaster(), SPELL_ASTRAL_RAIN_3, true);
-        }
-
-        void Register() override
-        {
-            OnEffectLaunch.Register(&spell_isiset_astral_rain_controller_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
-        }
-    };
-
-    SpellScript* GetSpellScript() const override
+    void Register() override
     {
-        return new spell_isiset_astral_rain_controller_SpellScript();
+        OnObjectAreaTargetSelect.Register(&spell_isiset_arcane_barrage::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
     }
 };
 
-// 74382 - Mana Shield Controller Spell
-class spell_isiset_mana_shield_controller : public SpellScriptLoader
+// 74133, 74372, 74373 - Veil of Sky
+class spell_isiset_veil_of_sky : public AuraScript
 {
-public:
-    spell_isiset_mana_shield_controller() : SpellScriptLoader("spell_isiset_mana_shield_controller") { }
-
-    class spell_isiset_mana_shield_controller_SpellScript : public SpellScript
+    bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        bool Validate(SpellInfo const* /*spellInfo*/) override
-        {
-            return ValidateSpellInfo({
-                SPELL_VEIL_OF_SKY_1,
-                SPELL_VEIL_OF_SKY_2,
-                SPELL_VEIL_OF_SKY_3
-            });
-        }
+        return ValidateSpellInfo({ SPELL_VEIL_OF_SKY_DAMAGE });
+    }
 
-        void HandleDummy(SpellEffIndex /*effIndex*/)
-        {
-            InstanceScript* instance = GetCaster()->GetInstanceScript();
-            if (!instance || !instance->GetData(DATA_ISISET_VEIL_OF_SKY_ALIVE))
-                return;
-
-            uint32 phase = instance->GetData(DATA_ISISET_PHASE);
-            if (phase == 1)
-                GetCaster()->CastSpell(GetCaster(), SPELL_VEIL_OF_SKY_1);
-            else if (phase == 2)
-                GetCaster()->CastSpell(GetCaster(), SPELL_VEIL_OF_SKY_2);
-            else if (phase == 3)
-                GetCaster()->CastSpell(GetCaster(), SPELL_VEIL_OF_SKY_3);
-        }
-
-        void Register() override
-        {
-            OnEffectLaunch.Register(&spell_isiset_mana_shield_controller_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
-        }
-    };
-
-    SpellScript* GetSpellScript() const override
+    void HandleReflect(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
     {
-        return new spell_isiset_mana_shield_controller_SpellScript();
+        Unit* attacker = dmgInfo.GetAttacker();
+        if (!attacker || dmgInfo.GetDamageType() != SPELL_DIRECT_DAMAGE || !roll_chance_i(GetSpellInfo()->Effects[EFFECT_1].CalcValue()))
+            return;
+
+        GetTarget()->CastSpell(attacker, SPELL_VEIL_OF_SKY_DAMAGE, CastSpellExtraArgs(true).AddSpellBP0(int32(absorbAmount)));
+    }
+
+    void Register() override
+    {
+        AfterEffectManaShield.Register(&spell_isiset_veil_of_sky::HandleReflect, EFFECT_0);
     }
 };
 
-// 74383 - Astral Familiar Controller Spell 
-class spell_isiset_astral_familiar_controller : public SpellScriptLoader
+// 90755 - Call of Sky
+class spell_isiset_call_of_sky : public SpellScript
 {
-public:
-    spell_isiset_astral_familiar_controller() : SpellScriptLoader("spell_isiset_astral_familiar_controller") { }
-
-    class spell_isiset_astral_familiar_controller_SpellScript : public SpellScript
+    void HandleSummon(SpellEffIndex /*effIndex*/)
     {
-        bool Validate(SpellInfo const* /*spellInfo*/) override
-        {
-            return ValidateSpellInfo({
-                SPELL_CELESTIAL_CALL_1,
-                SPELL_CELESTIAL_CALL_2,
-                SPELL_CELESTIAL_CALL_3
-            });
-        }
-
-        void HandleDummy(SpellEffIndex /*effIndex*/)
-        {
-            InstanceScript* instance = GetCaster()->GetInstanceScript();
-            if (!instance || !instance->GetData(DATA_ISISET_CELESTIAL_CALL_ALIVE))
-                return;
-
-            uint32 phase = instance->GetData(DATA_ISISET_PHASE);
-            if (phase == 1)
-                GetCaster()->CastSpell(GetCaster(), SPELL_CELESTIAL_CALL_1, true);
-            else if (phase == 2)
-                GetCaster()->CastSpell(GetCaster(), SPELL_CELESTIAL_CALL_2, true);
-            else if (phase == 3)
-                GetCaster()->CastSpell(GetCaster(), SPELL_CELESTIAL_CALL_3, true);
-        }
-
-        void Register() override
-        {
-            OnEffectLaunch.Register(&spell_isiset_astral_familiar_controller_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
-        }
-    };
-
-    SpellScript* GetSpellScript() const override
-    {
-        return new spell_isiset_astral_familiar_controller_SpellScript();
+        if (WorldLocation const* dest = GetHitDest())
+            GetCaster()->SummonCreature(NPC_SPATIAL_FLUX, *dest, TEMPSUMMON_TIMED_DESPAWN, 30000);
     }
-};
 
-// 74133, 74372, 74373 - Veil of Sky (mana shield)
-class spell_isiset_veil_of_sky : public SpellScriptLoader
-{
-public:
-    spell_isiset_veil_of_sky() : SpellScriptLoader("spell_isiset_veil_of_sky") { }
-
-    class spell_isiset_veil_of_sky_AuraScript : public AuraScript
+    void Register() override
     {
-        bool Validate(SpellInfo const* /*spellInfo*/) override
-        {
-            return ValidateSpellInfo({ SPELL_VEIL_OF_SKY_DAMAGE });
-        }
-
-        bool Load() override
-        {
-            reflectPct = GetSpellInfo()->Effects[EFFECT_1].BasePoints;
-            return true;
-        }
-
-        void Trigger(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
-        {
-            if (dmgInfo.GetDamageType() != SPELL_DIRECT_DAMAGE)
-                return;
-
-            int32 damage = CalculatePct(absorbAmount, reflectPct);
-            GetCaster()->CastSpell(dmgInfo.GetAttacker(), SPELL_VEIL_OF_SKY_DAMAGE, CastSpellExtraArgs(true).AddSpellBP0(damage));
-        }
-
-        void Register() override
-        {
-            AfterEffectManaShield.Register(&spell_isiset_veil_of_sky_AuraScript::Trigger, EFFECT_0);
-        }
-
-    private:
-        int32 reflectPct;
-    };
-
-    AuraScript* GetAuraScript() const override
-    {
-        return new spell_isiset_veil_of_sky_AuraScript();
-    }
-};
-
-// 74137 - Supernova (disorient + triggers 76670) (are pets also affected?)
-// 76670 - Supernova (damage)
-class spell_isiset_supernova_filter : public SpellScriptLoader
-{
-public:
-    spell_isiset_supernova_filter() : SpellScriptLoader("spell_isiset_supernova_filter") { }
-
-    class spell_isiset_supernova_filter_SpellScript : public SpellScript
-    {
-        void FilterTargets(std::list<WorldObject*>& targets)
-        {
-            Unit* caster = GetCaster();
-            targets.remove_if([caster](WorldObject* object) { return !object->ToUnit() || !object->ToUnit()->IsCharmedOwnedByPlayerOrPlayer() || !object->isInFront(caster, 2.5f); });
-        }
-
-        void Register() override
-        {
-            OnObjectAreaTargetSelect.Register(&spell_isiset_supernova_filter_SpellScript::FilterTargets, m_scriptSpellId == SPELL_SUPERNOVA_EFFECT ? EFFECT_1 : EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
-        }
-    };
-
-    SpellScript* GetSpellScript() const override
-    {
-        return new spell_isiset_supernova_filter_SpellScript();
-    }
-};
-
-// 69941 - Mirror Image
-class spell_isiset_mirror_image_starry_sky_spawner : public SpellScriptLoader
-{
-public:
-    spell_isiset_mirror_image_starry_sky_spawner() : SpellScriptLoader("spell_isiset_mirror_image_starry_sky_spawner") { }
-
-    class spell_isiset_mirror_image_starry_sky_spawner_SpellScript : public SpellScript
-    {
-        bool Validate(SpellInfo const* /*spellInfo*/) override
-        {
-            return ValidateSpellInfo({ SPELL_MIRROR_IMAGE_STARRY_SKY_N, SPELL_MIRROR_IMAGE_STARRY_SKY_E, SPELL_MIRROR_IMAGE_STARRY_SKY_W });
-        }
-
-        void HandleDummy(SpellEffIndex /*effIndex*/)
-        {
-            InstanceScript* instance = GetCaster()->GetInstanceScript();
-            if (!instance)
-                return;
-
-            if (instance->GetData(DATA_ISISET_CELESTIAL_CALL_ALIVE))
-                GetCaster()->CastSpell(GetCaster(), SPELL_MIRROR_IMAGE_STARRY_SKY_N, true);
-            if (instance->GetData(DATA_ISISET_ASTRAL_RAIN_ALIVE))
-                GetCaster()->CastSpell(GetCaster(), SPELL_MIRROR_IMAGE_STARRY_SKY_E, true);
-            if (instance->GetData(DATA_ISISET_VEIL_OF_SKY_ALIVE))
-                GetCaster()->CastSpell(GetCaster(), SPELL_MIRROR_IMAGE_STARRY_SKY_W, true);
-        }
-
-        void Register() override
-        {
-            OnEffectLaunch.Register(&spell_isiset_mirror_image_starry_sky_spawner_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
-        }
-    };
-
-    SpellScript* GetSpellScript() const override
-    {
-        return new spell_isiset_mirror_image_starry_sky_spawner_SpellScript();
-    }
-};
-
-// 74264 - Mirror Image
-class spell_isiset_mirror_image_spawner : public SpellScriptLoader
-{
-public:
-    spell_isiset_mirror_image_spawner() : SpellScriptLoader("spell_isiset_mirror_image_spawner") { }
-
-    class spell_isiset_mirror_image_spawner_SpellScript : public SpellScript
-    {
-        bool Validate(SpellInfo const* /*spellInfo*/) override
-        {
-            return ValidateSpellInfo({ SPELL_MIRROR_IMAGE_N, SPELL_MIRROR_IMAGE_E, SPELL_MIRROR_IMAGE_W });
-        }
-
-        void HandleDummy(SpellEffIndex /*effIndex*/)
-        {
-            InstanceScript* const instance = GetCaster()->GetInstanceScript();
-            if (!instance)
-                return;
-
-            if (instance->GetData(DATA_ISISET_CELESTIAL_CALL_ALIVE))
-                GetCaster()->CastSpell(GetCaster(), SPELL_MIRROR_IMAGE_N, true);
-            if (instance->GetData(DATA_ISISET_ASTRAL_RAIN_ALIVE))
-                GetCaster()->CastSpell(GetCaster(), SPELL_MIRROR_IMAGE_E, true);
-            if (instance->GetData(DATA_ISISET_VEIL_OF_SKY_ALIVE))
-                GetCaster()->CastSpell(GetCaster(), SPELL_MIRROR_IMAGE_W, true);
-        }
-
-        void Register() override
-        {
-            OnEffectLaunch.Register(&spell_isiset_mirror_image_spawner_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
-        }
-
-    };
-
-    SpellScript* GetSpellScript() const override
-    {
-        return new spell_isiset_mirror_image_spawner_SpellScript();
-    }
-};
-
-// 74301 - Image Explosion
-class spell_isiset_image_explosion : public SpellScriptLoader
-{
-public:
-    spell_isiset_image_explosion() : SpellScriptLoader("spell_isiset_image_explosion") { }
-
-    class spell_isiset_image_explosion_SpellScript : public SpellScript
-    {
-        void HandleDummy(SpellEffIndex /*effIndex*/)
-        {
-            InstanceScript* const instance = GetCaster()->GetInstanceScript();
-            if (!instance)
-                return;
-
-            switch (GetCaster()->GetEntry())
-            {
-                case NPC_ASTRAL_RAIN:
-                    instance->SetData(DATA_ISISET_ASTRAL_RAIN_ALIVE, 0);
-                    break;
-                case NPC_CELESTIAL_CALL:
-                    instance->SetData(DATA_ISISET_CELESTIAL_CALL_ALIVE, 0);
-                    break;
-                case NPC_VEIL_OF_SKY:
-                    instance->SetData(DATA_ISISET_VEIL_OF_SKY_ALIVE, 0);
-                    break;
-            }
-
-            if (Creature* Isiset = instance->GetCreature(DATA_ISISET))
-                Isiset->AI()->DoAction(ACTION_MIRROR_IMAGE_DIED);
-        }
-
-        void Register() override
-        {
-            OnEffectLaunch.Register(&spell_isiset_image_explosion_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
-        }
-    };
-
-    SpellScript* GetSpellScript() const override
-    {
-        return new spell_isiset_image_explosion_SpellScript();
-    }
-};
-
-// 90755 Call of Sky (heroic only)
-class spell_isiset_call_of_sky : public SpellScriptLoader
-{
-public:
-    spell_isiset_call_of_sky() : SpellScriptLoader("spell_isiset_call_of_sky") { }
-
-    class spell_isiset_call_of_sky_SpellScript : public SpellScript
-    {
-        void HandleDummy(SpellEffIndex /*effIndex*/)
-        {
-            if (InstanceScript* instance = GetCaster()->GetInstanceScript())
-                if (Creature* Isiset = instance->GetCreature(DATA_ISISET))
-                    Isiset->SummonCreature(NPC_ISISET_SPATIAL_FLUX, GetHitDest()->GetPositionX(), GetHitDest()->GetPositionY(), GetHitDest()->GetPositionZ(), 2.775074f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT);
-        }
-
-        void Register() override
-        {
-            OnEffectLaunch.Register(&spell_isiset_call_of_sky_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
-        }
-    };
-
-    SpellScript* GetSpellScript() const override
-    {
-        return new spell_isiset_call_of_sky_SpellScript();
+        OnEffectHit.Register(&spell_isiset_call_of_sky::HandleSummon, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };
 }
@@ -831,16 +531,12 @@ void AddSC_boss_isiset()
 {
     using namespace HallsOfOrigination;
     using namespace HallsOfOrigination::Isiset;
-    new boss_isiset();
-    new npc_celestial_familiar();
-    new npc_isiset_mirror_image();
-    new spell_isiset_astral_rain_controller();
-    new spell_isiset_mana_shield_controller();
-    new spell_isiset_astral_familiar_controller();
-    new spell_isiset_veil_of_sky();
-    new spell_isiset_supernova_filter();
-    new spell_isiset_mirror_image_starry_sky_spawner();
-    new spell_isiset_mirror_image_spawner();
-    new spell_isiset_image_explosion();
-    new spell_isiset_call_of_sky();
+    RegisterHallsOfOriginationCreatureAI(boss_isiset);
+    RegisterHallsOfOriginationCreatureAI(npc_isiset_mirror_image);
+    RegisterHallsOfOriginationCreatureAI(npc_isiset_celestial_familiar);
+    RegisterHallsOfOriginationCreatureAI(npc_isiset_spatial_flux);
+    RegisterSpellScript(spell_isiset_supernova);
+    RegisterSpellScript(spell_isiset_arcane_barrage);
+    RegisterSpellScript(spell_isiset_veil_of_sky);
+    RegisterSpellScript(spell_isiset_call_of_sky);
 }

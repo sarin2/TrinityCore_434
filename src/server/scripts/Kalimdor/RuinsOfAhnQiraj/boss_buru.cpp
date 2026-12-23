@@ -119,8 +119,8 @@ class boss_buru : public CreatureScript
 
                 me->RemoveAurasDueToSpell(SPELL_FULL_SPEED);
                 me->RemoveAurasDueToSpell(SPELL_GATHERING_SPEED);
-                events.ScheduleEvent(EVENT_GATHERING_SPEED, 9000);
-                events.ScheduleEvent(EVENT_FULL_SPEED, 60000);
+                events.RescheduleEvent(EVENT_GATHERING_SPEED, 9000);
+                events.RescheduleEvent(EVENT_FULL_SPEED, 60000);
 
                 if (Unit* victim = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
                 {
@@ -164,9 +164,10 @@ class boss_buru : public CreatureScript
                             events.ScheduleEvent(EVENT_CREEPING_PLAGUE, 6000);
                             break;
                         case EVENT_RESPAWN_EGG:
-                            if (Creature* egg = ObjectAccessor::GetCreature(*me, *Eggs.begin()))
+                            if (!Eggs.empty())
                             {
-                                egg->Respawn();
+                                if (Creature* egg = ObjectAccessor::GetCreature(*me, Eggs.front()))
+                                    egg->Respawn();
                                 Eggs.pop_front();
                             }
                             break;
@@ -180,6 +181,9 @@ class boss_buru : public CreatureScript
                     DoCast(me, SPELL_BURU_TRANSFORM); // Enrage
                     DoCast(me, SPELL_FULL_SPEED, true);
                     me->RemoveAurasDueToSpell(SPELL_THORNS);
+                    events.CancelEvent(EVENT_GATHERING_SPEED);
+                    events.CancelEvent(EVENT_FULL_SPEED);
+                    events.ScheduleEvent(EVENT_CREEPING_PLAGUE, 6000);
                     _phase = PHASE_TRANSFORM;
                 }
 

@@ -149,7 +149,8 @@ public:
                     {
                         // clone
                         player->CastSpell(summon, SPELL_CLONE_PLAYER, true);
-                        // phase the summon
+                        // phase the summon, it must not keep the phases inherited from the boss
+                        PhasingHandler::ResetPhaseShift(summon);
                         PhasingHandler::AddPhase(summon, spellInfo->Effects[EFFECT_0].MiscValueB, true);
                     }
                 }
@@ -231,7 +232,8 @@ public:
                     {
                         for (uint32 index = 0; index <= 4; ++index)
                             player->RemoveAurasDueToSpell(SPELL_INSANITY_TARGET + index);
-                        player->CastSpell(player, SPELL_INSANITY_TARGET + nextPhase - 173, true);
+                        if (nextPhase)
+                            player->CastSpell(player, SPELL_INSANITY_TARGET + nextPhase - 173, true);
                     }
                 }
             }

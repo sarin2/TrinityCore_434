@@ -19,123 +19,171 @@
 #define DEF_TOC_H
 
 #include "CreatureAIImpl.h"
+#include "Position.h"
+
+class Creature;
 
 namespace TrialOfTheChampion
 {
 #define ToCScriptName "instance_trial_of_the_champion"
 constexpr char const* DataHeader = "TC";
 
-enum TCData
+uint32 constexpr EncounterCount = 3;
+
+enum TCDataTypes
 {
-    BOSS_GRAND_CHAMPIONS,
-    BOSS_ARGENT_CHALLENGE_E,
-    BOSS_ARGENT_CHALLENGE_P,
-    BOSS_BLACK_KNIGHT,
-    DATA_MOVEMENT_DONE,
-    DATA_LESSER_CHAMPIONS_DEFEATED,
-    DATA_START,
-    DATA_IN_POSITION,
-    DATA_ARGENT_SOLDIER_DEFEATED
+    // Encounter States
+    DATA_GRAND_CHAMPIONS        = 0,
+    DATA_ARGENT_CHALLENGE       = 1,
+    DATA_BLACK_KNIGHT           = 2,
+
+    // Additional Data
+    DATA_ANNOUNCER              = 3,
+    DATA_TIRION                 = 4,
+    DATA_MAIN_GATE              = 5,
+    DATA_TEAM_IN_INSTANCE       = 6,
+    DATA_ARGENT_CHAMPION        = 7,
+    DATA_ARENA_MOUNTS           = 8
 };
 
-enum TCData64
+enum TCActions
 {
-    DATA_ANNOUNCER,
-    DATA_MAIN_GATE,
+    // Announcer
+    ACTION_RESET_EVENT          = 1,
+    ACTION_LESSER_CHAMPION_DIED,
+    ACTION_CHAMPION_UNHORSED,
+    ACTION_CHAMPION_DEFEATED,
+    ACTION_ARGENT_SOLDIER_DIED,
+    ACTION_ARGENT_CHAMPION_DEFEATED,
+    ACTION_ANNOUNCER_KILLED,
+    ACTION_BLACK_KNIGHT_DEFEATED,
 
-    DATA_GRAND_CHAMPION_VEHICLE_1,
-    DATA_GRAND_CHAMPION_VEHICLE_2,
-    DATA_GRAND_CHAMPION_VEHICLE_3,
+    // Participants of the challenges
+    ACTION_START_JOUST,
+    ACTION_GATHER,
+    ACTION_START_FIGHT,
+    ACTION_LEAVE,
+    ACTION_BLACK_KNIGHT_LANDED
+};
 
-    DATA_GRAND_CHAMPION_1,
-    DATA_GRAND_CHAMPION_2,
-    DATA_GRAND_CHAMPION_3
+enum TCPoints
+{
+    POINT_ARENA                 = 1,
+    POINT_GATE                  = 2
 };
 
 enum TCCreatureIds
 {
-    // Horde Champions
+    // Grand Champions of the Horde and their mounts
     NPC_MOKRA                   = 35572,
     NPC_ERESSEA                 = 35569,
     NPC_RUNOK                   = 35571,
     NPC_ZULTORE                 = 35570,
     NPC_VISCERI                 = 35617,
 
-    // Alliance Champions
+    // Grand Champions of the Alliance
     NPC_JACOB                   = 34705,
     NPC_AMBROSE                 = 34702,
     NPC_COLOSOS                 = 34701,
     NPC_JAELYNE                 = 34657,
     NPC_LANA                    = 34703,
 
+    // Lesser champions
+    NPC_ORGRIMMAR_CHAMPION      = 35314,
+    NPC_SENJIN_CHAMPION         = 35323,
+    NPC_THUNDER_BLUFF_CHAMPION  = 35325,
+    NPC_SILVERMOON_CHAMPION     = 35326,
+    NPC_UNDERCITY_CHAMPION      = 35327,
+    NPC_STORMWIND_CHAMPION      = 35328,
+    NPC_IRONFORGE_CHAMPION      = 35329,
+    NPC_EXODAR_CHAMPION         = 35330,
+    NPC_GNOMEREGAN_CHAMPION     = 35331,
+    NPC_DARNASSUS_CHAMPION      = 35332,
+
+    // Argent Challenge
     NPC_EADRIC                  = 35119,
     NPC_PALETRESS               = 34928,
-
-    NPC_ARGENT_LIGHWIELDER      = 35309,
+    NPC_ARGENT_LIGHTWIELDER     = 35309,
     NPC_ARGENT_MONK             = 35305,
-    NPC_PRIESTESS               = 35307,
+    NPC_ARGENT_PRIESTESS        = 35307,
 
+    // The Black Knight
     NPC_BLACK_KNIGHT            = 35451,
-
+    NPC_BLACK_KNIGHTS_GRYPHON   = 35491,
     NPC_RISEN_JAEREN            = 35545,
     NPC_RISEN_ARELAS            = 35564,
 
+    // Event
     NPC_JAEREN                  = 35004,
-    NPC_ARELAS                  = 35005
+    NPC_ARELAS                  = 35005,
+    NPC_TIRION                  = 34996,
+
+    // Mounts of the players
+    NPC_ARGENT_WARHORSE         = 35644,
+    NPC_ARGENT_BATTLEWORG       = 36558
 };
 
 enum TCGameObjects
 {
     GO_MAIN_GATE                = 195647,
 
-    GO_CHAMPIONS_LOOT           = 195709,
-    GO_CHAMPIONS_LOOT_H            = 195710,
-
-    GO_EADRIC_LOOT              = 195374,
-    GO_EADRIC_LOOT_H            = 195375,
-
-    GO_PALETRESS_LOOT           = 195323,
-    GO_PALETRESS_LOOT_H            = 195324
+    GO_CHAMPIONS_CACHE          = 195709,
+    GO_CHAMPIONS_CACHE_H        = 195710,
+    GO_EADRICS_CACHE            = 195374,
+    GO_EADRICS_CACHE_H          = 195375,
+    GO_CONFESSORS_CACHE         = 195323,
+    GO_CONFESSORS_CACHE_H       = 195324
 };
 
-enum TCVehicles
+enum TCEncounterCredits
 {
-    //Grand Champions Alliance Vehicles
-    VEHICLE_MARSHAL_JACOB_ALERIUS_MOUNT             = 35637,
-    VEHICLE_AMBROSE_BOLTSPARK_MOUNT                 = 35633,
-    VEHICLE_COLOSOS_MOUNT                           = 35768,
-    VEHICLE_EVENSONG_MOUNT                          = 34658,
-    VEHICLE_LANA_STOUTHAMMER_MOUNT                  = 35636,
-    //Faction Champions (ALLIANCE)
-    VEHICLE_DARNASSIA_NIGHTSABER                    = 33319,
-    VEHICLE_EXODAR_ELEKK                            = 33318,
-    VEHICLE_STORMWIND_STEED                         = 33217,
-    VEHICLE_GNOMEREGAN_MECHANOSTRIDER               = 33317,
-    VEHICLE_IRONFORGE_RAM                           = 33316,
-    //Grand Champions Horde Vehicles
-    VEHICLE_MOKRA_SKILLCRUSHER_MOUNT                = 35638,
-    VEHICLE_ERESSEA_DAWNSINGER_MOUNT                = 35635,
-    VEHICLE_RUNOK_WILDMANE_MOUNT                    = 35640,
-    VEHICLE_ZUL_TORE_MOUNT                          = 35641,
-    VEHICLE_DEATHSTALKER_VESCERI_MOUNT              = 35634,
-    //Faction Champions (HORDE)
-    VEHICLE_FORSAKE_WARHORSE                        = 33324,
-    VEHICLE_THUNDER_BLUFF_KODO                      = 33322,
-    VEHICLE_ORGRIMMAR_WOLF                          = 33320,
-    VEHICLE_SILVERMOON_HAWKSTRIDER                  = 33323,
-    VEHICLE_DARKSPEAR_RAPTOR                        = 33321,
-
-    VEHICLE_ARGENT_WARHORSE                         = 35644,
-    VEHICLE_ARGENT_BATTLEWORG                       = 36558,
-
-    VEHICLE_BLACK_KNIGHT                            = 35491
+    SPELL_CREDIT_GRAND_CHAMPIONS    = 68572,
+    SPELL_CREDIT_ARGENT_CHALLENGE   = 68574
 };
+
+struct GrandChampionInfo
+{
+    uint32 Entry;
+    uint32 LesserChampionEntry;
+    uint32 MountDisplayId;
+    uint8 AnnouncementTextGroup;
+};
+
+uint8 constexpr GRAND_CHAMPIONS_PER_FACTION = 5;
+
+// Announced by Arelas Brightstar, opponents of the Alliance
+GrandChampionInfo const HordeChampions[GRAND_CHAMPIONS_PER_FACTION] =
+{
+    { NPC_ERESSEA,  NPC_SILVERMOON_CHAMPION,    28607,  3 },
+    { NPC_ZULTORE,  NPC_SENJIN_CHAMPION,        29261,  4 },
+    { NPC_MOKRA,    NPC_ORGRIMMAR_CHAMPION,     29879,  5 },
+    { NPC_VISCERI,  NPC_UNDERCITY_CHAMPION,     10718,  6 },
+    { NPC_RUNOK,    NPC_THUNDER_BLUFF_CHAMPION, 29880,  7 }
+};
+
+// Announced by Jaeren Sunsworn, opponents of the Horde
+GrandChampionInfo const AllianceChampions[GRAND_CHAMPIONS_PER_FACTION] =
+{
+    { NPC_COLOSOS,  NPC_EXODAR_CHAMPION,        29255,  3 },
+    { NPC_JAELYNE,  NPC_DARNASSUS_CHAMPION,     9991,   4 },
+    { NPC_AMBROSE,  NPC_GNOMEREGAN_CHAMPION,    28571,  5 },
+    { NPC_JACOB,    NPC_STORMWIND_CHAMPION,     29284,  6 },
+    { NPC_LANA,     NPC_IRONFORGE_CHAMPION,     2787,   7 }
+};
+
+Position const ArenaCenter      = { 746.88f,  618.74f,  411.06f, 4.712389f };
+Position const GatePosition     = { 746.261f, 657.401f, 411.681f, 4.65f    };
+
+// Makes the creature attackable and engages every living player along with the mount the player is riding
+void EngagePlayers(Creature* creature);
 
 template <class AI, class T>
 inline AI* GetTrialOfTheChampionAI(T* obj)
 {
     return GetInstanceAI<AI>(obj, ToCScriptName);
 }
+
+#define RegisterTrialOfTheChampionCreatureAI(ai_name) RegisterCreatureAIWithFactory(ai_name, GetTrialOfTheChampionAI)
 }
 
 #endif

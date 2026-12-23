@@ -176,6 +176,13 @@ class boss_svala : public CreatureScript
             {
                 BossAI::JustEngagedWith(who);
                 Talk(SAY_AGGRO);
+
+                // the intro only plays once, after a wipe her abilities have to be started here
+                if (events.IsInPhase(NORMAL))
+                {
+                    events.RescheduleEvent(EVENT_SINISTER_STRIKE, 7 * IN_MILLISECONDS, 0, NORMAL);
+                    events.RescheduleEvent(EVENT_CALL_FLAMES, urand(10 * IN_MILLISECONDS, 20 * IN_MILLISECONDS), 0, NORMAL);
+                }
             }
 
             void JustSummoned(Creature* summon) override

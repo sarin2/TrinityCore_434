@@ -43,6 +43,7 @@ enum Spells
     SPELL_TELEPORT                                = 51112, //Teleports to the center of Oculus
     SPELL_TIME_BOMB                               = 51121, //Deals arcane damage to a random player, and after 6 seconds, deals zone damage to nearby equal to the health missing of the target afflicted by the debuff.
     SPELL_TIME_BOMB_2                             = 59376,
+    SPELL_TIME_BOMB_DETONATION                    = 51132,
     SPELL_EVOCATE                                 = 51602 // He always cast it on reset or after teleportation
 };
 
@@ -221,13 +222,13 @@ class boss_urom : public CreatureScript
                 else
                     teleportTimer -= diff;
 
-                if (canCast && !me->FindCurrentSpellBySpellId(SPELL_EMPOWERED_ARCANE_EXPLOSION))
+                if (canCast && !me->FindCurrentSpellBySpellId(DUNGEON_MODE(SPELL_EMPOWERED_ARCANE_EXPLOSION, SPELL_EMPOWERED_ARCANE_EXPLOSION_2)))
                 {
                     if (castArcaneExplosionTimer <= diff)
                     {
                         canCast = false;
                         canGoBack = true;
-                        DoCastAOE(SPELL_EMPOWERED_ARCANE_EXPLOSION);
+                        DoCastAOE(DUNGEON_MODE(SPELL_EMPOWERED_ARCANE_EXPLOSION, SPELL_EMPOWERED_ARCANE_EXPLOSION_2));
                         castArcaneExplosionTimer = 2000;
                     }
                     else
@@ -271,7 +272,7 @@ class boss_urom : public CreatureScript
                     if (timeBombTimer <= diff)
                     {
                         if (Unit* unit = SelectTarget(SELECT_TARGET_RANDOM))
-                            DoCast(unit, SPELL_TIME_BOMB);
+                            DoCast(unit, DUNGEON_MODE(SPELL_TIME_BOMB, SPELL_TIME_BOMB_2));
 
                         timeBombTimer = urand(20000, 25000);
                     }
@@ -348,6 +349,29 @@ class boss_urom : public CreatureScript
             return GetOculusAI<boss_uromAI>(creature);
         }
 };
+
+// 51121, 59376 - Time Bomb
+class spell_urom_time_bomb : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_TIME_BOMB_DETONATION });
+    }
+
+    // the spell has no trigger spell, the damage is the health the target is missing
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        PreventDefaultAction();
+        Unit* target = GetTarget();
+        if (int32 missingHealth = int32(target->GetMaxHealth() - target->GetHealth()))
+            target->CastSpell(target, SPELL_TIME_BOMB_DETONATION, CastSpellExtraArgs(true).AddSpellBP0(missingHealth));
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_urom_time_bomb::HandlePeriodic, EFFECT_1, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
 }
 
 void AddSC_boss_urom()
@@ -355,4 +379,5 @@ void AddSC_boss_urom()
     using namespace Oculus;
     using namespace Oculus::Urom;
     new boss_urom();
+    RegisterSpellScript(spell_urom_time_bomb);
 }

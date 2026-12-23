@@ -413,10 +413,12 @@ struct boss_anshal : public BossAI
                 {
                     Unit* target = me;
                     // Clean expired guids from memory
-                    for (ObjectGuid guid : _ravenousCreeperGUIDs)
+                    for (auto itr = _ravenousCreeperGUIDs.begin(); itr != _ravenousCreeperGUIDs.end();)
                     {
-                        if (!ObjectAccessor::GetCreature(*me, guid))
-                            _ravenousCreeperGUIDs.erase(guid);
+                        if (!ObjectAccessor::GetCreature(*me, *itr))
+                            itr = _ravenousCreeperGUIDs.erase(itr);
+                        else
+                            ++itr;
                     }
 
                     if (!_ravenousCreeperGUIDs.empty())

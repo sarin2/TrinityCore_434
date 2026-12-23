@@ -27,6 +27,7 @@ EndScriptData */
 #include "InstanceScript.h"
 #include "Map.h"
 #include "wailing_caverns.h"
+#include <array>
 
 namespace WailingCaverns
 {
@@ -36,6 +37,7 @@ ObjectData const creatureData[] =
     { NPC_LORD_COBRAHN,   DATA_LORD_COBRAHN   },
     { NPC_LORD_PYTHAS,    DATA_LORD_PYTHAS    },
     { NPC_LORD_SERPENTIS, DATA_LORD_SERPENTIS },
+    { NPC_NARALEX,        DATA_NARALEX        },
     { 0,                  0                   } // END
 
 };
@@ -54,6 +56,7 @@ public:
             LoadObjectData(creatureData, nullptr);
 
             yelled = false;
+            naralexEventStates.fill(NOT_STARTED);
         }
 
         void OnCreatureCreate(Creature* creature) override
@@ -76,12 +79,19 @@ public:
             }
         }
 
-        void SetData(uint32 type, uint32 /*data*/) override
+        void SetData(uint32 type, uint32 data) override
         {
             switch (type)
             {
                 case DATA_NARALEX_YELLED:
                     yelled = true;
+                    break;
+                case DATA_NARALEX_EVENT:
+                case DATA_NARALEX_PART1:
+                case DATA_NARALEX_PART2:
+                case DATA_NARALEX_PART3:
+                case DATA_MUTANUS_THE_DEVOURER:
+                    naralexEventStates[type - DATA_NARALEX_EVENT] = data;
                     break;
             }
         }
@@ -92,12 +102,19 @@ public:
             {
                 case DATA_NARALEX_YELLED:
                     return yelled;
+                case DATA_NARALEX_EVENT:
+                case DATA_NARALEX_PART1:
+                case DATA_NARALEX_PART2:
+                case DATA_NARALEX_PART3:
+                case DATA_MUTANUS_THE_DEVOURER:
+                    return naralexEventStates[type - DATA_NARALEX_EVENT];
             }
             return 0;
         }
 
     private:
         bool yelled;
+        std::array<uint32, DATA_MUTANUS_THE_DEVOURER - DATA_NARALEX_EVENT + 1> naralexEventStates;
         GuidVector WailingCavernsGUIDs;
 
     };

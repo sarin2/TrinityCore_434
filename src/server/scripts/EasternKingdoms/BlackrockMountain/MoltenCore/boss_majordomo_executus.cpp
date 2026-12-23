@@ -162,7 +162,7 @@ class boss_majordomo : public CreatureScript
                     if (me->HasUnitState(UNIT_STATE_CASTING))
                         return;
 
-                    if (HealthBelowPct(50))
+                    if (HealthBelowPct(50) && !me->HasAura(SPELL_AEGIS_OF_RAGNAROS))
                         DoCast(me, SPELL_AEGIS_OF_RAGNAROS, true);
 
                     while (uint32 eventId = events.ExecuteEvent())

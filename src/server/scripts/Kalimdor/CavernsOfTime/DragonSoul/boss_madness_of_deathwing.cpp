@@ -749,16 +749,20 @@ struct boss_madness_of_deathwing : public BossAI
                 case EVENT_SUMMON_ELEMENTIUM_TERROR:
                     if (Creature* deathwing = GetPhaseTwoDeathwing())
                         deathwing->CastSpell(deathwing, SPELL_SUMMON_ELEMENTIUM_TERROR);
+                    events.Repeat(90s);
                     break;
                 case EVENT_SUMMON_ELEMENTIUM_FRAGMENTS:
                     if (Creature* deathwing = GetPhaseTwoDeathwing())
                         deathwing->CastSpell(deathwing, SPELL_SUMMON_IMPALING_TENTACLE);
+                    events.Repeat(90s);
                     break;
                 case EVENT_PREPARE_TIME_ZONE:
                     DoCastSelf(SPELL_TIME_ZONE_PHASE_TWO);
                     if (Creature* nozdormu = GetDragonAspect(DRAGON_ASPECT_NOZDORMU))
                         if (nozdormu->IsAIEnabled())
                             nozdormu->AI()->DoAction(ACTION_CAST_TIME_ZONE);
+                    if (events.IsInPhase(PHASE_TWO))
+                        events.Repeat(90s);
                     break;
                 case EVENT_DISENGAGE:
                     summons.DespawnAll();

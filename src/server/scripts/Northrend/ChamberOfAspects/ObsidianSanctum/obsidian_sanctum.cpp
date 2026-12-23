@@ -520,13 +520,10 @@ public:
                 switch (eventId)
                 {
                     case EVENT_ACOLYTE_SHADRON:
-                        if (instance->GetBossState(DATA_PORTAL_OPEN) == NOT_STARTED)
+                        if (instance->GetBossState(DATA_PORTAL_OPEN) == IN_PROGRESS)
                             events.ScheduleEvent(EVENT_ACOLYTE_SHADRON, 10000);
                         else
                         {
-                            if (me->HasAura(SPELL_GIFT_OF_TWILIGTH_SHA))
-                                return;
-
                             OpenPortal();
 
                             instance->SetBossState(DATA_PORTAL_OPEN, IN_PROGRESS);
@@ -566,6 +563,7 @@ public:
         void Reset() override
         {
             dummy_dragonAI::Reset();
+            instance->SetBossState(DATA_PORTAL_OPEN, NOT_STARTED);
         }
 
         void JustEngagedWith(Unit* who) override
@@ -596,6 +594,7 @@ public:
                         else
                         {
                             OpenPortal();
+                            instance->SetBossState(DATA_PORTAL_OPEN, IN_PROGRESS);
                             DoCastVictim(SPELL_TWILIGHT_TORMENT_VESP);
                             events.ScheduleEvent(EVENT_ACOLYTE_VESPERON, urand(60000, 70000));
                         }
@@ -634,8 +633,8 @@ class npc_acolyte_of_shadron : public CreatureScript
 
             void Reset() override
             {
-                // Despawn the NPC automatically after 28 seconds
-                me->DespawnOrUnsummon(28000);
+                // The portal closes after 30 seconds, the acolyte must not outlive it
+                _lifeTimer = 28000;
 
                 //if not solo fight, buff main boss, else place debuff on mini-boss. both spells TARGET_SCRIPT
                 if (instance->GetBossState(DATA_SARTHARION) == IN_PROGRESS)
@@ -683,8 +682,16 @@ class npc_acolyte_of_shadron : public CreatureScript
                         debuffTarget->RemoveAurasDueToSpell(SPELL_GIFT_OF_TWILIGTH_SHA);
             }
 
-            void UpdateAI(uint32 /*diff*/) override
+            void UpdateAI(uint32 diff) override
             {
+                if (_lifeTimer <= diff)
+                {
+                    // dying ends the effects on the dragon and brings the players back
+                    me->KillSelf();
+                    return;
+                }
+                _lifeTimer -= diff;
+
                 if (!UpdateVictim())
                     return;
 
@@ -693,6 +700,7 @@ class npc_acolyte_of_shadron : public CreatureScript
 
         private:
             InstanceScript* instance;
+            uint32 _lifeTimer = 28000;
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -719,8 +727,8 @@ class npc_acolyte_of_vesperon : public CreatureScript
 
             void Reset() override
             {
-                // Despawn the NPC automatically after 28 seconds
-                me->DespawnOrUnsummon(28000);
+                // The portal closes after 30 seconds, the acolyte must not outlive it
+                _lifeTimer = 28000;
 
                 me->AddAura(SPELL_TWILIGHT_SHIFT_ENTER, me);
 
@@ -762,8 +770,16 @@ class npc_acolyte_of_vesperon : public CreatureScript
                 instance->DoRemoveAurasDueToSpellOnPlayers(58835); // Components of spell Twilight Torment
             }
 
-            void UpdateAI(uint32 /*diff*/) override
+            void UpdateAI(uint32 diff) override
             {
+                if (_lifeTimer <= diff)
+                {
+                    // dying ends the effects on the dragon and brings the players back
+                    me->KillSelf();
+                    return;
+                }
+                _lifeTimer -= diff;
+
                 if (!UpdateVictim())
                     return;
 
@@ -772,6 +788,7 @@ class npc_acolyte_of_vesperon : public CreatureScript
 
         private:
             InstanceScript* instance;
+            uint32 _lifeTimer = 28000;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

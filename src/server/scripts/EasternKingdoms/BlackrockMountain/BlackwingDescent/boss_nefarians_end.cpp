@@ -1852,7 +1852,7 @@ class spell_nefarians_end_dominion_dummy : public SpellScript
     void FilterTargets(std::list<WorldObject*>& targets)
     {
         Unit* caster = GetCaster();
-        uint8 size = caster->GetMap()->Is25ManRaid() ? 2 : 5;
+        uint8 size = caster->GetMap()->Is25ManRaid() ? 5 : 2;
         if (!targets.empty())
             caster->CastSpell(caster, SPELL_DOMINION_OVERRIDE_ACTION_BAR, CastSpellExtraArgs(true).AddSpellMod(SPELLVALUE_MAX_TARGETS, size));
     }

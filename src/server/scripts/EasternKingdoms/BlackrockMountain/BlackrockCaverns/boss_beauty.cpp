@@ -116,6 +116,16 @@ struct boss_beauty : public BossAI
         DoPlaySoundToSet(me, SOUND_DEATH);
     }
 
+    void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
+    {
+        // killing the smallest puppy enrages her
+        if (summon->GetEntry() != NPC_RUNTY || !me->IsAlive())
+            return;
+
+        DoZoneInCombat();
+        DoCastSelf(SPELL_BERSERK, true);
+    }
+
     void EnterEvadeMode(EvadeReason /*why*/) override
     {
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);

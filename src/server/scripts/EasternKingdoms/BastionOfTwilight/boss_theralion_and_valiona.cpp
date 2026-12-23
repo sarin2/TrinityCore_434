@@ -1474,7 +1474,8 @@ class spell_theralion_and_valiona_twilight_shift final : public SpellScript
     {
         if (Unit* target = GetHitUnit())
         {
-            if (target->GetAura(GetSpellInfo()->Id)->GetStackAmount() == 5)
+            Aura const* aura = target->GetAura(GetSpellInfo()->Id);
+            if (aura && aura->GetStackAmount() == 5)
             {
                 target->CastSpell(target, SPELL_TWILIGHT_PROTECTION_BUFF, true);
                 target->CastSpell(target, SPELL_SHIFTING_REALITY, true);

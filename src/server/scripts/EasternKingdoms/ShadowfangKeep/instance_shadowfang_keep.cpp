@@ -202,7 +202,7 @@ public:
             if (!InstanceScript::SetBossState(type, state))
                 return false;
 
-            if (state != DONE || type == BOSS_LORD_GODFREY)
+            if (state != DONE || type == DATA_LORD_GODFREY)
                 return true;
 
             SpawnGroupInfo spawnGroupInfo = SpawnGroupsByBossStateId[type];

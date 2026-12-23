@@ -92,6 +92,7 @@ public:
             GhostKillCount = 0;
             TombTimer = TIMER_TOMBOFTHESEVEN;
             TombEventCounter = 0;
+            TombBossDeadMask = 0;
         }
 
         uint32 encounter[MAX_ENCOUNTER];
@@ -131,6 +132,7 @@ public:
         ObjectGuid TombEventStarterGUID;
         uint32 TombTimer;
         uint32 TombEventCounter;
+        uint32 TombBossDeadMask;
 
         void OnCreatureCreate(Creature* creature) override
         {
@@ -233,7 +235,7 @@ public:
                     encounter[5] = data;
                     break;
                 case DATA_GHOSTKILL:
-                    GhostKillCount += data;
+                    // the dead ghosts are counted in OnUnitDeath
                     break;
             }
 
@@ -351,6 +353,49 @@ public:
             OUT_LOAD_INST_DATA_COMPLETE;
         }
 
+        void OnUnitDeath(Unit* unit) override
+        {
+            if (encounter[3] == DONE || unit->GetTypeId() != TYPEID_UNIT)
+                return;
+
+            for (uint8 i = 0; i < 7; ++i)
+            {
+                if (TombBossGUIDs[i] != unit->GetGUID())
+                    continue;
+
+                TombBossDeadMask |= 1 << i;
+                GhostKillCount = CountDeadTombBosses();
+            }
+        }
+
+        uint32 CountDeadTombBosses() const
+        {
+            uint32 count = 0;
+            for (uint8 i = 0; i < 7; ++i)
+                if (TombBossDeadMask & (1 << i))
+                    ++count;
+            return count;
+        }
+
+        bool HasAlivePlayerAtTomb()
+        {
+            for (ObjectGuid const& guid : TombBossGUIDs)
+            {
+                Creature* boss = instance->GetCreature(guid);
+                if (!boss)
+                    continue;
+
+                for (MapReference const& ref : instance->GetPlayers())
+                    if (Player* player = ref.GetSource())
+                        if (player->IsAlive() && player->IsWithinDist(boss, 100.0f))
+                            return true;
+
+                return false;
+            }
+
+            return true;
+        }
+
         void TombOfSevenEvent()
         {
             if (GhostKillCount < 7 && TombBossGUIDs[TombEventCounter])
@@ -376,10 +421,14 @@ public:
                     if (!boss->IsAlive())
                         boss->Respawn();
                     else
+                    {
                         boss->SetFaction(FACTION_FRIENDLY);
+                        boss->SetImmuneToPC(true);
+                    }
+                    TombBossDeadMask &= ~(1 << i);
                 }
             }
-            GhostKillCount = 0;
+            GhostKillCount = CountDeadTombBosses();
             TombEventStarterGUID.Clear();
             TombEventCounter = 0;
             TombTimer = TIMER_TOMBOFTHESEVEN;
@@ -408,18 +457,12 @@ public:
                 if (TombTimer <= diff)
                 {
                     TombTimer = TIMER_TOMBOFTHESEVEN;
-                    ++TombEventCounter;
-                    TombOfSevenEvent();
-                    // Check Killed bosses
-                    for (uint8 i = 0; i < 7; ++i)
+                    if (!HasAlivePlayerAtTomb())
+                        TombOfSevenReset();
+                    else if (TombEventCounter < 6)
                     {
-                        if (Creature* boss = instance->GetCreature(TombBossGUIDs[i]))
-                        {
-                            if (!boss->IsAlive())
-                            {
-                                GhostKillCount = i+1;
-                             }
-                        }
+                        ++TombEventCounter;
+                        TombOfSevenEvent();
                     }
                 } else TombTimer -= diff;
             }

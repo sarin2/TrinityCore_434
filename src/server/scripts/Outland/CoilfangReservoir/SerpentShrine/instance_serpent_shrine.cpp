@@ -183,6 +183,14 @@ class instance_serpent_shrine : public InstanceMapScript
                     FrenzySpawnTimer -= diff;
             }
 
+            void OnUnitDeath(Unit* unit) override
+            {
+                // the water around the Lurker Below starts to boil once enough of the inhabitants are dead
+                Creature* creature = unit->ToCreature();
+                if (creature && !creature->IsSummon() && !creature->IsControlledByPlayer() && !creature->IsDungeonBoss())
+                    SetData(DATA_TRASH, 1);
+            }
+
             void OnGameObjectCreate(GameObject* go) override
             {
                 switch (go->GetEntry())

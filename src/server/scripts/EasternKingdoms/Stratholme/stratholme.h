@@ -80,7 +80,7 @@ enum STRCreatureIds
     NPC_BALNAZZAR                       = 10813,
 
     NPC_CRYSTAL                         = 10415, // ziggurat crystal
-    NPC_BARON                           = 10440, // ziggurat crystal
+    NPC_BARON                           = 45412, // Lord Aurius Rivendare, replaced Baron Rivendare (10440)
     NPC_YSIDA_TRIGGER                   = 16100, // ziggurat crystal
 
     NPC_RAMSTEIN                        = 10439,

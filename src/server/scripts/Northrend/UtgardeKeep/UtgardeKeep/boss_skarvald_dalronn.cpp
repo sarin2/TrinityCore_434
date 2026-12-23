@@ -207,7 +207,7 @@ class boss_skarvald_the_constructor : public CreatureScript
                     case EVENT_SKARVALD_CHARGE:
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, SkarvaldChargePredicate(me)))
                             DoCast(target, SPELL_CHARGE);
-                        events.ScheduleEvent(EVENT_CHARGE, urand(5000, 10000));
+                        events.ScheduleEvent(EVENT_SKARVALD_CHARGE, urand(5000, 10000));
                         break;
                     case EVENT_STONE_STRIKE:
                         DoCastVictim(SPELL_STONE_STRIKE);

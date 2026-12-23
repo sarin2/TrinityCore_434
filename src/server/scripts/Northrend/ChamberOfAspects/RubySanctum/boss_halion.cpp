@@ -114,7 +114,7 @@ enum Spells
     SPELL_LEAVE_TWILIGHT_REALM          = 74812,
     SPELL_TWILIGHT_PHASING              = 74808, // Phase spell from phase 1 to phase 2
     SPELL_SUMMON_TWILIGHT_PORTAL        = 74809, // Summons go 202794
-    SPELL_SUMMON_EXIT_PORTALS           = 74805, // Custom spell created in spell_dbc. // Used in Cataclysm, need a sniff of cata and up
+    SPELL_SUMMON_EXIT_PORTALS           = 123456, // Custom spell created in spell_dbc, the original id is used by another spell in this client
     SPELL_TWILIGHT_MENDING              = 75509,
     SPELL_TWILIGHT_REALM                = 74807,
     SPELL_DUSK_SHROUD                   = 75476,
@@ -925,7 +925,8 @@ class npc_orb_carrier : public CreatureScript
                 /// However, refreshing it looks bad, so just cast the spell if
                 /// we are not channeling it.
                 if (!me->HasUnitState(UNIT_STATE_CASTING))
-                    me->CastSpell((Unit*)nullptr, SPELL_TRACK_ROTATION, false);
+                    if (Creature* rotationFocus = _instance->GetCreature(DATA_ORB_ROTATION_FOCUS))
+                        me->CastSpell(rotationFocus, SPELL_TRACK_ROTATION, false);
 
                 scheduler.Update(diff);
             }
@@ -1790,7 +1791,7 @@ class spell_halion_twilight_phasing : public SpellScriptLoader
         }
 };
 
-// 74805 - Summon Exit Portals
+// 123456 - Summon Exit Portals
 class spell_halion_summon_exit_portals : public SpellScriptLoader
 {
     public:

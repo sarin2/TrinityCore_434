@@ -48,6 +48,8 @@ enum Spells
 {
     SPELL_ARCANE_BARRAGE                          = 50804,
     SPELL_ARCANE_VOLLEY                           = 51153,
+    SPELL_ARCANE_BARRAGE_H                        = 59381,
+    SPELL_ARCANE_VOLLEY_H                         = 59382,
     SPELL_ENRAGED_ASSAULT                         = 51170,
     SPELL_PLANAR_ANOMALIES                        = 57959,
     SPELL_PLANAR_SHIFT                            = 51162,
@@ -169,15 +171,12 @@ class boss_eregos : public CreatureScript
                 summon->CombatStop(true);
                 summon->SetReactState(REACT_PASSIVE);
                 summon->GetMotionMaster()->MoveRandom(100.0f);
-            }
 
-            void SummonedCreatureDespawn(Creature* summon) override
-            {
-                if (summon->GetEntry() != NPC_PLANAR_ANOMALY)
-                    return;
-
-                /// @todo: See why the spell is not cast
-                summon->CastSpell(summon, SPELL_PLANAR_BLAST, true);
+                // The anomaly explodes right before it disappears (after 16 seconds). It can no longer cast while it is being removed.
+                summon->m_Events.AddEventAtOffset([summon]()
+                {
+                    summon->CastSpell(summon, SPELL_PLANAR_BLAST, true);
+                }, 15s);
             }
 
             void DamageTaken(Unit* /*attacker*/, uint32& /*damage*/) override
@@ -216,11 +215,11 @@ class boss_eregos : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_ARCANE_BARRAGE:
-                            DoCastVictim(SPELL_ARCANE_BARRAGE);
+                            DoCastVictim(DUNGEON_MODE(SPELL_ARCANE_BARRAGE, SPELL_ARCANE_BARRAGE_H));
                             events.ScheduleEvent(EVENT_ARCANE_BARRAGE, urand(3, 10) * IN_MILLISECONDS, 0, PHASE_NORMAL);
                             break;
                         case EVENT_ARCANE_VOLLEY:
-                            DoCastAOE(SPELL_ARCANE_VOLLEY);
+                            DoCastAOE(DUNGEON_MODE(SPELL_ARCANE_VOLLEY, SPELL_ARCANE_VOLLEY_H));
                             events.ScheduleEvent(EVENT_ARCANE_VOLLEY, urand(10, 25) * IN_MILLISECONDS, 0, PHASE_NORMAL);
                             break;
                         case EVENT_ENRAGED_ASSAULT:

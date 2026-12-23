@@ -40,8 +40,7 @@ enum Spells
     // Spells Koralon
     SPELL_BURNING_BREATH                        = 66665,
     SPELL_BURNING_FURY                          = 66721,
-    SPELL_FLAME_CINDER_A                        = 66684,
-    SPELL_FLAME_CINDER_B                        = 66681, // don't know the real relation to SPELL_FLAME_CINDER_A atm.
+    SPELL_FLAMING_CINDER                        = 66681, // casts 66690 every second, which launches 66682 at its targets
     SPELL_METEOR_FISTS                          = 66725,
     SPELL_METEOR_FISTS_DAMAGE                   = 66765,
 
@@ -101,7 +100,7 @@ class boss_koralon : public CreatureScript
                             events.ScheduleEvent(EVENT_METEOR_FISTS, 45000);
                             break;
                         case EVENT_FLAME_CINDER:
-                            DoCast(me, SPELL_FLAME_CINDER_A);
+                            DoCast(me, SPELL_FLAMING_CINDER);
                             events.ScheduleEvent(EVENT_FLAME_CINDER, 30000);
                             break;
                         default:
@@ -257,6 +256,31 @@ class spell_koralon_meteor_fists_damage : public SpellScriptLoader
         }
 };
 
+// 66690 - Flaming Cinder
+class spell_koralon_flaming_cinder : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ uint32(spellInfo->Effects[EFFECT_0].CalcValue()) });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Trinity::Containers::RandomResize(targets, GetCaster()->GetMap()->Is25ManRaid() ? 3 : 1);
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), uint32(GetEffectValue()), true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_koralon_flaming_cinder::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget.Register(&spell_koralon_flaming_cinder::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 class spell_flame_warder_meteor_fists : public SpellScriptLoader
 {
     public:
@@ -296,5 +320,6 @@ void AddSC_boss_koralon()
     new npc_flame_warder();
     new spell_koralon_meteor_fists();
     new spell_koralon_meteor_fists_damage();
+    RegisterSpellScript(spell_koralon_flaming_cinder);
     new spell_flame_warder_meteor_fists();
 }

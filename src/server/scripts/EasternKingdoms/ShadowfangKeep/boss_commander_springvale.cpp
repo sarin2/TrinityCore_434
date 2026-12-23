@@ -457,7 +457,7 @@ public:
                 Aura* aura = nullptr;
                 aura = target->GetAura(SPELL_UNHOLY_POWER_HC);
                 if (!aura)
-                    target->GetAura(SPELL_UNHOLY_POWER);
+                    aura = target->GetAura(SPELL_UNHOLY_POWER);
 
                 if (aura)
                     if (aura->GetStackAmount() == 3)
@@ -504,7 +504,7 @@ public:
                 Aura* aura = nullptr;
                 aura = target->GetAura(SPELL_UNHOLY_POWER_HC);
                 if (!aura)
-                    target->GetAura(SPELL_UNHOLY_POWER);
+                    aura = target->GetAura(SPELL_UNHOLY_POWER);
 
                 if (aura && aura->GetStackAmount() == 3 && target->IsAIEnabled())
                     target->ToCreature()->AI()->DoAction(ACTION_UNHOLY_POWER);

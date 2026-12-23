@@ -385,8 +385,14 @@ public:
                     break;
                 case EVENT_DISTANCE_CHECK:
                     if (Creature* channelTrigger = instance->GetCreature(DATA_CHANNEL_TARGET))
-                        if (me->IsWithinDistInMap(channelTrigger, 75.0f))
+                    {
+                        if (!Enraged && me->IsWithinDistInMap(channelTrigger, 75.0f))
+                        {
+                            // too close to the World Tree, he wipes out the raid
                             DoAction(ACTION_ENRAGE);
+                            events.RescheduleEvent(EVENT_HAND_OF_DEATH, 1000);
+                        }
+                    }
                     events.ScheduleEvent(EVENT_DISTANCE_CHECK, 5000);
                     break;
                 case EVENT_SUMMON_WHISP:
@@ -461,7 +467,7 @@ public:
             Talk(SAY_DEATH);
             _JustDied();
             // @todo: remove this when instance script gets updated, kept for compatibility only
-            instance->SetData(DATA_ARCHIMONDE, DONE);
+            instance->SetData(DATA_ARCHIMONDEEVENT, DONE);
         }
 
         void JustSummoned(Creature* summoned) override

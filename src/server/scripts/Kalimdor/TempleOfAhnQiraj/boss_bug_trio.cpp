@@ -87,7 +87,10 @@ public:
                 me->RemoveFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
 
             instance->SetData(DATA_BUG_TRIO_DEATH, 1);
+            if (instance->GetData(DATA_BUG_TRIO_DEATH) >= 3) // the encounter is over once all three are dead
+                _JustDied();
         }
+
         void UpdateAI(uint32 diff) override
         {
             //Return since we have no target
@@ -177,6 +180,8 @@ public:
             if (instance->GetData(DATA_BUG_TRIO_DEATH) < 2)// Unlootable if death
                 me->RemoveFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
             instance->SetData(DATA_BUG_TRIO_DEATH, 1);
+            if (instance->GetData(DATA_BUG_TRIO_DEATH) >= 3)
+                _JustDied();
         }
 
         void UpdateAI(uint32 diff) override
@@ -212,7 +217,7 @@ public:
             {
                 DoCast(me, SPELL_ENRAGE);
                 Enraged = true;
-            } else Charge_Timer -= diff;
+            } else Enrage_Timer -= diff;
 
             DoMeleeAttackIfReady();
         }
@@ -254,6 +259,7 @@ public:
         void Reset() override
         {
             Initialize();
+            _Reset();
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -261,6 +267,8 @@ public:
             if (instance->GetData(DATA_BUG_TRIO_DEATH) < 2)// Unlootable if death
                 me->RemoveFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
             instance->SetData(DATA_BUG_TRIO_DEATH, 1);
+            if (instance->GetData(DATA_BUG_TRIO_DEATH) >= 3)
+                _JustDied();
 
             for (uint8 i = 0; i < 10; ++i)
             {

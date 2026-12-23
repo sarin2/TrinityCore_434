@@ -412,7 +412,7 @@ struct npc_bwd_dwarven_spirit : public ScriptedAI
             case SPELL_BESTOWAL_OF_MOLTENFIST:    triggeredEventId = EVENT_THUNDERCLAP; break;
             case SPELL_BESTOWAL_OF_BURNINGEYE:    triggeredEventId = EVENT_WHIRLWIND; break;
             case SPELL_BESTOWAL_OF_THAURISSAN:    triggeredEventId = EVENT_AVATAR; break;
-            case SPELL_BESTOWAL_OF_ANGERFORGE:    triggeredEventId = EVENT_AVATAR; break;
+            case SPELL_BESTOWAL_OF_ANGERFORGE:    triggeredEventId = EVENT_STONEBLOOD; break;
             case SPELL_BESTOWAL_OF_IRONSTAR:      triggeredEventId = EVENT_SHIELD_OF_LIGHT; break;
             default:
                 break;

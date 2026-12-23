@@ -97,7 +97,7 @@ class boss_archaedas : public CreatureScript
             {
                 Initialize();
 
-                instance->SetData(0, 5);    // respawn any dead minions
+                instance->SetData(DATA_MINIONS, NOT_STARTED); // respawn any dead minions
                 me->SetFaction(FACTION_FRIENDLY);
                 me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                 me->SetControlled(true, UNIT_STATE_ROOT);

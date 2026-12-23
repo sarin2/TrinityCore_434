@@ -842,7 +842,7 @@ public:
             {
                 if (_visibilityTimer)
                 {
-                    if (diff > _visibilityTimer)
+                    if (diff < _visibilityTimer)
                         _visibilityTimer -= diff;
                     else
                     {

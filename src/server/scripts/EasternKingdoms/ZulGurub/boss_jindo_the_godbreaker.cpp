@@ -261,6 +261,7 @@ struct boss_jindo_the_godbreaker : public BossAI
 
     void JustDied(Unit* /*killer*/) override
     {
+        _JustDied();
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
         DoCastSelf(SPELL_TRANSFORM, true);
     }

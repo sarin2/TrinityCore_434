@@ -33,6 +33,11 @@ EndScriptData */
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "Containers.h"
+#include "Map.h"
+#include "SpellAuraEffects.h"
+#include "SpellInfo.h"
+#include "SpellScript.h"
 #include "sunwell_plateau.h"
 #include "TemporarySummon.h"
 
@@ -148,7 +153,21 @@ enum Spells
     /*** Other Spells (used by players, etc) ***/
     SPELL_VENGEANCE_OF_THE_BLUE_FLIGHT          = 45839, // Possess the blue dragon from the orb to help the raid.
     SPELL_ENTROPIUS_BODY                        = 46819, // Visual for Entropius at the Epilogue
-    SPELL_RING_OF_BLUE_FLAMES                   = 45825  //Cast this spell when the go is activated
+    SPELL_POSSESS_DRAKE_IMMUNE                  = 45838, // Protects the player while the dragon is controlled
+    SPELL_RING_OF_BLUE_FLAMES                   = 45825, //Cast this spell when the go is activated
+    SPELL_SHADOW_SPIKE_MISSILE                  = 46589
+};
+
+enum Actions
+{
+    ACTION_DECEIVER_ENGAGED                     = 1,
+    ACTION_DECEIVER_EVADED,
+    ACTION_KILJAEDEN_DIED
+};
+
+enum Misc
+{
+    NPC_RING_OF_BLUE_FLAMES_TRIGGER             = 22515
 };
 
 /*** Others ***/
@@ -187,10 +206,13 @@ enum KilJaedenTimers
 // Locations of the Hand of Deceiver adds
 Position DeceiverLocations[3]=
 {
-    {1682.045f, 631.299f, 5.936f, 0.0f},
-    {1684.099f, 618.848f, 0.589f, 0.0f},
-    {1694.170f, 612.272f, 1.416f, 0.0f}
+    {1684.700f, 614.420f, 28.058f, 0.698392f},
+    {1707.610f, 612.150f, 27.795f, 1.990370f},
+    {1682.950f, 637.750f, 27.923f, 5.717090f}
 };
+
+// Kalecgos flies above the platform
+Position const KalecgosLocation = { 1726.2f, 655.8f, 62.0f, 3.927f };
 
 // Locations, where Shield Orbs will spawn
 float ShieldOrbLocations[4][2]=
@@ -248,12 +270,10 @@ public:
 
         void Initialize()
         {
-            OrbsEmpowered = 0;
             EmpowerCount = 0;
         }
 
         InstanceScript* instance;
-        uint8 OrbsEmpowered;
         uint8 EmpowerCount;
 
         void Reset() override
@@ -263,103 +283,48 @@ public:
             me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
             me->setActive(true);
             me->SetFarVisible(true);
-
-            for (uint8 i = 0; i < 4; ++i)
-                if (GameObject* pOrb = GetOrb(i))
-                    pOrb->SetGoType(GAMEOBJECT_TYPE_BUTTON);
-        }
-
-        GameObject* GetOrb(int32 index)
-        {
-            switch (index)
-            {
-                case 0:
-                    return ObjectAccessor::GetGameObject(*me, instance->GetGuidData(DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_1));
-                case 1:
-                    return ObjectAccessor::GetGameObject(*me, instance->GetGuidData(DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_2));
-                case 2:
-                    return ObjectAccessor::GetGameObject(*me, instance->GetGuidData(DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_3));
-                case 3:
-                    return ObjectAccessor::GetGameObject(*me, instance->GetGuidData(DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_4));
-            }
-
-            return nullptr;
-        }
-
-        void ResetOrbs()
-        {
-            me->RemoveDynObject(SPELL_RING_OF_BLUE_FLAMES);
-            for (uint8 i = 0; i < 4; ++i)
-                if (GameObject* pOrb = GetOrb(i))
-                    pOrb->SetFaction(FACTION_NONE);
         }
 
         void EmpowerOrb(bool all)
         {
-            GameObject* pOrbEmpowered = GetOrb(OrbsEmpowered);
-            if (!pOrbEmpowered)
+            std::vector<GameObject*> orbs;
+            for (uint32 data = DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_1; data <= DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_4; ++data)
+                if (GameObject* orb = instance->GetGameObject(data))
+                    if (orb->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE))
+                        orbs.push_back(orb);
+
+            if (orbs.empty())
                 return;
+
+            if (!all)
+                Trinity::Containers::RandomResize(orbs, 1);
+
+            for (GameObject* orb : orbs)
+            {
+                orb->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+                if (Creature* flames = me->SummonCreature(NPC_RING_OF_BLUE_FLAMES_TRIGGER, orb->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 600000))
+                    flames->CastSpell(flames, SPELL_RING_OF_BLUE_FLAMES, true);
+            }
 
             if (all)
             {
-                me->RemoveDynObject(SPELL_RING_OF_BLUE_FLAMES);
-                for (uint8 i = 0; i < 4; ++i)
-                {
-                    if (GameObject* pOrb = GetOrb(i))
-                    {
-                        pOrb->CastSpell(me, SPELL_RING_OF_BLUE_FLAMES);
-                        pOrb->SetFaction(FACTION_FRIENDLY);
-                        pOrb->setActive(true);
-                        pOrb->SetFarVisible(true);
-                        pOrb->Refresh();
-                    }
-                }
                 Talk(SAY_KALECGOS_ENCOURAGE);
+                return;
             }
-            else
+
+            ++EmpowerCount;
+            switch (EmpowerCount)
             {
-                if (GameObject* pOrb = GetOrb(urand(0, 3)))
-                {
-                    pOrb->CastSpell(me, SPELL_RING_OF_BLUE_FLAMES);
-                    pOrb->SetFaction(FACTION_FRIENDLY);
-                    pOrb->setActive(true);
-                    pOrb->SetFarVisible(true);
-                    pOrb->Refresh();
-
-                    OrbsEmpowered = (OrbsEmpowered+1)%4;
-
-                    ++EmpowerCount;
-                    switch (EmpowerCount)
-                    {
-                        case 1: Talk(SAY_KALECGOS_READY1); break;
-                        case 2: Talk(SAY_KALECGOS_READY2); break;
-                        case 3: Talk(SAY_KALECGOS_READY3); break;
-                        case 4: Talk(SAY_KALECGOS_READY4); break;
-                    }
-                }
+                case 1: Talk(SAY_KALECGOS_READY1); break;
+                case 2: Talk(SAY_KALECGOS_READY2); break;
+                case 3: Talk(SAY_KALECGOS_READY3); break;
+                case 4: Talk(SAY_KALECGOS_READY4); break;
+                default: break;
             }
         }
 
         void UpdateAI(uint32 /*diff*/) override
         {
-        }
-
-        void SetRingOfBlueFlames()
-        {
-            me->RemoveDynObject(SPELL_RING_OF_BLUE_FLAMES);
-            for (uint8 i = 0; i < 4; ++i)
-            {
-                if (GameObject* pOrb = GetOrb(i))
-                {
-                    if (pOrb->GetFaction() == 35)
-                    {
-                        pOrb->CastSpell(me, SPELL_RING_OF_BLUE_FLAMES);
-                        pOrb->setActive(true);
-                        pOrb->SetFarVisible(true);
-                        pOrb->Refresh();
-                    }
-                }
-            }
         }
     };
 
@@ -376,22 +341,29 @@ class go_orb_of_the_blue_flight : public GameObjectScript
 
         struct go_orb_of_the_blue_flightAI : public GameObjectAI
         {
-            go_orb_of_the_blue_flightAI(GameObject* go) : GameObjectAI(go), instance(go->GetInstanceScript()) { }
-
-            InstanceScript* instance;
+            go_orb_of_the_blue_flightAI(GameObject* go) : GameObjectAI(go) { }
 
             bool GossipHello(Player* player) override
             {
-                if (me->GetFaction() == 35)
+                if (me->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE) || player->GetCharmed() || player->IsMounted())
+                    return true;
+
+                if (Creature* dragon = player->SummonCreature(NPC_POWER_OF_THE_BLUE_DRAGONFLIGHT, player->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 121000))
                 {
-                    player->SummonCreature(NPC_POWER_OF_THE_BLUE_DRAGONFLIGHT, player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), 0.0f, TEMPSUMMON_TIMED_DESPAWN, 121000);
-                    player->CastSpell(player, SPELL_VENGEANCE_OF_THE_BLUE_FLIGHT, false);
-                    me->SetFaction(FACTION_NONE);
+                    dragon->SetReactState(REACT_PASSIVE);
+                    player->CastSpell(player, SPELL_VENGEANCE_OF_THE_BLUE_FLIGHT, true);
 
-                    if (Creature* pKalec = ObjectAccessor::GetCreature(*player, instance->GetGuidData(DATA_KALECGOS_KJ)))
-                        ENSURE_AI(boss_kalecgos_kj::boss_kalecgos_kjAI, pKalec->AI())->SetRingOfBlueFlames();
+                    // The orb stays usable when the dragon could not be controlled
+                    if (player->GetCharmed() != dragon)
+                    {
+                        dragon->DespawnOrUnsummon();
+                        return true;
+                    }
 
-                    me->Refresh();
+                    player->CastSpell(player, SPELL_POSSESS_DRAKE_IMMUNE, true);
+                    me->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+                    if (Creature* flames = me->FindNearestCreature(NPC_RING_OF_BLUE_FLAMES_TRIGGER, 5.0f))
+                        flames->DespawnOrUnsummon();
                 }
                 return true;
             }
@@ -425,6 +397,8 @@ public:
             deceiverDeathCount = 0;
             bSummonedDeceivers = false;
             bKiljaedenDeath = false;
+            bResetRequested = false;
+            uiGoodbyeTimer = 0;
             uiRandomSayTimer = 30000;
         }
 
@@ -433,6 +407,8 @@ public:
 
         bool bSummonedDeceivers;
         bool bKiljaedenDeath;
+        bool bResetRequested;
+        uint32 uiGoodbyeTimer;
 
         uint32 uiRandomSayTimer;
         uint32 phase;
@@ -449,11 +425,79 @@ public:
 
         void Reset() override
         {
+            // Nothing to clean up before the first attempt
+            bool const wasActive = bSummonedDeceivers;
             Initialize();
+            if (!wasActive)
+                return;
 
-            if (Creature* pKalecKJ = ObjectAccessor::GetCreature((*me), instance->GetGuidData(DATA_KALECGOS_KJ)))
-                ENSURE_AI(boss_kalecgos_kj::boss_kalecgos_kjAI, pKalecKJ->AI())->ResetOrbs();
+            ResetOrbs();
             summons.DespawnAll();
+        }
+
+        void DoAction(int32 action) override
+        {
+            switch (action)
+            {
+                case ACTION_DECEIVER_ENGAGED:
+                    summons.DoZoneInCombat(NPC_HAND_OF_THE_DECEIVER);
+                    break;
+                case ACTION_DECEIVER_EVADED:
+                    // Handled in the next update, the caller must not despawn itself
+                    bResetRequested = true;
+                    break;
+                case ACTION_KILJAEDEN_DIED:
+                    ResetOrbs();
+                    summons.DespawnEntry(NPC_ANVEENA);
+                    bKiljaedenDeath = true;
+                    uiGoodbyeTimer = 12000;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        // The orbs stand at the edge of the platform around the Sunwell
+        void SummonOrbs()
+        {
+            static uint32 const orbEntries[] = { GO_ORB_OF_THE_BLUE_DRAGONFLIGHT_1, GO_ORB_OF_THE_BLUE_DRAGONFLIGHT_2, GO_ORB_OF_THE_BLUE_DRAGONFLIGHT_3, GO_ORB_OF_THE_BLUE_DRAGONFLIGHT_4 };
+
+            for (uint32 i = 0; i < 4; ++i)
+            {
+                if (instance->GetGameObject(DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_1 + i))
+                    continue;
+
+                float const angle = float(M_PI) / 4.0f + i * float(M_PI) / 2.0f;
+                Position pos(me->GetPositionX() + std::cos(angle) * 20.0f, me->GetPositionY() + std::sin(angle) * 20.0f, me->GetPositionZ(), Position::NormalizeOrientation(angle + float(M_PI)));
+                for (float dist = 34.0f; dist >= 22.0f; dist -= 2.0f)
+                {
+                    float const x = me->GetPositionX() + std::cos(angle) * dist;
+                    float const y = me->GetPositionY() + std::sin(angle) * dist;
+                    float const z = me->GetMap()->GetHeight(me->GetPhaseShift(), x, y, me->GetPositionZ() + 5.0f, true, 12.0f);
+                    if (std::fabs(z - me->GetPositionZ()) > 3.0f || !me->IsWithinLOS(x, y, z + 3.0f))
+                        continue;
+
+                    pos.Relocate(x, y, z);
+                    break;
+                }
+
+                me->SummonGameObject(orbEntries[i], pos, QuaternionData::fromEulerAnglesZYX(pos.GetOrientation(), 0.0f, 0.0f), 0);
+            }
+        }
+
+        void ResetOrbs()
+        {
+            for (uint32 data = DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_1; data <= DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_4; ++data)
+                if (GameObject* orb = instance->GetGameObject(data))
+                    orb->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+
+            for (uint32 entry : { uint32(NPC_POWER_OF_THE_BLUE_DRAGONFLIGHT), uint32(NPC_RING_OF_BLUE_FLAMES_TRIGGER) })
+            {
+                std::vector<Creature*> creatures;
+                GetCreatureListWithEntryInGrid(creatures, me, entry, 150.0f);
+                for (Creature* creature : creatures)
+                    creature->DespawnOrUnsummon();
+            }
         }
 
         void JustSummoned(Creature* summoned) override
@@ -470,7 +514,6 @@ public:
                     break;
                 case NPC_KILJAEDEN:
                     summoned->CastSpell(summoned, SPELL_REBIRTH, false);
-                    AddThreat(me->GetVictim(), 1.0f, summoned);
                     break;
             }
             summons.Summon(summoned);
@@ -478,6 +521,28 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
+            if (instance->GetBossState(DATA_KILJAEDEN) == DONE)
+            {
+                if (!bKiljaedenDeath)
+                    return;
+
+                if (uiGoodbyeTimer <= diff)
+                {
+                    bKiljaedenDeath = false;
+                    if (Creature* kalecgos = instance->GetCreature(DATA_KALECGOS_KJ))
+                    {
+                        kalecgos->AI()->Talk(SAY_KALECGOS_GOODBYE);
+                        kalecgos->DespawnOrUnsummon(20s);
+                    }
+                }
+                else
+                    uiGoodbyeTimer -= diff;
+                return;
+            }
+
+            if (bResetRequested)
+                Reset();
+
             if (uiRandomSayTimer < diff)
             {
                 if (instance->GetBossState(DATA_MURU) != DONE && instance->GetBossState(DATA_KILJAEDEN) == NOT_STARTED)
@@ -492,6 +557,7 @@ public:
 
                 DoSpawnCreature(NPC_ANVEENA,  0, 0, 40, 0, TEMPSUMMON_DEAD_DESPAWN, 0);
                 DoCast(me, SPELL_ANVEENA_ENERGY_DRAIN);
+                SummonOrbs();
                 bSummonedDeceivers = true;
             }
 
@@ -499,6 +565,7 @@ public:
             {
                 me->RemoveAurasDueToSpell(SPELL_ANVEENA_ENERGY_DRAIN);
                 phase = PHASE_NORMAL;
+                me->SummonCreature(NPC_KALECGOS_KJ, KalecgosLocation, TEMPSUMMON_MANUAL_DESPAWN, 0);
                 DoSpawnCreature(NPC_KILJAEDEN, 0, 0, 0, 0, TEMPSUMMON_MANUAL_DESPAWN, 0);
             }
         }
@@ -523,6 +590,7 @@ public:
             Initialize();
             instance = creature->GetInstanceScript();
             speechPhaseEnd = 0;
+            EmergeTimer = 6000;
 
             SetCombatMovement(false);
         }
@@ -571,6 +639,7 @@ public:
 
         uint32 Timer[10];
         uint32 WaitTimer;
+        uint32 EmergeTimer;
         uint8 speechCount;
         uint8 speechPhaseEnd;
 
@@ -583,15 +652,13 @@ public:
 
         void InitializeAI() override
         {
-            // Scripted_NoMovementAI::InitializeAI();
+            // Not attackable until he has emerged from the Sunwell
+            me->SetReactState(REACT_PASSIVE);
         }
 
         void Reset() override
         {
             Initialize();
-
-            if (Creature* pKalec = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_KALECGOS_KJ)))
-                pKalec->RemoveDynObject(SPELL_RING_OF_BLUE_FLAMES);
 
             me->SetFloatValue(UNIT_FIELD_COMBATREACH, 12);
             summons.DespawnAll();
@@ -636,6 +703,9 @@ public:
             Talk(SAY_KJ_DEATH);
             summons.DespawnAll();
             instance->SetBossState(DATA_KILJAEDEN, DONE);
+
+            if (Creature* controller = instance->GetCreature(DATA_KILJAEDEN_CONTROLLER))
+                controller->AI()->DoAction(ACTION_KILJAEDEN_DIED);
         }
 
         void KilledUnit(Unit* /*victim*/) override
@@ -691,6 +761,25 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
+            if (EmergeTimer)
+            {
+                if (EmergeTimer > diff)
+                {
+                    EmergeTimer -= diff;
+                    return;
+                }
+
+                EmergeTimer = 0;
+                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+                me->SetReactState(REACT_AGGRESSIVE);
+                DoZoneInCombat();
+                if (!me->IsInCombat())
+                {
+                    EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+                    return;
+                }
+            }
+
             if (!UpdateVictim() || Phase < PHASE_NORMAL)
                 return;
 
@@ -736,7 +825,10 @@ public:
                                     speechCreature->AI()->Talk(Speeches[speechCount].textid);
                                 if (speechCount == 12)
                                     if (Creature* pAnveena =  ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_ANVEENA)))
-                                        pAnveena->CastSpell(me, SPELL_SACRIFICE_OF_ANVEENA, false);
+                                    {
+                                        pAnveena->CastSpell(me, SPELL_SACRIFICE_OF_ANVEENA, true);
+                                        pAnveena->DespawnOrUnsummon(3s);
+                                    }
                                 //   ChangeTimers(true, 10000); // Kil should do an emote while screaming without attacking for 10 seconds
                                 if (speechCount == speechPhaseEnd)
                                     TimerIsDeactivated[TIMER_SPEECH]=true;
@@ -957,11 +1049,20 @@ public:
             summoned->SetLevel(me->getLevel());
         }
 
-        void JustEngagedWith(Unit* who) override
+        void EnterEvadeMode(EvadeReason why) override
+        {
+            ScriptedAI::EnterEvadeMode(why);
+
+            // All of them have to be defeated in one attempt
+            if (Creature* controller = instance->GetCreature(DATA_KILJAEDEN_CONTROLLER))
+                controller->AI()->DoAction(ACTION_DECEIVER_EVADED);
+        }
+
+        void JustEngagedWith(Unit* /*who*/) override
         {
             instance->SetBossState(DATA_KILJAEDEN, IN_PROGRESS);
             if (Creature* pControl = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_KILJAEDEN_CONTROLLER)))
-                AddThreat(who, 1.0f, pControl);
+                pControl->AI()->DoAction(ACTION_DECEIVER_ENGAGED);
 
             me->InterruptNonMeleeSpells(true);
         }
@@ -974,7 +1075,7 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
-            if (!me->IsInCombat())
+            if (!me->IsInCombat() && !me->HasUnitState(UNIT_STATE_CASTING))
                 DoCast(me, SPELL_SHADOW_CHANNELING);
 
             if (!UpdateVictim())
@@ -1465,6 +1566,89 @@ public:
         return GetSunwellPlateauAI<npc_sinster_reflectionAI>(creature);
     }
 };
+
+// 45641 - Fire Bloom
+class spell_kiljaeden_fire_bloom : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([](WorldObject const* target)
+        {
+            Unit const* unit = target->ToUnit();
+            return !unit || unit->HasAura(SPELL_POSSESS_DRAKE_IMMUNE);
+        });
+
+        if (targets.size() > 5)
+            Trinity::Containers::RandomResize(targets, 5);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_kiljaeden_fire_bloom::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+};
+
+// 45680 - Shadow Bolt
+class spell_kiljaeden_shield_orb_shadow_bolt : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        if (targets.size() > 1)
+            Trinity::Containers::RandomResize(targets, 1);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_kiljaeden_shield_orb_shadow_bolt::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+    }
+};
+
+// 46680 - Shadow Spike
+class spell_kiljaeden_shadow_spike : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SHADOW_SPIKE_MISSILE });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        PreventDefaultAction();
+
+        Creature* caster = GetTarget()->ToCreature();
+        if (!caster || !caster->IsAIEnabled())
+            return;
+
+        if (Unit* target = caster->AI()->SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true, true, -SPELL_VENGEANCE_OF_THE_BLUE_FLIGHT))
+            caster->CastSpell(target, SPELL_SHADOW_SPIKE_MISSILE, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_kiljaeden_shadow_spike::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
+// 45839 - Vengeance of the Blue Flight
+class spell_kiljaeden_vengeance_of_the_blue_flight : public AuraScript
+{
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Unit* caster = GetCaster())
+        {
+            caster->RemoveAurasDueToSpell(SPELL_VENGEANCE_OF_THE_BLUE_FLIGHT);
+            caster->RemoveAurasDueToSpell(SPELL_POSSESS_DRAKE_IMMUNE);
+        }
+
+        if (Creature* dragon = GetTarget()->ToCreature())
+            dragon->DespawnOrUnsummon(1ms);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove.Register(&spell_kiljaeden_vengeance_of_the_blue_flight::HandleRemove, EFFECT_0, SPELL_AURA_MOD_POSSESS, AURA_EFFECT_HANDLE_REAL);
+    }
+};
 }
 
 void AddSC_boss_kiljaeden()
@@ -1481,4 +1665,8 @@ void AddSC_boss_kiljaeden()
     new npc_armageddon();
     new npc_shield_orb();
     new npc_sinster_reflection();
+    RegisterSpellScript(spell_kiljaeden_fire_bloom);
+    RegisterSpellScript(spell_kiljaeden_shield_orb_shadow_bolt);
+    RegisterSpellScript(spell_kiljaeden_shadow_spike);
+    RegisterSpellScript(spell_kiljaeden_vengeance_of_the_blue_flight);
 }

@@ -27,38 +27,36 @@ EndScriptData */
 #include "InstanceScript.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
-#include "ScriptedEscortAI.h"
+#include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
+#include "SpellInfo.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "trial_of_the_champion.h"
 
 namespace TrialOfTheChampion::ArgentChallenge
 {
-/*
-enum Yells
+enum Texts
 {
     // Eadric the Pure
-    SAY_INTRO                   = 0,
-    SAY_AGGRO                   = 1,
-    EMOTE_RADIANCE              = 2,
-    EMOTE_HAMMER_RIGHTEOUS      = 3,
-    SAY_HAMMER_RIGHTEOUS        = 4,
-    SAY_KILL_PLAYER             = 5,
-    SAY_DEFEATED                = 6,
+    SAY_EADRIC_INTRO                = 0,
+    SAY_EADRIC_AGGRO                = 1,
+    EMOTE_EADRIC_RADIANCE           = 2,
+    EMOTE_EADRIC_HAMMER_RIGHTEOUS   = 3,
+    SAY_EADRIC_HAMMER_RIGHTEOUS     = 4,
+    SAY_EADRIC_SLAY                 = 5,
+    SAY_EADRIC_DEFEATED             = 6,
 
     // Argent Confessor Paletress
-    SAY_INTRO_1                 = 0,
-    SAY_INTRO_2                 = 1,
-    SAY_AGGRO                   = 2,
-    SAY_MEMORY_SUMMON           = 3,
-    SAY_MEMORY_DEATH            = 4,
-    SAY_KILL_PLAYER             = 5,
-    SAY_DEFEATED                = 6,
-
-    // Memory of X
-    EMOTE_WAKING_NIGHTMARE      = 0
+    SAY_PALETRESS_INTRO_1           = 0,
+    SAY_PALETRESS_INTRO_2           = 1,
+    SAY_PALETRESS_AGGRO             = 2,
+    SAY_PALETRESS_MEMORY            = 3,
+    SAY_PALETRESS_MEMORY_DIES       = 4,
+    SAY_PALETRESS_SLAY              = 5,
+    SAY_PALETRESS_DEFEATED          = 6
 };
-*/
+
 enum Spells
 {
     // Eadric the Pure
@@ -113,8 +111,57 @@ enum Spells
     SPELL_SHADOWS_PAST          = 66619,
     SPELL_SHADOWS_PAST_H        = 67678,
     SPELL_WAKING_NIGHTMARE      = 66552,
-    SPELL_WAKING_NIGHTMARE_H    = 67677
+    SPELL_WAKING_NIGHTMARE_H    = 67677,
+
+    // Argent Lightwielder
+    SPELL_CLEAVE                = 15284,
+    SPELL_UNBALANCING_STRIKE    = 67237,
+    SPELL_BLAZING_LIGHT         = 67247,
+
+    // Argent Monk
+    SPELL_FLURRY                = 67233,
+    SPELL_PUMMEL                = 67235,
+    SPELL_DIVINE_SHIELD         = 67251,
+    SPELL_FINAL_MEDITATION      = 67255,
+
+    // Argent Priestess
+    SPELL_HOLY_SMITE            = 36176,
+    SPELL_SHADOW_WORD_PAIN      = 34941,
+    SPELL_FOUNTAIN_OF_LIGHT     = 67194,
+    SPELL_MIND_CONTROL          = 67229,
+
+    // Spell scripts
+    SPELL_HAMMER_JUSTICE_STUN       = 66940,
+    SPELL_HAMMER_RIGHTEOUS_CATCH    = 66904,
+    SPELL_REFLECTIVE_SHIELD_DAMAGE  = 33619
 };
+
+enum Events
+{
+    EVENT_DEFEATED = 1,
+    EVENT_LEAVE,
+
+    // Eadric the Pure
+    EVENT_VENGEANCE,
+    EVENT_RADIANCE,
+    EVENT_HAMMER_OF_JUSTICE,
+    EVENT_HAMMER_OF_THE_RIGHTEOUS,
+
+    // Argent Confessor Paletress
+    EVENT_SMITE,
+    EVENT_HOLY_FIRE,
+    EVENT_SUMMON_MEMORY,
+    EVENT_RENEW,
+
+    // Argent soldiers
+    EVENT_SOLDIER_ABILITY_1,
+    EVENT_SOLDIER_ABILITY_2,
+    EVENT_SOLDIER_ABILITY_3,
+    EVENT_SOLDIER_ABILITY_4
+};
+
+uint8 constexpr MEMORY_HEALTH_PCT = 25;
+uint8 constexpr REFLECTIVE_SHIELD_PCT = 25;
 
 class OrientationCheck
 {
@@ -153,275 +200,299 @@ class spell_eadric_radiance : public SpellScriptLoader
         }
 };
 
-class boss_eadric : public CreatureScript
+// The two champions of the Argent Crusade surrender instead of dying
+struct ArgentChampionAI : public ScriptedAI
 {
-public:
-    boss_eadric() : CreatureScript("boss_eadric") { }
-    struct boss_eadricAI : public ScriptedAI
+    ArgentChampionAI(Creature* creature, uint8 defeatedText) : ScriptedAI(creature), _instance(creature->GetInstanceScript()), _fighting(false), _defeated(false), _defeatedText(defeatedText) { }
+
+    void JustAppeared() override
     {
-        boss_eadricAI(Creature* creature) : ScriptedAI(creature)
-        {
-            Initialize();
-            instance = creature->GetInstanceScript();
-            creature->SetReactState(REACT_PASSIVE);
-            creature->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-        }
-
-        void Initialize()
-        {
-            uiVenganceTimer = 10000;
-            uiRadianceTimer = 16000;
-            uiHammerJusticeTimer = 25000;
-            uiResetTimer = 5000;
-
-            bDone = false;
-        }
-
-        InstanceScript* instance;
-
-        uint32 uiVenganceTimer;
-        uint32 uiRadianceTimer;
-        uint32 uiHammerJusticeTimer;
-        uint32 uiResetTimer;
-
-        bool bDone;
-
-        void Reset() override
-        {
-            Initialize();
-        }
-
-        void DamageTaken(Unit* /*done_by*/, uint32 &damage) override
-        {
-            if (damage >= me->GetHealth())
-            {
-                damage = 0;
-                EnterEvadeMode();
-                me->SetFaction(FACTION_FRIENDLY);
-                bDone = true;
-            }
-        }
-
-        void MovementInform(uint32 MovementType, uint32 /*Data*/) override
-        {
-            if (MovementType != POINT_MOTION_TYPE)
-                return;
-
-            instance->SetData(BOSS_ARGENT_CHALLENGE_E, DONE);
-
-            me->DisappearAndDie();
-        }
-
-        void UpdateAI(uint32 uiDiff) override
-        {
-            if (bDone && uiResetTimer <= uiDiff)
-            {
-                me->GetMotionMaster()->MovePoint(0, 746.87f, 665.87f, 411.75f);
-                bDone = false;
-            } else uiResetTimer -= uiDiff;
-
-            if (!UpdateVictim())
-                return;
-
-            if (uiHammerJusticeTimer <= uiDiff)
-            {
-                me->InterruptNonMeleeSpells(true);
-
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 250, true))
-                {
-                    if (target->IsAlive())
-                    {
-                        DoCast(target, SPELL_HAMMER_JUSTICE);
-                        DoCast(target, SPELL_HAMMER_RIGHTEOUS);
-                    }
-                }
-                uiHammerJusticeTimer = 25000;
-            } else uiHammerJusticeTimer -= uiDiff;
-
-            if (uiVenganceTimer <= uiDiff)
-            {
-                DoCast(me, SPELL_VENGEANCE);
-
-                uiVenganceTimer = 10000;
-            } else uiVenganceTimer -= uiDiff;
-
-            if (uiRadianceTimer <= uiDiff)
-            {
-                DoCastAOE(SPELL_RADIANCE);
-
-                uiRadianceTimer = 16000;
-            } else uiRadianceTimer -= uiDiff;
-
-            DoMeleeAttackIfReady();
-        }
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetTrialOfTheChampionAI<boss_eadricAI>(creature);
+        me->SetReactState(REACT_PASSIVE);
+        me->SetImmuneToAll(true);
     }
+
+    void DoAction(int32 action) override
+    {
+        if (action != ACTION_START_FIGHT || _fighting)
+            return;
+
+        _fighting = true;
+        me->SetFaction(FACTION_MONSTER);
+        EngagePlayers(me);
+    }
+
+    void Reset() override
+    {
+        _events.Reset();
+    }
+
+    void JustReachedHome() override
+    {
+        if (_fighting && !_defeated)
+            EngagePlayers(me);
+    }
+
+    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+    {
+        if (!_fighting || _defeated)
+        {
+            damage = 0;
+            return;
+        }
+
+        if (damage < me->GetHealth())
+            return;
+
+        damage = 0;
+        _defeated = true;
+        _events.Reset();
+        _events.ScheduleEvent(EVENT_DEFEATED, 1ms);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_defeated && !UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (!_defeated && me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_DEFEATED:
+                    me->InterruptNonMeleeSpells(true);
+                    me->RemoveAllAuras();
+                    me->SetReactState(REACT_PASSIVE);
+                    me->CombatStop(true);
+                    me->SetImmuneToAll(true);
+                    me->SetFaction(FACTION_FRIENDLY);
+                    me->GetMotionMaster()->Clear();
+                    me->GetMotionMaster()->MoveIdle();
+                    Talk(_defeatedText);
+                    OnDefeated();
+                    if (Creature* announcer = _instance->GetCreature(DATA_ANNOUNCER))
+                        announcer->AI()->DoAction(ACTION_ARGENT_CHAMPION_DEFEATED);
+                    _events.ScheduleEvent(EVENT_LEAVE, 5s);
+                    return;
+                case EVENT_LEAVE:
+                    me->SetWalk(true);
+                    me->GetMotionMaster()->MovePoint(POINT_GATE, GatePosition);
+                    me->DespawnOrUnsummon(15s);
+                    return;
+                default:
+                    ExecuteAbility(eventId);
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+protected:
+    virtual void ExecuteAbility(uint32 eventId) = 0;
+    virtual void OnDefeated() { }
+
+    InstanceScript* _instance;
+    EventMap _events;
+    bool _fighting;
+    bool _defeated;
+
+private:
+    uint8 _defeatedText;
 };
 
-class boss_paletress : public CreatureScript
+struct boss_eadric : public ArgentChampionAI
 {
-public:
-    boss_paletress() : CreatureScript("boss_paletress") { }
+    boss_eadric(Creature* creature) : ArgentChampionAI(creature, SAY_EADRIC_DEFEATED) { }
 
-    struct boss_paletressAI : public ScriptedAI
+    void MovementInform(uint32 type, uint32 pointId) override
     {
-        boss_paletressAI(Creature* creature) : ScriptedAI(creature)
-        {
-            Initialize();
-            instance = creature->GetInstanceScript();
+        if (type != POINT_MOTION_TYPE || pointId != POINT_ARENA)
+            return;
 
-            creature->SetReactState(REACT_PASSIVE);
-            creature->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-            creature->RestoreFaction();
-        }
-
-        void Initialize()
-        {
-            uiHolyFireTimer = urand(9000, 12000);
-            uiHolySmiteTimer = urand(5000, 7000);
-            uiRenewTimer = urand(2000, 5000);
-
-            uiResetTimer = 7000;
-
-            bHealth = false;
-            bDone = false;
-        }
-
-        InstanceScript* instance;
-        ObjectGuid MemoryGUID;
-
-        bool bHealth;
-        bool bDone;
-
-        uint32 uiHolyFireTimer;
-        uint32 uiHolySmiteTimer;
-        uint32 uiRenewTimer;
-        uint32 uiResetTimer;
-
-        void Reset() override
-        {
-            me->RemoveAllAuras();
-
-            Initialize();
-
-            if (Creature* pMemory = ObjectAccessor::GetCreature(*me, MemoryGUID))
-                if (pMemory->IsAlive())
-                    pMemory->RemoveFromWorld();
-        }
-
-        void SetData(uint32 uiId, uint32 /*uiValue*/) override
-        {
-            if (uiId == 1)
-                me->RemoveAura(SPELL_SHIELD);
-        }
-
-        void DamageTaken(Unit* /*done_by*/, uint32 &damage) override
-        {
-            if (damage >= me->GetHealth())
-            {
-                damage = 0;
-                EnterEvadeMode();
-                me->SetFaction(FACTION_FRIENDLY);
-                bDone = true;
-            }
-        }
-
-        void MovementInform(uint32 MovementType, uint32 Point) override
-        {
-            if (MovementType != POINT_MOTION_TYPE || Point != 0)
-                return;
-
-            instance->SetData(BOSS_ARGENT_CHALLENGE_P, DONE);
-
-            me->DisappearAndDie();
-        }
-
-        void UpdateAI(uint32 uiDiff) override
-        {
-            if (bDone && uiResetTimer <= uiDiff)
-            {
-                me->GetMotionMaster()->MovePoint(0, 746.87f, 665.87f, 411.75f);
-                bDone = false;
-            } else uiResetTimer -= uiDiff;
-
-            if (!UpdateVictim())
-                return;
-
-            if (uiHolyFireTimer <= uiDiff)
-            {
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 250, true))
-                {
-                    if (target->IsAlive())
-                        DoCast(target, SPELL_HOLY_FIRE);
-                }
-                 if (me->HasAura(SPELL_SHIELD))
-                    uiHolyFireTimer = 13000;
-                else
-                    uiHolyFireTimer = urand(9000, 12000);
-            } else uiHolyFireTimer -= uiDiff;
-
-            if (uiHolySmiteTimer <= uiDiff)
-            {
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 250, true))
-                {
-                    if (target->IsAlive())
-                        DoCast(target, SPELL_SMITE);
-                }
-                if (me->HasAura(SPELL_SHIELD))
-                    uiHolySmiteTimer = 9000;
-                else
-                    uiHolySmiteTimer = urand(5000, 7000);
-            } else uiHolySmiteTimer -= uiDiff;
-
-            if (me->HasAura(SPELL_SHIELD))
-            {
-                if (uiRenewTimer <= uiDiff)
-                {
-                    me->InterruptNonMeleeSpells(true);
-                    uint8 uiTarget = urand(0, 1);
-                    switch (uiTarget)
-                    {
-                        case 0:
-                            DoCast(me, SPELL_RENEW);
-                            break;
-                        case 1:
-                            if (Creature* pMemory = ObjectAccessor::GetCreature(*me, MemoryGUID))
-                                if (pMemory->IsAlive())
-                                    DoCast(pMemory, SPELL_RENEW);
-                            break;
-                    }
-                    uiRenewTimer = urand(15000, 17000);
-                } else uiRenewTimer -= uiDiff;
-            }
-
-            if (!bHealth && !HealthAbovePct(25))
-            {
-                me->InterruptNonMeleeSpells(true);
-                DoCastAOE(SPELL_HOLY_NOVA, false);
-                DoCast(me, SPELL_SHIELD);
-                DoCastAOE(SPELL_SUMMON_MEMORY, false);
-                DoCastAOE(SPELL_CONFESS, false);
-
-                bHealth = true;
-            }
-
-            DoMeleeAttackIfReady();
-        }
-
-        void JustSummoned(Creature* summon) override
-        {
-            MemoryGUID = summon->GetGUID();
-        }
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetTrialOfTheChampionAI<boss_paletressAI>(creature);
+        me->SetFacingTo(ArenaCenter.GetOrientation());
+        Talk(SAY_EADRIC_INTRO);
     }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        Talk(SAY_EADRIC_AGGRO);
+        _events.ScheduleEvent(EVENT_VENGEANCE, 2s);
+        _events.ScheduleEvent(EVENT_RADIANCE, 16s);
+        _events.ScheduleEvent(EVENT_HAMMER_OF_JUSTICE, 25s);
+    }
+
+    void KilledUnit(Unit* victim) override
+    {
+        if (victim->IsPlayer())
+            Talk(SAY_EADRIC_SLAY);
+    }
+
+protected:
+    void ExecuteAbility(uint32 eventId) override
+    {
+        switch (eventId)
+        {
+            case EVENT_VENGEANCE:
+                DoCastSelf(SPELL_VENGEANCE);
+                _events.Repeat(10s);
+                break;
+            case EVENT_RADIANCE:
+                Talk(EMOTE_EADRIC_RADIANCE);
+                DoCastAOE(SPELL_RADIANCE);
+                _events.Repeat(16s);
+                break;
+            case EVENT_HAMMER_OF_JUSTICE:
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 55.f, true))
+                {
+                    _hammerTargetGUID = target->GetGUID();
+                    DoCast(target, SPELL_HAMMER_JUSTICE);
+                    _events.ScheduleEvent(EVENT_HAMMER_OF_THE_RIGHTEOUS, 500ms);
+                }
+                _events.Repeat(25s);
+                break;
+            case EVENT_HAMMER_OF_THE_RIGHTEOUS:
+                if (Unit* target = ObjectAccessor::GetUnit(*me, _hammerTargetGUID))
+                {
+                    Talk(EMOTE_EADRIC_HAMMER_RIGHTEOUS, target);
+                    Talk(SAY_EADRIC_HAMMER_RIGHTEOUS);
+                    DoCast(target, SPELL_HAMMER_RIGHTEOUS);
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+private:
+    ObjectGuid _hammerTargetGUID;
+};
+
+struct boss_paletress : public ArgentChampionAI
+{
+    boss_paletress(Creature* creature) : ArgentChampionAI(creature, SAY_PALETRESS_DEFEATED), _memorySummoned(false) { }
+
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (type != POINT_MOTION_TYPE || pointId != POINT_ARENA)
+            return;
+
+        me->SetFacingTo(ArenaCenter.GetOrientation());
+        Talk(SAY_PALETRESS_INTRO_1);
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action == ACTION_START_FIGHT)
+            Talk(SAY_PALETRESS_AGGRO);
+
+        ArgentChampionAI::DoAction(action);
+    }
+
+    void Reset() override
+    {
+        ArgentChampionAI::Reset();
+        _memorySummoned = false;
+        DespawnMemory();
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_SMITE, 2s);
+        _events.ScheduleEvent(EVENT_HOLY_FIRE, 9s, 12s);
+    }
+
+    void KilledUnit(Unit* victim) override
+    {
+        if (victim->IsPlayer())
+            Talk(SAY_PALETRESS_SLAY);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _memoryGUID = summon->GetGUID();
+        DoZoneInCombat(summon);
+    }
+
+    // Called by the memory when it dies
+    void SetData(uint32 type, uint32 /*value*/) override
+    {
+        if (type != 1)
+            return;
+
+        me->RemoveAurasDueToSpell(SPELL_SHIELD);
+        _events.CancelEvent(EVENT_RENEW);
+        Talk(SAY_PALETRESS_MEMORY_DIES);
+    }
+
+    void DamageTaken(Unit* attacker, uint32& damage) override
+    {
+        ArgentChampionAI::DamageTaken(attacker, damage);
+
+        if (_fighting && !_defeated && !_memorySummoned && me->HealthBelowPctDamaged(MEMORY_HEALTH_PCT, damage))
+        {
+            _memorySummoned = true;
+            _events.ScheduleEvent(EVENT_SUMMON_MEMORY, 1ms);
+        }
+    }
+
+protected:
+    void OnDefeated() override
+    {
+        DespawnMemory();
+    }
+
+    void ExecuteAbility(uint32 eventId) override
+    {
+        switch (eventId)
+        {
+            case EVENT_SMITE:
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.f, true))
+                    DoCast(target, SPELL_SMITE);
+                _events.Repeat(5s, 7s);
+                break;
+            case EVENT_HOLY_FIRE:
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.f, true))
+                    DoCast(target, SPELL_HOLY_FIRE);
+                _events.Repeat(9s, 12s);
+                break;
+            case EVENT_SUMMON_MEMORY:
+                Talk(SAY_PALETRESS_MEMORY);
+                DoCastAOE(SPELL_HOLY_NOVA, true);
+                DoCastSelf(SPELL_SHIELD, true);
+                DoCastAOE(SPELL_SUMMON_MEMORY, true);
+                DoCastSelf(SPELL_CONFESS);
+                _events.ScheduleEvent(EVENT_RENEW, 6s, 9s);
+                break;
+            case EVENT_RENEW:
+            {
+                Creature* memory = ObjectAccessor::GetCreature(*me, _memoryGUID);
+                DoCast(memory && memory->IsAlive() && roll_chance_i(50) ? memory : me, SPELL_RENEW);
+                _events.Repeat(15s, 17s);
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+private:
+    void DespawnMemory()
+    {
+        if (Creature* memory = ObjectAccessor::GetCreature(*me, _memoryGUID))
+            memory->DespawnOrUnsummon();
+        _memoryGUID.Clear();
+    }
+
+    ObjectGuid _memoryGUID;
+    bool _memorySummoned;
 };
 
 class npc_memory : public CreatureScript
@@ -501,116 +572,214 @@ public:
     }
 };
 
-class npc_argent_soldier : public CreatureScript
+struct npc_argent_soldier : public ScriptedAI
 {
-public:
-    npc_argent_soldier() : CreatureScript("npc_argent_soldier") { }
+    npc_argent_soldier(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()), _shielded(false) { }
 
-    // THIS AI NEEDS MORE IMPROVEMENTS
-    struct npc_argent_soldierAI : public EscortAI
+    void JustAppeared() override
     {
-        npc_argent_soldierAI(Creature* creature) : EscortAI(creature)
-        {
-            instance = creature->GetInstanceScript();
-            me->SetReactState(REACT_DEFENSIVE);
-            SetDespawnAtEnd(false);
-            uiWaypoint = 0;
-        }
+        me->SetReactState(REACT_PASSIVE);
+        me->SetImmuneToAll(true);
+    }
 
-        InstanceScript* instance;
+    void Reset() override
+    {
+        _events.Reset();
+        _shielded = false;
+    }
 
-        uint8 uiWaypoint;
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (type == POINT_MOTION_TYPE && pointId == POINT_ARENA)
+            me->SetFacingTo(me->GetHomePosition().GetOrientation());
+    }
 
-        void WaypointReached(uint32 waypointId, uint32 /*path*/) override
-        {
-            if (waypointId == 0)
-            {
-                switch (uiWaypoint)
-                {
-                    case 0:
-                        me->SetFacingTo(5.81f);
-                        break;
-                    case 1:
-                        me->SetFacingTo(4.60f);
-                        break;
-                    case 2:
-                        me->SetFacingTo(2.79f);
-                        break;
-                }
-            }
-        }
+    void DoAction(int32 action) override
+    {
+        if (action != ACTION_START_FIGHT)
+            return;
 
-        void SetData(uint32 uiType, uint32 /*uiData*/) override
+        me->SetImmuneToAll(false);
+        me->SetReactState(REACT_AGGRESSIVE);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_SOLDIER_ABILITY_1, 2s, 5s);
+        _events.ScheduleEvent(EVENT_SOLDIER_ABILITY_2, 6s, 9s);
+        _events.ScheduleEvent(EVENT_SOLDIER_ABILITY_3, 12s, 15s);
+        _events.ScheduleEvent(EVENT_SOLDIER_ABILITY_4, 18s, 22s);
+    }
+
+    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+    {
+        if (me->GetEntry() != NPC_ARGENT_MONK || _shielded || damage < me->GetHealth())
+            return;
+
+        damage = 0;
+        _shielded = true;
+        DoCastSelf(SPELL_DIVINE_SHIELD, true);
+        DoCastSelf(SPELL_FINAL_MEDITATION, true);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        if (Creature* announcer = _instance->GetCreature(DATA_ANNOUNCER))
+            announcer->AI()->DoAction(ACTION_ARGENT_SOLDIER_DIED);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
         {
             switch (me->GetEntry())
             {
-                case NPC_ARGENT_LIGHWIELDER:
-                    switch (uiType)
-                    {
-                        case 0:
-                            AddWaypoint(0, 712.14f, 628.42f, 411.88f);
-                            break;
-                        case 1:
-                            AddWaypoint(0, 742.44f, 650.29f, 411.79f);
-                            break;
-                        case 2:
-                            AddWaypoint(0, 783.33f, 615.29f, 411.84f);
-                            break;
-                    }
+                case NPC_ARGENT_LIGHTWIELDER:
+                    ExecuteLightwielderAbility(eventId);
                     break;
                 case NPC_ARGENT_MONK:
-                    switch (uiType)
-                    {
-                        case 0:
-                            AddWaypoint(0, 713.12f, 632.97f, 411.90f);
-                            break;
-                        case 1:
-                            AddWaypoint(0, 746.73f, 650.24f, 411.56f);
-                            break;
-                        case 2:
-                            AddWaypoint(0, 781.32f, 610.54f, 411.82f);
-                            break;
-                    }
+                    ExecuteMonkAbility(eventId);
                     break;
-                case NPC_PRIESTESS:
-                    switch (uiType)
-                    {
-                        case 0:
-                            AddWaypoint(0, 715.06f, 637.07f, 411.91f);
-                            break;
-                        case 1:
-                            AddWaypoint(0, 750.72f, 650.20f, 411.77f);
-                            break;
-                        case 2:
-                            AddWaypoint(0, 779.77f, 607.03f, 411.81f);
-                            break;
-                    }
+                case NPC_ARGENT_PRIESTESS:
+                    ExecutePriestessAbility(eventId);
+                    break;
+                default:
                     break;
             }
 
-            Start(false, true);
-            uiWaypoint = uiType;
-        }
-
-        void UpdateAI(uint32 uiDiff) override
-        {
-            EscortAI::UpdateAI(uiDiff);
-
-            if (!UpdateVictim())
+            if (me->HasUnitState(UNIT_STATE_CASTING))
                 return;
-
-            DoMeleeAttackIfReady();
         }
 
-        void JustDied(Unit* /*killer*/) override
-        {
-            instance->SetData(DATA_ARGENT_SOLDIER_DEFEATED, instance->GetData(DATA_ARGENT_SOLDIER_DEFEATED) + 1);
-        }
-    };
+        DoMeleeAttackIfReady();
+    }
 
-    CreatureAI* GetAI(Creature* creature) const override
+private:
+    void ExecuteLightwielderAbility(uint32 eventId)
     {
-        return GetTrialOfTheChampionAI<npc_argent_soldierAI>(creature);
+        switch (eventId)
+        {
+            case EVENT_SOLDIER_ABILITY_1:
+                DoCastVictim(SPELL_CLEAVE);
+                _events.Repeat(5s, 7s);
+                break;
+            case EVENT_SOLDIER_ABILITY_2:
+                DoCastVictim(SPELL_UNBALANCING_STRIKE);
+                _events.Repeat(10s, 14s);
+                break;
+            case EVENT_SOLDIER_ABILITY_3:
+                if (Unit* target = DoSelectLowestHpFriendly(40.f))
+                    DoCast(target, SPELL_BLAZING_LIGHT);
+                _events.Repeat(12s, 15s);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void ExecuteMonkAbility(uint32 eventId)
+    {
+        switch (eventId)
+        {
+            case EVENT_SOLDIER_ABILITY_1:
+                DoCastSelf(SPELL_FLURRY);
+                _events.Repeat(15s, 20s);
+                break;
+            case EVENT_SOLDIER_ABILITY_2:
+                DoCastVictim(SPELL_PUMMEL);
+                _events.Repeat(8s, 11s);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void ExecutePriestessAbility(uint32 eventId)
+    {
+        switch (eventId)
+        {
+            case EVENT_SOLDIER_ABILITY_1:
+                DoCastVictim(SPELL_HOLY_SMITE);
+                _events.Repeat(4s, 5s);
+                break;
+            case EVENT_SOLDIER_ABILITY_2:
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 30.f, true, true, -int32(SPELL_SHADOW_WORD_PAIN)))
+                    DoCast(target, SPELL_SHADOW_WORD_PAIN);
+                _events.Repeat(8s, 12s);
+                break;
+            case EVENT_SOLDIER_ABILITY_3:
+                DoCastSelf(SPELL_FOUNTAIN_OF_LIGHT);
+                _events.Repeat(45s);
+                break;
+            case EVENT_SOLDIER_ABILITY_4:
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 30.f, true, false))
+                    DoCast(target, SPELL_MIND_CONTROL);
+                _events.Repeat(22s, 26s);
+                break;
+            default:
+                break;
+        }
+    }
+
+    InstanceScript* _instance;
+    EventMap _events;
+    bool _shielded;
+};
+
+// 66867 - Hammer of the Righteous (damage: 66903, 67680)
+class spell_eadric_hammer_of_the_righteous : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HAMMER_JUSTICE_STUN, SPELL_HAMMER_RIGHTEOUS_CATCH });
+    }
+
+    void HandleCatch()
+    {
+        // Players that are no longer stunned catch the hammer and can throw it back
+        Unit* target = GetHitUnit();
+        if (!target || target->HasAura(SPELL_HAMMER_JUSTICE_STUN))
+            return;
+
+        SetHitDamage(0);
+        target->CastSpell(target, SPELL_HAMMER_RIGHTEOUS_CATCH, true);
+    }
+
+    void Register() override
+    {
+        OnHit.Register(&spell_eadric_hammer_of_the_righteous::HandleCatch);
+    }
+};
+
+// 66515 - Reflective Shield
+class spell_paletress_reflective_shield : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_REFLECTIVE_SHIELD_DAMAGE });
+    }
+
+    void HandleReflect(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
+    {
+        Unit* attacker = dmgInfo.GetAttacker();
+        if (!attacker || attacker == GetTarget())
+            return;
+
+        int32 const damage = CalculatePct(int32(absorbAmount), REFLECTIVE_SHIELD_PCT);
+        GetTarget()->CastSpell(attacker, SPELL_REFLECTIVE_SHIELD_DAMAGE, CastSpellExtraArgs(true).AddSpellBP0(damage));
+    }
+
+    void Register() override
+    {
+        AfterEffectAbsorb.Register(&spell_paletress_reflective_shield::HandleReflect, EFFECT_0);
     }
 };
 
@@ -689,10 +858,12 @@ void AddSC_boss_argent_challenge()
 {
     using namespace TrialOfTheChampion;
     using namespace TrialOfTheChampion::ArgentChallenge;
-    new boss_eadric();
+    RegisterTrialOfTheChampionCreatureAI(boss_eadric);
     new spell_eadric_radiance();
-    new boss_paletress();
+    RegisterTrialOfTheChampionCreatureAI(boss_paletress);
     new npc_memory();
-    new npc_argent_soldier();
+    RegisterTrialOfTheChampionCreatureAI(npc_argent_soldier);
+    RegisterSpellScript(spell_eadric_hammer_of_the_righteous);
+    RegisterSpellScript(spell_paletress_reflective_shield);
     new spell_paletress_summon_memory();
 }

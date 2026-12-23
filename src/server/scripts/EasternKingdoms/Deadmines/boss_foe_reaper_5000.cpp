@@ -313,7 +313,7 @@ class boss_foe_reaper_5000 : public CreatureScript
                             break;
                         case EVENT_SUMMON_MOLTEN_SLAG:
                         {
-                            uint8 i = RAND(0, 3);
+                            uint8 i = urand(0, 3);
                             if (Creature* bunny = me->FindNearestCreature(NPC_GENERAL_PURPOSE_DUMMY_JMF, 100.0f, true))
                                 bunny->CastSpell(bunny, randomSlagSpells[i], true);
                             events.Repeat(Seconds(21), Seconds(22));

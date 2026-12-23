@@ -276,6 +276,7 @@ class npc_erekem_guard : public CreatureScript
             void JustEngagedWith(Unit* /*who*/) override
             {
                 DoZoneInCombat();
+                ScheduleTasks();
             }
 
             void UpdateAI(uint32 diff) override
@@ -287,7 +288,7 @@ class npc_erekem_guard : public CreatureScript
                     std::bind(&ScriptedAI::DoMeleeAttackIfReady, this));
             }
 
-            void ScheduledTasks()
+            void ScheduleTasks()
             {
                 scheduler.Schedule(Seconds(4), Seconds(8), [this](TaskContext task)
                 {

@@ -47,6 +47,33 @@ DoorData const doorData[] =
     { 0,                   0,             DOOR_TYPE_ROOM } // END
 };
 
+ObjectData const creatureData[] =
+{
+    { NPC_KALECGOS,                DATA_KALECGOS_DRAGON      },
+    { NPC_KALEC,                   DATA_KALECGOS_HUMAN       },
+    { NPC_SATHROVARR,              DATA_SATHROVARR           },
+    { NPC_BRUTALLUS,               DATA_BRUTALLUS            },
+    { NPC_MADRIGOSA,               DATA_MADRIGOSA            },
+    { NPC_FELMYST,                 DATA_FELMYST              },
+    { NPC_GRAND_WARLOCK_ALYTHESS,  DATA_ALYTHESS             },
+    { NPC_LADY_SACROLASH,          DATA_SACROLASH            },
+    { NPC_MURU,                    DATA_MURU                 },
+    { NPC_KILJAEDEN,               DATA_KILJAEDEN            },
+    { NPC_KILJAEDEN_CONTROLLER,    DATA_KILJAEDEN_CONTROLLER },
+    { NPC_ANVEENA,                 DATA_ANVEENA              },
+    { NPC_KALECGOS_KJ,             DATA_KALECGOS_KJ          },
+    { 0,                           0                         } // END
+};
+
+ObjectData const gameobjectData[] =
+{
+    { GO_ORB_OF_THE_BLUE_DRAGONFLIGHT_1, DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_1 },
+    { GO_ORB_OF_THE_BLUE_DRAGONFLIGHT_2, DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_2 },
+    { GO_ORB_OF_THE_BLUE_DRAGONFLIGHT_3, DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_3 },
+    { GO_ORB_OF_THE_BLUE_DRAGONFLIGHT_4, DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_4 },
+    { 0,                                 0                                   } // END
+};
+
 BossBoundaryData const boundaries =
 {
     { DATA_KALECGOS, new BoundaryUnionBoundary(new CircleBoundary(Position(1704.9f, 928.4f), 34.0), new RectangleBoundary(1689.2f, 1713.3f, 762.2f, 1074.8f)) }
@@ -64,6 +91,7 @@ class instance_sunwell_plateau : public InstanceMapScript
                 SetHeaders(DataHeader);
                 SetBossNumber(EncounterCount);
                 LoadDoorData(doorData);
+                LoadObjectData(creatureData, gameobjectData);
 
                 SpectralPlayers             = 0;
                 SpectralRealmTimer          = 5000;
@@ -90,6 +118,8 @@ class instance_sunwell_plateau : public InstanceMapScript
 
             void OnCreatureCreate(Creature* creature) override
             {
+                InstanceScript::OnCreatureCreate(creature);
+
                 switch (creature->GetEntry())
                 {
                     case NPC_KALECGOS:
@@ -130,40 +160,6 @@ class instance_sunwell_plateau : public InstanceMapScript
                         break;
                     case NPC_KALECGOS_KJ:
                         KalecgosKjGUID = creature->GetGUID();
-                        break;
-                    default:
-                        break;
-                }
-            }
-
-            void OnGameObjectCreate(GameObject* go) override
-            {
-                switch (go->GetEntry())
-                {
-                    case GO_FORCE_FIELD:
-                    case GO_BOSS_COLLISION_1:
-                    case GO_BOSS_COLLISION_2:
-                    case GO_FIRE_BARRIER:
-                    case GO_MURUS_GATE_1:
-                    case GO_MURUS_GATE_2:
-                        AddDoor(go, true);
-                        break;
-                    default:
-                        break;
-                }
-            }
-
-            void OnGameObjectRemove(GameObject* go) override
-            {
-                switch (go->GetEntry())
-                {
-                    case GO_FIRE_BARRIER:
-                    case GO_MURUS_GATE_1:
-                    case GO_MURUS_GATE_2:
-                    case GO_BOSS_COLLISION_1:
-                    case GO_BOSS_COLLISION_2:
-                    case GO_FORCE_FIELD:
-                        AddDoor(go, false);
                         break;
                     default:
                         break;

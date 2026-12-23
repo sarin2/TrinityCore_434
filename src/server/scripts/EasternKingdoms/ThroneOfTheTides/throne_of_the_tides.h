@@ -54,7 +54,8 @@ enum TotTDataTypes
     DATA_LADY_NAZJAR_GEYSERS,
     DATA_OZUMAT_PASSENGER,
     DATA_THRONE_OF_THE_TIDES_TELEPORTER_1,
-    DATA_THRONE_OF_THE_TIDES_TELEPORTER_2
+    DATA_THRONE_OF_THE_TIDES_TELEPORTER_2,
+    DATA_ERUNAK_STONESPEAKER
 };
 
 enum TotTCreatureIds
@@ -71,6 +72,9 @@ enum TotTCreatureIds
     NPC_NAZJAR_HONOR_GUARD                  = 40633,
     NPC_NAZJAR_TEMPEST_WITCH                = 44404,
     NPC_WATERSPOUT                          = 48571,
+
+    /*Mindbender Ghur'sha*/
+    NPC_ERUNAK_STONESPEAKER                 = 40825,
 
     /*Ozumat*/
     NPC_NEPTULON                            = 40792,

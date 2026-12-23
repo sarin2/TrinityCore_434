@@ -211,7 +211,10 @@ class npc_dk_understudy : public CreatureScript
                     if (diff < bloodStrikeTimer)
                         bloodStrikeTimer -= diff;
                     else
+                    {
                         DoCastVictim(SPELL_UNDERSTUDY_BLOOD_STRIKE);
+                        bloodStrikeTimer = urand(4 * IN_MILLISECONDS, 8 * IN_MILLISECONDS);
+                    }
                 }
 
                 DoMeleeAttackIfReady();
@@ -226,7 +229,7 @@ class npc_dk_understudy : public CreatureScript
         private:
             InstanceScript* const _instance;
             ObjectGuid _charmer;
-            uint32 bloodStrikeTimer;
+            uint32 bloodStrikeTimer = 4 * IN_MILLISECONDS;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

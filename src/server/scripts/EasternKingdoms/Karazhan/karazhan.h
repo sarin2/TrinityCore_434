@@ -58,7 +58,8 @@ enum KZDataTypes
     DATA_MASTERS_TERRACE_DOOR_1     = 27,
     DATA_MASTERS_TERRACE_DOOR_2     = 28,
     DATA_GO_SIDE_ENTRANCE_DOOR      = 29,
-    DATA_GO_BLACKENED_URN           = 30
+    DATA_GO_BLACKENED_URN           = 30,
+    DATA_ECHO_OF_MEDIVH             = 31
 };
 
 enum KZOperaEvents
@@ -89,7 +90,11 @@ enum KZMiscCreatures
     NPC_PHASE_HOUND                 = 16178,
     NPC_DREADBEAST                  = 16177,
     NPC_SHADOWBEAST                 = 16176,
-    NPC_KILREK                      = 17229
+    NPC_KILREK                      = 17229,
+
+    // Chess Event
+    NPC_ECHO_OF_MEDIVH              = 16816,
+    NPC_CHESS_STATUS_BAR            = 22520
 };
 
 enum KZGameObjectIds

@@ -69,6 +69,7 @@ class boss_moam : public CreatureScript
             void Initialize()
             {
                 _isStonePhase = false;
+                _lowHealthStonePhaseDone = false;
             }
 
             void Reset() override
@@ -77,14 +78,15 @@ class boss_moam : public CreatureScript
                 me->SetPower(POWER_MANA, 0);
                 Initialize();
                 events.ScheduleEvent(EVENT_STONE_PHASE, 90000);
-                //events.ScheduleEvent(EVENT_WIDE_SLASH, 11000);
+                events.ScheduleEvent(EVENT_TRAMPLE, 9000);
+                events.ScheduleEvent(EVENT_DRAIN_MANA, urand(5000, 15000));
             }
 
             void DamageTaken(Unit* /*attacker*/, uint32& /*damage*/) override
             {
-                if (!_isStonePhase && HealthBelowPct(45))
+                if (!_isStonePhase && !_lowHealthStonePhaseDone && HealthBelowPct(45))
                 {
-                    _isStonePhase = true;
+                    _lowHealthStonePhaseDone = true;
                     DoAction(ACTION_STONE_PHASE_START);
                 }
             }
@@ -96,12 +98,15 @@ class boss_moam : public CreatureScript
                     case ACTION_STONE_PHASE_END:
                     {
                         me->RemoveAurasDueToSpell(SPELL_ENERGIZE);
+                        events.CancelEvent(EVENT_STONE_PHASE_END);
                         events.ScheduleEvent(EVENT_STONE_PHASE, 90000);
                         _isStonePhase = false;
                         break;
                     }
                     case ACTION_STONE_PHASE_START:
                     {
+                        _isStonePhase = true;
+                        events.CancelEvent(EVENT_STONE_PHASE);
                         DoCast(me, SPELL_SUMMON_MANA_FIEND_1);
                         DoCast(me, SPELL_SUMMON_MANA_FIEND_2);
                         DoCast(me, SPELL_SUMMON_MANA_FIEND_3);
@@ -131,8 +136,17 @@ class boss_moam : public CreatureScript
 
                 if (_isStonePhase)
                 {
-                    if (events.ExecuteEvent() == EVENT_STONE_PHASE_END)
-                        DoAction(ACTION_STONE_PHASE_END);
+                    while (uint32 eventId = events.ExecuteEvent())
+                    {
+                        if (eventId == EVENT_STONE_PHASE_END)
+                        {
+                            DoAction(ACTION_STONE_PHASE_END);
+                            break;
+                        }
+
+                        // he does not use his other abilities while turned to stone
+                        events.ScheduleEvent(eventId, 5000);
+                    }
                     return;
                 }
 
@@ -146,6 +160,10 @@ class boss_moam : public CreatureScript
                     {
                         case EVENT_STONE_PHASE:
                             DoAction(ACTION_STONE_PHASE_START);
+                            return;
+                        case EVENT_TRAMPLE:
+                            DoCastAOE(SPELL_TRAMPLE);
+                            events.ScheduleEvent(EVENT_TRAMPLE, 15000);
                             break;
                         case EVENT_DRAIN_MANA:
                         {
@@ -159,7 +177,7 @@ class boss_moam : public CreatureScript
                             Trinity::Containers::RandomResize(targetList, 5);
 
                             for (std::list<Unit*>::iterator itr = targetList.begin(); itr != targetList.end(); ++itr)
-                                DoCast(*itr, SPELL_DRAIN_MANA);
+                                DoCast(*itr, SPELL_DRAIN_MANA, true);
 
                             events.ScheduleEvent(EVENT_DRAIN_MANA, urand(5000, 15000));
                             break;
@@ -181,6 +199,7 @@ class boss_moam : public CreatureScript
             }
         private:
             bool _isStonePhase;
+            bool _lowHealthStonePhaseDone;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

@@ -329,7 +329,7 @@ class boss_vanessa_van_cleef : public CreatureScript
                                 me->CastSpell(Position{ x, y, z }, defiasReinforcementSpells[_currentReinforcement], true);
                                 _currentReinforcement++;
 
-                                if (_currentReinforcement == REINFORCEMENT_BLOOD_WIZARD)
+                                if (_currentReinforcement > REINFORCEMENT_BLOOD_WIZARD)
                                     _currentReinforcement = REINFORCEMENT_ENFORCER;
 
                                 events.Repeat(Seconds(10));

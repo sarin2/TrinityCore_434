@@ -666,9 +666,14 @@ class instance_ulduar : public InstanceMapScript
                     case DATA_HODIR:
                         if (state == DONE)
                         {
-                            if (GameObject* HodirRareCache = instance->GetGameObject(HodirRareCacheGUID))
-                                if (GetData(DATA_HODIR_RARE_CACHE))
+                            if (GetData(DATA_HODIR_RARE_CACHE))
+                            {
+                                if (GameObject* HodirRareCache = instance->GetGameObject(HodirRareCacheGUID))
+                                {
+                                    HodirRareCache->SetRespawnTime(HodirRareCache->GetRespawnDelay());
                                     HodirRareCache->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+                                }
+                            }
                             if (GameObject* HodirChest = instance->GetGameObject(HodirChestGUID))
                                 HodirChest->SetRespawnTime(HodirChest->GetRespawnDelay());
 
@@ -760,13 +765,8 @@ class instance_ulduar : public InstanceMapScript
                         }
                         break;
                     case DATA_HODIR_RARE_CACHE:
+                        // the rare cache stays hidden until Hodir is defeated in time
                         HodirRareCacheData = data;
-                        if (!HodirRareCacheData)
-                        {
-                            if (Creature* hodir = GetCreature(DATA_HODIR))
-                                if (GameObject* gameObject = instance->GetGameObject(HodirRareCacheGUID))
-                                    hodir->RemoveGameObject(gameObject, false);
-                        }
                         break;
                     case DATA_UNBROKEN:
                         Unbroken = data != 0;
@@ -807,9 +807,9 @@ class instance_ulduar : public InstanceMapScript
                     case DATA_TOY_PILE_3:
                         return XTToyPileGUIDs[data - DATA_TOY_PILE_0];
                     // Freya
-                    case DATA_BRIGHTLEAF:
-                        return ElderGUIDs[0];
                     case DATA_IRONBRANCH:
+                        return ElderGUIDs[0];
+                    case DATA_BRIGHTLEAF:
                         return ElderGUIDs[1];
                     case DATA_STONEBARK:
                         return ElderGUIDs[2];

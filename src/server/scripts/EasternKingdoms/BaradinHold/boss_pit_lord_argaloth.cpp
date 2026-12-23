@@ -163,9 +163,8 @@ struct boss_pit_lord_argaloth : public BossAI
                     {
                         if (Creature* felFlame = ObjectAccessor::GetCreature(*me, guid))
                             felFlame->RemoveAllAuras();
-
-                        _felFlamesGUIDs.erase(guid);
                     }
+                    _felFlamesGUIDs.clear();
 
                     events.ScheduleEvent(EVENT_CONSUMING_DARKNESS, 6s);
                     events.ScheduleEvent(EVENT_METEOR_SLASH, 9s);

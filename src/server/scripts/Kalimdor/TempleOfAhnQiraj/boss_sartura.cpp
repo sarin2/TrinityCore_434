@@ -294,7 +294,7 @@ public:
 
                 if (KnockBack_Timer <= diff)
                 {
-                    DoCast(me, SPELL_WHIRLWINDADD);
+                    DoCastVictim(SPELL_KNOCKBACK);
                     KnockBack_Timer = urand(10000, 20000);
                 } else KnockBack_Timer -= diff;
             }

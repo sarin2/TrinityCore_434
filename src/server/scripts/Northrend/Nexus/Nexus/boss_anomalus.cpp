@@ -89,6 +89,7 @@ class boss_anomalus : public CreatureScript
             {
                 Phase = 0;
                 uiSparkTimer = 5000;
+                uiCreateRiftTimer = 25000;
                 uiChaoticRiftGUID.Clear();
                 chaosTheory = true;
             }
@@ -97,6 +98,7 @@ class boss_anomalus : public CreatureScript
 
             uint8 Phase;
             uint32 uiSparkTimer;
+            uint32 uiCreateRiftTimer;
             ObjectGuid uiChaoticRiftGUID;
             bool chaosTheory;
 
@@ -135,6 +137,20 @@ class boss_anomalus : public CreatureScript
                     chaosTheory = false;
             }
 
+            Creature* OpenRift()
+            {
+                Creature* rift = me->SummonCreature(NPC_CHAOTIC_RIFT, RiftLocation[urand(0, 5)], TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 1000);
+                if (!rift)
+                    return nullptr;
+
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                    rift->AI()->AttackStart(target);
+
+                Talk(SAY_RIFT);
+                Talk(SAY_RIFT_EMOTE);
+                return rift;
+            }
+
             void UpdateAI(uint32 diff) override
             {
                 if (!UpdateVictim())
@@ -168,15 +184,19 @@ class boss_anomalus : public CreatureScript
                     Phase = 1;
                     Talk(SAY_SHIELD);
                     DoCast(me, SPELL_RIFT_SHIELD);
-                    if (Creature* Rift = me->SummonCreature(NPC_CHAOTIC_RIFT, RiftLocation[urand(0, 5)], TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 1000))
-                    {
-                        //DoCast(Rift, SPELL_CHARGE_RIFT);
-                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                            Rift->AI()->AttackStart(target);
+                    Talk(SAY_SHIELD_EMOTE);
+                    if (Creature* Rift = OpenRift())
                         uiChaoticRiftGUID = Rift->GetGUID();
-                        Talk(SAY_RIFT);
-                    }
+                    return;
                 }
+
+                if (uiCreateRiftTimer <= diff)
+                {
+                    OpenRift();
+                    uiCreateRiftTimer = 25000;
+                }
+                else
+                    uiCreateRiftTimer -= diff;
 
                 if (uiSparkTimer <= diff)
                 {

@@ -93,7 +93,7 @@ public:
                         break;
                     case EVENT_INFECTED_BITE:
                         DoCast(me, SPELL_INFECTED_BITE);
-                        events.ScheduleEvent(EVENT_FATAL_BITE, urand(8000,10000));
+                        events.ScheduleEvent(EVENT_INFECTED_BITE, urand(8000,10000));
                         break;
                     default:
                         break;

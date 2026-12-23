@@ -71,14 +71,38 @@ enum ZACreatureIds
     NPC_VOLJIN                      = 52924,
     NPC_HEXLORD_MALACRASS_TRIGGER   = 24363,
     NPC_AMANISHI_GUARDIAN           = 23597,
-    NPC_AMANISHI_SAVAGE             = 23889
+    NPC_AMANISHI_SAVAGE             = 23889,
+
+    /*Hex Lord Malacrass*/
+    NPC_ALYSON_ANTILLE              = 24240,
+    NPC_SLITHER                     = 24242,
+    NPC_GAZAKROTH                   = 24244,
+    NPC_DARKHEART                   = 24246
 };
+
+// Two of them are chosen at random for each instance
+uint32 const MalacrassMinions[] = { NPC_ALYSON_ANTILLE, NPC_SLITHER, NPC_GAZAKROTH, NPC_DARKHEART };
 
 enum ZAGameObjectIds
 {
     GO_STRANGE_GONG             = 187359,
     GO_MASSIVE_GATE             = 186728,
     GO_DOODAD_ZULAMAN_WIND_DOOR = 186858,
+    GO_DOODAD_ZULAMAN_FIRE_DOOR = 186859,
+    GO_LYNX_TEMPLE_ENTRANCE     = 186304,
+    GO_LYNX_TEMPLE_EXIT         = 186303,
+    GO_HEXLORD_ENTRANCE         = 186305,
+    GO_WOODEN_DOOR              = 186306,
+
+    // Prisoners of the timed run and their belongings
+    GO_HAZLEKS_CAGE             = 187377,
+    GO_BAKKALZUS_CAGE           = 187378,
+    GO_NORKANIS_CAGE            = 187379,
+    GO_KASHAS_CAGE              = 187380,
+    GO_HAZLEKS_TRUNK            = 186648,
+    GO_NORKANIS_PACKAGE         = 186667,
+    GO_KASHAS_BAG               = 186672,
+    GO_BAKKALZUS_SATCHEL        = 187021
 };
 
 enum ZAEvents
@@ -90,7 +114,8 @@ enum ZAEvents
 enum ZAActions
 {
     ACTION_OPEN_MASSIVE_GATES       = 1,
-    ACTION_ALERT_AMANISHI_GUARDIANS = 1
+    ACTION_ALERT_AMANISHI_GUARDIANS = 1,
+    ACTION_MALACRASS_MINION_DIED    = 1
 };
 
 enum ZAWorldStates

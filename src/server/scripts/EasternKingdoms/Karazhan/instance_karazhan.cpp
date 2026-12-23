@@ -54,6 +54,12 @@ const Position OptionalSpawn[] =
     { -10899.903320f, -2085.573730f, 49.474449f, 1.38f  }  // Rokad the Ravager
 };
 
+ObjectData const creatureData[] =
+{
+    { NPC_ECHO_OF_MEDIVH,   DATA_ECHO_OF_MEDIVH },
+    { 0,                    0                   } // END
+};
+
 class instance_karazhan : public InstanceMapScript
 {
 public:
@@ -71,6 +77,8 @@ public:
             SetHeaders(DataHeader);
             SetBossNumber(EncounterCount);
 
+            LoadObjectData(creatureData, nullptr);
+
             // 1 - OZ, 2 - HOOD, 3 - RAJ, this never gets altered.
             OperaEvent = urand(EVENT_OZ, EVENT_RAJ);
             OzDeathCount = 0;
@@ -79,6 +87,8 @@ public:
 
         void OnCreatureCreate(Creature* creature) override
         {
+            InstanceScript::OnCreatureCreate(creature);
+
             switch (creature->GetEntry())
             {
                 case NPC_KILREK:
@@ -114,7 +124,7 @@ public:
                 case NPC_PHASE_HOUND:
                 case NPC_DREADBEAST:
                 case NPC_SHADOWBEAST:
-                    if (GetBossState(DATA_OPTIONAL_BOSS) == TO_BE_DECIDED)
+                    if (GetBossState(DATA_OPTIONAL_BOSS) == NOT_STARTED)
                     {
                         ++OptionalBossCount;
                         if (OptionalBossCount == OPTIONAL_BOSS_REQUIRED_DEATH_COUNT)
@@ -171,7 +181,13 @@ public:
                     break;
                 case DATA_CHESS:
                     if (state == DONE)
+                    {
                         DoRespawnGameObject(DustCoveredChest, DAY);
+                        if (GameObject* chest = instance->GetGameObject(DustCoveredChest))
+                            chest->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+                        HandleGameObject(GamesmansExitDoor, true);
+                        UpdateEncounterStateForKilledCreature(NPC_CHESS_STATUS_BAR, nullptr);
+                    }
                     break;
                 default:
                     break;
@@ -214,6 +230,8 @@ public:
                     break;
                 case GO_GAMESMAN_HALL_EXIT_DOOR:
                     GamesmansExitDoor = go->GetGUID();
+                    if (GetBossState(DATA_CHESS) == DONE)
+                        go->SetGoState(GO_STATE_ACTIVE);
                     break;
                 case GO_NETHERSPACE_DOOR:
                     NetherspaceDoor = go->GetGUID();

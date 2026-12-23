@@ -137,6 +137,8 @@ class npc_firesworn : public CreatureScript
                 {
                     damage = 0;
                     DoCastVictim(SPELL_ERUPTION);
+                    if (Creature* garr = me->FindNearestCreature(NPC_GARR, 150.0f))
+                        garr->CastSpell(garr, SPELL_ENRAGE, true);
                     me->DespawnOrUnsummon();
                 }
             }

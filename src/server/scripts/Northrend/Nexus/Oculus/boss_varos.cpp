@@ -43,6 +43,8 @@ enum Spells
     SPELL_CALL_AZURE_RING_CAPTAIN_3               = 51007, //Effect    Send Event (18454)
     SPELL_CALL_AZURE_RING_CAPTAIN_4               = 51008, //Effect    Send Event (18455)*/
     SPELL_CALL_AMPLIFY_MAGIC                      = 51054,
+    SPELL_CALL_AMPLIFY_MAGIC_H                    = 59371,
+    SPELL_ENERGIZE_CORES_H                        = 59372,
 
     SPELL_ICE_BEAM                                = 49549,
     SPELL_ARCANE_BEAM_PERIODIC                    = 51019,
@@ -121,7 +123,7 @@ class boss_varos : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_ENERGIZE_CORES:
-                            DoCast(me, SPELL_ENERGIZE_CORES);
+                            DoCast(me, DUNGEON_MODE(SPELL_ENERGIZE_CORES, SPELL_ENERGIZE_CORES_H));
                             events.CancelEvent(EVENT_ENERGIZE_CORES);
                             break;
                         case EVENT_ENERGIZE_CORES_VISUAL:
@@ -145,7 +147,7 @@ class boss_varos : public CreatureScript
                             events.ScheduleEvent(EVENT_CALL_AZURE, urand(20, 25) * IN_MILLISECONDS);
                             break;
                         case EVENT_AMPLIFY_MAGIC:
-                            DoCastVictim(SPELL_CALL_AMPLIFY_MAGIC);
+                            DoCastVictim(DUNGEON_MODE(SPELL_CALL_AMPLIFY_MAGIC, SPELL_CALL_AMPLIFY_MAGIC_H));
                             events.ScheduleEvent(EVENT_AMPLIFY_MAGIC, urand(17, 20) * IN_MILLISECONDS);
                             break;
                         default:

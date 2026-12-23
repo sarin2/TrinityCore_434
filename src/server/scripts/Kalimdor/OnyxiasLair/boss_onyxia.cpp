@@ -310,7 +310,8 @@ public:
         {
             uint8 MaxCount = sizeof(MoveData) / sizeof(OnyxMove);
 
-            uint8 iTemp = urand(0, MaxCount - 1);
+            // one of the other points, the current one is skipped below
+            uint8 iTemp = urand(0, MaxCount - 2);
 
             if (iTemp >= MovePoint)
                 ++iTemp;

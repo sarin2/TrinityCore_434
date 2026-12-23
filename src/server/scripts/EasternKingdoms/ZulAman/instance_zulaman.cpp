@@ -16,12 +16,17 @@
  */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
+#include "CreatureData.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "Map.h"
 #include "ScriptedCreature.h"
 #include "MotionMaster.h"
 #include "zulaman.h"
+#include <array>
+#include <bitset>
+#include <unordered_map>
 
 namespace ZulAman
 {
@@ -47,14 +52,41 @@ ObjectData const gameobjectData[] =
 
 DoorData const doorData[] =
 {
-    { GO_DOODAD_ZULAMAN_WIND_DOOR,      DATA_ALKILZON,      DOOR_TYPE_ROOM  },
-    { 0,                                0,                  DOOR_TYPE_ROOM  } // END
+    { GO_DOODAD_ZULAMAN_WIND_DOOR,      DATA_ALKILZON,          DOOR_TYPE_ROOM      },
+    { GO_LYNX_TEMPLE_ENTRANCE,          DATA_HALAZZI,           DOOR_TYPE_ROOM      },
+    { GO_LYNX_TEMPLE_EXIT,              DATA_HALAZZI,           DOOR_TYPE_PASSAGE   },
+    { GO_HEXLORD_ENTRANCE,              DATA_ALKILZON,          DOOR_TYPE_PASSAGE   },
+    { GO_HEXLORD_ENTRANCE,              DATA_NALORAKK,          DOOR_TYPE_PASSAGE   },
+    { GO_HEXLORD_ENTRANCE,              DATA_JANALAI,           DOOR_TYPE_PASSAGE   },
+    { GO_HEXLORD_ENTRANCE,              DATA_HALAZZI,           DOOR_TYPE_PASSAGE   },
+    { GO_WOODEN_DOOR,                   DATA_HEXLORD_MALACRASS, DOOR_TYPE_PASSAGE   },
+    { GO_DOODAD_ZULAMAN_FIRE_DOOR,      DATA_DAAKARA,           DOOR_TYPE_ROOM      },
+    { 0,                                0,                      DOOR_TYPE_ROOM      } // END
 };
 
 enum HexlordMalacrassTriggerTexts
 {
     SAY_SPEEDRUN_STARTED = 0
 };
+
+// The prisoners next to the first four bosses can be saved while the timed run is active
+struct PrisonerData
+{
+    uint32 BossId;
+    uint32 CageEntry;
+    uint32 ChestEntry;
+};
+
+PrisonerData const Prisoners[] =
+{
+    { DATA_ALKILZON,    GO_BAKKALZUS_CAGE,  GO_BAKKALZUS_SATCHEL    },
+    { DATA_NALORAKK,    GO_HAZLEKS_CAGE,    GO_HAZLEKS_TRUNK        },
+    { DATA_JANALAI,     GO_NORKANIS_CAGE,   GO_NORKANIS_PACKAGE     },
+    { DATA_HALAZZI,     GO_KASHAS_CAGE,     GO_KASHAS_BAG           }
+};
+
+uint8 constexpr SPEEDRUN_EXTENDING_KILLS = 2;
+uint32 constexpr SPEEDRUN_EXTENSION_MINUTES = 5;
 
 Position const AmanishiGuardianDistanceCheckPos = { 120.223f, 1585.766f, 43.43f  };
 Position const AmanishiSavageDistanceCheckPos   = { 122.176f, 1528.203f, 21.233f };
@@ -75,10 +107,30 @@ public:
             _remainingSpeedRunTime = 0;
             _savagesAtGateTriggered = false;
             _speedRunState = NOT_STARTED;
+            _savedPrisoners = 0;
+
+            std::vector<uint32> minions(std::begin(MalacrassMinions), std::end(MalacrassMinions));
+            Trinity::Containers::RandomShuffle(minions);
+            _malacrassMinions = { minions[0], minions[1] };
         }
 
-        void Load(char const* /*data*/) override
+        uint32 GetCreatureEntry(ObjectGuid::LowType /*guidLow*/, CreatureData const* data) override
         {
+            switch (data->id)
+            {
+                case NPC_ALYSON_ANTILLE:
+                    return _malacrassMinions[0];
+                case NPC_DARKHEART:
+                    return _malacrassMinions[1];
+                default:
+                    return data->id;
+            }
+        }
+
+        void Load(char const* data) override
+        {
+            InstanceScript::Load(data);
+
             // If players enter the instance after a soft-reset, the speedrun is failed
             if (_speedRunState == IN_PROGRESS)
                 _speedRunState = FAIL;
@@ -117,6 +169,19 @@ public:
                 case GO_MASSIVE_GATE:
                     if (_speedRunState != NOT_STARTED)
                         go->SetGoState(GO_STATE_ACTIVE);
+                    break;
+                case GO_HAZLEKS_CAGE:
+                case GO_BAKKALZUS_CAGE:
+                case GO_NORKANIS_CAGE:
+                case GO_KASHAS_CAGE:
+                case GO_HAZLEKS_TRUNK:
+                case GO_NORKANIS_PACKAGE:
+                case GO_KASHAS_BAG:
+                case GO_BAKKALZUS_SATCHEL:
+                    _prisonerObjectGUIDs[go->GetEntry()] = go->GetGUID();
+                    for (std::size_t i = 0; i < std::size(Prisoners); ++i)
+                        if ((_savedPrisoners & (1 << i)) && (Prisoners[i].CageEntry == go->GetEntry() || Prisoners[i].ChestEntry == go->GetEntry()))
+                            UnlockPrisonerObject(go);
                     break;
                 default:
                     break;
@@ -184,11 +249,50 @@ public:
             if (!InstanceScript::SetBossState(type, state))
                 return false;
 
-            if (state == DONE)
-            {
-            }
+            if (state == DONE && _speedRunState == IN_PROGRESS)
+                SavePrisoner(type);
 
             return true;
+        }
+
+        void UnlockPrisonerObject(GameObject* go)
+        {
+            if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST)
+                go->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_LOCKED | GO_FLAG_NOT_SELECTABLE);
+            else
+                go->SetGoState(GO_STATE_ACTIVE);
+        }
+
+        void SavePrisoner(uint32 bossId)
+        {
+            for (std::size_t i = 0; i < std::size(Prisoners); ++i)
+            {
+                if (Prisoners[i].BossId != bossId || (_savedPrisoners & (1 << i)))
+                    continue;
+
+                _savedPrisoners |= 1 << i;
+
+                for (uint32 entry : { Prisoners[i].CageEntry, Prisoners[i].ChestEntry })
+                    if (GameObject* go = instance->GetGameObject(_prisonerObjectGUIDs[entry]))
+                        UnlockPrisonerObject(go);
+
+                std::size_t const savedCount = std::bitset<32>(_savedPrisoners).count();
+                if (savedCount == std::size(Prisoners))
+                {
+                    // All prisoners have been saved in time
+                    _speedRunState = DONE;
+                    events.CancelEvent(EVENT_UPDATE_SPEED_RUN_TIMER);
+                    DoUpdateWorldState(WORLD_STATE_ZULAMAN_TIMER_ENABLED, 0);
+                }
+                else if (savedCount <= SPEEDRUN_EXTENDING_KILLS)
+                {
+                    _remainingSpeedRunTime += SPEEDRUN_EXTENSION_MINUTES;
+                    DoUpdateWorldState(WORLD_STATE_ZULAMAN_TIMER, _remainingSpeedRunTime);
+                }
+
+                SaveToDB();
+                break;
+            }
         }
 
         void ProcessEvent(WorldObject* /*obj*/, uint32 eventId, WorldObject* /*invoker*/) override
@@ -224,7 +328,7 @@ public:
                         else
                         {
                             DoUpdateWorldState(WORLD_STATE_ZULAMAN_TIMER_ENABLED, 0);
-                            _remainingSpeedRunTime = FAIL;
+                            _speedRunState = FAIL;
                         }
                         SaveToDB();
                         break;
@@ -237,13 +341,15 @@ public:
         void WriteSaveDataMore(std::ostringstream& data) override
         {
             data << _speedRunState << ' '
-                << _remainingSpeedRunTime;
+                << _remainingSpeedRunTime << ' '
+                << _savedPrisoners;
         }
 
         void ReadSaveDataMore(std::istringstream& data) override
         {
             data >> _speedRunState;
             data >> _remainingSpeedRunTime;
+            data >> _savedPrisoners;
         }
 
     protected:
@@ -252,6 +358,9 @@ public:
         GuidVector _amanishiSavageGUIDs;
         uint32 _remainingSpeedRunTime;
         uint32 _speedRunState;
+        uint32 _savedPrisoners;
+        std::array<uint32, 2> _malacrassMinions;
+        std::unordered_map<uint32, ObjectGuid> _prisonerObjectGUIDs;
         bool _savagesAtGateTriggered;
     };
 

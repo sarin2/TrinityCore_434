@@ -366,7 +366,7 @@ struct boss_murozond : public BossAI
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.f, true))
                                 me->CastSpell(target, SPELL_DISTORTION_BOMB_2, true);
 
-                            task.Repeat(DistortionBombIntervals[_rewindTimeCount - 1]);
+                            task.Repeat(DistortionBombIntervals[std::min<std::size_t>(_rewindTimeCount, DistortionBombIntervals.size()) - 1]);
                         });
                     break;
                 case EVENT_DESPAWN:

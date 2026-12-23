@@ -174,6 +174,7 @@ public:
 
             FetchDragons();
 
+            events.ScheduleEvent(EVENT_HARD_ENRAGE, 15 * MINUTE * IN_MILLISECONDS);
             events.ScheduleEvent(EVENT_LAVA_STRIKE, 5000);
             events.ScheduleEvent(EVENT_CLEAVE_ATTACK, 7000);
             events.ScheduleEvent(EVENT_FLAME_BREATH, 20000);
@@ -394,6 +395,12 @@ public:
             return 0;
         }
 
+        bool IsDrakeAlive(uint32 data) const
+        {
+            Creature* drake = ObjectAccessor::GetCreature(*me, instance->GetGuidData(data));
+            return drake && drake->IsAlive();
+        }
+
         // Selects a random Fire Cyclone and makes it cast Lava Strike.
         // FIXME: Frequency of the casts reduced to compensate 100% chance of spawning a Lava Blaze add
         void CastLavaStrikeOnTarget(Unit* target)
@@ -491,7 +498,7 @@ public:
             //  At 35% spell will target dragons, if they are still alive.
             if (!_isBerserk && !HealthAbovePct(35))
             {
-                if (instance->GetBossState(DATA_TENEBRON) != DONE || instance->GetBossState(DATA_SHADRON) != DONE || instance->GetBossState(DATA_VESPERON) != DONE)
+                if (IsDrakeAlive(DATA_TENEBRON) || IsDrakeAlive(DATA_SHADRON) || IsDrakeAlive(DATA_VESPERON))
                 {
                     Talk(SAY_SARTHARION_BERSERK);
                     DoCast(me, SPELL_BERSERK);

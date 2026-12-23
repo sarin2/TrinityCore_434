@@ -122,6 +122,7 @@ class boss_ossirian : public CreatureScript
             void SpellHit(WorldObject* caster, SpellInfo const* spell) override
             {
                 if (!caster || !caster->IsCreature() || !caster->ToCreature()->IsSummon())
+                    return;
 
                 for (uint8 i = 0; i < NUM_WEAKNESS; ++i)
                 {
