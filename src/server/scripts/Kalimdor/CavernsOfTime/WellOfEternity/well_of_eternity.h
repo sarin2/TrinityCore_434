@@ -27,6 +27,7 @@ constexpr char const* DataHeader = "WOE";
 #define WOEScriptName "instance_well_of_eternity"
 
     uint32 const EncounterCount = 3;
+    uint32 const PortalCount = 3;
 
     enum WOEDataTypes
     {
@@ -37,18 +38,124 @@ constexpr char const* DataHeader = "WOE";
 
         // Misc
         DATA_WOE_COURTYARD_DOOR01,
+        DATA_COURTYARD_GATE_FIREWALL,
+
+        // Progress in front of Peroth'arn
+        DATA_COURTYARD_INTRO_DONE,
+        DATA_COURTYARD_GUARDS_DEFEATED,
+        DATA_ILLIDAN_ESCORT_STARTED,
+        DATA_PORTALS_CLOSED,            // number of closed portals, SetData closes the portal with the given index
+        DATA_PORTAL_1_CLOSED,
+        DATA_PORTAL_2_CLOSED,
+        DATA_PORTAL_3_CLOSED,
+
+        // Allies
+        DATA_ILLIDAN_COURTYARD,
+        DATA_ILLIDAN_WELL,
+        DATA_TYRANDE,
+        DATA_MALFURION,
+
+        // Mannoroth and Varo'then
+        DATA_MANNOROTH,
+        DATA_VAROTHEN,
+        DATA_PORTAL_TO_THE_TWISTING_NETHER,
+
+        // Achievements
+        DATA_LAZY_EYE_FAILED,
+        DATA_VAROTHEN_SACRIFICED
     };
 
     enum WOECreatures
     {
-        NPC_PEROTHARN = 55085
+        // Bosses
+        NPC_PEROTHARN                       = 55085,
+        NPC_QUEEN_AZSHARA                   = 54853,
+        NPC_MANNOROTH                       = 54969,
+        NPC_CAPTAIN_VAROTHEN                = 55419,
+
+        // Courtyard
+        NPC_ILLIDAN_COURTYARD               = 55500,
+        NPC_LEGION_DEMON                    = 55503,
+        NPC_CORRUPTED_ARCANIST              = 55654,
+        NPC_DREADLORD_DEFENDER              = 55656,
+        NPC_GUARDIAN_DEMON                  = 54927,
+        NPC_LEGION_PORTAL                   = 54513,
+        NPC_PORTAL_CONNECTOR_1              = 55541,
+        NPC_PORTAL_CONNECTOR_2              = 55542,
+        NPC_PORTAL_CONNECTOR_3              = 55543,
+        NPC_FEL_CRYSTAL                     = 55917,
+        NPC_FEL_CRYSTAL_STALKER             = 55965,
+
+        // Peroth'arn
+        NPC_HUNTING_STALKER                 = 56189,
+        NPC_EYE_OF_PEROTHARN_1              = 55868,
+        NPC_EYE_OF_PEROTHARN_2              = 55879,
+        NPC_FEL_FLAMES_STALKER              = 57329,
+
+        // Queen Azshara
+        NPC_ENCHANTED_MAGUS_FIRE            = 54882,
+        NPC_ENCHANTED_MAGUS_FROST           = 54883,
+        NPC_ENCHANTED_MAGUS_ARCANE          = 54884,
+        NPC_HAND_OF_THE_QUEEN               = 54728,
+        NPC_ARCANE_CIRCLE                   = 54639,
+
+        // The Well of Eternity
+        NPC_ILLIDAN_WELL                    = 55532,
+        NPC_TYRANDE                         = 55524,
+        NPC_MALFURION                       = 55570,
+        NPC_CHROMIE                         = 57913,
+        NPC_NOZDORMU_WELL                   = 56102,
+        NPC_PORTAL_TO_THE_TWISTING_NETHER   = 56087,
+        NPC_DOOMGUARD_ANNIHILATOR           = 55519,
+        NPC_DREADLORD_DEBILITATOR           = 55762,
+        NPC_DOOMGUARD_DEVASTATOR            = 55739,    // flies out of the portal, Tyrande takes care of it
+        NPC_DOOMGUARD_DEVASTATOR_PHASE_2    = 57410,
+        NPC_FELHOUND                        = 56001,
+        NPC_FELGUARD                        = 56002,
+        NPC_INFERNAL                        = 56036,
+        NPC_VAROTHENS_MAGICAL_BLADE         = 55837,
+        NPC_FEL_FLAMES                      = 55502
     };
 
     enum WOEGameObjectIds
     {
-        GO_WOE_COURTYARD_DOOR01 = 210084,
-        GO_LARGE_FIREWALL_DOOR = 210234,
-        GO_SMALL_FIREWALL_DOOR = 210130,
+        GO_WOE_COURTYARD_DOOR01         = 210084,
+        GO_WOE_PALACE_DOORS01           = 209937,
+        GO_INVISIBLE_FIRE_WALL          = 210097,
+        GO_LARGE_FIREWALL_DOOR          = 210234,
+        GO_SMALL_FIREWALL_DOOR          = 210130,
+        GO_PORTAL_ENERGY_FOCUS_1        = 209366,
+        GO_PORTAL_ENERGY_FOCUS_2        = 209447,
+        GO_PORTAL_ENERGY_FOCUS_3        = 209448,
+        GO_TIME_TRANSIT_DEVICE_ENTRANCE = 209998,
+        GO_TIME_TRANSIT_DEVICE_GARDEN   = 209997,
+        GO_TIME_TRANSIT_DEVICE_PALACE   = 210000,
+        GO_TIME_TRANSIT_DEVICE_WELL     = 209999
+    };
+
+    enum WOESpells
+    {
+        SPELL_SHADOWCLOAK   = 103004,
+        SPELL_SHADOWWALK    = 102994
+    };
+
+    enum WOEActions
+    {
+        ACTION_COURTYARD_INTRO = 1,     // Peroth'arn: leaves the courtyard gate to his minions
+        ACTION_PORTALS_CLOSED,          // Peroth'arn: comes out of the palace
+        ACTION_PLAYER_FOUND,            // Peroth'arn: one of his eyes has found a player
+        ACTION_PORTAL_CLOSED,           // Illidan (courtyard): continue to the next portal
+        ACTION_INTERRUPT_DRAIN_ESSENCE, // Illidan (courtyard)
+        ACTION_ACTIVATE_MAGUS,          // Enchanted Magus
+        ACTION_RESET_MAGUS,
+        ACTION_MAGUS_DIED,              // Queen Azshara
+        ACTION_ENCOUNTER_STARTED,       // Illidan and Tyrande (Well of Eternity)
+        ACTION_ENCOUNTER_RESET,
+        ACTION_VAROTHEN_DIED,           // Mannoroth, Illidan (Well of Eternity)
+        ACTION_BLADE_EMBEDDED,
+        ACTION_FINAL_PHASE,
+        ACTION_ENCOUNTER_DONE,
+        ACTION_WATERS_OF_ETERNITY
     };
 
     template<class AI>

@@ -16,14 +16,28 @@
  */
 
 #include "ScriptMgr.h"
+#include "Creature.h"
+#include "CreatureAI.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "hour_of_twilight.h"
+
+#include <algorithm>
+#include <sstream>
 
 namespace HourOfTwilight
 {
 ObjectData const creatureData[] =
 {
-    { 0, 0  } // END
+    { NPC_ARCURION,                 DATA_ARCURION               },
+    { NPC_ASIRA_DAWNSLAYER,         DATA_ASIRA_DAWNSLAYER       },
+    { NPC_ARCHBISHOP_BENEDICTUS,    DATA_ARCHBISHOP_BENEDICTUS  },
+    { NPC_THRALL_ENTRANCE,          DATA_THRALL_ENTRANCE        },
+    { NPC_THRALL_ARCURION,          DATA_THRALL_ARCURION        },
+    { NPC_THRALL_CANYON,            DATA_THRALL_CANYON          },
+    { NPC_THRALL_WYRMREST,          DATA_THRALL_WYRMREST        },
+    { NPC_THRALL_BENEDICTUS,        DATA_THRALL_BENEDICTUS      },
+    { 0,                            0                           } // END
 };
 
 ObjectData const gameobjectData[] =
@@ -33,7 +47,9 @@ ObjectData const gameobjectData[] =
 
 DoorData const doorData[] =
 {
-    { 0, 0, DOOR_TYPE_ROOM } // END
+    { GO_ICE_WALL_ENTRANCE, DATA_ARCURION,  DOOR_TYPE_ROOM      },
+    { GO_ICE_WALL_EXIT,     DATA_ARCURION,  DOOR_TYPE_PASSAGE   },
+    { 0,                    0,              DOOR_TYPE_ROOM      } // END
 };
 
 class instance_hour_of_twilight : public InstanceMapScript
@@ -43,13 +59,70 @@ public:
 
     struct instance_hour_of_twilight_InstanceMapScript : public InstanceScript
     {
-        instance_hour_of_twilight_InstanceMapScript(InstanceMap* map) : InstanceScript(map)
+        instance_hour_of_twilight_InstanceMapScript(InstanceMap* map) : InstanceScript(map), _stage(STAGE_ENTRANCE)
         {
             SetHeaders(DataHeader);
             SetBossNumber(EncounterCount);
             LoadDoorData(doorData);
             LoadObjectData(creatureData, gameobjectData);
         }
+
+        void ReadSaveDataMore(std::istringstream& data) override
+        {
+            uint32 stage = STAGE_ENTRANCE;
+            data >> stage;
+
+            // Never fall behind the defeated bosses
+            if (GetBossState(DATA_ASIRA_DAWNSLAYER) == DONE)
+                stage = std::max<uint32>(stage, STAGE_WYRMREST);
+            else if (GetBossState(DATA_ARCURION) == DONE)
+                stage = std::max<uint32>(stage, STAGE_CANYON);
+
+            _stage = std::min<uint32>(stage, STAGE_BENEDICTUS);
+        }
+
+        void WriteSaveDataMore(std::ostringstream& data) override
+        {
+            data << _stage;
+        }
+
+        void OnCreatureCreate(Creature* creature) override
+        {
+            InstanceScript::OnCreatureCreate(creature);
+
+            switch (creature->GetEntry())
+            {
+                case NPC_TWILIGHT_SPARK:
+                    if (GetBossState(DATA_ARCHBISHOP_BENEDICTUS) == DONE)
+                        creature->DespawnOrUnsummon(1ms, 7 * 24h);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        uint32 GetData(uint32 type) const override
+        {
+            return type == DATA_STAGE ? _stage : 0;
+        }
+
+        void SetData(uint32 type, uint32 value) override
+        {
+            // Players are able to skip nothing, but a stage can be reached more than once
+            if (type != DATA_STAGE || value <= _stage)
+                return;
+
+            _stage = value;
+            SaveToDB();
+
+            for (uint32 thrallData : { DATA_THRALL_ENTRANCE, DATA_THRALL_ARCURION, DATA_THRALL_CANYON, DATA_THRALL_WYRMREST, DATA_THRALL_BENEDICTUS })
+                if (Creature* thrall = GetCreature(thrallData))
+                    if (thrall->IsAIEnabled())
+                        thrall->AI()->DoAction(ACTION_STAGE_CHANGED);
+        }
+
+    private:
+        uint32 _stage;
     };
 
     InstanceScript* GetInstanceScript(InstanceMap* map) const override

@@ -49,10 +49,21 @@ void AddSC_culling_of_stratholme();
 void AddSC_instance_culling_of_stratholme();
 void AddSC_end_time();                       //CoT End Time
 void AddSC_boss_murozond();
+void AddSC_boss_echo_of_baine();
 void AddSC_boss_echo_of_jaina();
+void AddSC_boss_echo_of_sylvanas();
+void AddSC_boss_echo_of_tyrande();
 void AddSC_instance_end_time();
-void AddSC_instance_well_of_eternity();      //CoT Well of Eternity
-void AddSC_instance_hour_of_twilight();      //CoT Hour of Twilight
+void AddSC_well_of_eternity();               //CoT Well of Eternity
+void AddSC_boss_perotharn();
+void AddSC_boss_queen_azshara();
+void AddSC_boss_mannoroth();
+void AddSC_instance_well_of_eternity();
+void AddSC_hour_of_twilight();               //CoT Hour of Twilight
+void AddSC_boss_arcurion();
+void AddSC_boss_asira_dawnslayer();
+void AddSC_boss_archbishop_benedictus();
+void AddSC_instance_hour_of_twilight();
 void AddSC_instance_dragon_soul();           //CoT Dragon Soul
 void AddSC_boss_madness_of_deathwing();
 void AddSC_instance_dire_maul();             //Dire Maul
@@ -191,10 +202,21 @@ void AddKalimdorScripts()
     AddSC_instance_culling_of_stratholme();
     AddSC_end_time();                       //CoT End Time
     AddSC_boss_murozond();
+    AddSC_boss_echo_of_baine();
     AddSC_boss_echo_of_jaina();
+    AddSC_boss_echo_of_sylvanas();
+    AddSC_boss_echo_of_tyrande();
     AddSC_instance_end_time();
-    AddSC_instance_well_of_eternity();      //CoT Well of Eternity
-    AddSC_instance_hour_of_twilight();      //CoT Hour of Twilight
+    AddSC_well_of_eternity();               //CoT Well of Eternity
+    AddSC_boss_perotharn();
+    AddSC_boss_queen_azshara();
+    AddSC_boss_mannoroth();
+    AddSC_instance_well_of_eternity();
+    AddSC_hour_of_twilight();               //CoT Hour of Twilight
+    AddSC_boss_arcurion();
+    AddSC_boss_asira_dawnslayer();
+    AddSC_boss_archbishop_benedictus();
+    AddSC_instance_hour_of_twilight();
     AddSC_instance_dragon_soul();           //CoT Dragon Soul
     AddSC_boss_madness_of_deathwing();
     AddSC_instance_dire_maul();             //Dire Maul

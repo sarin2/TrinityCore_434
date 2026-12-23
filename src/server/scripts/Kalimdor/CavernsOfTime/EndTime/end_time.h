@@ -45,12 +45,19 @@ enum ETDataTypes
     DATA_NOZDORMU_BRONZE_DRAGON_SHRINE,
     DATA_ARCANE_CIRCLE,
     DATA_COLLECTED_FRAGMENT_OF_JAINAS_STAFF,
+    DATA_FIRST_ECHO,                    // boss id of the echo that has to be defeated first
+    DATA_SECOND_ECHO,                   // boss id of the echo that has to be defeated afterwards
+    DATA_TYRANDE_POOLS_OF_MOONLIGHT,    // set once all pools of moonlight have been cleared
+    DATA_TYRANDE_ACHIEVEMENT_FAILED
 };
 
 enum ETCreatures
 {
     // Bosses
+    BOSS_ECHO_OF_SYLVANAS       = 54123,
+    BOSS_ECHO_OF_BAINE          = 54431,
     BOSS_MUROZOND               = 54432,
+    BOSS_ECHO_OF_TYRANDE        = 54544,
 
     // Encounter Related Creatures
     /*Murozond*/
@@ -62,12 +69,43 @@ enum ETCreatures
     NPC_ARCANE_CIRCLE           = 54639,
     NPC_FROST_BLADE             = 54494,
     NPC_BLINK_TARGET            = 54542,
-    NPC_FLARECORE_EMBER         = 54446
+    NPC_FLARECORE_EMBER         = 54446,
+
+    /*Echo of Baine*/
+    NPC_BAINES_TOTEM            = 54434,
+    NPC_ROCK_ISLAND             = 54496,
+
+    /*Echo of Sylvanas*/
+    NPC_RISEN_GHOUL             = 54191,
+    NPC_BLIGHTED_ARROWS         = 54403,
+
+    /*Echo of Tyrande*/
+    NPC_POOL_OF_MOONLIGHT       = 54508,
+    NPC_TIME_TWISTED_SENTINEL   = 54512,
+    NPC_TIME_TWISTED_SABER_1    = 54688,
+    NPC_TIME_TWISTED_SABER_2    = 54699,
+    NPC_TIME_TWISTED_SABER_3    = 54700,
+    NPC_TIME_TWISTED_HUNTRESS   = 54701,
+    NPC_MOONLANCE               = 54574,
+    NPC_MOONLANCE_SPLIT_LEFT    = 54580,
+    NPC_MOONLANCE_SPLIT_CENTER  = 54581,
+    NPC_MOONLANCE_SPLIT_RIGHT   = 54582,
+    NPC_EYE_OF_ELUNE_1          = 54594,
+    NPC_EYE_OF_ELUNE_2          = 54597,
+    NPC_EYE_OF_ELUNE_3          = 54939,
+    NPC_EYE_OF_ELUNE_4          = 54940,
+    NPC_EYE_OF_ELUNE_5          = 54941,
+    NPC_EYE_OF_ELUNE_6          = 54942
 };
 
 enum ETGameObjectIds
 {
-    GO_HOURGLASS_OF_TIME = 209249
+    GO_HOURGLASS_OF_TIME        = 209249,
+    GO_BAINE_FIRE_WALL          = 209990,
+    GO_BAINE_PLATFORM_1         = 209670,
+    GO_BAINE_PLATFORM_2         = 209693,
+    GO_BAINE_PLATFORM_3         = 209694,
+    GO_BAINE_PLATFORM_4         = 209695
 };
 
 template<class AI>

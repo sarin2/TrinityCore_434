@@ -25,6 +25,8 @@
 #include "ScriptedGossip.h"
 #include "ScriptMgr.h"
 
+#include <array>
+
 namespace EndTime
 {
 enum Events
@@ -47,11 +49,21 @@ enum Actions
 enum Texts
 {
     // Nozdormu
-    SAY_ENCOUNTER_INTRO     = 0,
-    SAY_ENCOUNTER_OUTRO_1   = 1,
-    SAY_ENCOUNTER_OUTRO_2   = 2,
-    SAY_ENCOUNTER_OUTRO_3   = 3,
-    SAY_ENCOUNTER_OUTRO_4   = 4
+    SAY_ENCOUNTER_INTRO             = 0,
+    SAY_ENCOUNTER_OUTRO_1           = 1,
+    SAY_ENCOUNTER_OUTRO_2           = 2,
+    SAY_ENCOUNTER_OUTRO_3           = 3,
+    SAY_ENCOUNTER_OUTRO_4           = 4,
+    SAY_OBSIDIAN_DRAGONSHRINE_INTRO = 5,
+
+    // Nozdormu (guide)
+    SAY_FIRST_SHRINE_INTRO          = 0,
+    SAY_SECOND_SHRINE_INTRO         = 1
+};
+
+enum NozdormuSpells
+{
+    SPELL_TELEPORT_TO_WELL_OF_ETERNITY = 110135
 };
 
 enum GossipMenuIds
@@ -60,12 +72,24 @@ enum GossipMenuIds
     GOSSIP_MENU_OPTION_ID_WELL_OF_ETERNITY  = 0
 };
 
+enum DragonshrineAreaIds
+{
+    AREA_ID_RUBY_DRAGONSHRINE       = 5790,
+    AREA_ID_OBSIDIAN_DRAGONSHRINE   = 5792,
+    AREA_ID_AZURE_DRAGONSHRINE      = 5793,
+    AREA_ID_EMERALD_DRAGONSHRINE    = 5794,
+    AREA_ID_BRONZE_DRAGONSHRINE     = 5795,
+    AREA_ID_ENTRYWAY_OF_TIME        = 5796
+};
+
+constexpr float NozdormuIntroDistance = 30.0f;
+
 Position const NozdormuEncounterTeleportPosition    = { 4033.37f, -294.457f, 181.613f, 5.8119464f };
 Position const NozdormuDefeatTeleportPosition       = { 4138.48f, -429.436f, 122.259f, 5.8119464f };
 
 struct npc_end_time_nozdormu : public NullCreatureAI
 {
-    npc_end_time_nozdormu(Creature* creature) : NullCreatureAI(creature),  _instance(nullptr), _introDone(false) { }
+    npc_end_time_nozdormu(Creature* creature) : NullCreatureAI(creature),  _instance(nullptr), _introDone(false), _shrineIntroDone(false) { }
 
     void InitializeAI() override
     {
@@ -85,11 +109,22 @@ struct npc_end_time_nozdormu : public NullCreatureAI
         return true;
     }
 
-    bool GossipSelect(Player* /*player*/, uint32 /*menuId*/, uint32 /*gossipListId*/) override
+    bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 /*gossipListId*/) override
     {
-        // Todo: Well of Eternity teleport
+        CloseGossipMenuFor(player);
+        if (_instance && _instance->GetBossState(DATA_MUROZOND) == DONE)
+            player->CastSpell(player, SPELL_TELEPORT_TO_WELL_OF_ETERNITY, true);
 
         return true;
+    }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        if (_shrineIntroDone || !who->IsPlayer() || me->GetAreaId() != AREA_ID_OBSIDIAN_DRAGONSHRINE || !me->IsWithinDistInMap(who, NozdormuIntroDistance))
+            return;
+
+        _shrineIntroDone = true;
+        Talk(SAY_OBSIDIAN_DRAGONSHRINE_INTRO);
     }
 
     void DoAction(int32 action) override
@@ -154,17 +189,44 @@ private:
     EventMap _events;
     InstanceScript* _instance;
     bool _introDone;
+    bool _shrineIntroDone;
 };
 
-enum TimeTransitDeviceAreaIds
+// Nozdormu explains each of the dragonshrines when players arrive there for the first time
+struct npc_end_time_nozdormu_guide : public NullCreatureAI
 {
-    AREA_ID_ENTRYWAY_OF_TIME = 5796
+    npc_end_time_nozdormu_guide(Creature* creature) : NullCreatureAI(creature), _introDone(false) { }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        if (_introDone || !who->IsPlayer() || !me->IsWithinDistInMap(who, NozdormuIntroDistance))
+            return;
+
+        _introDone = true;
+        switch (me->GetAreaId())
+        {
+            case AREA_ID_RUBY_DRAGONSHRINE:
+            case AREA_ID_EMERALD_DRAGONSHRINE:
+                Talk(SAY_SECOND_SHRINE_INTRO);
+                break;
+            default:
+                Talk(SAY_FIRST_SHRINE_INTRO);
+                break;
+        }
+    }
+
+private:
+    bool _introDone;
 };
 
 enum TimeTransitDeviceSpells
 {
-    SPELL_TELEPORT_TO_ENTRANCE          = 102564,
-    SPELL_TELEPORT_TO_BLUE_DRAGONSHRINE = 102126
+    SPELL_TELEPORT_TO_ENTRANCE              = 102564,
+    SPELL_TELEPORT_TO_BLUE_DRAGONSHRINE     = 102126,
+    SPELL_TELEPORT_TO_RUBY_DRAGONSHRINE     = 102579,
+    SPELL_TELEPORT_TO_OBSIDIAN_DRAGONSHRINE = 103868,
+    SPELL_TELEPORT_TO_EMERALD_DRAGONSHRINE  = 104761,
+    SPELL_TELEPORT_TO_BRONZE_DRAGONSHRINE   = 104764
 };
 
 enum TimeTransitGossipMenuIds
@@ -174,17 +236,26 @@ enum TimeTransitGossipMenuIds
 
 enum TimeTransitGossipIndexes
 {
-    GOSSIP_INDEX_TELEPORT_TO_ENTRYWAY_OF_TIME               = 0,
-    GOSSIP_INDEX_TELEPORT_TO_BLUE_DRAGONSHRINE_FIRST_ECHO   = 3,
-    GOSSIP_INDEX_TELEPORT_TO_BLUE_DRAGONSHRINE_SECOND_ECHO  = 7
+    GOSSIP_INDEX_TELEPORT_TO_ENTRYWAY_OF_TIME       = 0,
+    GOSSIP_INDEX_TELEPORT_TO_BRONZE_DRAGONSHRINE    = 9
 };
 
-static std::unordered_map<uint32 /*gossipMenuId*/, uint32 /*teleportSpellId*/> TransitDeviceTeleportSpells =
+struct TransitDestination
 {
-    { GOSSIP_INDEX_TELEPORT_TO_ENTRYWAY_OF_TIME,                SPELL_TELEPORT_TO_ENTRANCE          },
-    { GOSSIP_INDEX_TELEPORT_TO_BLUE_DRAGONSHRINE_FIRST_ECHO,    SPELL_TELEPORT_TO_BLUE_DRAGONSHRINE },
-    { GOSSIP_INDEX_TELEPORT_TO_BLUE_DRAGONSHRINE_SECOND_ECHO,   SPELL_TELEPORT_TO_BLUE_DRAGONSHRINE }
+    uint32 BossId;
+    uint32 AreaId;
+    uint32 GossipIndexFirstEcho;
+    uint32 GossipIndexSecondEcho;
+    uint32 TeleportSpellId;
 };
+
+static constexpr std::array<TransitDestination, 4> EchoDestinations =
+{{
+    { DATA_ECHO_OF_SYLVANAS,    AREA_ID_RUBY_DRAGONSHRINE,      1, 5, SPELL_TELEPORT_TO_RUBY_DRAGONSHRINE       },
+    { DATA_ECHO_OF_TYRANDE,     AREA_ID_EMERALD_DRAGONSHRINE,   2, 6, SPELL_TELEPORT_TO_EMERALD_DRAGONSHRINE    },
+    { DATA_ECHO_OF_JAINA,       AREA_ID_AZURE_DRAGONSHRINE,     3, 7, SPELL_TELEPORT_TO_BLUE_DRAGONSHRINE       },
+    { DATA_ECHO_OF_BAINE,       AREA_ID_OBSIDIAN_DRAGONSHRINE,  4, 8, SPELL_TELEPORT_TO_OBSIDIAN_DRAGONSHRINE   }
+}};
 
 struct go_end_time_time_transit_device : public GameObjectAI
 {
@@ -200,11 +271,27 @@ struct go_end_time_time_transit_device : public GameObjectAI
         if (!_instance)
             return false;
 
-        if (player->GetAreaId() != AREA_ID_ENTRYWAY_OF_TIME)
-            AddGossipItemFor(player, GOSSIP_MENU_ID_SELECT_YOUR_DESTINATION, GOSSIP_INDEX_TELEPORT_TO_ENTRYWAY_OF_TIME, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + AsUnderlyingType(GOSSIP_INDEX_TELEPORT_TO_ENTRYWAY_OF_TIME));
+        // The second echo can be reached after the first one has been defeated, Murozond after both of them
+        uint32 firstEcho = _instance->GetData(DATA_FIRST_ECHO);
+        uint32 secondEcho = _instance->GetData(DATA_SECOND_ECHO);
+        bool firstEchoDefeated = _instance->GetBossState(firstEcho) == DONE;
+        bool secondEchoDefeated = _instance->GetBossState(secondEcho) == DONE;
+        uint32 areaId = me->GetAreaId();
 
-        // @todo: world state based menu generation
-        AddGossipItemFor(player, GOSSIP_MENU_ID_SELECT_YOUR_DESTINATION, GOSSIP_INDEX_TELEPORT_TO_BLUE_DRAGONSHRINE_FIRST_ECHO, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + AsUnderlyingType(GOSSIP_INDEX_TELEPORT_TO_BLUE_DRAGONSHRINE_FIRST_ECHO));
+        if (areaId != AREA_ID_ENTRYWAY_OF_TIME)
+            AddDestination(player, GOSSIP_INDEX_TELEPORT_TO_ENTRYWAY_OF_TIME, SPELL_TELEPORT_TO_ENTRANCE);
+
+        if (TransitDestination const* destination = GetDestination(firstEcho))
+            if (areaId != destination->AreaId)
+                AddDestination(player, destination->GossipIndexFirstEcho, destination->TeleportSpellId);
+
+        if (firstEchoDefeated)
+            if (TransitDestination const* destination = GetDestination(secondEcho))
+                if (areaId != destination->AreaId)
+                    AddDestination(player, destination->GossipIndexSecondEcho, destination->TeleportSpellId);
+
+        if (firstEchoDefeated && secondEchoDefeated && areaId != AREA_ID_BRONZE_DRAGONSHRINE)
+            AddDestination(player, GOSSIP_INDEX_TELEPORT_TO_BRONZE_DRAGONSHRINE, SPELL_TELEPORT_TO_BRONZE_DRAGONSHRINE);
 
         SendGossipMenuFor(player, player->GetGossipTextId(GOSSIP_MENU_ID_SELECT_YOUR_DESTINATION, me), me->GetGUID());
 
@@ -213,14 +300,28 @@ struct go_end_time_time_transit_device : public GameObjectAI
 
     bool GossipSelect(Player* player, uint32 /*gossipMenuId*/, uint32 action) override
     {
-        uint32 index = player->PlayerTalkClass->GetGossipOptionAction(action) - GOSSIP_ACTION_INFO_DEF;
-        player->CastSpell(player, TransitDeviceTeleportSpells[index]);
-        ClearGossipMenuFor(player);
+        uint32 teleportSpellId = player->PlayerTalkClass->GetGossipOptionAction(action) - GOSSIP_ACTION_INFO_DEF;
+        CloseGossipMenuFor(player);
+        player->CastSpell(player, teleportSpellId);
 
         return true;
     }
 
 private:
+    static TransitDestination const* GetDestination(uint32 bossId)
+    {
+        for (TransitDestination const& destination : EchoDestinations)
+            if (destination.BossId == bossId)
+                return &destination;
+
+        return nullptr;
+    }
+
+    static void AddDestination(Player* player, uint32 gossipIndex, uint32 teleportSpellId)
+    {
+        AddGossipItemFor(player, GOSSIP_MENU_ID_SELECT_YOUR_DESTINATION, gossipIndex, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + teleportSpellId);
+    }
+
     InstanceScript* _instance;
 };
 
@@ -253,6 +354,7 @@ void AddSC_end_time()
 {
     using namespace EndTime;
     RegisterEndTimeCreatureAI(npc_end_time_nozdormu);
+    RegisterEndTimeCreatureAI(npc_end_time_nozdormu_guide);
     RegisterGameObjectAI(go_end_time_time_transit_device);
     RegisterGameObjectAI(go_end_time_fragment_of_jainas_staff);
 }

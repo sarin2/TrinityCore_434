@@ -17,21 +17,26 @@
 
 #include "end_time.h"
 #include "EventMap.h"
+#include "Containers.h"
 #include "Creature.h"
 #include "CreatureAI.h"
 #include "InstanceScript.h"
 #include "Map.h"
 #include "ScriptMgr.h"
 
+#include <algorithm>
 #include <array>
 
 namespace EndTime
 {
 ObjectData const creatureData[] =
 {
-    { BOSS_MUROZOND,        DATA_MUROZOND       },
-    { NPC_ARCANE_CIRCLE,    DATA_ARCANE_CIRCLE  },
-    { 0,                    0                   } // END
+    { BOSS_ECHO_OF_BAINE,       DATA_ECHO_OF_BAINE      },
+    { BOSS_ECHO_OF_SYLVANAS,    DATA_ECHO_OF_SYLVANAS   },
+    { BOSS_ECHO_OF_TYRANDE,     DATA_ECHO_OF_TYRANDE    },
+    { BOSS_MUROZOND,            DATA_MUROZOND           },
+    { NPC_ARCANE_CIRCLE,        DATA_ARCANE_CIRCLE      },
+    { 0,                        0                       } // END
 };
 
 ObjectData const gameobjectData[] =
@@ -42,7 +47,8 @@ ObjectData const gameobjectData[] =
 
 DoorData const doorData[] =
 {
-    { 0, 0, DOOR_TYPE_ROOM } // END
+    { GO_BAINE_FIRE_WALL,   DATA_ECHO_OF_BAINE, DOOR_TYPE_ROOM },
+    { 0,                    0,                  DOOR_TYPE_ROOM } // END
 };
 
 enum ETEvents
@@ -64,7 +70,8 @@ enum ETAreaIds
 enum ETWorldStates
 {
     WORLD_STATE_ID_SHOW_COLLECTED_STAVE_FRAGMENTS   = 6046,
-    WORLD_STATE_ID_COLLECTED_STAVE_FRAGMENTS        = 6025
+    WORLD_STATE_ID_COLLECTED_STAVE_FRAGMENTS        = 6025,
+    WORLD_STATE_ID_MOON_GUARD_FAILED                = 6044  // Achievement 5995 - Moon Guard
 };
 
 enum ETMapEvents
@@ -74,7 +81,11 @@ enum ETMapEvents
 
 enum ETSpells
 {
-    SPELL_SUMMON_PHANTOM = 102200
+    SPELL_SUMMON_PHANTOM        = 102200,
+
+    // Encounter credits, see `instance_encounters`
+    SPELL_CREDIT_FIRST_ECHO     = 72959,
+    SPELL_CREDIT_SECOND_ECHO    = 94981
 };
 
 std::array<Position const, 2> MurozondSpawnPositions =
@@ -91,12 +102,38 @@ public:
     struct instance_end_time_InstanceMapScript : public InstanceScript
     {
         instance_end_time_InstanceMapScript(InstanceMap* map) : InstanceScript(map),
-            _killedInfiniteDragonkins(0), _collectedStaffFragments(0)
+            _killedInfiniteDragonkins(0), _collectedStaffFragments(0), _poolsOfMoonlightCleared(0)
         {
             SetHeaders(DataHeader);
             SetBossNumber(EncounterCount);
             LoadDoorData(doorData);
             LoadObjectData(creatureData, gameobjectData);
+
+            // Only two of the four echoes have to be defeated, picked at random for every instance
+            _echoes = { DATA_ECHO_OF_BAINE, DATA_ECHO_OF_JAINA, DATA_ECHO_OF_SYLVANAS, DATA_ECHO_OF_TYRANDE };
+            Trinity::Containers::RandomShuffle(_echoes);
+        }
+
+        void ReadSaveDataMore(std::istringstream& data) override
+        {
+            uint32 firstEcho = 0;
+            uint32 secondEcho = 0;
+            uint32 poolsOfMoonlightCleared = 0;
+            if (!(data >> firstEcho >> secondEcho >> poolsOfMoonlightCleared) || firstEcho > DATA_ECHO_OF_TYRANDE || secondEcho > DATA_ECHO_OF_TYRANDE || firstEcho == secondEcho)
+            {
+                // Saved before the echoes were picked at random, keep those which have been defeated already
+                std::stable_partition(_echoes.begin(), _echoes.end(), [this](uint32 echo) { return GetBossState(echo) == DONE; });
+                return;
+            }
+
+            _echoes[0] = firstEcho;
+            _echoes[1] = secondEcho;
+            _poolsOfMoonlightCleared = poolsOfMoonlightCleared;
+        }
+
+        void WriteSaveDataMore(std::ostringstream& data) override
+        {
+            data << _echoes[0] << ' ' << _echoes[1] << ' ' << _poolsOfMoonlightCleared;
         }
 
         void ProcessEvent(WorldObject* /*obj*/, uint32 eventId, WorldObject* /*invoker*/) override
@@ -121,6 +158,9 @@ public:
         void Create() override
         {
             InstanceScript::Create();
+
+            // Store the picked echoes
+            SaveToDB();
 
             // The instance has been created without save data, just spawn Murozond at his initial position.
             instance->SummonCreature(BOSS_MUROZOND, MurozondSpawnPositions[0]);
@@ -190,6 +230,17 @@ public:
             if (!InstanceScript::SetBossState(type, state))
                 return false;
 
+            if (type < DATA_MUROZOND && state == DONE)
+            {
+                uint32 defeatedEchoes = 0;
+                for (uint32 echo : { DATA_ECHO_OF_BAINE, DATA_ECHO_OF_JAINA, DATA_ECHO_OF_SYLVANAS, DATA_ECHO_OF_TYRANDE })
+                    if (GetBossState(echo) == DONE)
+                        ++defeatedEchoes;
+
+                UpdateEncounterStateForSpellCast(defeatedEchoes > 1 ? SPELL_CREDIT_SECOND_ECHO : SPELL_CREDIT_FIRST_ECHO, nullptr);
+                SaveToDB();
+            }
+
             switch (type)
             {
                 case DATA_MUROZOND:
@@ -213,10 +264,32 @@ public:
             return true;
         }
 
-        void SetData(uint32 type, uint32 /*value*/) override
+        uint32 GetData(uint32 type) const override
         {
             switch (type)
             {
+                case DATA_FIRST_ECHO:
+                    return _echoes[0];
+                case DATA_SECOND_ECHO:
+                    return _echoes[1];
+                case DATA_TYRANDE_POOLS_OF_MOONLIGHT:
+                    return _poolsOfMoonlightCleared;
+                default:
+                    return 0;
+            }
+        }
+
+        void SetData(uint32 type, uint32 value) override
+        {
+            switch (type)
+            {
+                case DATA_TYRANDE_POOLS_OF_MOONLIGHT:
+                    _poolsOfMoonlightCleared = 1;
+                    SaveToDB();
+                    break;
+                case DATA_TYRANDE_ACHIEVEMENT_FAILED:
+                    DoUpdateWorldState(WORLD_STATE_ID_MOON_GUARD_FAILED, value);
+                    break;
                 case DATA_COLLECTED_FRAGMENT_OF_JAINAS_STAFF:
                     if (GetBossState(DATA_ECHO_OF_JAINA) == DONE)
                         break;
@@ -258,6 +331,8 @@ public:
         EventMap _events;
         uint8 _killedInfiniteDragonkins;
         uint8 _collectedStaffFragments;
+        uint32 _poolsOfMoonlightCleared;
+        std::array<uint32, 4> _echoes;
 
         std::unordered_set<uint32> _executedMapEvents;
     };

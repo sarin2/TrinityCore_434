@@ -75,6 +75,7 @@ enum Events
     EVENT_TEMPORAL_SNAPSHOT,
     EVENT_TEMPORAL_BLAST,
     EVENT_INFINITE_BREATH,
+    EVENT_TAIL_SWEEP,
     EVENT_REENGAGE_PLAYERS,
     EVENT_DESPAWN,
 
@@ -101,7 +102,8 @@ enum Texts
     SAY_INTRO_2             = 1,
     SAY_AGGRO               = 2,
     SAY_REWIND_TIME         = 3, // offset until group Id 7
-    SAY_DEATH               = 8
+    SAY_DEATH               = 8,
+    SAY_SLAY                = 9
 };
 
 enum MovePoints
@@ -175,6 +177,12 @@ struct boss_murozond : public BossAI
         me->DespawnOrUnsummon();
     }
 
+    void KilledUnit(Unit* victim) override
+    {
+        if (victim->IsPlayer())
+            Talk(SAY_SLAY);
+    }
+
     void MovementInform(uint32 type, uint32 pointId) override
     {
         if (type != POINT_MOTION_TYPE && type != EFFECT_MOTION_TYPE)
@@ -193,6 +201,7 @@ struct boss_murozond : public BossAI
                 me->SetReactState(REACT_AGGRESSIVE);
                 events.ScheduleEvent(EVENT_TEMPORAL_BLAST, 5s);
                 events.ScheduleEvent(EVENT_INFINITE_BREATH, 8s + 500ms);
+                events.ScheduleEvent(EVENT_TAIL_SWEEP, 6s);
 
                 if (GameObject* hourglass = instance->GetGameObject(DATA_HOURGLASS_OF_TIME))
                     hourglass->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
@@ -347,10 +356,24 @@ struct boss_murozond : public BossAI
                     DoCastVictim(SPELL_INFINITE_BREATH);
                     events.Repeat(23s);
                     break;
+                case EVENT_TAIL_SWEEP:
+                    // Only used when players are standing behind Murozond
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit* target)
+                    {
+                        return target->IsPlayer() && me->IsWithinCombatRange(target, 20.0f) && me->isInBack(target, float(M_PI) / 2.0f);
+                    }))
+                    {
+                        DoCast(target, SPELL_TAIL_SWEEP);
+                        events.Repeat(10s);
+                    }
+                    else
+                        events.Repeat(2s);
+                    break;
                 case EVENT_REENGAGE_PLAYERS:
                     me->SetReactState(REACT_AGGRESSIVE);
                     events.ScheduleEvent(EVENT_TEMPORAL_BLAST, 1s);
                     events.ScheduleEvent(EVENT_INFINITE_BREATH, 10s);
+                    events.ScheduleEvent(EVENT_TAIL_SWEEP, 5s);
 
                     scheduler
                         .Schedule(4s, [this](TaskContext task)
