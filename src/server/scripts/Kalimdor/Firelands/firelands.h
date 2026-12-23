@@ -53,6 +53,10 @@ enum FLDataTypes
     DATA_DREADFLAME_CONTROLLER,
     DATA_CENARIUS,
     DATA_MAGMA_KNOCKBACK,
+    DATA_RIPLIMB,
+    DATA_RAGEFACE,
+    DATA_SHANNOX_HUNTING,
+    DATA_ALYSRAZOR_INTRO_STARTED,
 };
 
 enum FLCreatureIds
@@ -65,6 +69,24 @@ enum FLCreatureIds
     BOSS_BALEROC                            = 53494,
     BOSS_MAJORDOMO_STAGHELM                 = 52571,
     BOSS_RAGNAROS                           = 52409,
+
+    // Shannox
+    NPC_RIPLIMB                             = 53694,
+    NPC_RAGEFACE                            = 53695,
+    NPC_CRYSTAL_PRISON_TRAP                 = 53713,
+    NPC_IMMOLATION_TRAP                     = 53724,
+    NPC_CRYSTAL_PRISON                      = 53819,
+    NPC_SPEAR_OF_SHANNOX                    = 53752,
+
+    // Beth'tilac
+    NPC_CINDERWEB_SPIDERLING                = 52447,
+    NPC_CINDERWEB_SPINNER                   = 52524,
+    NPC_CINDERWEB_DRONE                     = 52581,
+    NPC_SPIDERWEB_FILAMENT                  = 53082,
+    NPC_SPIDERLING_STALKER                  = 53178,
+    NPC_WEB_RIP_HOLE                        = 53450,
+    NPC_WEB_RIP                             = 53474,
+    NPC_ENGORGED_BROODLING                  = 53745,
 
     //Lord Rhyolith
     NPC_MOVEMENT_CONTROLLER_LORD_RHYOLITH   = 52659,
@@ -88,6 +110,32 @@ enum FLCreatureIds
     NPC_HARBINGER_OF_FLAME                  = 53793,
     NPC_MOLTEN_EGG_TRASH                    = 53914,
     NPC_SMOULDERING_HATCHLING               = 53794,
+    NPC_BRUSHFIRE                           = 53372,
+    NPC_HERALD_OF_THE_BURNING_END           = 53375,
+    NPC_BLAZING_TALON_INITIATE_EAST         = 53369,
+    NPC_BLAZING_TALON_INITIATE_WEST         = 53896,
+    NPC_MOLTEN_FEATHER                      = 53089,
+    NPC_MOLTEN_METEOR                       = 53489,
+    NPC_MOLTEN_BOULDER_1                    = 53496,
+    NPC_MOLTEN_BOULDER_2                    = 53497,
+    NPC_MOLTEN_BOULDER_3                    = 53498,
+    NPC_VORACIOUS_HATCHLING_1               = 53509,
+    NPC_VORACIOUS_HATCHLING_2               = 53898,
+    NPC_PLUMP_LAVA_WORM                     = 53520,
+    NPC_LAVA_WORM_TARGET                    = 53521,
+    NPC_VOLCANO_FIRE_BUNNY                  = 53158,
+    NPC_MOLTEN_METEOR_COVER                 = 53784,
+    NPC_INCENDIARY_CLOUD                    = 53541,
+    NPC_BLAZING_POWER                       = 53554,
+    NPC_BLAZING_BROODMOTHER_1               = 53680,
+    NPC_BLAZING_BROODMOTHER_2               = 53900,
+    NPC_MOLTEN_EGG_1                        = 53681,
+    NPC_MOLTEN_EGG_2                        = 53899,
+    NPC_FIERY_VORTEX                        = 53693,
+    NPC_FIERY_TORNADO                       = 53698,
+    NPC_BLAZING_TALON_CLAWSHAPER            = 53734,
+    NPC_MAJORDOMO_STAGHELM_INTRO            = 54015,
+    NPC_CAPTIVE_DRUID_OF_THE_TALON          = 54019,
 
     // Majordomo Staghelm
     NPC_SPIRIT_OF_THE_FLAME                 = 52593,
@@ -124,6 +172,10 @@ enum FLGameobjectIds
     GO_MAJORDOMO_FIREWALL                   = 208906,
     GO_RAGNAROS_DOOR                        = 209073,
     GO_RAGNAROS_PLATFORM                    = 208835,
+    GO_MAJORDOMO_EXIT_FIREWALL              = 208873,
+    GO_SULFURON_BRIDGE                      = 209251,
+    GO_BRIDGE_FORMING_WALL                  = 209277,
+    GO_MOLTEN_METEOR                        = 208966,
 };
 
 enum FLSpawnGroups

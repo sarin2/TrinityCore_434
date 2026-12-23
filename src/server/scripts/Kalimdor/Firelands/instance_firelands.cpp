@@ -22,6 +22,7 @@
 #include "Containers.h"
 #include "EventProcessor.h"
 #include "firelands.h"
+#include "GameObject.h"
 #include "InstanceScript.h"
 #include "Map.h"
 
@@ -44,6 +45,8 @@ ObjectData const creatureData[] =
     { NPC_ARCHDRUID_HAMUUL_RUNETOTEM,           DATA_ARCHDRUID_HAMUUL_RUNETOTEM         },
     { NPC_DREADFLAME,                           DATA_DREADFLAME_CONTROLLER              },
     { NPC_CENARIUS,                             DATA_CENARIUS                           },
+    { NPC_RIPLIMB,                              DATA_RIPLIMB                            },
+    { NPC_RAGEFACE,                             DATA_RAGEFACE                           },
     { 0,                                        0,                                      } // END
 };
 
@@ -57,8 +60,14 @@ DoorData const doorData[] =
 {
     { GO_LORD_RHYOLITH_BRIDGE,  DATA_LORD_RHYOLITH,         DOOR_TYPE_ROOM      },
     { GO_BETH_TILAC_DOOR,       DATA_BETHTILAC,             DOOR_TYPE_ROOM      },
-    //{GO_BALEROC_FIREWALL,      DATA_BALEROC,               DOOR_TYPE_ROOM      },
+    // Baleroc can only be reached once the four bosses of the outer ring are dead
+    { GO_BALEROC_FIREWALL,      DATA_BETHTILAC,             DOOR_TYPE_PASSAGE   },
+    { GO_BALEROC_FIREWALL,      DATA_LORD_RHYOLITH,         DOOR_TYPE_PASSAGE   },
+    { GO_BALEROC_FIREWALL,      DATA_SHANNOX,               DOOR_TYPE_PASSAGE   },
+    { GO_BALEROC_FIREWALL,      DATA_ALYSRAZOR,             DOOR_TYPE_PASSAGE   },
+    { GO_BALEROC_FIREWALL,      DATA_BALEROC,               DOOR_TYPE_ROOM      },
     { GO_MAJORDOMO_FIREWALL,    DATA_MAJORDOMO_STAGHELM,    DOOR_TYPE_PASSAGE   },
+    { GO_MAJORDOMO_EXIT_FIREWALL, DATA_MAJORDOMO_STAGHELM,  DOOR_TYPE_PASSAGE   },
     { GO_RAGNAROS_DOOR,         DATA_RAGNAROS,              DOOR_TYPE_ROOM      },
     { 0,                        0,                          DOOR_TYPE_ROOM      }, //END
 };
@@ -71,6 +80,24 @@ enum Spells
 BossBoundaryData const boundaries =
 {
     { DATA_LORD_RHYOLITH,  new CircleBoundary(Position(-371.577393f, -318.680725f), 60.f) }
+};
+
+enum BridgeFormingWallSpawnIds
+{
+    // Invisible walls on the slopes towards Lord Rhyolith
+    SPAWN_ID_RHYOLITH_SLOPE_WALL_1  = 200177,
+    SPAWN_ID_RHYOLITH_SLOPE_WALL_2  = 200178,
+    // Invisible wall in front of the Sulfuron Bridge
+    SPAWN_ID_SULFURON_BRIDGE_WALL   = 200174
+};
+
+enum FirelandsMisc
+{
+    // Shannox starts hunting the raid after this many trash creatures have been slain
+    SHANNOX_REQUIRED_TRASH_KILLS    = 15,
+
+    // The Sulfuron Bridge is a destructible building whose "destroyed" state is the completely formed bridge
+    SULFURON_BRIDGE_FORMED_FLAGS    = 0x00100000 /*map object*/ | GO_FLAG_DESTROYED | GO_FLAG_NODESPAWN
 };
 
 class DelayedAttackStartEvent : public BasicEvent
@@ -94,13 +121,21 @@ enum MajordomoStaghelmActions
     ACTION_DRUID_OF_THE_FLAME_DIED  = 3
 };
 
+enum ShannoxActions
+{
+    ACTION_START_HUNT               = 1
+};
+
 enum Events
 {
-    EVENT_RESPAWN_MAJORDOMO_STAGHELM = 1
+    EVENT_RESPAWN_MAJORDOMO_STAGHELM = 1,
+    EVENT_FORM_SULFURON_BRIDGE,
+    EVENT_START_SHANNOX_HUNT
 };
 
 Position const MajordomoStaghelmSpawnPosition   = { 570.2274f, -61.82986f,  90.42272f, 3.1415927f };
 Position const MajordomoStaghelmRespawnPosition = { 523.4965f, -61.987846f, 83.94701f, 3.1415927f };
+Position const ShannoxSpawnPosition             = { 47.88f,    -66.98f,     53.73f,    3.1415927f };
 
 class instance_firelands : public InstanceMapScript
 {
@@ -109,7 +144,7 @@ class instance_firelands : public InstanceMapScript
 
         struct instance_firelands_InstanceScript : public InstanceScript
         {
-            instance_firelands_InstanceScript(InstanceMap* map) : InstanceScript(map), _firstRagnarosSpawn(true)
+            instance_firelands_InstanceScript(InstanceMap* map) : InstanceScript(map), _firstRagnarosSpawn(true), _slainTrashCount(0), _shannoxHunting(false), _alysrazorIntroStarted(false)
             {
                 SetHeaders(DataHeader);
                 SetBossNumber(EncounterCount);
@@ -164,10 +199,51 @@ class instance_firelands : public InstanceMapScript
                 }
             }
 
+            void OnGameObjectCreate(GameObject* go) override
+            {
+                InstanceScript::OnGameObjectCreate(go);
+
+                switch (go->GetEntry())
+                {
+                    case GO_SULFURON_BRIDGE:
+                        _sulfuronBridgeGUID = go->GetGUID();
+                        if (GetBossState(DATA_BALEROC) == DONE)
+                            FormSulfuronBridge(go);
+                        break;
+                    case GO_BRIDGE_FORMING_WALL:
+                        switch (go->GetSpawnId())
+                        {
+                            case SPAWN_ID_RHYOLITH_SLOPE_WALL_1:
+                            case SPAWN_ID_RHYOLITH_SLOPE_WALL_2:
+                                go->SetGoState(GO_STATE_ACTIVE);
+                                break;
+                            case SPAWN_ID_SULFURON_BRIDGE_WALL:
+                                _sulfuronBridgeWallGUID = go->GetGUID();
+                                if (GetBossState(DATA_BALEROC) == DONE)
+                                    go->SetGoState(GO_STATE_ACTIVE);
+                                break;
+                            default:
+                                break;
+                        }
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            void FormSulfuronBridge(GameObject* bridge)
+            {
+                bridge->SetUInt32Value(GAMEOBJECT_FLAGS, SULFURON_BRIDGE_FORMED_FLAGS);
+            }
+
             void OnUnitDeath(Unit* unit) override
             {
                 if (!unit->IsCreature())
                     return;
+
+                if (!_shannoxHunting && unit->ToCreature()->GetSpawnId() && unit->ToCreature()->isElite() && !unit->ToCreature()->IsDungeonBoss())
+                    if (++_slainTrashCount >= SHANNOX_REQUIRED_TRASH_KILLS)
+                        StartShannoxHunt();
 
                 switch (unit->GetEntry())
                 {
@@ -188,11 +264,21 @@ class instance_firelands : public InstanceMapScript
 
                 switch (type)
                 {
+                    case DATA_BETHTILAC:
+                    case DATA_LORD_RHYOLITH:
+                    case DATA_ALYSRAZOR:
+                        // Shannox must always be reachable, even if the raid has avoided all trash creatures
+                        if (state == DONE)
+                            StartShannoxHunt();
+                        break;
                     case DATA_BALEROC:
                         if (state == DONE)
+                        {
                             if (Creature* majordomo = GetCreature(DATA_MAJORDOMO_STAGHELM))
                                 if (majordomo->IsAIEnabled())
                                     majordomo->AI()->DoAction(ACTION_BALEROC_DIED);
+                            _events.ScheduleEvent(EVENT_FORM_SULFURON_BRIDGE, 22s);
+                        }
                         break;
                     case DATA_MAJORDOMO_STAGHELM:
                         if (state == FAIL)
@@ -223,6 +309,21 @@ class instance_firelands : public InstanceMapScript
                         case EVENT_RESPAWN_MAJORDOMO_STAGHELM:
                             instance->SummonCreature(BOSS_MAJORDOMO_STAGHELM, MajordomoStaghelmRespawnPosition);
                             break;
+                        case EVENT_FORM_SULFURON_BRIDGE:
+                            if (GameObject* bridge = instance->GetGameObject(_sulfuronBridgeGUID))
+                                FormSulfuronBridge(bridge);
+                            if (GameObject* wall = instance->GetGameObject(_sulfuronBridgeWallGUID))
+                                wall->SetGoState(GO_STATE_ACTIVE);
+                            break;
+                        case EVENT_START_SHANNOX_HUNT:
+                            // Shannox's grid might not have been loaded yet
+                            if (GetBossState(DATA_SHANNOX) == DONE)
+                                break;
+                            instance->LoadGrid(ShannoxSpawnPosition.GetPositionX(), ShannoxSpawnPosition.GetPositionY());
+                            if (Creature* shannox = GetCreature(DATA_SHANNOX))
+                                if (shannox->IsAIEnabled())
+                                    shannox->AI()->DoAction(ACTION_START_HUNT);
+                            break;
                         default:
                             break;
                     }
@@ -235,6 +336,12 @@ class instance_firelands : public InstanceMapScript
                 {
                     case DATA_FIRST_RAGNAROS_SPAWN:
                         return uint8(_firstRagnarosSpawn);
+                    case DATA_SHANNOX_HUNTING:
+                        return uint8(_shannoxHunting);
+                    case DATA_ALYSRAZOR_INTRO_STARTED:
+                        return uint8(_alysrazorIntroStarted);
+                    default:
+                        break;
                 }
 
                 return 0;
@@ -246,6 +353,9 @@ class instance_firelands : public InstanceMapScript
                 {
                     case DATA_FIRST_RAGNAROS_SPAWN:
                         _firstRagnarosSpawn = value != 0;
+                        break;
+                    case DATA_ALYSRAZOR_INTRO_STARTED:
+                        _alysrazorIntroStarted = value != 0;
                         break;
                     case DATA_MAGMA_KNOCKBACK:
                         for (ObjectGuid const& guid : _magmaGUIDs)
@@ -274,9 +384,42 @@ class instance_firelands : public InstanceMapScript
                 }
             }
 
+            void WriteSaveDataMore(std::ostringstream& data) override
+            {
+                data << uint32(_shannoxHunting);
+            }
+
+            void ReadSaveDataMore(std::istringstream& data) override
+            {
+                uint32 shannoxHunting = 0;
+                data >> shannoxHunting;
+
+                // Instances which have been saved before the hunt was part of the save data
+                for (uint32 bossId : { DATA_BETHTILAC, DATA_LORD_RHYOLITH, DATA_ALYSRAZOR })
+                    if (GetBossState(bossId) == DONE)
+                        shannoxHunting = 1;
+
+                _shannoxHunting = shannoxHunting != 0;
+            }
+
         private:
+            void StartShannoxHunt()
+            {
+                if (_shannoxHunting)
+                    return;
+
+                _shannoxHunting = true;
+                _events.ScheduleEvent(EVENT_START_SHANNOX_HUNT, 5s);
+                SaveToDB();
+            }
+
             bool _firstRagnarosSpawn;
+            uint32 _slainTrashCount;
+            bool _shannoxHunting;
+            bool _alysrazorIntroStarted;
             EventMap _events;
+            ObjectGuid _sulfuronBridgeGUID;
+            ObjectGuid _sulfuronBridgeWallGUID;
             GuidVector _splittingBlowGUIDs;
             GuidVector _magmaGUIDs;
         };

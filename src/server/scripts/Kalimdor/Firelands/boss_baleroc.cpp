@@ -33,6 +33,7 @@
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 
 namespace Firelands::Baleroc
@@ -64,6 +65,9 @@ enum Spells
     SPELL_COUNTDOWN_3               = 99517,
     SPELL_COUNTDOWN_4               = 99518,
     SPELL_COUNTDOWN_5               = 99519,
+
+    SPELL_VITAL_SPARK               = 99262,
+    SPELL_VITAL_FLAME               = 99263,
 
     SPELL_SMOULDERING               = 101093,
 
@@ -104,6 +108,36 @@ enum Misc
     GUID_TORMENTED                  = 1,
     DATA_SHARE_THE_PAIN             = 5830
 };
+
+// Vital Spark and Vital Flame only react to direct heals with a single target
+bool IsSingleTargetHeal(ProcEventInfo const& eventInfo)
+{
+    HealInfo const* healInfo = eventInfo.GetHealInfo();
+    if (!healInfo || !healInfo->GetHeal())
+        return false;
+
+    SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+    if (!spellInfo || spellInfo->IsTargetingArea())
+        return false;
+
+    for (SpellEffectInfo const& effect : spellInfo->Effects)
+        if (effect.IsEffect() && effect.ChainTarget > 1)
+            return false;
+
+    return true;
+}
+
+void AddVitalSparks(Unit* healer, int32 stacks)
+{
+    if (stacks <= 0)
+        return;
+
+    if (Aura* vitalSpark = healer->GetAura(SPELL_VITAL_SPARK))
+        vitalSpark->ModStackAmount(stacks);
+    else
+        healer->CastSpell(healer, SPELL_VITAL_SPARK, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
+            .AddSpellMod(SPELLVALUE_AURA_STACK, std::min<int32>(stacks, std::numeric_limits<uint8>::max())));
+}
 
 class boss_baleroc : public CreatureScript
 {
@@ -419,7 +453,7 @@ class spell_countdown_p1 : public SpellScriptLoader
 
             void CastSpellLink()
             {
-                if (target1->ToPlayer() && target2->ToPlayer())
+                if (target1 && target2)
                     target1->ToPlayer()->CastSpell(target2->ToPlayer(), SPELL_COUNTDOWN_5, true);
             }
 
@@ -431,12 +465,15 @@ class spell_countdown_p1 : public SpellScriptLoader
 
             void FilterTargets(std::list<WorldObject*>& targets)
             {
+                targets.remove_if([](WorldObject const* target) { return target->GetTypeId() != TYPEID_PLAYER; });
+
                 //Remove current tank if we have one
                 if (Unit* victim = GetCaster()->GetVictim())
                     targets.remove(victim);
 
                 if (targets.size() < 2)
                 {
+                    targets.clear();
                     FinishCast(SPELL_FAILED_NO_VALID_TARGETS);
                     return;
                 }
@@ -474,7 +511,7 @@ class spell_countdown_p2 : public SpellScriptLoader
             {
                 if (GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::Expired))
                     GetTarget()->CastSpell((Unit*)nullptr, SPELL_COUNTDOWN_4, true);
-                GetTarget()->ToPlayer()->RemoveAurasDueToSpell(SPELL_COUNTDOWN_5);
+                GetTarget()->RemoveAurasDueToSpell(SPELL_COUNTDOWN_5);
             }
 
             void Register() override
@@ -511,8 +548,8 @@ class spell_countdown_p3 : public SpellScriptLoader
 
                 for (std::list<WorldObject*>::iterator itr = targets.begin(); itr != targets.end(); ++itr)
                 {
-                    (*itr)->ToPlayer()->RemoveAurasDueToSpell(SPELL_COUNTDOWN_2);
-                    (*itr)->ToPlayer()->RemoveAurasDueToSpell(SPELL_COUNTDOWN_5);
+                    (*itr)->ToUnit()->RemoveAurasDueToSpell(SPELL_COUNTDOWN_2);
+                    (*itr)->ToUnit()->RemoveAurasDueToSpell(SPELL_COUNTDOWN_5);
                 }
 
                 GetCaster()->RemoveAurasDueToSpell(SPELL_COUNTDOWN_2);
@@ -630,12 +667,8 @@ class PlayerCheck
     public:
         bool operator()(WorldObject* object) const
         {
-            if (object->GetTypeId() != TYPEID_PLAYER)
-                if (!object->ToPlayer()->IsAlive())
-                    if (object->ToPlayer()->IsGameMaster())
-                        return true;
-
-            return false;
+            Player const* player = object->ToPlayer();
+            return !player || !player->IsAlive() || player->IsGameMaster();
         }
 };
 
@@ -702,20 +735,8 @@ class spell_baleroc_tormented : public SpellScriptLoader
         {
             void ChangeDamage()
             {
-                //SetHitDamage(GetHitDamage()*GetHitUnit()->GetAuraCount(m_scriptSpellId));
-
-                //The above example seems wrong, wowhead say the damage is 3000 per tick on normal, and 4250 on heroic,
-                //while logs from retail say its 4000 normal, and 5000 heroic.
-                if (GetHitUnit()->GetMap()->IsHeroic())
-                {
-                    float damageMultiplier = 1.0f+((GetHitDamage()-4250)/4250);
-                    SetHitDamage((5000*GetHitUnit()->GetAuraCount(m_scriptSpellId))*damageMultiplier);
-                }
-                else
-                {
-                    float damageMultiplier = 1.0f+((GetHitDamage()-3000)/3000);
-                    SetHitDamage((4000*GetHitUnit()->GetAuraCount(m_scriptSpellId))*damageMultiplier);
-                }
+                // The damage of the spell is dealt once per application
+                SetHitDamage(GetHitDamage() * std::max<int32>(GetHitUnit()->GetAuraCount(m_scriptSpellId), 1));
             }
 
             void Register() override
@@ -727,6 +748,24 @@ class spell_baleroc_tormented : public SpellScriptLoader
 
         class spell_baleroc_tormented_AuraScript : public AuraScript
         {
+            bool Validate(SpellInfo const* /*spellInfo*/) override
+            {
+                return ValidateSpellInfo({ SPELL_TORMENTED_20, SPELL_TORMENTED_40, SPELL_VITAL_SPARK });
+            }
+
+            bool CheckProc(ProcEventInfo& eventInfo)
+            {
+                return eventInfo.GetActor() && eventInfo.GetActor()->GetTypeId() == TYPEID_PLAYER && IsSingleTargetHeal(eventInfo);
+            }
+
+            // One Vital Spark for every three applications of Torment, on 25 player heroic difficulty for every five
+            void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
+            {
+                PreventDefaultAction();
+                Map const* map = GetTarget()->GetMap();
+                AddVitalSparks(eventInfo.GetActor(), GetStackAmount() / (map->IsHeroic() && map->Is25ManRaid() ? 5 : 3));
+            }
+
             void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
             {
                 if (!GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::ByDeath))
@@ -740,6 +779,8 @@ class spell_baleroc_tormented : public SpellScriptLoader
 
             void Register() override
             {
+                DoCheckProc.Register(&spell_baleroc_tormented_AuraScript::CheckProc);
+                OnEffectProc.Register(&spell_baleroc_tormented_AuraScript::HandleProc, EFFECT_1, SPELL_AURA_DUMMY);
                 AfterEffectRemove.Register(&spell_baleroc_tormented_AuraScript::OnRemove, EFFECT_1, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
             }
         };
@@ -812,6 +853,80 @@ class spell_baleroc_tormented_heroic : public SpellScriptLoader
         }
 };
 
+// 99262 - Vital Spark
+class spell_baleroc_vital_spark : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_BLAZE_OF_GLORY, SPELL_VITAL_FLAME });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return IsSingleTargetHeal(eventInfo)
+            && eventInfo.GetActionTarget() && eventInfo.GetActionTarget()->HasAura(SPELL_BLAZE_OF_GLORY)
+            && !GetTarget()->HasAura(SPELL_VITAL_FLAME);
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+
+        // The amount of the aura effect already contains the stacks
+        GetTarget()->CastSpell(GetTarget(), SPELL_VITAL_FLAME, CastSpellExtraArgs(aurEff).AddSpellBP0(aurEff->GetAmount()));
+        Remove();
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_baleroc_vital_spark::CheckProc);
+        OnEffectProc.Register(&spell_baleroc_vital_spark::HandleProc, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
+// 99263 - Vital Flame
+class spell_baleroc_vital_flame : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_VITAL_SPARK });
+    }
+
+    // The consumed Vital Sparks return when the effect expires
+    void RestoreVitalSparks(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        if (!GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::Expired))
+            return;
+
+        if (int32 healingPerSpark = sSpellMgr->AssertSpellInfo(SPELL_VITAL_SPARK)->Effects[EFFECT_0].BasePoints)
+            AddVitalSparks(GetTarget(), aurEff->GetAmount() / healingPerSpark);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove.Register(&spell_baleroc_vital_flame::RestoreVitalSparks, EFFECT_0, SPELL_AURA_359, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// Vital Flame raises the healing done to targets with Blaze of Glory. The aura type 359 of the spell has no handling in the core.
+class unit_baleroc_vital_flame : public UnitScript
+{
+public:
+    unit_baleroc_vital_flame() : UnitScript("unit_baleroc_vital_flame") { }
+
+    void OnHeal(Unit* healer, Unit* receiver, uint32& gain) override
+    {
+        if (!healer || !gain || healer->GetMapId() != 720)
+            return;
+
+        AuraEffect const* vitalFlame = healer->GetAuraEffect(SPELL_VITAL_FLAME, EFFECT_0);
+        if (!vitalFlame || !receiver->HasAura(SPELL_BLAZE_OF_GLORY))
+            return;
+
+        gain += receiver->ModifyHealth(int32(CalculatePct(gain, vitalFlame->GetAmount())));
+    }
+};
+
 class achievement_share_the_pain : public AchievementCriteriaScript
 {
     public:
@@ -846,6 +961,9 @@ void AddSC_boss_baleroc()
     new spell_baleroc_tormented();
     new spell_baleroc_tormented_heroic();
     new spell_baleroc_tormented_debuff();
+    RegisterSpellScript(spell_baleroc_vital_spark);
+    RegisterSpellScript(spell_baleroc_vital_flame);
+    new unit_baleroc_vital_flame();
 
     new achievement_share_the_pain();
 };

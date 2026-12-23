@@ -406,9 +406,14 @@ struct boss_ragnaros_firelands : public BossAI
 
     void JustAppeared() override
     {
-        instance->SetBossState(DATA_RAGNAROS, NOT_STARTED);
+        // Players next to the platform may have started the fight already
+        if (!me->IsEngaged())
+        {
+            instance->SetBossState(DATA_RAGNAROS, NOT_STARTED);
+            events.SetPhase(PHASE_INTRO);
+        }
+
         instance->instance->SpawnGroupSpawn(SPAWN_GROUP_ID_RAGNAROS_STALKERS, true);
-        events.SetPhase(PHASE_INTRO);
         events.ScheduleEvent(EVENT_EMERGE, 200ms); // Oneshot Anim Kits only work properly when Ragnaros has been sent out via UpdateObject, so we have to delay the packet a bit.
         events.ScheduleEvent(EVENT_BASE_VISUAL, 2s);
         events.ScheduleEvent(EVENT_FINISH_ARRIVAL, 7s);
@@ -809,6 +814,7 @@ struct boss_ragnaros_firelands : public BossAI
                     me->PlayOneShotAnimKitId(ANIM_KIT_ID_BREAK_FREE);
                     me->SetDisableGravity(false);
                     _canBeKilled = true;
+                    me->SetUnkillable(false);
                     events.ScheduleEvent(EVENT_SET_AGGRESSIVE_REACT_STATE, 5s, 0, PHASE_FOUR);
                     events.ScheduleEvent(EVENT_SUPERHEATED, 5s, 0, PHASE_FOUR);
                     events.ScheduleEvent(EVENT_ENTRAPPING_ROOTS, 41s, 0, PHASE_FOUR);

@@ -20,13 +20,19 @@
 #include "Containers.h"
 #include "DBCStores.h"
 #include "firelands.h"
+#include "GameObject.h"
 #include "GridNotifiersImpl.h"
+#include "InstanceScript.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "PassiveAI.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 
@@ -36,6 +42,23 @@ enum Texts
 {
     // Egg Pile
     EMOTE_CRACKING_EGGS         = 0,    // The Molten Eggs begin to crack and splinter!
+
+    // Alysrazor
+    SAY_AGGRO                   = 0,
+    SAY_FLIGHT                  = 1,
+    SAY_SLAY                    = 2,
+    SAY_VORTEX                  = 3,
+    SAY_BURNOUT                 = 4,
+    SAY_IGNITED                 = 5,
+    SAY_DEATH                   = 6,
+    SAY_ANNOUNCE_EGGS           = 7,
+    SAY_ANNOUNCE_CIRCLE         = 8,
+    SAY_ANNOUNCE_FIERY_VORTEX   = 9,
+    SAY_ANNOUNCE_BURNOUT        = 10,
+    SAY_ANNOUNCE_IGNITED        = 11,
+    SAY_ANNOUNCE_FULL_POWER     = 12,
+    SAY_ANNOUNCE_FIRESTORM      = 13,
+    SAY_ANNOUNCE_BERSERK        = 14
 };
 
 enum Spells
@@ -77,6 +100,57 @@ enum Spells
     SPELL_MOLTEN_EGG_TRASH_CALL_L               = 100097,
     SPELL_MOLTEN_EGG_TRASH_CALL_R               = 100098,
     SPELL_ALYSRAZOR_COSMETIC_EGG_XPLOSION       = 100099,
+
+    // Alysrazor
+    SPELL_FIRESTORM_INITIAL                     = 99605,
+    SPELL_FIRESTORM_HEROIC                      = 100744,
+    SPELL_VOLCANIC_FIRE                         = 98462,
+    SPELL_BLAZING_CLAW                          = 99843,
+    SPELL_MOLTING                               = 99464,
+    SPELL_MOLTING_FULL_POWER                    = 99504,
+    SPELL_CANCEL_WINGS_OF_FLAME                 = 99932,
+    SPELL_CANCEL_MOLTEN_FEATHERS                = 99933,
+    SPELL_HARSH_WINDS                           = 100640,
+    SPELL_BURNOUT                               = 99432,
+    SPELL_SPARK                                 = 99921,
+    SPELL_IGNITED                               = 99922,
+    SPELL_BERSERK                               = 26662,
+
+    // Molten Feather and Blazing Power
+    SPELL_MOLTEN_FEATHER                        = 97128,
+    SPELL_MOLTEN_FEATHER_BAR                    = 101410,
+    SPELL_WINGS_OF_FLAME                        = 98619,
+    SPELL_BLAZING_POWER_HASTE                   = 99461,
+    SPELL_ALYSRAS_RAZOR                         = 100029,
+
+    // Blazing Talon Initiate
+    SPELL_FIEROBLAST                            = 101223,
+    SPELL_BRUSHFIRE                             = 98868,
+    SPELL_BLAZING_SHIELD                        = 101484,
+
+    // Brushfire
+    SPELL_BRUSHFIRE_PERIODIC                    = 98884,
+
+    // Blazing Talon Clawshaper
+    SPELL_BLAZING_TALON_TRANSFORM               = 99923,
+    SPELL_IGNITION                              = 99919,
+
+    // Voracious Hatchling
+    SPELL_IMPRINTED_PLAYER                      = 99389,
+    SPELL_IMPRINTED_HATCHLING                   = 99390,
+    SPELL_SATIATED                              = 99359,
+    SPELL_HUNGRY                                = 99361,
+    SPELL_TANTRUM                               = 99362,
+    SPELL_GUSHING_WOUND_1                       = 99308,
+    SPELL_GUSHING_WOUND_2                       = 100024,
+
+    // Plump Lava Worm
+    SPELL_LAVA_SPEW                             = 99335,
+
+    // Herald of the Burning End and Molten Meteor
+    SPELL_CATACLYSM                             = 100761,
+    SPELL_MOLTEN_METEOR_PERIODIC                = 99215,
+    SPELL_MOLTEN_BOULDER                        = 99275
 };
 
 #define SPELL_SHARE_HEALTH          (me->GetEntry() == NPC_BLAZING_MONSTROSITY_LEFT ? SPELL_SHARE_HEALTH_LEFT : SPELL_SHARE_HEALTH_RIGHT)
@@ -95,6 +169,67 @@ enum Events
 
     // Egg Pile
     EVENT_SUMMON_SMOULDERING_HATCHLING  = 1,
+
+    // Alysrazor
+    EVENT_CIRCLE                        = 1,
+    EVENT_START_FLIGHT_PHASE,
+    EVENT_TALK_FLIGHT,
+    EVENT_MOLTING,
+    EVENT_BLAZING_POWER,
+    EVENT_INCENDIARY_CLOUD,
+    EVENT_INITIATES,
+    EVENT_BROODMOTHERS,
+    EVENT_LAVA_WORMS,
+    EVENT_BLAZING_CLAW,
+    EVENT_SWOOP,
+    EVENT_SWOOP_END,
+    EVENT_CATACLYSM,
+    EVENT_FIRESTORM,
+    EVENT_FIRESTORM_CAST,
+    EVENT_FIRESTORM_END,
+    EVENT_START_VORTEX_PHASE,
+    EVENT_FIERY_VORTEX,
+    EVENT_FIERY_TORNADOES,
+    EVENT_HARSH_WINDS,
+    EVENT_BLAZING_POWER_GROUND,
+    EVENT_START_BURNOUT_PHASE,
+    EVENT_BURNOUT_LANDED,
+    EVENT_CHECK_MOLTEN_POWER,
+    EVENT_BERSERK,
+
+    // Blazing Talon Initiate
+    EVENT_FIEROBLAST_INITIATE,
+    EVENT_BRUSHFIRE,
+    EVENT_BLAZING_SHIELD,
+
+    // Blazing Talon Clawshaper
+    EVENT_IGNITION,
+
+    // Voracious Hatchling
+    EVENT_IMPRINT,
+    EVENT_CHECK_HUNGER,
+    EVENT_GUSHING_WOUND
+};
+
+enum Phases
+{
+    PHASE_FLIGHT                = 1,
+    PHASE_VORTEX                = 2,
+    PHASE_BURNOUT               = 3,
+    PHASE_IGNITED               = 4
+};
+
+enum MovePoints
+{
+    POINT_INTRO_LANDING         = 1,
+    POINT_TAKEOFF,
+    POINT_SWOOP_START,
+    POINT_SWOOP_END,
+    POINT_FIRESTORM,
+    POINT_BURNOUT,
+    POINT_LANDING,
+    POINT_DROP_EGG,
+    POINT_ARENA_BORDER
 };
 
 enum MiscData
@@ -102,6 +237,8 @@ enum MiscData
     MODEL_INVISIBLE_STALKER     = 11686,
     ANIM_KIT_BIRD_WAKE          = 1469,
     ANIM_KIT_BIRD_TURN          = 1473,
+    FIERY_TORNADO_COUNT         = 6,
+    IMPRINTED_AURA_STATE        = 22,
 };
 
 class RespawnEggEvent : public BasicEvent
@@ -674,6 +811,1242 @@ class spell_alysrazor_fieroblast : public SpellScriptLoader
             return new spell_alysrazor_fieroblast_SpellScript();
         }
 };
+
+// The arena of Alysrazor
+Position const ArenaCenter              = { -42.0f, -276.0f, 54.5f, 3.1415927f };
+Position const InitiateEastSpawn        = { 40.0f,  -276.0f, 85.0f };
+Position const InitiateEastLanding      = { -5.0f,  -276.0f, 54.0f };
+Position const InitiateWestSpawn        = { -130.0f, -276.0f, 85.0f };
+Position const InitiateWestLanding      = { -85.0f, -276.0f, 56.0f };
+Position const BroodmotherSpawn1        = { -80.0f, -190.0f, 95.0f };
+Position const BroodmotherSpawn2        = { -80.0f, -370.0f, 95.0f };
+Position const MoltenEggPosition1       = { -60.0f, -248.0f, 58.0f };
+Position const MoltenEggPosition2       = { -60.0f, -304.0f, 58.0f };
+static constexpr float const ArenaRadius            = 55.0f;
+static constexpr float const FlightHeight           = 40.0f;
+static constexpr float const FlightRadius           = 45.0f;
+static constexpr float const SwoopHeight            = 8.0f;
+static constexpr float const HarshWindsDistance     = 60.0f;
+
+inline Position GetArenaPosition(WorldObject const* object, float distance, float angle, float height = 0.0f)
+{
+    Position position = ArenaCenter;
+    position.m_positionX += distance * std::cos(angle);
+    position.m_positionY += distance * std::sin(angle);
+    float const ground = object->GetMap()->GetHeight(object->GetPhaseShift(), position.m_positionX, position.m_positionY, ArenaCenter.GetPositionZ() + 15.0f, true, 50.0f);
+    if (ground > INVALID_HEIGHT)
+        position.m_positionZ = ground;
+    position.m_positionZ += height;
+    return position;
+}
+
+inline float RandomAngle()
+{
+    return frand(0.0f, float(M_PI) * 2.0f);
+}
+
+struct boss_alysrazor : public BossAI
+{
+    boss_alysrazor(Creature* creature) : BossAI(creature, DATA_ALYSRAZOR), _introState(IntroState::Waiting), _introTimer(2 * IN_MILLISECONDS),
+        _initiateWaves(0), _lavaWormWaves(0), _incendiaryClouds(0), _maneuvering(false) { }
+
+    void InitializeAI() override
+    {
+        BossAI::InitializeAI();
+        me->SetDisableGravity(true);
+    }
+
+    void JustAppeared() override
+    {
+        BossAI::JustAppeared();
+        _introState = IntroState::Waiting;
+        me->GetMotionMaster()->MoveCirclePath(ArenaCenter.GetPositionX(), ArenaCenter.GetPositionY(), me->GetPositionZ(), FlightRadius, true, 16);
+    }
+
+    void Reset() override
+    {
+        BossAI::Reset();
+        me->SetReactState(REACT_PASSIVE);
+        // The molten power only changes by the abilities of the encounter
+        me->RemoveFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_REGENERATE_POWER);
+        me->SetMaxPower(POWER_MANA, 100);
+        me->SetPower(POWER_MANA, 100);
+    }
+
+    void JustEngagedWith(Unit* who) override
+    {
+        BossAI::JustEngagedWith(who);
+        Talk(SAY_AGGRO);
+        instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
+        me->AttackStop();
+        me->SetReactState(REACT_PASSIVE);
+        DoCastSelf(SPELL_FIRESTORM_INITIAL, true);
+        DoCastAOE(SPELL_MOLTEN_FEATHER_BAR, true);
+        SetVolcanicFire(true);
+
+        events.ScheduleEvent(EVENT_BERSERK, 15min);
+        // Delayed because the attack start still adds a chase movement after this call
+        events.ScheduleEvent(EVENT_START_FLIGHT_PHASE, 1ms);
+    }
+
+    // Prevents that a chase movement replaces the scripted movement
+    void AttackStart(Unit* who) override
+    {
+        if (!me->IsEngaged() || !me->HasReactState(REACT_PASSIVE))
+            BossAI::AttackStart(who);
+    }
+
+    void EnterEvadeMode(EvadeReason /*why*/) override
+    {
+        if (!me->IsAlive())
+            return;
+
+        CleanUpEncounter();
+        summons.DespawnAll();
+        _DespawnAtEvade(30s);
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        BossAI::JustDied(killer);
+        Talk(SAY_DEATH);
+        CleanUpEncounter();
+    }
+
+    void KilledUnit(Unit* victim) override
+    {
+        if (victim->IsPlayer())
+            Talk(SAY_SLAY);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        summons.Summon(summon);
+
+        switch (summon->GetEntry())
+        {
+            case NPC_BLAZING_TALON_INITIATE_EAST:
+            case NPC_BLAZING_TALON_INITIATE_WEST:
+            case NPC_BLAZING_TALON_CLAWSHAPER:
+            case NPC_VORACIOUS_HATCHLING_1:
+            case NPC_VORACIOUS_HATCHLING_2:
+                DoZoneInCombat(summon);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type != POINT_MOTION_TYPE && type != EFFECT_MOTION_TYPE)
+            return;
+
+        switch (id)
+        {
+            case POINT_INTRO_LANDING:
+                _introState = IntroState::Finished;
+                me->SetHomePosition(ArenaCenter);
+                me->SetFacingTo(ArenaCenter.GetOrientation());
+                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_IMMUNE_TO_PC);
+                me->SetReactState(REACT_AGGRESSIVE);
+                break;
+            case POINT_TAKEOFF:
+                events.ScheduleEvent(EVENT_CIRCLE, 1ms);
+                break;
+            case POINT_SWOOP_START:
+                events.ScheduleEvent(EVENT_SWOOP, 1ms);
+                break;
+            case POINT_SWOOP_END:
+                events.ScheduleEvent(EVENT_SWOOP_END, 1ms);
+                break;
+            case POINT_FIRESTORM:
+                events.ScheduleEvent(EVENT_FIRESTORM_CAST, 1ms);
+                break;
+            case POINT_BURNOUT:
+                events.ScheduleEvent(EVENT_BURNOUT_LANDED, 1ms, 0, PHASE_BURNOUT);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void ExecuteEvent(uint32 eventId) override
+    {
+        switch (eventId)
+        {
+            // Flight
+            case EVENT_CIRCLE:
+                _maneuvering = false;
+                Circle();
+                break;
+            case EVENT_START_FLIGHT_PHASE:
+                StartFlightPhase(7s);
+                break;
+            case EVENT_TALK_FLIGHT:
+                Talk(SAY_FLIGHT);
+                break;
+            case EVENT_MOLTING:
+                DoCastSelf(SPELL_MOLTING, true);
+                events.Repeat(60s);
+                break;
+            case EVENT_BLAZING_POWER:
+                me->SummonCreature(NPC_BLAZING_POWER, me->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 3 * IN_MILLISECONDS);
+                events.Repeat(4s);
+                break;
+            case EVENT_INCENDIARY_CLOUD:
+                // The amount of clouds increases over time. There are always three clouds on heroic difficulty
+                _incendiaryClouds = IsHeroic() ? 3 : std::min<uint8>(_incendiaryClouds + 1, 9);
+                for (uint8 i = 0; i < (_incendiaryClouds + 2) / 3 + (IsHeroic() ? 2 : 0); ++i)
+                    me->SummonCreature(NPC_INCENDIARY_CLOUD, me->GetNearPosition(9.0f, float(M_PI_2) + i * float(M_PI) * 2.0f / 3.0f), TEMPSUMMON_TIMED_DESPAWN, 3 * IN_MILLISECONDS);
+                events.Repeat(8s);
+                break;
+            case EVENT_INITIATES:
+            {
+                static constexpr std::array<uint32, 7> const Intervals = { 31, 31, 21, 21, 21, 40, 40 };
+                me->SummonCreature(NPC_BLAZING_TALON_INITIATE_EAST, InitiateEastSpawn, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10 * IN_MILLISECONDS);
+                me->SummonCreature(NPC_BLAZING_TALON_INITIATE_WEST, InitiateWestSpawn, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10 * IN_MILLISECONDS);
+                if (_initiateWaves < Intervals.size())
+                    events.Repeat(Seconds(Intervals[_initiateWaves++]));
+                break;
+            }
+            case EVENT_BROODMOTHERS:
+                me->SummonCreature(NPC_BLAZING_BROODMOTHER_1, BroodmotherSpawn1, TEMPSUMMON_TIMED_DESPAWN, 40 * IN_MILLISECONDS);
+                me->SummonCreature(NPC_BLAZING_BROODMOTHER_2, BroodmotherSpawn2, TEMPSUMMON_TIMED_DESPAWN, 40 * IN_MILLISECONDS);
+                break;
+            case EVENT_LAVA_WORMS:
+                for (uint8 i = 0; i < 4; ++i)
+                    me->SummonCreature(NPC_PLUMP_LAVA_WORM, GetArenaPosition(me, 28.0f, float(M_PI_4) + i * float(M_PI_2)), TEMPSUMMON_TIMED_DESPAWN, 45 * IN_MILLISECONDS);
+                if (++_lavaWormWaves < 2)
+                    events.Repeat(55s);
+                break;
+            case EVENT_BLAZING_CLAW:
+                if (_maneuvering)
+                {
+                    events.Repeat(3s);
+                    break;
+                }
+                _maneuvering = true;
+                _swoopAngle = RandomAngle();
+                me->GetMotionMaster()->Clear();
+                me->GetMotionMaster()->MovePoint(POINT_SWOOP_START, GetArenaPosition(me, 50.0f, _swoopAngle, SwoopHeight));
+                events.Repeat(30s);
+                break;
+            case EVENT_SWOOP:
+                DoCastSelf(SPELL_BLAZING_CLAW, true);
+                me->GetMotionMaster()->MovePoint(POINT_SWOOP_END, GetArenaPosition(me, 50.0f, _swoopAngle + float(M_PI), SwoopHeight));
+                break;
+            case EVENT_SWOOP_END:
+                me->RemoveAurasDueToSpell(SPELL_BLAZING_CLAW);
+                TakeOff();
+                break;
+            case EVENT_CATACLYSM:
+                me->SummonCreature(NPC_HERALD_OF_THE_BURNING_END, GetArenaPosition(me, frand(5.0f, 25.0f), RandomAngle()), TEMPSUMMON_TIMED_DESPAWN, 20 * IN_MILLISECONDS);
+                events.Repeat(40s);
+                break;
+            case EVENT_FIRESTORM:
+            {
+                if (_maneuvering)
+                {
+                    events.Repeat(1s);
+                    break;
+                }
+                _maneuvering = true;
+                Talk(SAY_ANNOUNCE_FIRESTORM);
+                Position position = ArenaCenter;
+                position.m_positionZ += SwoopHeight;
+                me->GetMotionMaster()->Clear();
+                me->GetMotionMaster()->MovePoint(POINT_FIRESTORM, position);
+                events.Repeat(82s);
+                break;
+            }
+            case EVENT_FIRESTORM_CAST:
+                DoCastSelf(SPELL_FIRESTORM_HEROIC);
+                events.ScheduleEvent(EVENT_FIRESTORM_END, 11s);
+                break;
+            case EVENT_FIRESTORM_END:
+                RemoveMeteorCovers();
+                TakeOff();
+                break;
+
+            // Fiery Vortex
+            case EVENT_START_VORTEX_PHASE:
+                if (_maneuvering)
+                {
+                    events.Repeat(1s);
+                    break;
+                }
+                StartVortexPhase();
+                break;
+            case EVENT_FIERY_VORTEX:
+                Talk(SAY_ANNOUNCE_FIERY_VORTEX);
+                DoCastAOE(SPELL_CANCEL_WINGS_OF_FLAME, true);
+                DoCastAOE(SPELL_CANCEL_MOLTEN_FEATHERS, true);
+                me->SummonCreature(NPC_FIERY_VORTEX, GetArenaPosition(me, 0.0f, 0.0f), TEMPSUMMON_MANUAL_DESPAWN);
+                break;
+            case EVENT_FIERY_TORNADOES:
+                for (uint8 i = 0; i < FIERY_TORNADO_COUNT; ++i)
+                    if (Creature* tornado = me->SummonCreature(NPC_FIERY_TORNADO, GetArenaPosition(me, 25.0f + 13.0f * (i / 2), i * float(M_PI) + (i / 2)), TEMPSUMMON_MANUAL_DESPAWN))
+                        if (tornado->IsAIEnabled())
+                            tornado->AI()->SetData(0, i);
+                break;
+            case EVENT_HARSH_WINDS:
+                DoCastAOE(SPELL_HARSH_WINDS, true);
+                events.Repeat(1s);
+                break;
+            case EVENT_BLAZING_POWER_GROUND:
+                me->SummonCreature(NPC_BLAZING_POWER, GetArenaPosition(me, frand(20.0f, 45.0f), RandomAngle(), 1.0f), TEMPSUMMON_TIMED_DESPAWN, 3 * IN_MILLISECONDS);
+                events.Repeat(3s);
+                break;
+
+            // Burnout
+            case EVENT_START_BURNOUT_PHASE:
+                StartBurnoutPhase();
+                break;
+            case EVENT_BURNOUT_LANDED:
+                Talk(SAY_ANNOUNCE_BURNOUT);
+                Talk(SAY_BURNOUT);
+                me->SetDisableGravity(false);
+                me->SetControlled(true, UNIT_STATE_ROOT);
+                me->SetPower(POWER_MANA, 0);
+                DoCastSelf(SPELL_BURNOUT, true);
+                DoCastSelf(SPELL_SPARK, true);
+                me->SummonCreature(NPC_BLAZING_TALON_CLAWSHAPER, InitiateEastSpawn, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10 * IN_MILLISECONDS);
+                me->SummonCreature(NPC_BLAZING_TALON_CLAWSHAPER, InitiateWestSpawn, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10 * IN_MILLISECONDS);
+                events.ScheduleEvent(EVENT_CHECK_MOLTEN_POWER, 1s, 0, PHASE_BURNOUT);
+                break;
+            case EVENT_CHECK_MOLTEN_POWER:
+                if (events.IsInPhase(PHASE_BURNOUT) && me->GetPower(POWER_MANA) >= 50)
+                    StartIgnitedPhase();
+                else if (events.IsInPhase(PHASE_IGNITED) && me->GetPower(POWER_MANA) >= 100)
+                {
+                    Talk(SAY_ANNOUNCE_FULL_POWER);
+                    me->RemoveAurasDueToSpell(SPELL_IGNITED);
+                    me->RemoveAurasDueToSpell(SPELL_BLAZING_CLAW);
+                    me->AttackStop();
+                    me->SetReactState(REACT_PASSIVE);
+                    DoCastSelf(SPELL_MOLTING_FULL_POWER, true); // also triggers Full Power
+                    StartFlightPhase(1ms);
+                }
+                else
+                    events.Repeat(500ms);
+                break;
+            case EVENT_BERSERK:
+                Talk(SAY_ANNOUNCE_BERSERK);
+                DoCastSelf(SPELL_BERSERK, true);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_introState != IntroState::Finished)
+        {
+            UpdateIntro(diff);
+            return;
+        }
+
+        BossAI::UpdateAI(diff);
+    }
+
+private:
+    enum class IntroState : uint8
+    {
+        Waiting,
+        Landing,
+        Finished
+    };
+
+    // Alysrazor is circling above her arena until her brood has been defeated
+    void UpdateIntro(uint32 diff)
+    {
+        if (_introTimer > diff)
+        {
+            _introTimer -= diff;
+            return;
+        }
+        _introTimer = 2 * IN_MILLISECONDS;
+
+        if (_introState != IntroState::Waiting || instance->GetBossState(DATA_ALYSRAZOR) == DONE)
+            return;
+
+        bool playerNearby = false;
+        for (MapReference const& ref : me->GetMap()->GetPlayers())
+            if (Player const* player = ref.GetSource())
+                if (player->IsAlive() && player->GetExactDist2d(ArenaCenter) < 120.0f)
+                    playerNearby = true;
+
+        if (!playerNearby)
+            return;
+
+        for (uint32 entry : { NPC_BLAZING_MONSTROSITY_LEFT, NPC_BLAZING_MONSTROSITY_RIGHT, NPC_HARBINGER_OF_FLAME })
+            if (me->FindNearestCreature(entry, 200.0f))
+                return;
+
+        _introState = IntroState::Landing;
+        if (!instance->GetData(DATA_ALYSRAZOR_INTRO_STARTED))
+        {
+            instance->SetData(DATA_ALYSRAZOR_INTRO_STARTED, 1);
+
+            // Majordomo Staghelm has completed his ritual
+            std::list<Creature*> creatures;
+            GetCreatureListWithEntryInGrid(creatures, me, NPC_MAJORDOMO_STAGHELM_INTRO, 200.0f);
+            GetCreatureListWithEntryInGrid(creatures, me, NPC_CAPTIVE_DRUID_OF_THE_TALON, 200.0f);
+            for (Creature* creature : creatures)
+                creature->DespawnOrUnsummon(4s, 604800s);
+        }
+
+        me->GetMotionMaster()->Clear();
+        me->GetMotionMaster()->MovePoint(POINT_INTRO_LANDING, ArenaCenter);
+    }
+
+    void StartFlightPhase(Milliseconds talkDelay)
+    {
+        _initiateWaves = 0;
+        _lavaWormWaves = 0;
+        _incendiaryClouds = 0;
+        events.SetPhase(PHASE_FLIGHT);
+        TakeOff();
+
+        events.ScheduleEvent(EVENT_TALK_FLIGHT, talkDelay, 0, PHASE_FLIGHT);
+        events.ScheduleEvent(EVENT_BLAZING_POWER, 8s, 0, PHASE_FLIGHT);
+        events.ScheduleEvent(EVENT_BROODMOTHERS, 8s, 0, PHASE_FLIGHT);
+        events.ScheduleEvent(EVENT_MOLTING, 12s, 0, PHASE_FLIGHT);
+        events.ScheduleEvent(EVENT_INCENDIARY_CLOUD, 14s, 0, PHASE_FLIGHT);
+        events.ScheduleEvent(EVENT_INITIATES, 17s, 0, PHASE_FLIGHT);
+        events.ScheduleEvent(EVENT_BLAZING_CLAW, 35s, 0, PHASE_FLIGHT);
+        events.ScheduleEvent(EVENT_LAVA_WORMS, 40s, 0, PHASE_FLIGHT);
+        if (IsHeroic())
+        {
+            events.ScheduleEvent(EVENT_CATACLYSM, 33s, 0, PHASE_FLIGHT);
+            events.ScheduleEvent(EVENT_FIRESTORM, 94s, 0, PHASE_FLIGHT);
+        }
+        events.ScheduleEvent(EVENT_START_VORTEX_PHASE, IsHeroic() ? 250s : 165s, 0, PHASE_FLIGHT);
+    }
+
+    void StartVortexPhase()
+    {
+        events.SetPhase(PHASE_VORTEX);
+        Talk(SAY_VORTEX);
+        Talk(SAY_ANNOUNCE_CIRCLE);
+        summons.DespawnEntry(NPC_PLUMP_LAVA_WORM);
+        Circle();
+
+        events.ScheduleEvent(EVENT_FIERY_VORTEX, 5s, 0, PHASE_VORTEX);
+        events.ScheduleEvent(EVENT_HARSH_WINDS, 8s, 0, PHASE_VORTEX);
+        events.ScheduleEvent(EVENT_BLAZING_POWER_GROUND, 8s, 0, PHASE_VORTEX);
+        events.ScheduleEvent(EVENT_FIERY_TORNADOES, 10s, 0, PHASE_VORTEX);
+        events.ScheduleEvent(EVENT_START_BURNOUT_PHASE, 38s, 0, PHASE_VORTEX);
+    }
+
+    void StartBurnoutPhase()
+    {
+        events.SetPhase(PHASE_BURNOUT);
+        summons.DespawnEntry(NPC_FIERY_TORNADO);
+        summons.DespawnEntry(NPC_FIERY_VORTEX);
+        me->GetMotionMaster()->Clear();
+        me->GetMotionMaster()->MovePoint(POINT_BURNOUT, ArenaCenter);
+    }
+
+    void StartIgnitedPhase()
+    {
+        events.SetPhase(PHASE_IGNITED);
+        Talk(SAY_ANNOUNCE_IGNITED);
+        Talk(SAY_IGNITED);
+        me->RemoveAurasDueToSpell(SPELL_BURNOUT);
+        me->RemoveAurasDueToSpell(SPELL_SPARK);
+        me->SetControlled(false, UNIT_STATE_ROOT);
+        me->SetReactState(REACT_AGGRESSIVE);
+        DoCastSelf(SPELL_IGNITED, true);
+        DoCastSelf(SPELL_BLAZING_CLAW, true);
+        events.ScheduleEvent(EVENT_CHECK_MOLTEN_POWER, 1s, 0, PHASE_IGNITED);
+    }
+
+    void TakeOff()
+    {
+        _maneuvering = true;
+        me->SetDisableGravity(true);
+        me->GetMotionMaster()->Clear();
+        me->GetMotionMaster()->MovePoint(POINT_TAKEOFF, GetArenaPosition(me, FlightRadius, ArenaCenter.GetAngle(me), FlightHeight));
+    }
+
+    void Circle()
+    {
+        // Alysrazor is flying in small and rapid circles while the Fiery Vortex is active
+        bool const vortex = events.IsInPhase(PHASE_VORTEX);
+        me->GetMotionMaster()->Clear();
+        me->GetMotionMaster()->MoveCirclePath(ArenaCenter.GetPositionX(), ArenaCenter.GetPositionY(), ArenaCenter.GetPositionZ() + FlightHeight,
+            vortex ? 20.0f : FlightRadius, true, 16, vortex ? 30.0f : 14.0f);
+    }
+
+    void SetVolcanicFire(bool apply)
+    {
+        std::list<Creature*> bunnies;
+        GetCreatureListWithEntryInGrid(bunnies, me, NPC_VOLCANO_FIRE_BUNNY, 200.0f);
+        for (Creature* bunny : bunnies)
+        {
+            // Only the bunnies on the ground are blocking the ways to the arena
+            if (bunny->GetPositionZ() > ArenaCenter.GetPositionZ() + 5.0f)
+                continue;
+
+            if (apply)
+                bunny->CastSpell(bunny, SPELL_VOLCANIC_FIRE, true);
+            else
+                bunny->RemoveAurasDueToSpell(SPELL_VOLCANIC_FIRE);
+        }
+    }
+
+    void RemoveMeteorCovers()
+    {
+        summons.DespawnEntry(NPC_MOLTEN_METEOR_COVER);
+        std::list<GameObject*> meteors;
+        GetGameObjectListWithEntryInGrid(meteors, me, GO_MOLTEN_METEOR, 200.0f);
+        for (GameObject* meteor : meteors)
+            meteor->Delete();
+    }
+
+    void CleanUpEncounter()
+    {
+        RemoveMeteorCovers();
+        instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
+        SetVolcanicFire(false);
+        for (uint32 spellId : { SPELL_WINGS_OF_FLAME, SPELL_MOLTEN_FEATHER, SPELL_MOLTEN_FEATHER_BAR, SPELL_BLAZING_POWER_HASTE, SPELL_ALYSRAS_RAZOR, SPELL_IMPRINTED_PLAYER })
+            instance->DoRemoveAurasDueToSpellOnPlayers(spellId);
+    }
+
+    IntroState _introState;
+    uint32 _introTimer;
+    uint8 _initiateWaves;
+    uint8 _lavaWormWaves;
+    uint8 _incendiaryClouds;
+    bool _maneuvering;
+    float _swoopAngle = 0.0f;
+};
+
+// Base for the druids of the Blazing Talon which are arriving in the air
+struct npc_alysrazor_blazing_talon : public ScriptedAI
+{
+    npc_alysrazor_blazing_talon(Creature* creature) : ScriptedAI(creature), instance(creature->GetInstanceScript()), _landed(false) { }
+
+    virtual void Landed() = 0;
+    virtual void HandleEvent(uint32 eventId) = 0;
+
+    void EnterEvadeMode(EvadeReason /*why*/) override { }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type != POINT_MOTION_TYPE || id != POINT_LANDING)
+            return;
+
+        _landed = true;
+        me->SetDisableGravity(false);
+        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
+        me->SetReactState(REACT_AGGRESSIVE);
+        DoZoneInCombat();
+        Landed();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_landed || !UpdateVictim())
+            return;
+
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = events.ExecuteEvent())
+        {
+            HandleEvent(eventId);
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+protected:
+    void FlyTo(Position const& position)
+    {
+        me->SetReactState(REACT_PASSIVE);
+        me->SetDisableGravity(true);
+        me->GetMotionMaster()->MovePoint(POINT_LANDING, position);
+    }
+
+    InstanceScript* instance;
+    EventMap events;
+
+private:
+    bool _landed;
+};
+
+struct npc_alysrazor_blazing_talon_initiate : public npc_alysrazor_blazing_talon
+{
+    npc_alysrazor_blazing_talon_initiate(Creature* creature) : npc_alysrazor_blazing_talon(creature) { }
+
+    void JustAppeared() override
+    {
+        FlyTo(me->GetEntry() == NPC_BLAZING_TALON_INITIATE_EAST ? InitiateEastLanding : InitiateWestLanding);
+    }
+
+    void Landed() override
+    {
+        // The initiates are casters and do not follow their targets
+        SetCombatMovement(false);
+        events.ScheduleEvent(EVENT_FIEROBLAST_INITIATE, 1s);
+        events.ScheduleEvent(EVENT_BRUSHFIRE, 6s, 10s);
+        if (IsHeroic())
+            events.ScheduleEvent(EVENT_BLAZING_SHIELD, 1s);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        // Transfer the fire to Alysrazor so that it despawns with the end of the encounter
+        if (Creature* alysrazor = instance->GetCreature(DATA_ALYSRAZOR))
+            if (alysrazor->IsAIEnabled())
+                alysrazor->AI()->JustSummoned(summon);
+    }
+
+    void HandleEvent(uint32 eventId) override
+    {
+        switch (eventId)
+        {
+            case EVENT_FIEROBLAST_INITIATE:
+                DoCastVictim(SPELL_FIEROBLAST);
+                events.Repeat(500ms);
+                break;
+            case EVENT_BRUSHFIRE:
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
+                {
+                    me->SetFacingToObject(target);
+                    DoCast(target, SPELL_BRUSHFIRE);
+                }
+                events.Repeat(12s, 16s);
+                break;
+            case EVENT_BLAZING_SHIELD:
+                // Protects the initiates against the Firestorm of Alysrazor
+                if (Creature* alysrazor = instance->GetCreature(DATA_ALYSRAZOR))
+                    if (alysrazor->FindCurrentSpellBySpellId(SPELL_FIRESTORM_HEROIC) && !me->HasAura(SPELL_BLAZING_SHIELD))
+                        DoCastSelf(SPELL_BLAZING_SHIELD, true);
+                events.Repeat(1s);
+                break;
+            default:
+                break;
+        }
+    }
+};
+
+struct npc_alysrazor_blazing_talon_clawshaper : public npc_alysrazor_blazing_talon
+{
+    npc_alysrazor_blazing_talon_clawshaper(Creature* creature) : npc_alysrazor_blazing_talon(creature) { }
+
+    void JustAppeared() override
+    {
+        FlyTo(GetArenaPosition(me, 15.0f, ArenaCenter.GetAngle(me)));
+    }
+
+    void Landed() override
+    {
+        DoCastSelf(SPELL_BLAZING_TALON_TRANSFORM, true);
+        events.ScheduleEvent(EVENT_IGNITION, 1s);
+    }
+
+    void HandleEvent(uint32 eventId) override
+    {
+        if (eventId != EVENT_IGNITION)
+            return;
+
+        // The clawshapers are fueling Alysrazor until she reaches her full power
+        if (Creature* alysrazor = instance->GetCreature(DATA_ALYSRAZOR))
+            if (alysrazor->HasAura(SPELL_BURNOUT))
+                DoCast(alysrazor, SPELL_IGNITION);
+        events.Repeat(8s);
+    }
+};
+
+struct npc_alysrazor_blazing_broodmother : public NullCreatureAI
+{
+    npc_alysrazor_blazing_broodmother(Creature* creature) : NullCreatureAI(creature), _instance(creature->GetInstanceScript()) { }
+
+    void JustAppeared() override
+    {
+        me->SetDisableGravity(true);
+        me->GetMotionMaster()->MovePoint(POINT_DROP_EGG, me->GetEntry() == NPC_BLAZING_BROODMOTHER_1 ? MoltenEggPosition1 : MoltenEggPosition2);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type != POINT_MOTION_TYPE || id != POINT_DROP_EGG)
+            return;
+
+        me->m_Events.AddEventAtOffset([this]()
+        {
+            if (Creature* alysrazor = _instance->GetCreature(DATA_ALYSRAZOR))
+            {
+                Position position = me->GetPosition();
+                me->UpdateGroundPositionZ(position.GetPositionX(), position.GetPositionY(), position.m_positionZ);
+                alysrazor->SummonCreature(me->GetEntry() == NPC_BLAZING_BROODMOTHER_1 ? NPC_MOLTEN_EGG_1 : NPC_MOLTEN_EGG_2, position, TEMPSUMMON_MANUAL_DESPAWN);
+            }
+            me->GetMotionMaster()->MovePoint(0, me->GetEntry() == NPC_BLAZING_BROODMOTHER_1 ? BroodmotherSpawn1 : BroodmotherSpawn2);
+            me->DespawnOrUnsummon(8s);
+        }, 500ms);
+    }
+
+private:
+    InstanceScript* _instance;
+};
+
+struct npc_alysrazor_molten_egg : public NullCreatureAI
+{
+    npc_alysrazor_molten_egg(Creature* creature) : NullCreatureAI(creature), _instance(creature->GetInstanceScript()) { }
+
+    void JustAppeared() override
+    {
+        me->m_Events.AddEventAtOffset([this]()
+        {
+            Creature* alysrazor = _instance->GetCreature(DATA_ALYSRAZOR);
+            if (!alysrazor || !alysrazor->IsAlive() || !alysrazor->IsEngaged() || !alysrazor->IsAIEnabled())
+                return;
+
+            if (me->GetEntry() == NPC_MOLTEN_EGG_1)
+                alysrazor->AI()->Talk(SAY_ANNOUNCE_EGGS);
+            alysrazor->SummonCreature(me->GetEntry() == NPC_MOLTEN_EGG_1 ? NPC_VORACIOUS_HATCHLING_1 : NPC_VORACIOUS_HATCHLING_2, me->GetPosition(),
+                TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10 * IN_MILLISECONDS);
+            me->DespawnOrUnsummon(1s);
+        }, 12s);
+    }
+
+private:
+    InstanceScript* _instance;
+};
+
+struct npc_alysrazor_voracious_hatchling : public ScriptedAI
+{
+    npc_alysrazor_voracious_hatchling(Creature* creature) : ScriptedAI(creature) { }
+
+    void JustAppeared() override
+    {
+        // The hatchlings are weak against the attacks of the player they have imprinted on
+        me->ModifyAuraState(AuraStateType(IMPRINTED_AURA_STATE), true);
+        DoCastSelf(SPELL_SATIATED, true);
+        _events.ScheduleEvent(EVENT_IMPRINT, 1ms);
+        _events.ScheduleEvent(EVENT_CHECK_HUNGER, 1s);
+        _events.ScheduleEvent(EVENT_GUSHING_WOUND, 8s, 12s);
+    }
+
+    void EnterEvadeMode(EvadeReason /*why*/) override { }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        if (Player* player = ObjectAccessor::GetPlayer(*me, _imprintedPlayerGUID))
+            player->RemoveAurasDueToSpell(SPELL_IMPRINTED_PLAYER, me->GetGUID());
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_IMPRINT:
+                    Imprint();
+                    _events.Repeat(2s);
+                    break;
+                case EVENT_CHECK_HUNGER:
+                    CheckHunger();
+                    _events.Repeat(1s);
+                    break;
+                case EVENT_GUSHING_WOUND:
+                    DoCastVictim(me->GetEntry() == NPC_VORACIOUS_HATCHLING_1 ? SPELL_GUSHING_WOUND_1 : SPELL_GUSHING_WOUND_2);
+                    _events.Repeat(20s, 25s);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    // Hatchlings are attacking the closest player at the time of their birth until he dies
+    void Imprint()
+    {
+        Player* player = ObjectAccessor::GetPlayer(*me, _imprintedPlayerGUID);
+        if (player && player->IsAlive())
+            return;
+
+        player = nullptr;
+        for (MapReference const& ref : me->GetMap()->GetPlayers())
+            if (Player* candidate = ref.GetSource())
+                if (candidate->IsAlive() && !candidate->IsGameMaster() && !candidate->HasAura(SPELL_IMPRINTED_PLAYER))
+                    if (!player || me->GetExactDistSq(candidate) < me->GetExactDistSq(player))
+                        player = candidate;
+
+        me->RemoveAurasDueToSpell(SPELL_IMPRINTED_HATCHLING);
+        if (!player)
+            return;
+
+        _imprintedPlayerGUID = player->GetGUID();
+        me->AddAura(SPELL_IMPRINTED_PLAYER, player);
+        player->CastSpell(me, SPELL_IMPRINTED_HATCHLING, true);
+    }
+
+    void CheckHunger()
+    {
+        if (me->HasAura(sSpellMgr->GetSpellIdForDifficulty(SPELL_SATIATED, me)))
+            return;
+
+        if (Creature* worm = me->FindNearestCreature(NPC_PLUMP_LAVA_WORM, 10.0f))
+        {
+            worm->DespawnOrUnsummon();
+            me->RemoveAurasDueToSpell(SPELL_HUNGRY);
+            me->RemoveAurasDueToSpell(SPELL_TANTRUM);
+            DoCastSelf(SPELL_SATIATED, true);
+        }
+        else if (!me->HasAura(SPELL_HUNGRY))
+            DoCastSelf(SPELL_HUNGRY, true);
+    }
+
+    EventMap _events;
+    ObjectGuid _imprintedPlayerGUID;
+};
+
+struct npc_alysrazor_plump_lava_worm : public NullCreatureAI
+{
+    npc_alysrazor_plump_lava_worm(Creature* creature) : NullCreatureAI(creature), _angle(0.0f), _timer(1 * IN_MILLISECONDS) { }
+
+    void JustAppeared() override
+    {
+        _angle = RandomAngle();
+        // The worm keeps its eyes on a target which moves around it in circles
+        if (Creature* target = me->SummonCreature(NPC_LAVA_WORM_TARGET, GetTargetPosition(), TEMPSUMMON_TIMED_DESPAWN, 45 * IN_MILLISECONDS))
+        {
+            _targetGUID = target->GetGUID();
+            me->SetFacingToObject(target);
+            DoCast(target, SPELL_LAVA_SPEW);
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_timer > diff)
+        {
+            _timer -= diff;
+            return;
+        }
+        _timer = 500;
+
+        _angle = Position::NormalizeOrientation(_angle + 0.2f);
+        if (Creature* target = ObjectAccessor::GetCreature(*me, _targetGUID))
+            target->NearTeleportTo(GetTargetPosition());
+        me->SetFacingTo(_angle);
+    }
+
+private:
+    Position GetTargetPosition() const
+    {
+        Position position = me->GetPosition();
+        position.m_positionX += 10.0f * std::cos(_angle);
+        position.m_positionY += 10.0f * std::sin(_angle);
+        return position;
+    }
+
+    ObjectGuid _targetGUID;
+    float _angle;
+    uint32 _timer;
+};
+
+struct npc_alysrazor_brushfire : public NullCreatureAI
+{
+    npc_alysrazor_brushfire(Creature* creature) : NullCreatureAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        DoCastSelf(SPELL_BRUSHFIRE_PERIODIC, true);
+
+        // Moves in a straight line until it reaches the border of the arena
+        float const angle = summoner->GetOrientation();
+        float distance = 0.0f;
+        Position destination = me->GetPosition();
+        while (distance < 120.0f)
+        {
+            Position next = me->GetPosition();
+            next.m_positionX += (distance + 5.0f) * std::cos(angle);
+            next.m_positionY += (distance + 5.0f) * std::sin(angle);
+            if (next.GetExactDist2d(ArenaCenter) > ArenaRadius)
+                break;
+            distance += 5.0f;
+            destination = next;
+        }
+        me->UpdateGroundPositionZ(destination.m_positionX, destination.m_positionY, destination.m_positionZ);
+        me->SetSpeedRate(MOVE_RUN, 0.75f);
+        me->GetMotionMaster()->MovePoint(POINT_ARENA_BORDER, destination);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type == POINT_MOTION_TYPE && id == POINT_ARENA_BORDER)
+            me->DespawnOrUnsummon(500ms);
+    }
+};
+
+struct npc_alysrazor_molten_feather : public NullCreatureAI
+{
+    npc_alysrazor_molten_feather(Creature* creature) : NullCreatureAI(creature) { }
+
+    void JustAppeared() override
+    {
+        // The feathers are falling down to the ground
+        me->SetDisableGravity(false);
+        me->GetMotionMaster()->MoveFall();
+    }
+
+    void OnSpellClick(Unit* /*clicker*/, bool& result) override
+    {
+        if (!result)
+            return;
+
+        me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+        me->DespawnOrUnsummon(100ms);
+    }
+};
+
+struct npc_alysrazor_fiery_tornado : public NullCreatureAI
+{
+    npc_alysrazor_fiery_tornado(Creature* creature) : NullCreatureAI(creature) { }
+
+    // The tornadoes are moving in circles around the vortex
+    void SetData(uint32 /*type*/, uint32 index) override
+    {
+        me->m_Events.AddEventAtOffset([this, index]()
+        {
+            me->GetMotionMaster()->MoveCirclePath(ArenaCenter.GetPositionX(), ArenaCenter.GetPositionY(), ArenaCenter.GetPositionZ() + 5.0f,
+                25.0f + 13.0f * (index / 2), (index / 2) % 2 == 0, 16, 12.0f);
+        }, 3s);
+    }
+};
+
+struct npc_alysrazor_herald_of_the_burning_end : public NullCreatureAI
+{
+    npc_alysrazor_herald_of_the_burning_end(Creature* creature) : NullCreatureAI(creature), _instance(creature->GetInstanceScript()) { }
+
+    void JustAppeared() override
+    {
+        me->m_Events.AddEventAtOffset([this]() { DoCastSelf(SPELL_CATACLYSM); }, 2s);
+    }
+
+    void OnSpellCastFinished(SpellInfo const* spell, SpellFinishReason reason) override
+    {
+        if (spell->Id != SPELL_CATACLYSM || reason != SPELL_FINISHED_SUCCESSFUL_CAST)
+            return;
+
+        if (Creature* alysrazor = _instance->GetCreature(DATA_ALYSRAZOR))
+            alysrazor->SummonCreature(NPC_MOLTEN_METEOR, me->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 60 * IN_MILLISECONDS);
+        me->m_Events.AddEventAtOffset([this]() { me->KillSelf(); }, 100ms);
+    }
+
+private:
+    InstanceScript* _instance;
+};
+
+struct npc_alysrazor_molten_meteor : public NullCreatureAI
+{
+    npc_alysrazor_molten_meteor(Creature* creature) : NullCreatureAI(creature), _instance(creature->GetInstanceScript()), _angle(0.0f), _destroyed(false) { }
+
+    void JustAppeared() override
+    {
+        // Starts to roll in one of eight directions
+        _angle = urand(0, 7) * float(M_PI_4);
+        me->SetReactState(REACT_PASSIVE);
+        me->m_Events.AddEventAtOffset([this]()
+        {
+            if (_destroyed)
+                return;
+            DoCastSelf(SPELL_MOLTEN_METEOR_PERIODIC, true);
+            me->SetSpeedRate(MOVE_RUN, 0.75f);
+            float distance = 0.0f;
+            Position destination = me->GetPosition();
+            while (destination.GetExactDist2d(ArenaCenter) < ArenaRadius && distance < 130.0f)
+            {
+                distance += 2.0f;
+                destination = me->GetPosition();
+                destination.m_positionX += distance * std::cos(_angle);
+                destination.m_positionY += distance * std::sin(_angle);
+            }
+            me->UpdateGroundPositionZ(destination.m_positionX, destination.m_positionY, destination.m_positionZ);
+            me->GetMotionMaster()->MovePoint(POINT_ARENA_BORDER, destination);
+        }, 3s);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type != POINT_MOTION_TYPE || id != POINT_ARENA_BORDER || _destroyed)
+            return;
+
+        // Splits into three boulders which are rolling back
+        me->m_Events.AddEventAtOffset([this]()
+        {
+            Creature* alysrazor = _instance->GetCreature(DATA_ALYSRAZOR);
+            if (alysrazor && alysrazor->IsEngaged() && !_destroyed)
+            {
+                float angle = _angle + float(M_PI) - 0.5f;
+                for (uint32 entry : { NPC_MOLTEN_BOULDER_1, NPC_MOLTEN_BOULDER_2, NPC_MOLTEN_BOULDER_3 })
+                {
+                    Position position = me->GetPosition();
+                    position.SetOrientation(Position::NormalizeOrientation(angle));
+                    alysrazor->SummonCreature(entry, position, TEMPSUMMON_TIMED_DESPAWN, 25 * IN_MILLISECONDS);
+                    angle += 0.5f;
+                }
+            }
+            me->DespawnOrUnsummon();
+        }, 1ms);
+    }
+
+    // A destroyed meteor stays on its place and protects the raid from the Firestorm
+    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+    {
+        if (_destroyed)
+        {
+            damage = 0;
+            return;
+        }
+
+        if (damage < me->GetHealth())
+            return;
+
+        damage = me->GetHealth() - 1;
+        _destroyed = true;
+        me->m_Events.AddEventAtOffset([this]()
+        {
+            if (Creature* alysrazor = _instance->GetCreature(DATA_ALYSRAZOR))
+                alysrazor->SummonCreature(NPC_MOLTEN_METEOR_COVER, me->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 90 * IN_MILLISECONDS);
+            me->DespawnOrUnsummon();
+        }, 1ms);
+    }
+
+private:
+    InstanceScript* _instance;
+    float _angle;
+    bool _destroyed;
+};
+
+struct npc_alysrazor_molten_meteor_cover : public NullCreatureAI
+{
+    npc_alysrazor_molten_meteor_cover(Creature* creature) : NullCreatureAI(creature) { }
+
+    void JustAppeared() override
+    {
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+        me->SummonGameObject(GO_MOLTEN_METEOR, me->GetPosition(), QuaternionData(), 90);
+    }
+};
+
+struct npc_alysrazor_molten_boulder : public NullCreatureAI
+{
+    npc_alysrazor_molten_boulder(Creature* creature) : NullCreatureAI(creature), _timer(200) { }
+
+    void JustAppeared() override
+    {
+        Position destination = me->GetPosition();
+        destination.m_positionX += 90.0f * std::cos(me->GetOrientation());
+        destination.m_positionY += 90.0f * std::sin(me->GetOrientation());
+        me->UpdateGroundPositionZ(destination.m_positionX, destination.m_positionY, destination.m_positionZ);
+        me->GetMotionMaster()->MovePoint(POINT_ARENA_BORDER, destination);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type == POINT_MOTION_TYPE && id == POINT_ARENA_BORDER)
+            me->DespawnOrUnsummon(1ms);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_timer > diff)
+        {
+            _timer -= diff;
+            return;
+        }
+        _timer = 200;
+        DoCastAOE(SPELL_MOLTEN_BOULDER, true);
+    }
+
+private:
+    uint32 _timer;
+};
+
+inline uint32 GetMoltenFeatherClassSpell(uint8 playerClass)
+{
+    switch (playerClass)
+    {
+        case CLASS_MAGE: return 98761;
+        case CLASS_WARRIOR: return 98762;
+        case CLASS_WARLOCK: return 98764;
+        case CLASS_PRIEST: return 98765;
+        case CLASS_DRUID: return 98766;
+        case CLASS_ROGUE: return 98767;
+        case CLASS_HUNTER: return 98768;
+        case CLASS_PALADIN: return 98769;
+        case CLASS_SHAMAN: return 98770;
+        case CLASS_DEATH_KNIGHT: return 98771;
+        default: return 0;
+    }
+}
+
+inline void RemoveMoltenFeathers(Unit* target)
+{
+    target->RemoveAurasDueToSpell(SPELL_MOLTEN_FEATHER);
+    if (uint32 spellId = GetMoltenFeatherClassSpell(target->getClass()))
+        target->RemoveAurasDueToSpell(spellId);
+    target->SetPower(POWER_ALTERNATE_POWER, 0);
+}
+
+// 97128 - Molten Feather
+class spell_alysrazor_molten_feather : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spell*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WINGS_OF_FLAME });
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        // All spells can be casted while moving
+        Unit* target = GetHitUnit();
+        if (uint32 spellId = GetMoltenFeatherClassSpell(target->getClass()))
+            target->CastSpell(target, spellId, true);
+    }
+
+    void HandleWings()
+    {
+        Unit* caster = GetCaster();
+        if (Aura const* aura = caster->GetAura(GetSpellInfo()->Id))
+            if (aura->GetStackAmount() >= 3)
+                caster->CastSpell(caster, SPELL_WINGS_OF_FLAME, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_alysrazor_molten_feather::HandleScript, EFFECT_2, SPELL_EFFECT_SCRIPT_EFFECT);
+        AfterCast.Register(&spell_alysrazor_molten_feather::HandleWings);
+    }
+};
+
+// 98619 - Wings of Flame
+class spell_alysrazor_wings_of_flame : public AuraScript
+{
+    void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        RemoveMoltenFeathers(GetTarget());
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove.Register(&spell_alysrazor_wings_of_flame::AfterRemove, EFFECT_0, SPELL_AURA_FLY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 99933 - Molten Feather Aura Multi-Cancel
+class spell_alysrazor_cancel_molten_feathers : public SpellScript
+{
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        RemoveMoltenFeathers(GetHitUnit());
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_alysrazor_cancel_molten_feathers::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 99461 - Blazing Power
+class spell_alysrazor_blazing_power : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spell*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WINGS_OF_FLAME, SPELL_ALYSRAS_RAZOR });
+    }
+
+    void AfterApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        if (Aura* wings = target->GetAura(SPELL_WINGS_OF_FLAME))
+            wings->RefreshDuration();
+
+        if (GetStackAmount() >= GetSpellInfo()->StackAmount)
+            target->CastSpell(target, SPELL_ALYSRAS_RAZOR, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply.Register(&spell_alysrazor_blazing_power::AfterApply, EFFECT_0, SPELL_AURA_MELEE_SLOW, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+    }
+};
+
+// 99308, 100024 - Gushing Wound
+class spell_alysrazor_gushing_wound : public AuraScript
+{
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        if (GetTarget()->HealthBelowPct(50))
+        {
+            PreventDefaultAction();
+            Remove();
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_alysrazor_gushing_wound::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+    }
+};
+
+// 100640 - Harsh Winds
+class spell_alysrazor_harsh_winds : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([](WorldObject const* target)
+        {
+            float const distance = target->GetExactDist2d(ArenaCenter);
+            return distance < HarshWindsDistance || distance > 200.0f;
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_alysrazor_harsh_winds::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+    }
+};
+
+// 100745 - Firestorm
+class spell_alysrazor_firestorm : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        std::list<Creature*> meteors;
+        GetCreatureListWithEntryInGrid(meteors, GetCaster(), NPC_MOLTEN_METEOR_COVER, 150.0f);
+        targets.remove_if([&](WorldObject const* target)
+        {
+            return std::any_of(meteors.begin(), meteors.end(), [&](Creature const* meteor) { return meteor->IsInBetween(GetCaster(), target, 5.0f); });
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_alysrazor_firestorm::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+    }
+};
 }
 
 void AddSC_boss_alysrazor()
@@ -688,4 +2061,25 @@ void AddSC_boss_alysrazor()
     new spell_alysrazor_turn_monstrosity();
     new spell_alysrazor_aggro_closest();
     new spell_alysrazor_fieroblast();
+    RegisterFirelandsCreatureAI(boss_alysrazor);
+    RegisterFirelandsCreatureAI(npc_alysrazor_blazing_talon_initiate);
+    RegisterFirelandsCreatureAI(npc_alysrazor_blazing_talon_clawshaper);
+    RegisterFirelandsCreatureAI(npc_alysrazor_blazing_broodmother);
+    RegisterFirelandsCreatureAI(npc_alysrazor_molten_egg);
+    RegisterFirelandsCreatureAI(npc_alysrazor_voracious_hatchling);
+    RegisterFirelandsCreatureAI(npc_alysrazor_plump_lava_worm);
+    RegisterFirelandsCreatureAI(npc_alysrazor_brushfire);
+    RegisterFirelandsCreatureAI(npc_alysrazor_molten_feather);
+    RegisterFirelandsCreatureAI(npc_alysrazor_fiery_tornado);
+    RegisterFirelandsCreatureAI(npc_alysrazor_herald_of_the_burning_end);
+    RegisterFirelandsCreatureAI(npc_alysrazor_molten_meteor);
+    RegisterFirelandsCreatureAI(npc_alysrazor_molten_meteor_cover);
+    RegisterFirelandsCreatureAI(npc_alysrazor_molten_boulder);
+    RegisterSpellScript(spell_alysrazor_molten_feather);
+    RegisterSpellScript(spell_alysrazor_wings_of_flame);
+    RegisterSpellScript(spell_alysrazor_cancel_molten_feathers);
+    RegisterSpellScript(spell_alysrazor_blazing_power);
+    RegisterSpellScript(spell_alysrazor_gushing_wound);
+    RegisterSpellScript(spell_alysrazor_harsh_winds);
+    RegisterSpellScript(spell_alysrazor_firestorm);
 }

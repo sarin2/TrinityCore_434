@@ -54,7 +54,8 @@ enum Spells
     SPELL_UNCOMMON_CONCENTRTATION   = 98254,
     SPELL_RARE_CONCENTRTATION       = 98253,
     SPELL_EPIC_CONCENTRTATION       = 98252,
-    SPELL_LEGENDARY_CONCENTRATION   = 98245
+    SPELL_LEGENDARY_CONCENTRATION   = 98245,
+    SPELL_BERSERK                   = 26662
 };
 
 enum Events
@@ -64,7 +65,8 @@ enum Events
     EVENT_FORM_ABILITY,
     EVENT_BALEROC_DIED_1,
     EVENT_BALEROC_DIED_2,
-    EVENT_BALEROC_DIED_3
+    EVENT_BALEROC_DIED_3,
+    EVENT_BERSERK
 };
 
 enum Actions
@@ -144,6 +146,7 @@ struct boss_majordomo_staghelm : public BossAI
 
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         events.SetPhase(PHASE_COMBAT);
+        events.ScheduleEvent(EVENT_BERSERK, 10min, 0, PHASE_COMBAT);
     }
 
     void EnterEvadeMode(EvadeReason why) override
@@ -324,6 +327,9 @@ struct boss_majordomo_staghelm : public BossAI
                     Talk(SAY_BALEROC_DIED_3);
                     if (!me->IsEngaged())
                         me->setActive(false);
+                    break;
+                case EVENT_BERSERK:
+                    DoCastSelf(SPELL_BERSERK, true);
                     break;
                 default:
                     break;
