@@ -22,6 +22,7 @@
  */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "GridNotifiers.h"
 #include "ObjectAccessor.h"
 #include "Pet.h"
@@ -45,6 +46,7 @@ enum MageSpells
     SPELL_MAGE_BLAZING_SPEED                     = 31643,
     SPELL_MAGE_BRAIN_FREEZE_R1                   = 44546,
     SPELL_MAGE_BURNOUT                           = 29077,
+    SPELL_MAGE_CAUTERIZE_TRIGGERED               = 87023,
     SPELL_MAGE_COLD_SNAP                         = 11958,
     SPELL_MAGE_COMBUSTION_DAMAGE                 = 83853,
     SPELL_MAGE_DEEP_FREEZE_DAMAGE                = 71757,
@@ -79,6 +81,7 @@ enum MageSpells
     SPELL_MAGE_IMPROVED_POLYMORPH_MARKER         = 87515,
     SPELL_MAGE_INCANTERS_ABSORBTION_TRIGGERED    = 44413,
     SPELL_MAGE_INCANTERS_ABSORBTION_KNOCKBACK    = 86261,
+    SPELL_MAGE_ICE_BARRIER                       = 11426,
     SPELL_MAGE_IGNITE                            = 12654,
     SPELL_MAGE_LIVING_BOMB                       = 44457,
     SPELL_MAGE_MASTER_OF_ELEMENTS_ENERGIZE       = 29077,
@@ -87,9 +90,13 @@ enum MageSpells
     SPELL_MAGE_MIRROR_IMAGE_TRIGGERED_FROST      = 58832,
     SPELL_MAGE_PERMAFROST_REDUCE_HEAL            = 68391,
     SPELL_MAGE_PERMAFROST_HEAL                   = 91394,
+    SPELL_MAGE_PIERCING_CHILL_TRIGGERED          = 83154,
     SPELL_MAGE_PYROBLAST                         = 11366,
     SPELL_MAGE_PYROBLAST_HOT_STREAK              = 92315,
     SPELL_MAGE_PYROMANIAC_TRIGGERED              = 83582,
+    SPELL_MAGE_RITUAL_OF_REFRESHMENT_R1          = 74650,
+    SPELL_MAGE_RITUAL_OF_REFRESHMENT_R2          = 92824,
+    SPELL_MAGE_RITUAL_OF_REFRESHMENT_R3          = 92827,
     SPELL_MAGE_SCORCH                            = 2948,
     SPELL_MAGE_SLOW                              = 31589,
     SPELL_MAGE_T12_4P_BONUS                      = 99064,
@@ -1785,6 +1792,206 @@ class spell_mage_frostfire_bolt : public SpellScript
         OnEffectHitTarget.Register(&spell_mage_frostfire_bolt::HandleGlyphDot, EFFECT_2, SPELL_EFFECT_APPLY_AURA);
     }
 };
+
+// -86948 - Cauterize
+class spell_mage_cauterize : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_CAUTERIZE_TRIGGERED });
+    }
+
+    bool Load() override
+    {
+        return GetUnitOwner()->IsPlayer();
+    }
+
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        // Set absorbtion amount to unlimited
+        amount = -1;
+    }
+
+    void Absorb(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
+    {
+        Unit* target = GetTarget();
+        if (dmgInfo.GetDamage() < target->GetHealth() || target->GetSpellHistory()->HasCooldown(SPELL_MAGE_CAUTERIZE_TRIGGERED))
+            return;
+
+        if (!roll_chance_i(GetSpellInfo()->Effects[EFFECT_0].CalcValue()))
+            return;
+
+        // The mage ends up at the given health percentage, no matter if the current health is above or below it
+        uint32 const remainingHealth = target->CountPctFromMaxHealth(GetSpellInfo()->Effects[EFFECT_1].CalcValue());
+        uint32 heal = 0;
+        if (target->GetHealth() > remainingHealth)
+            absorbAmount = dmgInfo.GetDamage() - (target->GetHealth() - remainingHealth);
+        else
+        {
+            absorbAmount = dmgInfo.GetDamage();
+            heal = remainingHealth - target->GetHealth();
+        }
+
+        target->GetSpellHistory()->AddCooldown(SPELL_MAGE_CAUTERIZE_TRIGGERED, 0, std::chrono::minutes(1));
+        target->CastSpell(target, SPELL_MAGE_CAUTERIZE_TRIGGERED, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_BASE_POINT1, int32(heal)));
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount.Register(&spell_mage_cauterize::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
+        OnEffectAbsorb.Register(&spell_mage_cauterize::Absorb, EFFECT_0);
+    }
+};
+
+// -83156 - Piercing Chill
+class spell_mage_piercing_chill : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_PIERCING_CHILL_TRIGGERED });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        GetTarget()->CastSpell(eventInfo.GetProcTarget(), SPELL_MAGE_PIERCING_CHILL_TRIGGERED,
+            CastSpellExtraArgs(aurEff).AddSpellMod(SPELLVALUE_MAX_TARGETS, aurEff->GetAmount()));
+    }
+
+    void Register() override
+    {
+        OnEffectProc.Register(&spell_mage_piercing_chill::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 83154 - Piercing Chill
+class spell_mage_piercing_chill_triggered : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        // The main target is already chilled by Frostbolt
+        targets.remove(GetExplTargetWorldObject());
+
+        if (uint32 maxTargets = GetSpellValue()->MaxAffectedTargets)
+            Trinity::Containers::RandomResize(targets, maxTargets);
+
+        _chilledTargets = targets;
+    }
+
+    void SelectChilledTargets(std::list<WorldObject*>& targets)
+    {
+        targets = _chilledTargets;
+    }
+
+    void PreventMainTarget(WorldObject*& target)
+    {
+        target = nullptr;
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_mage_piercing_chill_triggered::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
+        OnObjectAreaTargetSelect.Register(&spell_mage_piercing_chill_triggered::SelectChilledTargets, EFFECT_2, TARGET_UNIT_DEST_AREA_ENEMY);
+        OnObjectTargetSelect.Register(&spell_mage_piercing_chill_triggered::PreventMainTarget, EFFECT_2, TARGET_UNIT_TARGET_ENEMY);
+    }
+
+private:
+    std::list<WorldObject*> _chilledTargets;
+};
+
+// -86303 - Reactive Barrier
+class spell_mage_reactive_barrier : public AuraScript
+{
+    static constexpr int32 HealthThresholdPct = 50;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_ICE_BARRIER });
+    }
+
+    bool Load() override
+    {
+        return GetUnitOwner()->IsPlayer();
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        if (!damageInfo || !damageInfo->GetDamage())
+            return false;
+
+        // The damage has already been dealt here, so check if this hit is the one that crossed the threshold
+        Unit* target = GetTarget();
+        if (!target->IsAlive() || !target->HealthBelowPct(HealthThresholdPct))
+            return false;
+
+        if (uint64(target->GetHealth()) + damageInfo->GetDamage() < target->CountPctFromMaxHealth(HealthThresholdPct))
+            return false;
+
+        return target->HasSpell(SPELL_MAGE_ICE_BARRIER) && !target->GetSpellHistory()->HasCooldown(SPELL_MAGE_ICE_BARRIER);
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+
+        Player* target = GetTarget()->ToPlayer();
+        if (!target || target->CastSpell(target, SPELL_MAGE_ICE_BARRIER, aurEff) != SPELL_CAST_OK)
+            return;
+
+        // Triggered casts neither start the cooldown nor show it on the client
+        SpellInfo const* iceBarrier = sSpellMgr->AssertSpellInfo(SPELL_MAGE_ICE_BARRIER);
+        SpellHistory* history = target->GetSpellHistory();
+        history->StartCooldown(iceBarrier, 0);
+
+        WorldPacket spellCooldown;
+        history->BuildCooldownPacket(spellCooldown, SPELL_COOLDOWN_FLAG_NONE, SPELL_MAGE_ICE_BARRIER, history->GetRemainingCooldown(iceBarrier));
+        target->SendDirectMessage(&spellCooldown);
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_mage_reactive_barrier::CheckProc);
+        OnEffectProc.Register(&spell_mage_reactive_barrier::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
+// 43987 - Ritual of Refreshment
+class spell_mage_ritual_of_refreshment : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+            {
+                SPELL_MAGE_RITUAL_OF_REFRESHMENT_R1,
+                SPELL_MAGE_RITUAL_OF_REFRESHMENT_R2,
+                SPELL_MAGE_RITUAL_OF_REFRESHMENT_R3
+            });
+    }
+
+    bool Load() override
+    {
+        return GetCaster()->IsPlayer();
+    }
+
+    // The portal spell is channeled too. This spell has no duration and is finished at this point, so it does not get interrupted
+    void HandlePortal()
+    {
+        Unit* caster = GetCaster();
+        uint32 spellId = SPELL_MAGE_RITUAL_OF_REFRESHMENT_R1;
+        if (caster->getLevel() >= 85)
+            spellId = SPELL_MAGE_RITUAL_OF_REFRESHMENT_R3;
+        else if (caster->getLevel() >= 80)
+            spellId = SPELL_MAGE_RITUAL_OF_REFRESHMENT_R2;
+
+        caster->CastSpell(caster, spellId, true);
+    }
+
+    void Register() override
+    {
+        AfterCast.Register(&spell_mage_ritual_of_refreshment::HandlePortal);
+    }
+};
 }
 
 void AddSC_mage_spell_scripts()
@@ -1795,6 +2002,7 @@ void AddSC_mage_spell_scripts()
     RegisterSpellScript(spell_mage_blast_wave);
     RegisterSpellScript(spell_mage_blazing_speed);
     RegisterSpellScript(spell_mage_blizzard);
+    RegisterSpellScript(spell_mage_cauterize);
     RegisterSpellScript(spell_mage_cold_snap);
     RegisterSpellScript(spell_mage_combustion);
     RegisterSpellScript(spell_mage_cone_of_cold);
@@ -1825,11 +2033,15 @@ void AddSC_mage_spell_scripts()
     RegisterSpellScript(spell_mage_nether_vortex);
     RegisterSpellScript(spell_mage_offensive_state_dnd);
     RegisterSpellScript(spell_mage_permafrost);
+    RegisterSpellScript(spell_mage_piercing_chill);
+    RegisterSpellScript(spell_mage_piercing_chill_triggered);
     RegisterSpellScript(spell_mage_polymorph);
     RegisterSpellScript(spell_mage_pyromaniac);
+    RegisterSpellScript(spell_mage_reactive_barrier);
     RegisterSpellScript(spell_mage_replenish_mana);
     RegisterSpellScript(spell_mage_ring_of_frost);
     RegisterSpellAndAuraScriptPair(spell_mage_ring_of_frost_freeze, spell_mage_ring_of_frost_freeze_AuraScript);
+    RegisterSpellScript(spell_mage_ritual_of_refreshment);
     RegisterSpellScript(spell_mage_time_warp);
     RegisterSpellScript(spell_mage_water_elemental_freeze);
 }

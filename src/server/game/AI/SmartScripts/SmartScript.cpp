@@ -595,7 +595,11 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                             ENSURE_AI(SmartAI, me->AI())->SetCombatMove(_allowMove);
                         }
 
-                        me->CastSpell(target->ToUnit(), e.action.cast.spell, triggerFlag);
+                        SpellCastResult result = me->CastSpell(target->ToUnit(), e.action.cast.spell, triggerFlag);
+
+                        // The target is hidden by a smoke cloud, move closer to it
+                        if (result == SPELL_FAILED_VISION_OBSCURED && (e.action.cast.castFlags & SMARTCAST_COMBAT_MOVE))
+                            ENSURE_AI(SmartAI, me->AI())->SetCombatMove(true);
                     }
                     else if (go)
                         go->CastSpell(target->ToUnit(), e.action.cast.spell, triggerFlag);

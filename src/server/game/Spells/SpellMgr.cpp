@@ -5552,6 +5552,13 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->AttributesEx2 |= SPELL_ATTR2_IGNORE_LINE_OF_SIGHT;
     });
 
+    // Piercing Chill
+    ApplySpellFix({ 83154 }, [](SpellInfo* spellInfo)
+    {
+        // Triggered when Frostbolt hits, the mage may have turned away by then
+        spellInfo->FacingCasterFlags = SpellFacingCasterFlags::None;
+    });
+
     for (uint32 i = 0; i < GetSpellInfoStoreSize(); ++i)
     {
         SpellInfo* spellInfo = mSpellInfoMap[i];

@@ -31,6 +31,7 @@
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
 
@@ -47,6 +48,18 @@ enum WarlockSpells
     SPELL_WARLOCK_CREATE_HEALTHSTONE                = 34130,
     SPELL_WARLOCK_CORRUPTION_TRIGGERED              = 87389,
     SPELL_WARLOCK_CURSE_OF_DOOM_EFFECT              = 18662,
+    SPELL_WARLOCK_DARK_INTENT_LINK_CASTER           = 85768,
+    SPELL_WARLOCK_DARK_INTENT_LINK_TARGET           = 85767,
+    SPELL_WARLOCK_DARK_INTENT_DEATH_KNIGHT          = 94312,
+    SPELL_WARLOCK_DARK_INTENT_DRUID                 = 94318,
+    SPELL_WARLOCK_DARK_INTENT_HUNTER                = 94320,
+    SPELL_WARLOCK_DARK_INTENT_MAGE                  = 85759,
+    SPELL_WARLOCK_DARK_INTENT_PALADIN               = 94323,
+    SPELL_WARLOCK_DARK_INTENT_PRIEST                = 94311,
+    SPELL_WARLOCK_DARK_INTENT_ROGUE                 = 94324,
+    SPELL_WARLOCK_DARK_INTENT_SHAMAN                = 94319,
+    SPELL_WARLOCK_DARK_INTENT_WARLOCK               = 94310,
+    SPELL_WARLOCK_DARK_INTENT_WARRIOR               = 94313,
     SPELL_WARLOCK_DEMONIC_CIRCLE_ALLOW_CAST         = 62388,
     SPELL_WARLOCK_DEMONIC_CIRCLE_SUMMON             = 48018,
     SPELL_WARLOCK_DEMONIC_CIRCLE_TELEPORT           = 48020,
@@ -65,6 +78,7 @@ enum WarlockSpells
     SPELL_WARLOCK_DRAIN_LIFE_SOULBURN               = 89420,
     SPELL_WARLOCK_FEL_ARMOR_HEAL                    = 96379,
     SPELL_WARLOCK_FEL_SYNERGY_HEAL                  = 54181,
+    SPELL_WARLOCK_GLYPH_OF_FEAR                     = 56244,
     SPELL_WARLOCK_GLYPH_OF_SHADOWFLAME              = 63311,
     SPELL_WARLOCK_GLYPH_OF_SIPHON_LIFE              = 63106,
     SPELL_WARLOCK_GLYPH_OF_SOUL_SWAP                = 56226,
@@ -73,6 +87,9 @@ enum WarlockSpells
     SPELL_WARLOCK_HAUNT_HEAL                        = 48210,
     SPELL_WARLOCK_HEALTHSTONE                       = 6262,
     SPELL_WARLOCK_IMMOLATE                          = 348,
+    SPELL_WARLOCK_IMPENDING_DOOM_R1                 = 85106,
+    SPELL_WARLOCK_IMPROVED_FEAR_R1                  = 53754,
+    SPELL_WARLOCK_IMPROVED_FEAR_R2                  = 53759,
     SPELL_WARLOCK_IMPROVED_HEALTH_FUNNEL_BUFF_R1    = 60955,
     SPELL_WARLOCK_IMPROVED_HEALTH_FUNNEL_BUFF_R2    = 60956,
     SPELL_WARLOCK_IMPROVED_HEALTH_FUNNEL_R1         = 18703,
@@ -88,8 +105,17 @@ enum WarlockSpells
     SPELL_WARLOCK_JINX_R1                           = 18179,
     SPELL_WARLOCK_LIFE_TAP_ENERGIZE                 = 31818,
     SPELL_WARLOCK_LIFE_TAP_ENERGIZE_2               = 32553,
+    SPELL_WARLOCK_METAMORPHOSIS                     = 47241,
+    SPELL_WARLOCK_NETHER_PROTECTION_ARCANE          = 54373,
+    SPELL_WARLOCK_NETHER_PROTECTION_FIRE            = 54371,
+    SPELL_WARLOCK_NETHER_PROTECTION_FROST           = 54372,
+    SPELL_WARLOCK_NETHER_PROTECTION_HOLY            = 54370,
+    SPELL_WARLOCK_NETHER_PROTECTION_NATURE          = 54375,
+    SPELL_WARLOCK_NETHER_PROTECTION_SHADOW          = 54374,
     SPELL_WARLOCK_NETHER_WARD                       = 91711,
     SPELL_WARLOCK_NETHER_TALENT                     = 91713,
+    SPELL_WARLOCK_NIGHTMARE_R1                      = 60946,
+    SPELL_WARLOCK_NIGHTMARE_R2                      = 60947,
     SPELL_WARLOCK_PANDEMIC_SCRIPT_EFFECT            = 92931,
     SPELL_WARLOCK_RAIN_OF_FIRE                      = 42223,
     SPELL_WARLOCK_SHADOW_TRANCE                     = 17941,
@@ -124,8 +150,7 @@ enum WarlockSpellIcons
     WARLOCK_ICON_ID_SOUL_SIPHON                     = 5001,
     WARLOCK_ICON_ID_SOULBURN_SEED_OF_CORRUPTION     = 1932,
     WARLOCK_ICON_ID_FIRE_AND_BRIMSTONE              = 3173,
-    WARLOCK_ICON_ID_JINX                            = 5002,
-    WARLOCK_ICON_ID_GLYPH_OF_FEAR                   = 98
+    WARLOCK_ICON_ID_JINX                            = 5002
 };
 
 enum MiscSpells
@@ -254,26 +279,24 @@ class spell_warl_bane_of_doom : public AuraScript
         return ValidateSpellInfo({ SPELL_WARLOCK_BANE_OF_DOOM_EFFECT });
     }
 
-    bool Load() override
+    void HandlePeriodic(AuraEffect const* aurEff)
     {
-        return GetCaster() && GetCaster()->GetTypeId() == TYPEID_PLAYER;
-    }
-
-    void OnRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
-    {
-        if (!GetCaster())
+        Unit* caster = GetCaster();
+        if (!caster)
             return;
 
-        if (!GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::ByDeath) || !IsExpired())
-            return;
+        // Impending Doom modifies the points of an effect that does nothing by itself, spell mods do not reach those
+        int32 chance = GetSpellInfo()->Effects[EFFECT_1].CalcValue(caster);
+        if (AuraEffect const* impendingDoom = caster->GetAuraEffectOfRankedSpell(SPELL_WARLOCK_IMPENDING_DOOM_R1, EFFECT_0))
+            chance += impendingDoom->GetAmount();
 
-        if (GetCaster()->ToPlayer()->isHonorOrXPTarget(GetTarget()))
-            GetCaster()->CastSpell(GetTarget(), SPELL_WARLOCK_BANE_OF_DOOM_EFFECT, aurEff);
+        if (roll_chance_i(chance))
+            caster->CastSpell(GetTarget(), SPELL_WARLOCK_BANE_OF_DOOM_EFFECT, aurEff);
     }
 
     void Register() override
     {
-        AfterEffectRemove.Register(&spell_warl_bane_of_doom::OnRemove, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL);
+        OnEffectPeriodic.Register(&spell_warl_bane_of_doom::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
     }
 };
 
@@ -1669,15 +1692,52 @@ class spell_warl_decimation : public AuraScript
 // 5782 - Fear
 class spell_warl_fear : public SpellScript
 {
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_GLYPH_OF_FEAR });
+    }
+
     void HandleGlyphEffect(WorldObject*& target)
     {
-        if (!GetCaster()->GetDummyAuraEffect(SPELLFAMILY_WARLOCK, WARLOCK_ICON_ID_GLYPH_OF_FEAR, EFFECT_0))
+        // Improved Fear shares its icon with the glyph, so the glyph has to be checked by id
+        if (!GetCaster()->HasAura(SPELL_WARLOCK_GLYPH_OF_FEAR))
             target = nullptr;
     }
 
     void Register() override
     {
         OnObjectTargetSelect.Register(&spell_warl_fear::HandleGlyphEffect, EFFECT_2, TARGET_UNIT_TARGET_ENEMY);
+    }
+};
+
+class spell_warl_fear_AuraScript : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+            {
+                SPELL_WARLOCK_IMPROVED_FEAR_R1,
+                SPELL_WARLOCK_IMPROVED_FEAR_R2,
+                SPELL_WARLOCK_NIGHTMARE_R1,
+                SPELL_WARLOCK_NIGHTMARE_R2
+            });
+    }
+
+    void HandleNightmare(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* caster = GetCaster();
+        if (!caster || !GetTarget()->IsAlive() || GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::ByDeath))
+            return;
+
+        if (caster->HasAura(SPELL_WARLOCK_IMPROVED_FEAR_R2))
+            caster->CastSpell(GetTarget(), SPELL_WARLOCK_NIGHTMARE_R2, aurEff);
+        else if (caster->HasAura(SPELL_WARLOCK_IMPROVED_FEAR_R1))
+            caster->CastSpell(GetTarget(), SPELL_WARLOCK_NIGHTMARE_R1, aurEff);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove.Register(&spell_warl_fear_AuraScript::HandleNightmare, EFFECT_0, SPELL_AURA_MOD_FEAR, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -1812,6 +1872,272 @@ private:
         return true;
     }
 };
+
+// 89603 - Cremation
+class spell_warl_cremation : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_IMMOLATE });
+    }
+
+    void HandleScriptEffect(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        if (AuraEffect* aurEff = GetHitUnit()->GetAuraEffect(SPELL_WARLOCK_IMMOLATE, EFFECT_2, caster->GetGUID()))
+        {
+            aurEff->RecalculateAmount(caster);
+            aurEff->CalculatePeriodic(caster, false, false);
+            aurEff->GetBase()->RefreshDuration();
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_warl_cremation::HandleScriptEffect, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// -85106 - Impending Doom
+class spell_warl_impending_doom : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_METAMORPHOSIS });
+    }
+
+    // The second effect is only an aura on rank 1, so the proc cannot be bound to it
+    void HandleProc(ProcEventInfo& /*eventInfo*/)
+    {
+        int32 reduction = GetSpellInfo()->Effects[EFFECT_1].CalcValue() * IN_MILLISECONDS;
+        GetTarget()->GetSpellHistory()->ModifyCooldown(SPELL_WARLOCK_METAMORPHOSIS, -reduction);
+    }
+
+    void Register() override
+    {
+        OnProc.Register(&spell_warl_impending_doom::HandleProc);
+    }
+};
+
+// -30299 - Nether Protection
+class spell_warl_nether_protection : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+            {
+                SPELL_WARLOCK_NETHER_PROTECTION_ARCANE,
+                SPELL_WARLOCK_NETHER_PROTECTION_FIRE,
+                SPELL_WARLOCK_NETHER_PROTECTION_FROST,
+                SPELL_WARLOCK_NETHER_PROTECTION_HOLY,
+                SPELL_WARLOCK_NETHER_PROTECTION_NATURE,
+                SPELL_WARLOCK_NETHER_PROTECTION_SHADOW
+            });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        return damageInfo && damageInfo->GetAbsorb() > 0 && (damageInfo->GetSchoolMask() & SPELL_SCHOOL_MASK_MAGIC) != 0;
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        uint32 spellId = 0;
+        switch (GetFirstSchoolInMask(SpellSchoolMask(eventInfo.GetDamageInfo()->GetSchoolMask() & SPELL_SCHOOL_MASK_MAGIC)))
+        {
+            case SPELL_SCHOOL_HOLY:
+                spellId = SPELL_WARLOCK_NETHER_PROTECTION_HOLY;
+                break;
+            case SPELL_SCHOOL_FIRE:
+                spellId = SPELL_WARLOCK_NETHER_PROTECTION_FIRE;
+                break;
+            case SPELL_SCHOOL_NATURE:
+                spellId = SPELL_WARLOCK_NETHER_PROTECTION_NATURE;
+                break;
+            case SPELL_SCHOOL_FROST:
+                spellId = SPELL_WARLOCK_NETHER_PROTECTION_FROST;
+                break;
+            case SPELL_SCHOOL_SHADOW:
+                spellId = SPELL_WARLOCK_NETHER_PROTECTION_SHADOW;
+                break;
+            case SPELL_SCHOOL_ARCANE:
+                spellId = SPELL_WARLOCK_NETHER_PROTECTION_ARCANE;
+                break;
+            default:
+                return;
+        }
+
+        GetTarget()->CastSpell(GetTarget(), spellId, CastSpellExtraArgs(aurEff).AddSpellBP0(-aurEff->GetAmount()));
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_warl_nether_protection::CheckProc);
+        OnEffectProc.Register(&spell_warl_nether_protection::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// Periodic critical effects of one linked player increase the periodic effects of the other one.
+// The buff has a version for each class because it is a spell modifier
+static void CastDarkIntentBuff(Unit* caster, Unit* target, int32 amount, AuraEffect const* aurEff)
+{
+    uint32 spellId = 0;
+    switch (target->getClass())
+    {
+        case CLASS_WARRIOR:
+            spellId = SPELL_WARLOCK_DARK_INTENT_WARRIOR;
+            break;
+        case CLASS_PALADIN:
+            spellId = SPELL_WARLOCK_DARK_INTENT_PALADIN;
+            break;
+        case CLASS_HUNTER:
+            spellId = SPELL_WARLOCK_DARK_INTENT_HUNTER;
+            break;
+        case CLASS_ROGUE:
+            spellId = SPELL_WARLOCK_DARK_INTENT_ROGUE;
+            break;
+        case CLASS_PRIEST:
+            spellId = SPELL_WARLOCK_DARK_INTENT_PRIEST;
+            break;
+        case CLASS_DEATH_KNIGHT:
+            spellId = SPELL_WARLOCK_DARK_INTENT_DEATH_KNIGHT;
+            break;
+        case CLASS_SHAMAN:
+            spellId = SPELL_WARLOCK_DARK_INTENT_SHAMAN;
+            break;
+        case CLASS_MAGE:
+            spellId = SPELL_WARLOCK_DARK_INTENT_MAGE;
+            break;
+        case CLASS_WARLOCK:
+            spellId = SPELL_WARLOCK_DARK_INTENT_WARLOCK;
+            break;
+        case CLASS_DRUID:
+            spellId = SPELL_WARLOCK_DARK_INTENT_DRUID;
+            break;
+        default:
+            return;
+    }
+
+    caster->CastSpell(target, spellId, CastSpellExtraArgs(aurEff).AddSpellBP0(amount).AddSpellMod(SPELLVALUE_BASE_POINT1, amount));
+}
+
+// 80398 - Dark Intent
+class spell_warl_dark_intent : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_DARK_INTENT_LINK_CASTER, SPELL_WARLOCK_DARK_INTENT_LINK_TARGET });
+    }
+
+    void LinkCaster()
+    {
+        Unit* caster = GetCaster();
+        if (GetHitUnit()->HasAura(SPELL_WARLOCK_DARK_INTENT_LINK_TARGET, caster->GetGUID()))
+            caster->CastSpell(caster, SPELL_WARLOCK_DARK_INTENT_LINK_CASTER, true);
+    }
+
+    void Register() override
+    {
+        AfterHit.Register(&spell_warl_dark_intent::LinkCaster);
+    }
+};
+
+// 85767 - Dark Intent (linked ally)
+class spell_warl_dark_intent_target : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+            {
+                SPELL_WARLOCK_DARK_INTENT_LINK_CASTER,
+                SPELL_WARLOCK_DARK_INTENT_WARLOCK
+            });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+
+        // The warlock benefits three times as much as the ally
+        if (Unit* warlock = GetCaster())
+            CastDarkIntentBuff(GetTarget(), warlock, 3, aurEff);
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Unit* warlock = GetCaster())
+            warlock->RemoveAurasDueToSpell(SPELL_WARLOCK_DARK_INTENT_LINK_CASTER, warlock->GetGUID());
+    }
+
+    void Register() override
+    {
+        OnEffectProc.Register(&spell_warl_dark_intent_target::HandleProc, EFFECT_0, SPELL_AURA_MELEE_SLOW);
+        AfterEffectRemove.Register(&spell_warl_dark_intent_target::HandleRemove, EFFECT_0, SPELL_AURA_MELEE_SLOW, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 85768 - Dark Intent (warlock)
+class spell_warl_dark_intent_caster : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+            {
+                SPELL_WARLOCK_DARK_INTENT_LINK_TARGET,
+                SPELL_WARLOCK_DARK_INTENT_DEATH_KNIGHT,
+                SPELL_WARLOCK_DARK_INTENT_DRUID,
+                SPELL_WARLOCK_DARK_INTENT_HUNTER,
+                SPELL_WARLOCK_DARK_INTENT_MAGE,
+                SPELL_WARLOCK_DARK_INTENT_PALADIN,
+                SPELL_WARLOCK_DARK_INTENT_PRIEST,
+                SPELL_WARLOCK_DARK_INTENT_ROGUE,
+                SPELL_WARLOCK_DARK_INTENT_SHAMAN,
+                SPELL_WARLOCK_DARK_INTENT_WARLOCK,
+                SPELL_WARLOCK_DARK_INTENT_WARRIOR
+            });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+
+        if (Aura const* link = GetLinkedAura())
+            if (Unit* ally = link->GetUnitOwner())
+                CastDarkIntentBuff(GetTarget(), ally, 1, aurEff);
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        // Removed by the other half of the link. A new link may already be in place if the warlock chose another ally
+        if (GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::ByDefault))
+            return;
+
+        if (Aura* link = GetLinkedAura())
+            link->Remove();
+    }
+
+    void Register() override
+    {
+        OnEffectProc.Register(&spell_warl_dark_intent_caster::HandleProc, EFFECT_0, SPELL_AURA_MELEE_SLOW);
+        AfterEffectRemove.Register(&spell_warl_dark_intent_caster::HandleRemove, EFFECT_0, SPELL_AURA_MELEE_SLOW, AURA_EFFECT_HANDLE_REAL);
+    }
+
+private:
+    Aura* GetLinkedAura() const
+    {
+        for (Aura* aura : GetTarget()->GetSingleCastAuras())
+            if (aura->GetId() == SPELL_WARLOCK_DARK_INTENT_LINK_TARGET)
+                return aura;
+
+        return nullptr;
+    }
+};
 }
 
 void AddSC_warlock_spell_scripts()
@@ -1827,6 +2153,10 @@ void AddSC_warlock_spell_scripts()
     RegisterSpellScript(spell_warl_conflagrate);
     RegisterSpellScript(spell_warl_curse_of_weakness);
     RegisterSpellScript(spell_warl_create_healthstone);
+    RegisterSpellScript(spell_warl_cremation);
+    RegisterSpellScript(spell_warl_dark_intent);
+    RegisterSpellScript(spell_warl_dark_intent_caster);
+    RegisterSpellScript(spell_warl_dark_intent_target);
     RegisterSpellScript(spell_warl_decimation);
     RegisterSpellScript(spell_warl_demonic_circle_summon);
     RegisterSpellScript(spell_warl_demonic_circle_teleport);
@@ -1835,7 +2165,7 @@ void AddSC_warlock_spell_scripts()
     RegisterSpellScript(spell_warl_drain_life);
     RegisterSpellScript(spell_warl_drain_soul);
     RegisterSpellScript(spell_warl_everlasting_affliction);
-    RegisterSpellScript(spell_warl_fear);
+    RegisterSpellAndAuraScriptPair(spell_warl_fear, spell_warl_fear_AuraScript);
     RegisterSpellScript(spell_warl_fel_flame);
     RegisterSpellScript(spell_warl_fel_synergy);
     RegisterSpellScript(spell_warl_fel_armor);
@@ -1844,10 +2174,12 @@ void AddSC_warlock_spell_scripts()
     RegisterSpellAndAuraScriptPair(spell_warl_haunt, spell_warl_haunt_AuraScript);
     RegisterSpellScript(spell_warl_health_funnel);
     RegisterSpellScript(spell_warl_healthstone_heal);
+    RegisterSpellScript(spell_warl_impending_doom);
     RegisterSpellScript(spell_warl_improved_soul_fire);
     RegisterSpellScript(spell_warl_incinerate);
     RegisterSpellScript(spell_warl_jinx);
     RegisterSpellScript(spell_warl_life_tap);
+    RegisterSpellScript(spell_warl_nether_protection);
     RegisterSpellScript(spell_warl_nether_ward_overrride);
     RegisterSpellScript(spell_warl_pandemic);
     RegisterSpellScript(spell_warl_pandemic_script);

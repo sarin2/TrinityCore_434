@@ -22,6 +22,7 @@
  */
 
 #include "ScriptMgr.h"
+#include "CreatureAI.h"
 #include "GridNotifiers.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"
@@ -85,20 +86,26 @@ enum PriestSpells
     SPELL_PRIEST_MANA_LEECH_PROC                    = 34650,
     SPELL_PRIEST_MIND_FLAY                          = 15407,
     SPELL_PRIEST_MIND_TRAUMA                        = 48301,
+    SPELL_PRIEST_PENANCE                            = 47540,
     SPELL_PRIEST_PENANCE_DAMAGE                     = 47758,
     SPELL_PRIEST_PENANCE_HEAL                       = 47757,
     SPELL_PRIEST_REFLECTIVE_SHIELD_R1               = 33201,
     SPELL_PRIEST_REFLECTIVE_SHIELD_TRIGGERED        = 33619,
     SPELL_PRIEST_RENEW                              = 139,
     SPELL_PRIEST_REVELATIONS                        = 88627,
+    SPELL_PRIEST_SHADOWFIEND                        = 34433,
     SPELL_PRIEST_SHADOW_ORB_MARKER                  = 93683,
     SPELL_PRIEST_SHADOWFORM_VISUAL_WITHOUT_GLYPH    = 107903,
     SPELL_PRIEST_SHADOWFORM_VISUAL_WITH_GLYPH       = 107904,
     SPELL_PRIEST_SHADOW_WORD_DEATH                  = 32409,
+    SPELL_PRIEST_SHADOWY_APPARITION_SUMMON          = 87426,
+    SPELL_PRIEST_SIN_AND_PUNISHMENT_R1              = 87099,
+    SPELL_PRIEST_SIN_AND_PUNISHMENT_FEAR            = 87204,
     SPELL_PRIEST_SPIRIT_OF_REDEMPTION_TRIGGERED     = 27827,
     SPELL_PRIEST_STRENGTH_OF_SOUL_R1                = 89488,
     SPELL_PRIEST_STRENGTH_OF_SOUL_TRIGGERED_R1      = 96266,
     SPELL_PRIEST_STRENGTH_OF_SOUL_TRIGGERED_R2      = 96267,
+    SPELL_PRIEST_TRAIN_OF_THOUGHT_R1                = 92295,
     SPELL_PRIEST_TWIN_DISCIPLINES_RANK_1            = 47586,
     SPELL_PRIEST_T9_HEALING_2P                      = 67201,
     SPELL_PRIEST_VAMPIRIC_EMBRACE_HEAL              = 15290,
@@ -121,6 +128,11 @@ enum PriestSpellIcons
     PRIEST_ICON_ID_GLYPH_OF_PSYCHIC_SCREAM          = 1488,
     PRIEST_ICON_ID_GLYPH_OF_SHADOW_WORD_DEATH       = 1980,
     PRIEST_ICON_ID_IMPROVED_DEVOURING_PLAGUE        = 3790
+};
+
+enum PriestCreatures
+{
+    NPC_PRIEST_SHADOWY_APPARITION                   = 46954
 };
 
 enum MiscSpells
@@ -926,6 +938,62 @@ class spell_pri_shadowform : public AuraScript
     }
 };
 
+// -87099 - Sin and Punishment
+// The fear effect is handled by spell_pri_vampiric_touch
+class spell_pri_sin_and_punishment : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PRIEST_SHADOWFIEND });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+        GetTarget()->GetSpellHistory()->ModifyCooldown(SPELL_PRIEST_SHADOWFIEND, -(aurEff->GetAmount() * IN_MILLISECONDS));
+    }
+
+    void Register() override
+    {
+        OnEffectProc.Register(&spell_pri_sin_and_punishment::HandleProc, EFFECT_1, SPELL_AURA_DUMMY);
+    }
+};
+
+// -92295 - Train of Thought
+class spell_pri_train_of_thought : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+            {
+                SPELL_PRIEST_TRAIN_OF_THOUGHT_R1,
+                SPELL_PRIEST_INNER_FOCUS,
+                SPELL_PRIEST_PENANCE
+            });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        if (!spellInfo)
+            return;
+
+        // Greater Heal
+        if (spellInfo->SpellFamilyFlags[0] & 0x1000)
+            GetTarget()->GetSpellHistory()->ModifyCooldown(SPELL_PRIEST_INNER_FOCUS, -(aurEff->GetAmount() * IN_MILLISECONDS));
+        // Smite, the second rank has no value of its own and refers to the first one
+        else
+            GetTarget()->GetSpellHistory()->ModifyCooldown(SPELL_PRIEST_PENANCE, -sSpellMgr->AssertSpellInfo(SPELL_PRIEST_TRAIN_OF_THOUGHT_R1)->Effects[EFFECT_1].CalcValue());
+    }
+
+    void Register() override
+    {
+        OnEffectProc.Register(&spell_pri_train_of_thought::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
 // 15286 - Vampiric Embrace
 class spell_pri_vampiric_embrace : public AuraScript
 {
@@ -978,20 +1046,31 @@ class spell_pri_vampiric_touch : public AuraScript
         return ValidateSpellInfo(
             {
                 SPELL_PRIEST_VAMPIRIC_TOUCH_DISPEL,
+                SPELL_PRIEST_SIN_AND_PUNISHMENT_R1,
+                SPELL_PRIEST_SIN_AND_PUNISHMENT_FEAR,
                 SPELL_GEN_REPLENISHMENT
             });
     }
 
-    void HandleDispel(DispelInfo* /*dispelInfo*/)
+    void HandleDispel(DispelInfo* dispelInfo)
     {
-        if (Unit* caster = GetCaster())
-            if (Unit* target = GetUnitOwner())
-                if (AuraEffect const* aurEff = GetEffect(EFFECT_1))
-                {
-                    int32 damage = aurEff->GetAmount() * 8;
-                    // backfire damage
-                    caster->CastSpell(target, SPELL_PRIEST_VAMPIRIC_TOUCH_DISPEL, CastSpellExtraArgs(aurEff).AddSpellBP0(damage));
-                }
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        if (Unit* target = GetUnitOwner())
+            if (AuraEffect const* aurEff = GetEffect(EFFECT_1))
+            {
+                int32 damage = aurEff->GetAmount() * 8;
+                // backfire damage
+                caster->CastSpell(target, SPELL_PRIEST_VAMPIRIC_TOUCH_DISPEL, CastSpellExtraArgs(aurEff).AddSpellBP0(damage));
+            }
+
+        // Sin and Punishment. The spell affects the allies of whoever casts it, so the dispeller casts it in the name of the priest
+        if (Aura const* sinAndPunishment = caster->GetAuraOfRankedSpell(SPELL_PRIEST_SIN_AND_PUNISHMENT_R1))
+            if (Unit* dispeller = dispelInfo->GetDispeller() ? dispelInfo->GetDispeller()->ToUnit() : nullptr)
+                if (roll_chance_i(sinAndPunishment->GetSpellInfo()->Effects[EFFECT_0].CalcValue(caster)))
+                    dispeller->CastSpell(nullptr, SPELL_PRIEST_SIN_AND_PUNISHMENT_FEAR, CastSpellExtraArgs(caster->GetGUID()));
     }
 
     bool CheckProc(ProcEventInfo& eventInfo)
@@ -1825,6 +1904,56 @@ class spell_pri_psychic_scream : public SpellScript
     }
 };
 
+// -78202 - Shadowy Apparition
+class spell_pri_shadowy_apparition : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PRIEST_SHADOWY_APPARITION_SUMMON });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        AuraEffect const* chanceEffect = GetEffect(EFFECT_0);
+        if (!chanceEffect || !eventInfo.GetProcTarget() || !eventInfo.GetProcTarget()->IsAlive())
+            return false;
+
+        // The chance is five times as high while the priest is moving
+        int32 chance = chanceEffect->GetAmount();
+        if (GetTarget()->isMoving())
+            chance *= 5;
+
+        if (!roll_chance_i(chance))
+            return false;
+
+        // The base points of the summoning spell are the number of apparitions that can exist at the same time
+        std::list<Creature*> apparitions;
+        GetTarget()->GetAllMinionsByEntry(apparitions, NPC_PRIEST_SHADOWY_APPARITION);
+        return int32(apparitions.size()) < sSpellMgr->AssertSpellInfo(SPELL_PRIEST_SHADOWY_APPARITION_SUMMON)->Effects[EFFECT_0].CalcValue();
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        Unit* priest = GetTarget();
+        priest->CastSpell(nullptr, SPELL_PRIEST_SHADOWY_APPARITION_SUMMON, aurEff);
+
+        // Apparitions that already have a target ignore the new one
+        std::list<Creature*> apparitions;
+        priest->GetAllMinionsByEntry(apparitions, NPC_PRIEST_SHADOWY_APPARITION);
+        for (Creature* apparition : apparitions)
+            if (apparition->IsAIEnabled())
+                apparition->AI()->SetGUID(eventInfo.GetProcTarget()->GetGUID());
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_pri_shadowy_apparition::CheckProc);
+        OnEffectProc.Register(&spell_pri_shadowy_apparition::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
 // 15487 - Silence
 class spell_pri_silence : public SpellScript
 {
@@ -1900,7 +2029,10 @@ void AddSC_priest_spell_scripts()
     RegisterSpellScript(spell_pri_renew);
     RegisterSpellScript(spell_pri_shadow_word_death);
     RegisterSpellScript(spell_pri_shadowform);
+    RegisterSpellScript(spell_pri_shadowy_apparition);
     RegisterSpellScript(spell_pri_silence);
+    RegisterSpellScript(spell_pri_sin_and_punishment);
+    RegisterSpellScript(spell_pri_train_of_thought);
     RegisterSpellScript(spell_pri_vampiric_embrace);
     RegisterSpellScript(spell_pri_vampiric_embrace_target);
     RegisterSpellScript(spell_pri_vampiric_touch);

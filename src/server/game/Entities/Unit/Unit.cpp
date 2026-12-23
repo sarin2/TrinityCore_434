@@ -2623,10 +2623,26 @@ float Unit::GetUnitCriticalChanceTaken(WeaponAttackType attackType, float critDo
     return std::max(chance, 0.f);
 }
 
+// Curse of Gul'dan - increases the chance to be critically hit by the demons of the warlock who created the area
+static float GetCurseOfGuldanCritChance(Unit const* attacker, Unit const* victim)
+{
+    constexpr uint32 SPELL_WARLOCK_CURSE_OF_GULDAN = 86000;
+
+    if (!attacker->IsCreature() || attacker->GetCreatureType() != CREATURE_TYPE_DEMON)
+        return 0.0f;
+
+    ObjectGuid const masterGUID = attacker->GetCharmerOrOwnerGUID();
+    if (!masterGUID.IsPlayer())
+        return 0.0f;
+
+    AuraEffect const* curseOfGuldan = victim->GetAuraEffect(SPELL_WARLOCK_CURSE_OF_GULDAN, EFFECT_0, masterGUID);
+    return curseOfGuldan ? float(curseOfGuldan->GetAmount()) : 0.0f;
+}
+
 float Unit::GetUnitCriticalChanceAgainst(WeaponAttackType attackType, Unit const* victim) const
 {
     float chance = GetUnitCriticalChanceDone(attackType);
-    return victim->GetUnitCriticalChanceTaken(attackType, chance);
+    return victim->GetUnitCriticalChanceTaken(attackType, chance) + GetCurseOfGuldanCritChance(this, victim);
 }
 
 void Unit::_DeleteRemovedAuras()
@@ -3945,11 +3961,15 @@ void Unit::RemoveAurasWithMechanic(uint32 mechanicMaskToRemove, AuraRemoveFlags 
 
 void Unit::RemoveAurasByShapeShift()
 {
-    uint32 mechanic_mask = (1 << MECHANIC_SNARE) | (1 << MECHANIC_ROOT);
+    // Shapeshifting only breaks snares, roots additionally require Disentanglement (Restoration specialization passive)
+    bool const canRemoveRoots = HasAura(96429);
     for (AuraApplicationMap::iterator iter = m_appliedAuras.begin(); iter != m_appliedAuras.end();)
     {
         Aura const* aura = iter->second->GetBase();
-        if ((aura->GetSpellInfo()->GetAllEffectsMechanicMask() & mechanic_mask) && !aura->GetSpellInfo()->HasAttribute(SPELL_ATTR0_CU_AURA_CC))
+        uint32 const mechanicMask = aura->GetSpellInfo()->GetAllEffectsMechanicMask();
+        bool const isRoot = (mechanicMask & (1 << MECHANIC_ROOT)) != 0;
+        bool const isSnare = (mechanicMask & (1 << MECHANIC_SNARE)) != 0;
+        if ((isRoot ? canRemoveRoots : isSnare) && !aura->GetSpellInfo()->HasAttribute(SPELL_ATTR0_CU_AURA_CC))
         {
             RemoveAura(iter);
             continue;
@@ -6598,6 +6618,11 @@ int32 Unit::SpellDamageBonusTaken(Unit* caster, SpellInfo const* spellProto, int
             return false;
         });
 
+        // Inner Sanctum - reduces the damage taken from spells while Inner Fire is active
+        if ((spellProto->GetSchoolMask() & SPELL_SCHOOL_MASK_MAGIC) && HasAura(588))
+            if (AuraEffect const* innerSanctum = GetAuraEffectOfRankedSpell(14747, EFFECT_0))
+                AddPct(TakenTotalMod, -innerSanctum->GetAmount());
+
         // From caster spells
         if (caster)
         {
@@ -6755,12 +6780,12 @@ float Unit::SpellCritChanceTaken(Unit const* caster, SpellInfo const* spellInfo,
 
                     switch (aurEff->GetMiscValue())
                     {
-                        case 911: // Shatter
+                        case 911: // Shatter (rank 1 doubles, rank 2 triples the critical strike chance)
                             if (HasAuraState(AURA_STATE_FROZEN, spellInfo, caster))
-                                crit_chance *= (1 * aurEff->GetSpellInfo()->GetRank());
+                                crit_chance *= aurEff->GetSpellInfo()->GetRank() + 1;
                             else if (spellInfo->SpellFamilyFlags[0] & 0x00020000 || spellInfo->SpellFamilyFlags[1] & 0x00100000)
                                 if (GetAuraEffect(SPELL_AURA_ABILITY_IGNORE_AURASTATE, SPELLFAMILY_MAGE, 0, 0, 0x0000000A, caster->GetGUID()))
-                                    crit_chance *= (1 * aurEff->GetSpellInfo()->GetRank());
+                                    crit_chance *= aurEff->GetSpellInfo()->GetRank() + 1;
                             break;
                         case 57470: // Renewed Hope
                         case 57472:
@@ -6922,6 +6947,8 @@ float Unit::SpellCritChanceTaken(Unit const* caster, SpellInfo const* spellInfo,
                 return true;
             return false;
         });
+
+        crit_chance += GetCurseOfGuldanCritChance(caster, this);
     }
 
     return std::max(crit_chance, 0.0f);
@@ -7702,13 +7729,7 @@ int32 Unit::MeleeDamageBonusTaken(Unit* attacker, int32 pdamage, WeaponAttackTyp
             // Cheat Death
             case 2109:
                 if ((*i)->GetMiscValue() & SPELL_SCHOOL_MASK_NORMAL)
-                {
-                    if (Player* player = ToPlayer())
-                    {
-                        float mod = player->GetRatingBonusValue(CR_RESILIENCE_PLAYER_DAMAGE_TAKEN) * (-8.0f);
-                        AddPct(TakenTotalMod, std::max(mod, float((*i)->GetAmount())));
-                    }
-                }
+                    AddPct(TakenTotalMod, (*i)->GetAmount());
                 break;
         }
     }

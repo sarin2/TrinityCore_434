@@ -34,6 +34,7 @@ namespace Spells::Hunter
 {
 enum HunterSpells
 {
+    SPELL_HUNTER_ASPECT_OF_THE_FOX_ENERGIZE         = 82716,
     SPELL_HUNTER_BESTIAL_WRATH                      = 19574,
     SPELL_HUNTER_CALL_PET_1                         = 883,
     SPELL_HUNTER_CALL_PET_2                         = 83242,
@@ -54,6 +55,7 @@ enum HunterSpells
     SPELL_HUNTER_FOCUS_FIRE_DUMMY                   = 88843,
     SPELL_HUNTER_FOCUS_FIRE                         = 82692,
     SPELL_HUNTER_GENERIC_ENERGIZE_FOCUS             = 91954,
+    SPELL_HUNTER_HUNTERS_MARK                       = 1130,
     SPELL_HUNTER_IMPROVED_MEND_PET                  = 24406,
     SPELL_HUNTER_IMPROVED_SERPENT_STING_DAMAGE      = 83077,
     SPELL_HUNTER_INSANITY                           = 95809,
@@ -66,14 +68,21 @@ enum HunterSpells
     SPELL_HUNTER_MASTERS_CALL_TRIGGERED             = 62305,
     SPELL_HUNTER_MISDIRECTION                       = 34477,
     SPELL_HUNTER_MISDIRECTION_PROC                  = 35079,
+    SPELL_HUNTER_NOXIOUS_STINGS_R1                  = 53295,
+    SPELL_HUNTER_ONE_WITH_NATURE_R1                 = 82682,
     SPELL_HUNTER_PET_LAST_STAND_TRIGGERED           = 53479,
     SPELL_HUNTER_PET_HEART_OF_THE_PHOENIX           = 55709,
     SPELL_HUNTER_PET_HEART_OF_THE_PHOENIX_TRIGGERED = 54114,
     SPELL_HUNTER_PET_HEART_OF_THE_PHOENIX_DEBUFF    = 55711,
     SPELL_HUNTER_PET_CARRION_FEEDER_TRIGGERED       = 54045,
     SPELL_HUNTER_PIERCING_SHOTS                     = 63468,
+    SPELL_HUNTER_POSTHASTE_R1                       = 83558,
+    SPELL_HUNTER_POSTHASTE_SPEED                    = 83559,
     SPELL_HUNTER_RAPID_RECUPERATION                 = 58883,
     SPELL_HUNTER_READINESS                          = 23989,
+    SPELL_HUNTER_RESISTANCE_IS_FUTILE_R1            = 82893,
+    SPELL_HUNTER_RESISTANCE_IS_FUTILE_BUFF          = 82897,
+    SPELL_HUNTER_RESISTANCE_IS_FUTILE_ENERGIZE      = 86316,
     SPELL_HUNTER_SIC_EM_R1                          = 83359,
     SPELL_HUNTER_SIC_EM_R2                          = 89388,
     SPELL_HUNTER_STEADY_SHOT                        = 56641,
@@ -82,6 +91,7 @@ enum HunterSpells
     SPELL_HUNTER_IMPROVED_STEADY_SHOT_TRIGGERED     = 53220,
     SPELL_HUNTER_THRILL_OF_THE_HUNT                 = 34720,
     SPELL_HUNTER_WILD_QUIVER_DAMAGE                 = 76663,
+    SPELL_HUNTER_WYVERN_STING                       = 19386,
     SPELL_LOCK_AND_LOAD_MARKER                      = 67544
 };
 
@@ -153,6 +163,35 @@ class spell_hun_arcane_shot : public SpellScript
     void Register() override
     {
         CalcDamage.Register(&spell_hun_arcane_shot::CalculateDamage);
+    }
+};
+
+// 82661 - Aspect of the Fox
+class spell_hun_aspect_of_the_fox : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+            {
+                SPELL_HUNTER_ASPECT_OF_THE_FOX_ENERGIZE,
+                SPELL_HUNTER_ONE_WITH_NATURE_R1
+            });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+        Unit* target = GetTarget();
+        int32 focus = aurEff->GetAmount();
+        if (AuraEffect const* oneWithNature = target->GetAuraEffectOfRankedSpell(SPELL_HUNTER_ONE_WITH_NATURE_R1, EFFECT_1))
+            focus += oneWithNature->GetAmount();
+
+        target->CastSpell(target, SPELL_HUNTER_ASPECT_OF_THE_FOX_ENERGIZE, CastSpellExtraArgs(aurEff).AddSpellBP0(focus));
+    }
+
+    void Register() override
+    {
+        OnEffectProc.Register(&spell_hun_aspect_of_the_fox::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
 
@@ -259,6 +298,15 @@ class spell_hun_cobra_shot : public SpellScript
 // 781 - Disengage
 class spell_hun_disengage : public SpellScript
 {
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+            {
+                SPELL_HUNTER_POSTHASTE_R1,
+                SPELL_HUNTER_POSTHASTE_SPEED
+            });
+    }
+
     SpellCastResult CheckCast()
     {
         Unit* caster = GetCaster();
@@ -268,9 +316,67 @@ class spell_hun_disengage : public SpellScript
         return SPELL_CAST_OK;
     }
 
+    void HandlePosthaste()
+    {
+        Unit* caster = GetCaster();
+        if (AuraEffect const* posthaste = caster->GetAuraEffectOfRankedSpell(SPELL_HUNTER_POSTHASTE_R1, EFFECT_1))
+            caster->CastSpell(caster, SPELL_HUNTER_POSTHASTE_SPEED, CastSpellExtraArgs(posthaste).AddSpellBP0(posthaste->GetAmount()));
+    }
+
     void Register() override
     {
         OnCheckCast.Register(&spell_hun_disengage::CheckCast);
+        AfterCast.Register(&spell_hun_disengage::HandlePosthaste);
+    }
+};
+
+// Whether the hunter has marked the target, either with Hunter's Mark or through Marked for Death
+static bool IsMarkedBy(Unit const* target, ObjectGuid hunterGUID)
+{
+    return target->HasAura(SPELL_HUNTER_HUNTERS_MARK, hunterGUID) || target->HasAura(SPELL_HUNTER_MARKED_FOR_DEATH_TRIGGERED, hunterGUID);
+}
+
+// 1130 - Hunter's Mark
+// 88691 - Marked for Death
+class spell_hun_hunters_mark : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+            {
+                SPELL_HUNTER_HUNTERS_MARK,
+                SPELL_HUNTER_RESISTANCE_IS_FUTILE_R1,
+                SPELL_HUNTER_RESISTANCE_IS_FUTILE_BUFF
+            });
+    }
+
+    // The client data has no interval for Resistance is Futile, once per second is an assumption
+    void CalcPeriodic(AuraEffect const* /*aurEff*/, bool& isPeriodic, int32& amplitude)
+    {
+        isPeriodic = true;
+        amplitude = 1 * IN_MILLISECONDS;
+    }
+
+    void HandleResistanceIsFutile(AuraEffect const* /*aurEff*/)
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetTarget();
+        if (!caster || !target->isMoving())
+            return;
+
+        // Both marks can be active at once, roll the chance for only one of them
+        if (GetId() != SPELL_HUNTER_HUNTERS_MARK && target->HasAura(SPELL_HUNTER_HUNTERS_MARK, caster->GetGUID()))
+            return;
+
+        if (AuraEffect const* resistanceIsFutile = caster->GetAuraEffectOfRankedSpell(SPELL_HUNTER_RESISTANCE_IS_FUTILE_R1, EFFECT_0))
+            if (roll_chance_i(resistanceIsFutile->GetAmount()))
+                caster->CastSpell(caster, SPELL_HUNTER_RESISTANCE_IS_FUTILE_BUFF, resistanceIsFutile);
+    }
+
+    void Register() override
+    {
+        DoEffectCalcPeriodic.Register(&spell_hun_hunters_mark::CalcPeriodic, EFFECT_0, SPELL_AURA_ANY);
+        OnEffectPeriodic.Register(&spell_hun_hunters_mark::HandleResistanceIsFutile, EFFECT_0, SPELL_AURA_ANY);
     }
 };
 
@@ -918,6 +1024,42 @@ class spell_hun_wild_quiver : public AuraScript
     }
 };
 
+// 19386 - Wyvern Sting
+class spell_hun_wyvern_sting : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HUNTER_NOXIOUS_STINGS_R1 });
+    }
+
+    void HandleDispel(DispelInfo* dispelInfo)
+    {
+        Unit* caster = GetCaster();
+        Unit* dispeller = dispelInfo->GetDispeller() ? dispelInfo->GetDispeller()->ToUnit() : nullptr;
+        if (!caster || !dispeller)
+            return;
+
+        AuraEffect const* noxiousStings = caster->GetAuraEffectOfRankedSpell(SPELL_HUNTER_NOXIOUS_STINGS_R1, EFFECT_1);
+        if (!noxiousStings)
+            return;
+
+        int32 duration = CalculatePct(GetDuration(), noxiousStings->GetAmount());
+        if (duration <= 0)
+            return;
+
+        // The dispeller casts the sting in the name of the hunter, who may be out of range or facing away
+        CastSpellExtraArgs args(TriggerCastFlags(TRIGGERED_FULL_MASK | TRIGGERED_IGNORE_EQUIPPED_ITEM_REQUIREMENT));
+        args.SetOriginalCaster(caster->GetGUID());
+        args.AddSpellMod(SPELLVALUE_DURATION, duration);
+        dispeller->CastSpell(dispeller, SPELL_HUNTER_WYVERN_STING, args);
+    }
+
+    void Register() override
+    {
+        AfterDispel.Register(&spell_hun_wyvern_sting::HandleDispel);
+    }
+};
+
 // 1978 - Serpent Sting
 class spell_hun_serpent_sting : public AuraScript
 {
@@ -1268,14 +1410,31 @@ class spell_hun_kill_command: public SpellScript
         return GetCaster()->IsPlayer();
     }
 
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+            {
+                SPELL_HUNTER_RESISTANCE_IS_FUTILE_BUFF,
+                SPELL_HUNTER_RESISTANCE_IS_FUTILE_ENERGIZE
+            });
+    }
+
     SpellCastResult CheckCast()
     {
         Player* player = GetCaster()->ToPlayer();
         if (Pet* pet = player->GetPet())
         {
-            if (!pet->GetVictim())
+            Unit const* target = pet->GetVictim();
+            if (!target)
             {
                 GetSpell()->m_customError = SPELL_CUSTOM_ERROR_PET_MUST_BE_ATTACKING;
+                return SPELL_FAILED_CUSTOM_ERROR;
+            }
+
+            // The pet has to be within 5 yards of its target
+            if (!pet->IsWithinCombatRange(target, 5.0f))
+            {
+                GetSpell()->m_customError = SPELL_CUSTOM_ERROR_PET_OUT_OF_RANGE;
                 return SPELL_FAILED_CUSTOM_ERROR;
             }
         }
@@ -1291,8 +1450,24 @@ class spell_hun_kill_command: public SpellScript
 
         Player* player = caster->ToPlayer();
         if (Pet* pet = player->GetPet())
+        {
             if (Unit* target = pet->GetVictim())
+            {
+                // Has to be checked before the attack because the mark is gone when the target dies
+                int32 refundedFocus = 0;
+                if (AuraEffect const* resistanceIsFutile = caster->GetAuraEffect(SPELL_HUNTER_RESISTANCE_IS_FUTILE_BUFF, EFFECT_0))
+                    if (IsMarkedBy(target, caster->GetGUID()))
+                        refundedFocus = CalculatePct(GetSpell()->GetPowerCost(), resistanceIsFutile->GetAmount());
+
                 pet->CastSpell(target, GetSpellInfo()->Effects[effIndex].BasePoints, false);
+
+                if (refundedFocus > 0)
+                {
+                    caster->RemoveAurasDueToSpell(SPELL_HUNTER_RESISTANCE_IS_FUTILE_BUFF);
+                    caster->CastSpell(caster, SPELL_HUNTER_RESISTANCE_IS_FUTILE_ENERGIZE, CastSpellExtraArgs(true).AddSpellBP0(refundedFocus));
+                }
+            }
+        }
     }
 
     void Register() override
@@ -1540,6 +1715,7 @@ void AddSC_hunter_spell_scripts()
     RegisterSpellScript(spell_hun_aimed_shot);
     RegisterSpellScript(spell_hun_ancient_hysteria);
     RegisterSpellScript(spell_hun_arcane_shot);
+    RegisterSpellScript(spell_hun_aspect_of_the_fox);
     RegisterSpellScript(spell_hun_camouflage);
     RegisterSpellScript(spell_hun_camouflage_duration);
     RegisterSpellScript(spell_hun_camouflage_triggered);
@@ -1552,6 +1728,7 @@ void AddSC_hunter_spell_scripts()
     RegisterSpellAndAuraScriptPair(spell_hun_focus_fire, spell_hun_focus_fire_AuraScript);
     RegisterSpellScript(spell_hun_frenzy_effect);
     RegisterSpellScript(spell_hun_glyph_of_kill_shot);
+    RegisterSpellScript(spell_hun_hunters_mark);
     RegisterSpellScript(spell_hun_improved_mend_pet);
     RegisterSpellScript(spell_hun_invigoration);
     RegisterSpellScript(spell_hun_killing_streak);
@@ -1581,4 +1758,5 @@ void AddSC_hunter_spell_scripts()
     RegisterSpellScript(spell_hun_tnt);
     RegisterSpellScript(spell_hun_trap_launcher);
     RegisterSpellScript(spell_hun_wild_quiver);
+    RegisterSpellScript(spell_hun_wyvern_sting);
 }

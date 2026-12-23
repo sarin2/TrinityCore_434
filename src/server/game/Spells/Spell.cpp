@@ -5657,6 +5657,36 @@ void Spell::HandleEffects(Unit* pUnitTarget, Item* pItemTarget, GameObject* pGoT
     return nullptr;
 }
 
+// Smoke clouds keep the enemies of their caster from targeting anything on the other side of the smoke
+static bool IsObscuredBySmoke(Unit const* observer, Unit const* target)
+{
+    // Bosses ignore smoke clouds
+    if (Creature const* creature = observer->ToCreature())
+        if (creature->IsDungeonBoss() || creature->isWorldBoss())
+            return false;
+
+    auto isHiddenFrom = [observer](Unit const* inside, Unit const* outside)
+    {
+        for (AuraEffect const* aurEff : inside->GetAuraEffectsByType(SPELL_AURA_INTERFERE_TARGETTING))
+        {
+            // Auras on the caster alone (Camouflage) are no smoke, they only protect from ranged attacks
+            if (!aurEff->GetSpellInfo()->Effects[aurEff->GetEffIndex()].IsTargetingArea())
+                continue;
+
+            Unit const* smokeCaster = aurEff->GetCaster();
+            if (!smokeCaster || observer->IsFriendlyTo(smokeCaster))
+                continue;
+
+            if (!outside->HasAura(aurEff->GetId(), aurEff->GetCasterGUID()))
+                return true;
+        }
+
+        return false;
+    };
+
+    return isHiddenFrom(target, observer) || isHiddenFrom(observer, target);
+}
+
 SpellCastResult Spell::CheckCast(bool strict, uint32* param1 /*= nullptr*/, uint32* param2 /*= nullptr*/, MountResult* mountResult /*= nullptr*/)
 {
     // check death state
@@ -5914,13 +5944,27 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1 /*= nullptr*/, uint
                 if (!IsWithinLOS(losTarget, target, true, VMAP::ModelIgnoreFlags::M2))
                     return SPELL_FAILED_LINE_OF_SIGHT;
             }
+
+            if (!IsTriggered())
+                if (Unit const* unitCaster = m_caster->ToUnit())
+                    if (IsObscuredBySmoke(unitCaster, target))
+                        return SPELL_FAILED_VISION_OBSCURED;
         }
     }
 
     // Check for line of sight for spells with dest
     if (m_targets.HasDst())
-        if (!IsWithinLOS(m_caster, *m_targets.GetDstPos(), VMAP::ModelIgnoreFlags::M2))
+    {
+        // Spells triggered by a persistent area start at the area, the caster may have left its line of sight
+        WorldObject const* losSource = m_caster;
+        if (IsTriggered() && m_triggeredByAuraSpell)
+            if (Unit const* unitCaster = m_caster->ToUnit())
+                if (DynamicObject const* dynObj = unitCaster->GetDynObject(m_triggeredByAuraSpell->Id))
+                    losSource = dynObj;
+
+        if (!IsWithinLOS(losSource, *m_targets.GetDstPos(), VMAP::ModelIgnoreFlags::M2))
             return SPELL_FAILED_LINE_OF_SIGHT;
+    }
 
     // check pet presence
     if (Unit* unitCaster = m_caster->ToUnit())

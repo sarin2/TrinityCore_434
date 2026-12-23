@@ -37,6 +37,13 @@
 
 constexpr float PET_XP_FACTOR = 0.05f;
 
+enum WarlockPetTalents
+{
+    SPELL_WARLOCK_DEMONIC_REBIRTH_R1     = 88446,
+    SPELL_WARLOCK_DEMONIC_REBIRTH_BUFF   = 88448,
+    SPELL_WARLOCK_DEMONIC_REBIRTH_MARKER = 89140
+};
+
 Pet::Pet(Player* owner, PetType type) :
     Guardian(nullptr, owner, true), m_usedTalentCount(0), m_removed(false),
     m_petType(type), m_duration(0), m_auraRaidUpdateMask(0), m_loading(false),
@@ -511,6 +518,19 @@ void Pet::setDeathState(DeathState s)                       // overwrite virtual
             RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE);
 
             //SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_STUNNED);
+        }
+        else if (IsWarlockMinion())
+        {
+            // Demonic Rebirth - the next summon is faster, once every two minutes
+            Player* owner = GetOwner();
+            if (owner->IsAlive() && !owner->HasAura(SPELL_WARLOCK_DEMONIC_REBIRTH_MARKER))
+            {
+                if (AuraEffect const* demonicRebirth = owner->GetAuraEffectOfRankedSpell(SPELL_WARLOCK_DEMONIC_REBIRTH_R1, EFFECT_0))
+                {
+                    owner->CastSpell(owner, SPELL_WARLOCK_DEMONIC_REBIRTH_BUFF, CastSpellExtraArgs(demonicRebirth).AddSpellBP0(-demonicRebirth->GetAmount()));
+                    owner->CastSpell(owner, SPELL_WARLOCK_DEMONIC_REBIRTH_MARKER, demonicRebirth);
+                }
+            }
         }
     }
     else if (getDeathState() == ALIVE)

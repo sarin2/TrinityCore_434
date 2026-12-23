@@ -24,6 +24,7 @@
 #include "ScriptMgr.h"
 #include "Containers.h"
 #include "DBCStores.h"
+#include "DynamicObject.h"
 #include "Item.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -38,9 +39,11 @@ enum RogueSpells
 {
     SPELL_ROGUE_ADRENALIN_RUSH                      = 13750,
     SPELL_ROGUE_BANDITS_GUILE                       = 84748,
+    SPELL_ROGUE_BANDITS_GUILE_R1                    = 84652,
     SPELL_ROGUE_BLADE_FLURRY                        = 13877,
     SPELL_ROGUE_BLADE_FLURRY_EXTRA_ATTACK           = 22482,
     SPELL_ROGUE_CHEAT_DEATH_COOLDOWN                = 31231,
+    SPELL_ROGUE_CHEAT_DEATH_DAMAGE_REDUCTION        = 45182,
     SPELL_ROGUE_CRIPPLING_POISON                    = 3409,
     SPELL_ROGUE_DEEP_INSIGHT                        = 84747,
     SPELL_ROGUE_ENERGETIC_RECOVERY                  = 4893,
@@ -70,6 +73,7 @@ enum RogueSpells
     SPELL_ROGUE_SHALLOW_INSIGHT                     = 84745,
     SPELL_ROGUE_SHIV_TRIGGERED                      = 5940,
     SPELL_ROGUE_SILCE_AND_DICE                      = 5171,
+    SPELL_ROGUE_SMOKE_BOMB_INTERFERE_TARGETING      = 88611,
     SPELL_ROGUE_SPRINT                              = 2983,
     SPELL_ROGUE_TRICKS_OF_THE_TRADE                 = 57934,
     SPELL_ROGUE_TRICKS_OF_THE_TRADE_DMG_BOOST       = 57933,
@@ -77,6 +81,7 @@ enum RogueSpells
     SPELL_ROGUE_SERRATED_BLADES_R1                  = 14171,
     SPELL_ROGUE_VENOMOUS_VIM                        = 51637,
     SPELL_ROGUE_VENOMOUS_WOUND                      = 79136,
+    SPELL_ROGUE_VILE_POISONS_R1                     = 16513,
     SPELL_ROGUE_RUPTURE                             = 1943,
     SPELL_ROGUE_HONOR_AMONG_THIEVES_TRIGGERED       = 51699,
     SPELL_ROGUE_BLACKJACK_R1                        = 79123,
@@ -123,7 +128,7 @@ class spell_rog_cheat_death : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_ROGUE_CHEAT_DEATH_COOLDOWN });
+        return ValidateSpellInfo({ SPELL_ROGUE_CHEAT_DEATH_COOLDOWN, SPELL_ROGUE_CHEAT_DEATH_DAMAGE_REDUCTION });
     }
 
     bool Load() override
@@ -145,7 +150,8 @@ class spell_rog_cheat_death : public AuraScript
             return;
 
         target->CastSpell(target, SPELL_ROGUE_CHEAT_DEATH_COOLDOWN, true);
-        target->GetSpellHistory()->AddCooldown(SPELL_ROGUE_CHEAT_DEATH_COOLDOWN, 0, std::chrono::minutes(1));
+        target->CastSpell(target, SPELL_ROGUE_CHEAT_DEATH_DAMAGE_REDUCTION, true);
+        target->GetSpellHistory()->AddCooldown(SPELL_ROGUE_CHEAT_DEATH_COOLDOWN, 0, std::chrono::seconds(90));
 
         uint32 health10 = target->CountPctFromMaxHealth(10);
 
@@ -1167,6 +1173,32 @@ class spell_rog_restless_blades : public AuraScript
 // -84652 - Bandit's Guile
 class spell_rog_bandits_guile : public AuraScript
 {
+public:
+    // Redirect: the opponent changes, but the progress and the insight are kept
+    void TransferInsight(Unit* newTarget)
+    {
+        if (_recentTargetGUID.IsEmpty() || _recentTargetGUID == newTarget->GetGUID())
+            return;
+
+        _recentTargetGUID = newTarget->GetGUID();
+
+        Unit* rogue = GetUnitOwner();
+        for (uint32 insightSpellId : { SPELL_ROGUE_SHALLOW_INSIGHT, SPELL_ROGUE_MODERATE_INSIGHT, SPELL_ROGUE_DEEP_INSIGHT })
+        {
+            AuraEffect const* insight = rogue->GetAuraEffect(insightSpellId, EFFECT_0, rogue->GetGUID());
+            if (!insight)
+                continue;
+
+            // The debuff is limited to one target, it leaves the previous opponent on its own
+            rogue->CastSpell(newTarget, SPELL_ROGUE_BANDITS_GUILE, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
+                .AddSpellBP0(insight->GetAmount())
+                .AddSpellMod(SPELLVALUE_BASE_POINT1, insight->GetAmount())
+                .AddSpellMod(SPELLVALUE_DURATION, insight->GetBase()->GetDuration()));
+            break;
+        }
+    }
+
+private:
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
         return ValidateSpellInfo(
@@ -1239,7 +1271,7 @@ class spell_rog_bandits_guile : public AuraScript
         DoCheckProc.Register(&spell_rog_bandits_guile::CheckProc);
         OnEffectProc.Register(&spell_rog_bandits_guile::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
-private:
+
     ObjectGuid _recentTargetGUID;
     uint8 _procStrikes = 0;
 };
@@ -1402,6 +1434,130 @@ class spell_rogue_venomous_wounds : public AuraScript
         AfterEffectProc.Register(&spell_rogue_venomous_wounds::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
+
+// 51723 - Fan of Knives
+class spell_rog_fan_of_knives : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ROGUE_VILE_POISONS_R1 });
+    }
+
+    bool Load() override
+    {
+        return GetCaster()->GetTypeId() == TYPEID_PLAYER;
+    }
+
+    void HandleVilePoisons(SpellEffIndex /*effIndex*/)
+    {
+        Player* player = GetCaster()->ToPlayer();
+        AuraEffect const* vilePoisons = player->GetAuraEffectOfRankedSpell(SPELL_ROGUE_VILE_POISONS_R1, EFFECT_2);
+        if (!vilePoisons)
+            return;
+
+        for (WeaponAttackType attackType : { BASE_ATTACK, OFF_ATTACK })
+            if (Item* weapon = player->GetWeaponForAttack(attackType, true))
+                TryApplyPoison(player, weapon, GetHitUnit(), vilePoisons->GetAmount());
+    }
+
+    // The talent grants a percentage of the normal chance of the poison (see Player::CastItemCombatSpell)
+    void TryApplyPoison(Player* player, Item* weapon, Unit* target, int32 normalChancePct)
+    {
+        SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(weapon->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT));
+        if (!enchant)
+            return;
+
+        for (uint8 i = 0; i < MAX_ITEM_ENCHANTMENT_EFFECTS; ++i)
+        {
+            if (enchant->Effect[i] != ITEM_ENCHANTMENT_TYPE_COMBAT_SPELL)
+                continue;
+
+            SpellInfo const* poison = sSpellMgr->GetSpellInfo(enchant->EffectArg[i]);
+            if (!poison || poison->SpellFamilyName != SPELLFAMILY_ROGUE || poison->Dispel != DISPEL_POISON)
+                continue;
+
+            float chance = enchant->EffectPointsMin[i] != 0 ? float(enchant->EffectPointsMin[i]) : player->GetWeaponProcChance();
+            if (SpellEnchantProcEntry const* entry = sSpellMgr->GetSpellEnchantProcEvent(enchant->ID))
+            {
+                if (entry->ProcsPerMinute != 0.f)
+                    chance = player->GetPPMProcChance(weapon->GetTemplate()->GetDelay(), entry->ProcsPerMinute, poison);
+                else if (entry->Chance != 0.f)
+                    chance = entry->Chance;
+            }
+
+            player->ApplySpellMod(poison, SpellModOp::ProcChance, chance);
+
+            if (roll_chance_f(CalculatePct(chance, normalChancePct)))
+                player->CastSpell(target, poison->Id, weapon);
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_rog_fan_of_knives::HandleVilePoisons, EFFECT_0, SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
+    }
+};
+
+// 73981 - Redirect
+class spell_rog_redirect : public SpellScript
+{
+    bool Load() override
+    {
+        return GetCaster()->GetTypeId() == TYPEID_PLAYER;
+    }
+
+    SpellCastResult CheckComboPoints()
+    {
+        Unit const* caster = GetCaster();
+        if (!caster->GetComboPoints())
+            return SPELL_FAILED_NO_COMBO_POINTS;
+
+        // Nothing to move, the points would be added to themselves
+        if (Unit const* target = GetExplTargetUnit())
+            if (target->GetGUID() == caster->GetComboTarget())
+                return SPELL_FAILED_BAD_TARGETS;
+
+        return SPELL_CAST_OK;
+    }
+
+    void HandleComboPoints(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        SetEffectValue(caster->GetComboPoints());
+
+        if (AuraEffect const* banditsGuile = caster->GetAuraEffectOfRankedSpell(SPELL_ROGUE_BANDITS_GUILE_R1, EFFECT_0))
+            if (spell_rog_bandits_guile* script = banditsGuile->GetBase()->GetScript<spell_rog_bandits_guile>("spell_rog_bandits_guile"))
+                script->TransferInsight(GetHitUnit());
+    }
+
+    void Register() override
+    {
+        OnCheckCast.Register(&spell_rog_redirect::CheckComboPoints);
+        OnEffectHitTarget.Register(&spell_rog_redirect::HandleComboPoints, EFFECT_0, SPELL_EFFECT_ADD_COMBO_POINTS);
+    }
+};
+
+// 76577 - Smoke Bomb
+class spell_rog_smoke_bomb : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ROGUE_SMOKE_BOMB_INTERFERE_TARGETING });
+    }
+
+    // Marks everyone inside of the cloud, Spell::CheckCast does the rest
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        Unit* target = GetTarget();
+        if (DynamicObject const* smoke = target->GetDynObject(GetId()))
+            target->CastSpell(smoke->GetPosition(), SPELL_ROGUE_SMOKE_BOMB_INTERFERE_TARGETING, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_rog_smoke_bomb::HandlePeriodic, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
 }
 
 void AddSC_rogue_spell_scripts()
@@ -1417,6 +1573,7 @@ void AddSC_rogue_spell_scripts()
     RegisterSpellScript(spell_rog_deadly_poison);
     RegisterSpellScript(spell_rog_envenom);
     RegisterSpellScript(spell_rog_eviscerate);
+    RegisterSpellScript(spell_rog_fan_of_knives);
     RegisterSpellScript(spell_rog_glyph_of_hemorrhage);
     RegisterSpellScript(spell_rog_gouge);
     RegisterSpellScript(spell_rog_hemorrhage);
@@ -1430,12 +1587,14 @@ void AddSC_rogue_spell_scripts()
     RegisterSpellScript(spell_rog_preparation);
     RegisterSpellScript(spell_rog_prey_on_the_weak);
     RegisterSpellScript(spell_rog_recuperate);
+    RegisterSpellScript(spell_rog_redirect);
     RegisterSpellScript(spell_rog_relentless_strikes);
     RegisterSpellScript(spell_rog_restless_blades);
     RegisterSpellScript(spell_rog_rupture);
     RegisterSpellScript(spell_rog_sap);
     RegisterSpellScript(spell_rog_shiv);
     RegisterSpellScript(spell_rog_slice_and_dice);
+    RegisterSpellScript(spell_rog_smoke_bomb);
     RegisterSpellScript(spell_rog_stealth);
     RegisterSpellAndAuraScriptPair(spell_rog_tricks_of_the_trade, spell_rog_tricks_of_the_trade_aura);
     RegisterSpellScript(spell_rog_tricks_of_the_trade_proc);
