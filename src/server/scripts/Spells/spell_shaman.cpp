@@ -88,6 +88,8 @@ enum ShamanSpells
     SPELL_SHAMAN_RIPTIDE                        = 61295,
     SPELL_SHAMAN_SATED                          = 57724,
     SPELL_SHAMAN_SEARING_FLAMES_DAMAGE          = 77661,
+    SPELL_SHAMAN_ITEM_T9_LAVA_BURST_DOT         = 71824,
+    SPELL_SHAMAN_ITEM_T12_ENHANCEMENT_2P_BONUS  = 99209,
     SPELL_SHAMAN_STORM_EARTH_AND_FIRE           = 51483,
     SPELL_SHAMAN_TELLURIC_CURRENTS              = 82987,
     SPELL_SHAMAN_TOTEM_EARTHBIND_EARTHGRAB      = 64695,
@@ -665,6 +667,47 @@ class spell_sha_item_mana_surge : public AuraScript
     }
 };
 
+// 67228 - Item - Shaman T9 Elemental 4P Bonus (Lava Burst)
+class spell_sha_item_t9_elemental_4p_bonus : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SHAMAN_ITEM_T9_LAVA_BURST_DOT });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return eventInfo.GetDamageInfo() && eventInfo.GetDamageInfo()->GetDamage() && eventInfo.GetProcTarget();
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        Unit* caster = GetTarget();
+        Unit* target = eventInfo.GetProcTarget();
+
+        int32 damage = CalculatePct(static_cast<int32>(eventInfo.GetDamageInfo()->GetDamage()), aurEff->GetAmount());
+        int32 ticks = static_cast<int32>(sSpellMgr->AssertSpellInfo(SPELL_SHAMAN_ITEM_T9_LAVA_BURST_DOT)->GetMaxTicks());
+
+        // The damage which has not been dealt yet is rolled into the new effect. A refreshed effect also finishes its current period, which adds one tick
+        if (AuraEffect const* lavaBurst = target->GetAuraEffect(SPELL_SHAMAN_ITEM_T9_LAVA_BURST_DOT, EFFECT_0, caster->GetGUID()))
+        {
+            damage += lavaBurst->GetAmount() * static_cast<int32>(lavaBurst->GetRemainingTicks());
+            ++ticks;
+        }
+
+        damage /= ticks;
+        if (damage > 0)
+            caster->CastSpell(target, SPELL_SHAMAN_ITEM_T9_LAVA_BURST_DOT, CastSpellExtraArgs(aurEff).AddSpellBP0(damage));
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_sha_item_t9_elemental_4p_bonus::CheckProc);
+        OnEffectProc.Register(&spell_sha_item_t9_elemental_4p_bonus::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
 // 70811 - Item - Shaman T10 Elemental 2P Bonus
 class spell_sha_item_t10_elemental_2p_bonus : public AuraScript
 {
@@ -705,38 +748,51 @@ class spell_sha_lava_lash : public SpellScript
             });
     }
 
-    void HandleDamageBonus(SpellEffIndex /*effIndex*/)
+    void CalculateDamage(Unit* victim, int32& /*damage*/, int32& /*flatMod*/, float& pctMod)
     {
         Player* caster = GetCaster()->ToPlayer();
-        Unit* target = GetHitUnit();
-        if (!target || !caster)
-            return;
-
-        int32 bonusDamage = 0;
 
         // Increase damage of lava lash by 40% if the offhand weapon is enchanted with Flametongue
-        if (Item* offhand = caster->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
+        if (Item const* offhand = caster->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
             if (offhand->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT) == SHAMAN_ENCHANTMENT_ID_FLAMETONGUE)
-                bonusDamage += GetSpellInfo()->Effects[EFFECT_1].CalcValue(caster);
+                AddPct(pctMod, GetSpellInfo()->Effects[EFFECT_1].CalcValue(caster));
 
-        // Improved Lava Lash
-        if (AuraEffect const* bonusAura = caster->GetDummyAuraEffect(SPELLFAMILY_SHAMAN, SHAMAN_ICON_ID_IMPROVED_LAVA_LASH, EFFECT_1))
+        // Damage bonus per application of Searing Flames
+        if (Aura const* searingFlames = victim->GetAura(SPELL_SHAMAN_SEARING_FLAMES_DAMAGE, caster->GetGUID()))
         {
-            if (Aura* aura = target->GetAura(SPELL_SHAMAN_SEARING_FLAMES_DAMAGE, caster->GetGUID()))
-            {
-                bonusDamage += bonusAura->GetAmount() * aura->GetStackAmount();
-                aura->Remove();
-            }
+            int32 bonusPerStack = 0;
+
+            // Improved Lava Lash
+            if (AuraEffect const* improvedLavaLash = caster->GetDummyAuraEffect(SPELLFAMILY_SHAMAN, SHAMAN_ICON_ID_IMPROVED_LAVA_LASH, EFFECT_1))
+                bonusPerStack += improvedLavaLash->GetAmount();
+
+            // Item - Shaman T12 Enhancement 2P Bonus
+            if (AuraEffect const* setBonus = caster->GetAuraEffect(SPELL_SHAMAN_ITEM_T12_ENHANCEMENT_2P_BONUS, EFFECT_0))
+                bonusPerStack += setBonus->GetAmount();
+
+            AddPct(pctMod, bonusPerStack * searingFlames->GetStackAmount());
+        }
+    }
+
+    void HandleImprovedLavaLash(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+
+        if (AuraEffect const* improvedLavaLash = caster->GetDummyAuraEffect(SPELLFAMILY_SHAMAN, SHAMAN_ICON_ID_IMPROVED_LAVA_LASH, EFFECT_1))
+        {
+            // Searing Flames is consumed after its bonus has been applied to the damage
+            target->RemoveAurasDueToSpell(SPELL_SHAMAN_SEARING_FLAMES_DAMAGE, caster->GetGUID());
 
             if (target->HasAura(SPELL_SHAMAN_FLAME_SHOCK, caster->GetGUID()))
-                caster->CastSpell(target, SPELL_SHAMAN_LAVA_LASH_SPREAD_FLAME_SHOCK, CastSpellExtraArgs(bonusAura).AddSpellMod(SPELLVALUE_MAX_TARGETS, 4));
+                caster->CastSpell(target, SPELL_SHAMAN_LAVA_LASH_SPREAD_FLAME_SHOCK, CastSpellExtraArgs(improvedLavaLash).AddSpellMod(SPELLVALUE_MAX_TARGETS, 4));
         }
-        SetEffectValue(GetEffectValue() + bonusDamage);
     }
 
     void Register() override
     {
-        OnEffectLaunchTarget.Register(&spell_sha_lava_lash::HandleDamageBonus, EFFECT_0, SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
+        CalcDamage.Register(&spell_sha_lava_lash::CalculateDamage);
+        OnEffectHitTarget.Register(&spell_sha_lava_lash::HandleImprovedLavaLash, EFFECT_0, SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
     }
 };
 
@@ -1813,6 +1869,7 @@ void AddSC_shaman_spell_scripts()
     RegisterSpellScript(spell_sha_item_lightning_shield);
     RegisterSpellScript(spell_sha_item_lightning_shield_trigger);
     RegisterSpellScript(spell_sha_item_mana_surge);
+    RegisterSpellScript(spell_sha_item_t9_elemental_4p_bonus);
     RegisterSpellScript(spell_sha_item_t10_elemental_2p_bonus);
     RegisterSpellScript(spell_sha_lava_lash);
     RegisterSpellScript(spell_sha_lava_lash_script);

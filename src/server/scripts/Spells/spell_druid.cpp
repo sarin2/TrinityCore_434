@@ -125,7 +125,8 @@ enum DruidSpells
     SPELL_DRUID_WILD_MUSHROOM_DAMAGE        = 78777,
     SPELL_DRUID_WILD_MUSHROOM_SUICIDE       = 92853,
     SPELL_DRUID_WILD_MUSHROOM_VISUAL        = 92701,
-    SPELL_DRUID_FIREBLOOM                   = 99017
+    SPELL_DRUID_FIREBLOOM                   = 99017,
+    SPELL_DRUID_FIERY_CLAWS                 = 99002
 };
 
 enum DruidSpellIconIds
@@ -1835,6 +1836,47 @@ class spell_dru_item_t11_feral_4p_bonus : public AuraScript
     }
 };
 
+// 99001 - Item - Druid T12 Feral 2P Bonus
+class spell_dru_item_t12_feral_2p_bonus : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_FIERY_CLAWS });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return eventInfo.GetDamageInfo() && eventInfo.GetDamageInfo()->GetDamage() && eventInfo.GetProcTarget();
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        Unit* caster = GetTarget();
+        Unit* target = eventInfo.GetProcTarget();
+
+        int32 damage = CalculatePct(static_cast<int32>(eventInfo.GetDamageInfo()->GetDamage()), aurEff->GetAmount());
+        int32 ticks = static_cast<int32>(sSpellMgr->AssertSpellInfo(SPELL_DRUID_FIERY_CLAWS)->GetMaxTicks());
+
+        // The damage which has not been dealt yet is rolled into the new effect. A refreshed effect also finishes its current period, which adds one tick
+        if (AuraEffect const* fieryClaws = target->GetAuraEffect(SPELL_DRUID_FIERY_CLAWS, EFFECT_0, caster->GetGUID()))
+        {
+            damage += fieryClaws->GetAmount() * static_cast<int32>(fieryClaws->GetRemainingTicks());
+            ++ticks;
+        }
+
+        damage /= ticks;
+        if (damage > 0)
+            caster->CastSpell(target, SPELL_DRUID_FIERY_CLAWS, CastSpellExtraArgs(aurEff).AddSpellBP0(damage));
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_dru_item_t12_feral_2p_bonus::CheckProc);
+        OnEffectProc.Register(&spell_dru_item_t12_feral_2p_bonus::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
 // 80964 - Skull Bash (Bear Form)
 // 80965 - Skull Bash (Cat Form)
 class spell_dru_skull_bash : public SpellScript
@@ -2272,6 +2314,7 @@ void AddSC_druid_spell_scripts()
     RegisterSpellScript(spell_dru_t10_restoration_4p_bonus);
     RegisterSpellScript(spell_dru_t12_restoration_4p_bonus);
     RegisterSpellScript(spell_dru_item_t11_feral_4p_bonus);
+    RegisterSpellScript(spell_dru_item_t12_feral_2p_bonus);
     RegisterSpellScript(spell_dru_wild_growth);
     RegisterSpellScript(spell_dru_wild_mushroom);
     RegisterSpellScript(spell_dru_wild_mushroom_detonate);

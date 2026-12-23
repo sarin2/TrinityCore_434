@@ -1687,6 +1687,28 @@ class spell_dk_killing_machine_triggered : public SpellScript
     }
 };
 
+// 70656 - Item - Death Knight T10 Melee 4P Bonus
+class spell_dk_item_death_knight_t10_melee_4p_bonus : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& /*eventInfo*/)
+    {
+        Player const* player = GetTarget()->ToPlayer();
+        if (!player || player->getClass() != CLASS_DEATH_KNIGHT)
+            return false;
+
+        for (uint8 i = 0; i < MAX_RUNES; ++i)
+            if (!player->GetRuneCooldown(i))
+                return false;
+
+        return true;
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_dk_item_death_knight_t10_melee_4p_bonus::CheckProc);
+    }
+};
+
 // 98996 - Item - Death Knight T12 DPS 4P Bonus
 class spell_dk_item_death_knight_t12_dps_4p_bonus : public AuraScript
 {
@@ -1944,6 +1966,7 @@ void AddSC_deathknight_spell_scripts()
     RegisterSpellScript(spell_dk_death_gate_teleport);
     RegisterSpellScript(spell_dk_death_grip);
     RegisterSpellScript(spell_dk_death_grip_initial);
+    RegisterSpellScript(spell_dk_item_death_knight_t10_melee_4p_bonus);
     RegisterSpellScript(spell_dk_item_death_knight_t12_dps_4p_bonus);
     RegisterSpellScript(spell_dk_death_pact);
     RegisterSpellScript(spell_dk_death_strike);

@@ -41,6 +41,9 @@ enum WarriorSpells
     SPELL_WARRIOR_BLADESTORM_PERIODIC_WHIRLWIND     = 50622,
     SPELL_WARRIOR_BLOODTHIRST                       = 23885,
     SPELL_WARRIOR_BLOODTHIRST_DAMAGE                = 23881,
+    SPELL_WARRIOR_BOOMING_VOICE_R1                  = 12321,
+    SPELL_WARRIOR_BOOMING_VOICE_R2                  = 12835,
+    SPELL_WARRIOR_BURNING_RAGE                      = 99233,
     SPELL_WARRIOR_BLOODSURGE_R1                     = 46913,
     SPELL_WARRIOR_CHARGE_ENERGIZE                   = 34846,
     SPELL_WARRIOR_CHARGE_STUN                       = 7922,
@@ -1113,6 +1116,59 @@ class spell_warr_heroic_strike : public SpellScript
         CalcDamage.Register(&spell_warr_heroic_strike::CalculateDamage);
     }
 };
+
+// 99234 - Item - Warrior T12 DPS 2P Bonus
+class spell_warr_item_t12_dps_2p_bonus : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+            {
+                SPELL_WARRIOR_BOOMING_VOICE_R1,
+                SPELL_WARRIOR_BOOMING_VOICE_R2,
+                SPELL_WARRIOR_BURNING_RAGE
+            });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+        Unit* target = GetTarget();
+
+        // Booming Voice lowers the cooldown of the shouts, the bonus gets shorter in return
+        int32 duration = 12 * IN_MILLISECONDS;
+        if (target->HasAura(SPELL_WARRIOR_BOOMING_VOICE_R2))
+            duration = 6 * IN_MILLISECONDS;
+        else if (target->HasAura(SPELL_WARRIOR_BOOMING_VOICE_R1))
+            duration = 9 * IN_MILLISECONDS;
+
+        target->CastSpell(target, SPELL_WARRIOR_BURNING_RAGE, CastSpellExtraArgs(aurEff).AddSpellMod(SPELLVALUE_DURATION, duration));
+    }
+
+    void Register() override
+    {
+        OnEffectProc.Register(&spell_warr_item_t12_dps_2p_bonus::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
+// 105907 - Item - Warrior T13 Arms and Fury 4P Bonus (Colossus Smash)
+class spell_warr_item_t13_dps_4p_bonus : public AuraScript
+{
+    bool CheckEffectProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        if (!spellInfo)
+            return false;
+
+        // The chance depends on the ability: Bloodthirst uses the effect value, Mortal Strike the proc chance of the bonus
+        return roll_chance_i(spellInfo->Id == SPELL_WARRIOR_BLOODTHIRST_DAMAGE ? aurEff->GetAmount() : static_cast<int32>(GetSpellInfo()->ProcChance));
+    }
+
+    void Register() override
+    {
+        DoCheckEffectProc.Register(&spell_warr_item_t13_dps_4p_bonus::CheckEffectProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
 }
 
 void AddSC_warrior_spell_scripts()
@@ -1133,6 +1189,8 @@ void AddSC_warrior_spell_scripts()
     RegisterSpellScript(spell_warr_heroic_leap);
     RegisterSpellScript(spell_warr_heroic_strike);
     RegisterSpellScript(spell_warr_intimidating_shout);
+    RegisterSpellScript(spell_warr_item_t12_dps_2p_bonus);
+    RegisterSpellScript(spell_warr_item_t13_dps_4p_bonus);
     RegisterSpellScript(spell_warr_lambs_to_the_slaughter);
     RegisterSpellScript(spell_warr_last_stand);
     RegisterSpellScript(spell_warr_overpower);

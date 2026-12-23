@@ -100,6 +100,9 @@ enum MageSpells
     SPELL_MAGE_SCORCH                            = 2948,
     SPELL_MAGE_SLOW                              = 31589,
     SPELL_MAGE_T12_4P_BONUS                      = 99064,
+    SPELL_MAGE_T13_4P_BONUS                      = 105790,
+    SPELL_MAGE_STOLEN_TIME                       = 105785,
+    SPELL_MAGE_STOLEN_TIME_COOLDOWN              = 105791,
     SPELL_MAGE_GLYPH_OF_ETERNAL_WATER            = 70937,
     SPELL_MAGE_SHATTERED_BARRIER                 = 55080,
     SPELL_MAGE_SUMMON_WATER_ELEMENTAL_PERMANENT  = 70908,
@@ -1756,6 +1759,60 @@ class spell_mage_combustion : public SpellScript
     }
 };
 
+// 83853 - Combustion
+class spell_mage_combustion_periodic : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_STOLEN_TIME });
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        // Item - Mage T13 2P Bonus - Stolen Time is lost when Combustion ends
+        if (Unit* caster = GetCaster())
+            caster->RemoveAurasDueToSpell(SPELL_MAGE_STOLEN_TIME);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove.Register(&spell_mage_combustion_periodic::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 105785 - Stolen Time (Item - Mage T13 2P Bonus)
+class spell_mage_item_t13_stolen_time : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGE_T13_4P_BONUS, SPELL_MAGE_STOLEN_TIME_COOLDOWN });
+    }
+
+    void HandleApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        // Item - Mage T13 4P Bonus - each stack also lowers the cooldown of Arcane Power, Combustion and Icy Veins
+        Unit* target = GetTarget();
+        if (!target->HasAura(SPELL_MAGE_T13_4P_BONUS))
+            return;
+
+        target->CastSpell(target, SPELL_MAGE_STOLEN_TIME_COOLDOWN, aurEff);
+        if (Aura* cooldownAura = target->GetAura(SPELL_MAGE_STOLEN_TIME_COOLDOWN))
+            if (cooldownAura->GetStackAmount() != GetStackAmount())
+                cooldownAura->SetStackAmount(GetStackAmount());
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->RemoveAurasDueToSpell(SPELL_MAGE_STOLEN_TIME_COOLDOWN);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply.Register(&spell_mage_item_t13_stolen_time::HandleApply, EFFECT_0, SPELL_AURA_MOD_RATING, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        AfterEffectRemove.Register(&spell_mage_item_t13_stolen_time::HandleRemove, EFFECT_0, SPELL_AURA_MOD_RATING, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 // 44614 - Frostfire Bolt
 class spell_mage_frostfire_bolt : public SpellScript
 {
@@ -2005,6 +2062,7 @@ void AddSC_mage_spell_scripts()
     RegisterSpellScript(spell_mage_cauterize);
     RegisterSpellScript(spell_mage_cold_snap);
     RegisterSpellScript(spell_mage_combustion);
+    RegisterSpellScript(spell_mage_combustion_periodic);
     RegisterSpellScript(spell_mage_cone_of_cold);
     RegisterSpellScript(spell_mage_conjure_refreshment);
     RegisterSpellScript(spell_mage_deep_freeze);
@@ -2025,6 +2083,7 @@ void AddSC_mage_spell_scripts()
     RegisterSpellScript(spell_mage_impact_triggered);
     RegisterSpellScript(spell_mage_improved_hot_streak);
     RegisterSpellScript(spell_mage_initialize_images);
+    RegisterSpellScript(spell_mage_item_t13_stolen_time);
     RegisterSpellScript(spell_mage_living_bomb);
     RegisterSpellScript(spell_mage_mage_ward);
     RegisterSpellScript(spell_mage_mana_shield);

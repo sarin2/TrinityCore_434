@@ -5176,6 +5176,108 @@ public:
 private:
     std::array<uint32, 3> _procSpellIds;
 };
+
+enum LivingRootOfTheWildheart
+{
+    SPELL_LIVING_ROOT_BLESSING_OF_THE_BEAR      = 37340,
+    SPELL_LIVING_ROOT_BLESSING_OF_THE_CAT       = 37341,
+    SPELL_LIVING_ROOT_BLESSING_OF_THE_TREE      = 37342,
+    SPELL_LIVING_ROOT_BLESSING_OF_THE_MOONKIN   = 37343,
+    SPELL_LIVING_ROOT_BLESSING_OF_CENARION      = 37344
+};
+
+// 37336 - Druid Forms Trinket (Living Root of the Wildheart)
+class spell_item_living_root_of_the_wildheart : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+            {
+                SPELL_LIVING_ROOT_BLESSING_OF_THE_BEAR,
+                SPELL_LIVING_ROOT_BLESSING_OF_THE_CAT,
+                SPELL_LIVING_ROOT_BLESSING_OF_THE_TREE,
+                SPELL_LIVING_ROOT_BLESSING_OF_THE_MOONKIN,
+                SPELL_LIVING_ROOT_BLESSING_OF_CENARION
+            });
+    }
+
+    static uint32 GetBlessing(Unit const* target)
+    {
+        switch (target->GetShapeshiftForm())
+        {
+            case FORM_BEAR:
+                return SPELL_LIVING_ROOT_BLESSING_OF_THE_BEAR;
+            case FORM_CAT:
+                return SPELL_LIVING_ROOT_BLESSING_OF_THE_CAT;
+            case FORM_TREE:
+                return SPELL_LIVING_ROOT_BLESSING_OF_THE_TREE;
+            case FORM_MOONKIN:
+                return SPELL_LIVING_ROOT_BLESSING_OF_THE_MOONKIN;
+            case FORM_NONE:
+                return SPELL_LIVING_ROOT_BLESSING_OF_CENARION;
+            default:
+                return 0;
+        }
+    }
+
+    bool CheckProc(ProcEventInfo& /*eventInfo*/)
+    {
+        return GetBlessing(GetTarget()) != 0;
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+        if (uint32 blessing = GetBlessing(GetTarget()))
+            GetTarget()->CastSpell(GetTarget(), blessing, aurEff);
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_item_living_root_of_the_wildheart::CheckProc);
+        OnEffectProc.Register(&spell_item_living_root_of_the_wildheart::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
+enum WarlockT13Bonus
+{
+    SPELL_WARLOCK_T13_4P_BONUS          = 105787,
+    SPELL_WARLOCK_T13_SOULBURN          = 74434,
+    SPELL_WARLOCK_T13_SOUL_SHARD        = 87388
+};
+
+// 6353 - Soul Fire
+class spell_item_warlock_t13_4p_bonus : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLOCK_T13_4P_BONUS, SPELL_WARLOCK_T13_SOULBURN, SPELL_WARLOCK_T13_SOUL_SHARD });
+    }
+
+    // Soulburn is consumed by the cast, so its presence has to be remembered beforehand
+    void HandleBeforeCast()
+    {
+        _isSoulburnActive = GetCaster()->HasAura(SPELL_WARLOCK_T13_SOULBURN);
+    }
+
+    void HandleAfterCast()
+    {
+        Unit* caster = GetCaster();
+        if (!_isSoulburnActive)
+            return;
+
+        if (AuraEffect const* setBonus = caster->GetAuraEffect(SPELL_WARLOCK_T13_4P_BONUS, EFFECT_0))
+            caster->CastSpell(caster, SPELL_WARLOCK_T13_SOUL_SHARD, setBonus);
+    }
+
+    void Register() override
+    {
+        BeforeCast.Register(&spell_item_warlock_t13_4p_bonus::HandleBeforeCast);
+        AfterCast.Register(&spell_item_warlock_t13_4p_bonus::HandleAfterCast);
+    }
+
+    bool _isSoulburnActive = false;
+};
 }
 
 void AddSC_item_spell_scripts()
@@ -5316,6 +5418,8 @@ void AddSC_item_spell_scripts()
     RegisterSpellScript(spell_item_satisfied);
     RegisterSpellScript(spell_item_blaze_of_life);
     RegisterSpellScript(spell_item_obsidian_armor);
+    RegisterSpellScript(spell_item_living_root_of_the_wildheart);
+    RegisterSpellScript(spell_item_warlock_t13_4p_bonus);
     RegisterSpellScriptWithArgs(spell_item_dragon_soul_proc_agi_melee_1h_axe, "spell_item_nokaled_the_elements_of_death_lfr", NoKaledProcSpellIdsLFR);
     RegisterSpellScriptWithArgs(spell_item_dragon_soul_proc_agi_melee_1h_axe, "spell_item_nokaled_the_elements_of_death_normal", NoKaledProcSpellIdsNormal);
     RegisterSpellScriptWithArgs(spell_item_dragon_soul_proc_agi_melee_1h_axe, "spell_item_nokaled_the_elements_of_death_heroic", NoKaledProcSpellIdsHeroic);

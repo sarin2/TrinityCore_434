@@ -82,6 +82,8 @@ enum PaladinSpells
     SPELL_PALADIN_IMPROVED_DEVOTION_AURA                = 63514,
     SPELL_PALADIN_ITEM_HEALING_TRANCE                   = 37706,
     SPELL_PALADIN_ITEM_T11_RETRIBUTION_4P_BONUS         = 90299,
+    SPELL_PALADIN_ITEM_T8_HOLY_MENDING                  = 64891,
+    SPELL_PALADIN_ITEM_T13_DELAYED_JUDGEMENT            = 105801,
     SPELL_PALADIN_JUDGEMENTS_OF_THE_BOLD                = 89906,
     SPELL_PALADIN_JUDGEMENTS_OF_THE_WISE_PASSIVE        = 31878,
     SPELL_PALADIN_JUDGEMENTS_OF_THE_WISE                = 31930,
@@ -1880,6 +1882,75 @@ class spell_pal_blessed_life : public AuraScript
         DoCheckEffectProc.Register(&spell_pal_blessed_life::CheckProcCooldown, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
     }
 };
+
+// 64890 - Item - Paladin T8 Holy 2P Bonus
+class spell_pal_item_t8_holy_2p_bonus : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PALADIN_ITEM_T8_HOLY_MENDING });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return eventInfo.GetHealInfo() && eventInfo.GetHealInfo()->GetHeal() && eventInfo.GetProcTarget();
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        Unit* caster = GetTarget();
+        Unit* target = eventInfo.GetProcTarget();
+
+        int32 heal = CalculatePct(static_cast<int32>(eventInfo.GetHealInfo()->GetHeal()), aurEff->GetAmount());
+        int32 ticks = static_cast<int32>(sSpellMgr->AssertSpellInfo(SPELL_PALADIN_ITEM_T8_HOLY_MENDING)->GetMaxTicks());
+
+        // The healing which has not been done yet is rolled into the new effect. A refreshed effect also finishes its current period, which adds one tick
+        if (AuraEffect const* holyMending = target->GetAuraEffect(SPELL_PALADIN_ITEM_T8_HOLY_MENDING, EFFECT_0, caster->GetGUID()))
+        {
+            heal += holyMending->GetAmount() * static_cast<int32>(holyMending->GetRemainingTicks());
+            ++ticks;
+        }
+
+        heal /= ticks;
+        if (heal > 0)
+            caster->CastSpell(target, SPELL_PALADIN_ITEM_T8_HOLY_MENDING, CastSpellExtraArgs(aurEff).AddSpellBP0(heal));
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_pal_item_t8_holy_2p_bonus::CheckProc);
+        OnEffectProc.Register(&spell_pal_item_t8_holy_2p_bonus::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 105800 - Item - Paladin T13 Protection 2P Bonus (Judgement)
+class spell_pal_item_t13_protection_2p_bonus : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PALADIN_ITEM_T13_DELAYED_JUDGEMENT });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return eventInfo.GetDamageInfo() && eventInfo.GetDamageInfo()->GetDamage();
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        int32 absorb = CalculatePct(static_cast<int32>(eventInfo.GetDamageInfo()->GetDamage()), aurEff->GetAmount());
+        if (absorb > 0)
+            GetTarget()->CastSpell(GetTarget(), SPELL_PALADIN_ITEM_T13_DELAYED_JUDGEMENT, CastSpellExtraArgs(aurEff).AddSpellBP0(absorb));
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_pal_item_t13_protection_2p_bonus::CheckProc);
+        OnEffectProc.Register(&spell_pal_item_t13_protection_2p_bonus::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
 }
 
 void AddSC_paladin_spell_scripts()
@@ -1916,6 +1987,8 @@ void AddSC_paladin_spell_scripts()
     RegisterSpellScript(spell_pal_illuminated_healing);
     RegisterSpellScript(spell_pal_inquisition);
     RegisterSpellScript(spell_pal_item_healing_discount);
+    RegisterSpellScript(spell_pal_item_t8_holy_2p_bonus);
+    RegisterSpellScript(spell_pal_item_t13_protection_2p_bonus);
     RegisterSpellScript(spell_pal_judgement);
     RegisterSpellScript(spell_pal_judgements);
     RegisterSpellScript(spell_pal_judgements_of_the_just);

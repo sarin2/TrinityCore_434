@@ -108,6 +108,9 @@ enum PriestSpells
     SPELL_PRIEST_TRAIN_OF_THOUGHT_R1                = 92295,
     SPELL_PRIEST_TWIN_DISCIPLINES_RANK_1            = 47586,
     SPELL_PRIEST_T9_HEALING_2P                      = 67201,
+    SPELL_PRIEST_ITEM_IMPROVED_PRAYER_OF_MENDING    = 37558,
+    SPELL_PRIEST_ITEM_T13_GRACE_OF_TIME             = 105826,
+    SPELL_PRIEST_POWER_INFUSION                     = 10060,
     SPELL_PRIEST_VAMPIRIC_EMBRACE_HEAL              = 15290,
     SPELL_PRIEST_VAMPIRIC_TOUCH_DISPEL              = 64085,
     SPELL_PRIEST_WEAKENED_SOUL                      = 6788
@@ -786,6 +789,10 @@ class spell_pri_prayer_of_mending_heal : public SpellScript
     {
         if (Unit* caster = GetOriginalCaster())
         {
+            // Improved Prayer of Mending (Vestments of Faith 4P Bonus)
+            if (AuraEffect const* aurEff = caster->GetAuraEffect(SPELL_PRIEST_ITEM_IMPROVED_PRAYER_OF_MENDING, EFFECT_0))
+                SetHitHeal(GetHitHeal() + aurEff->GetAmount());
+
             if (AuraEffect* aurEff = caster->GetAuraEffect(SPELL_PRIEST_T9_HEALING_2P, EFFECT_0))
             {
                 int32 heal = GetHitHeal();
@@ -1977,6 +1984,33 @@ class spell_pri_silence : public SpellScript
         OnEffectHitTarget.Register(&spell_pri_silence::HandleCreatureInterrupt, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
     }
 };
+
+// 105827 - Item - Priest T13 Healer 2P Bonus (Power Infusion and Divine Hymn)
+class spell_pri_item_t13_healer_2p_bonus : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PRIEST_POWER_INFUSION, SPELL_PRIEST_ITEM_T13_GRACE_OF_TIME });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+        Unit* target = GetTarget();
+        CastSpellExtraArgs args(aurEff);
+
+        // The bonus is shorter for priests who can trigger it with Power Infusion
+        if (target->HasSpell(SPELL_PRIEST_POWER_INFUSION))
+            args.AddSpellMod(SPELLVALUE_DURATION, 10 * IN_MILLISECONDS);
+
+        target->CastSpell(target, SPELL_PRIEST_ITEM_T13_GRACE_OF_TIME, args);
+    }
+
+    void Register() override
+    {
+        OnEffectProc.Register(&spell_pri_item_t13_healer_2p_bonus::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
 }
 
 void AddSC_priest_spell_scripts()
@@ -2003,6 +2037,7 @@ void AddSC_priest_spell_scripts()
     RegisterSpellScript(spell_pri_hymn_of_hope);
     RegisterSpellScript(spell_pri_improved_power_word_shield);
     RegisterSpellScript(spell_pri_item_greater_heal_refund);
+    RegisterSpellScript(spell_pri_item_t13_healer_2p_bonus);
     RegisterSpellScript(spell_pri_guardian_spirit);
     RegisterSpellScript(spell_pri_holy_word_sanctuary);
     RegisterSpellScript(spell_pri_holy_word_sanctuary_triggered);

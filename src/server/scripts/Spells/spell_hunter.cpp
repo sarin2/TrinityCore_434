@@ -89,6 +89,7 @@ enum HunterSpells
     SPELL_HUNTER_STEADY_SHOT_FOCUS                  = 77443,
     SPELL_HUNTER_TRAP_LAUNCHER_LINKED               = 82946,
     SPELL_HUNTER_IMPROVED_STEADY_SHOT_TRIGGERED     = 53220,
+    SPELL_HUNTER_ITEM_T9_4P_GREATNESS               = 68130,
     SPELL_HUNTER_THRILL_OF_THE_HUNT                 = 34720,
     SPELL_HUNTER_WILD_QUIVER_DAMAGE                 = 76663,
     SPELL_HUNTER_WYVERN_STING                       = 19386,
@@ -1707,6 +1708,34 @@ class spell_hun_explosive_shot : public AuraScript
         DoEffectCalcDamageAndHealing.Register(&spell_hun_explosive_shot::CalculateDamage, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
     }
 };
+
+// 67151 - Item - Hunter T9 4P Bonus (Steady Shot)
+class spell_hun_item_t9_4p_bonus : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HUNTER_ITEM_T9_4P_GREATNESS });
+    }
+
+    bool CheckProc(ProcEventInfo& /*eventInfo*/)
+    {
+        // Do not waste the internal cooldown while there is no pet to empower
+        Player const* player = GetTarget()->ToPlayer();
+        return player && player->GetPet() && player->GetPet()->IsAlive();
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+        GetTarget()->CastSpell(GetTarget(), SPELL_HUNTER_ITEM_T9_4P_GREATNESS, aurEff);
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_hun_item_t9_4p_bonus::CheckProc);
+        OnEffectProc.Register(&spell_hun_item_t9_4p_bonus::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
 }
 
 void AddSC_hunter_spell_scripts()
@@ -1731,6 +1760,7 @@ void AddSC_hunter_spell_scripts()
     RegisterSpellScript(spell_hun_hunters_mark);
     RegisterSpellScript(spell_hun_improved_mend_pet);
     RegisterSpellScript(spell_hun_invigoration);
+    RegisterSpellScript(spell_hun_item_t9_4p_bonus);
     RegisterSpellScript(spell_hun_killing_streak);
     RegisterSpellScript(spell_hun_kill_command);
     RegisterSpellScript(spell_hun_last_stand_pet);

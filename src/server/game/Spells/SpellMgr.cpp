@@ -5559,6 +5559,20 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->FacingCasterFlags = SpellFacingCasterFlags::None;
     });
 
+    // Shadowbolt Volley (Cunning of the Cruel - all versions)
+    ApplySpellFix({ 108006, 109799, 109801 }, [](SpellInfo* spellInfo)
+    {
+        // The speed belongs to the triggered bolts. It delays the equip aura, which then misses the internal cooldown applied on equip
+        spellInfo->Speed = 0.0f;
+    });
+
+    // Holy Mending (Item - Paladin T8 Holy 2P Bonus)
+    ApplySpellFix({ 64891 }, [](SpellInfo* spellInfo)
+    {
+        // Heals for a part of the Holy Shock heal which has already been modified by the caster
+        spellInfo->AttributesEx3 |= SPELL_ATTR3_IGNORE_CASTER_MODIFIERS;
+    });
+
     for (uint32 i = 0; i < GetSpellInfoStoreSize(); ++i)
     {
         SpellInfo* spellInfo = mSpellInfoMap[i];
