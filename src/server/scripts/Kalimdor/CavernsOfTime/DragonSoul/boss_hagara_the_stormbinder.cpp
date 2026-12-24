@@ -53,6 +53,9 @@ enum Texts
 
 enum Spells
 {
+    // Rogue, steals the Cryptomancer's Decoder Ring of the legendary quest line
+    SPELL_PICK_POCKET               = 921,
+
     // Hagara the Stormbinder
     SPELL_FOCUSED_ASSAULT           = 107851,
     SPELL_SHATTERING_ICE            = 105289,
@@ -235,6 +238,13 @@ struct boss_hagara_the_stormbinder : public BossAI
     {
         if (victim->GetTypeId() == TYPEID_PLAYER)
             Talk(SAY_SLAY);
+    }
+
+    void SpellHit(WorldObject* /*caster*/, SpellInfo const* spellInfo) override
+    {
+        // Every rogue of the raid has to be able to steal the decoder ring
+        if (spellInfo->Id == SPELL_PICK_POCKET)
+            me->ResetPickPocketRefillTimer();
     }
 
     void MovementInform(uint32 type, uint32 id) override

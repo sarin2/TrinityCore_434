@@ -373,6 +373,7 @@ bool Quest::IsRaidQuest(Difficulty difficulty) const
     switch (_questInfoId)
     {
     case QUEST_INFO_RAID:
+    case QUEST_INFO_LEGENDARY:
         return true;
     case QUEST_INFO_RAID_10:
         return difficulty == RAID_DIFFICULTY_10MAN_NORMAL || difficulty == RAID_DIFFICULTY_10MAN_HEROIC;
