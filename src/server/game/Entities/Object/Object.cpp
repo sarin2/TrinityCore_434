@@ -1876,7 +1876,9 @@ bool WorldObject::CanDetectStealthOf(WorldObject const* obj, bool checkAlert) co
     if (unit)
         combatReach = unit->GetCombatReach();
 
-    if (distance < combatReach)
+    // The improved stealth of Vanish hides even from units which are that close
+    Unit const* target = obj->ToUnit();
+    if (distance < combatReach && !(target && target->HasAura(11327)))
         return true;
 
     // Only check back for units, it does not make sense for gameobjects

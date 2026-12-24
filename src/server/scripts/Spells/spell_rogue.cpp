@@ -622,10 +622,11 @@ class spell_rog_shiv : public SpellScript
     }
 };
 
-// 1784 - Stealth
-class spell_rog_stealth : public AuraScript
+// Base of Stealth and Vanish: talents which work while stealthed and for a while after breaking stealth
+class spell_rog_stealth_base : public AuraScript
 {
-    bool Validate(SpellInfo const* /*spellInfo*/) override
+protected:
+    bool ValidateStealthTalents()
     {
         return ValidateSpellInfo(
             {
@@ -639,7 +640,7 @@ class spell_rog_stealth : public AuraScript
             });
     }
 
-    void HandleEffectApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    void ApplyStealthTalents()
     {
         Unit* target = GetTarget();
 
@@ -655,7 +656,7 @@ class spell_rog_stealth : public AuraScript
             target->CastSpell(target, SPELL_ROGUE_OVERKILL_POWER_REGEN, true);
     }
 
-    void HandleEffectRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    void FadeStealthTalents()
     {
         Unit* target = GetTarget();
 
@@ -673,6 +674,25 @@ class spell_rog_stealth : public AuraScript
         // Elusiveness (Racial)
         if (AuraEffect const* aurEff = GetUnitOwner()->GetAuraEffect(SPELL_RACIAL_ELUSIVENESS, EFFECT_0))
             amount += aurEff->GetAmount();
+    }
+};
+
+// 1784 - Stealth
+class spell_rog_stealth : public spell_rog_stealth_base
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateStealthTalents();
+    }
+
+    void HandleEffectApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        ApplyStealthTalents();
+    }
+
+    void HandleEffectRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        FadeStealthTalents();
     }
 
     void Register() override
@@ -1349,33 +1369,44 @@ class spell_rog_hemorrhage : public SpellScript
 };
 
 
-// -11327 - Vanish
-class spell_rog_vanish : public AuraScript
+// 11327 - Vanish
+class spell_rog_vanish : public spell_rog_stealth_base
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_ROGUE_STEALTH });
+        return ValidateStealthTalents() && ValidateSpellInfo({ SPELL_ROGUE_STEALTH });
     }
 
-    void ApplyStealth(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    void HandleEffectApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
-        Unit* unitTarget = GetTarget();
-        unitTarget->RemoveAurasByType(SPELL_AURA_MOD_STALKED);
+        GetTarget()->RemoveAurasByType(SPELL_AURA_MOD_STALKED);
+        ApplyStealthTalents();
+    }
 
-        // See if we already are stealthed. If so, we're done.
-        if (unitTarget->HasAura(SPELL_ROGUE_STEALTH))
+    // Both auras are shapeshifts and replace each other, so the normal stealth has to wait until the improved one is over.
+    // The stealth effect of this aura is removed after this handler: the target never becomes visible in between.
+    void HandleEffectRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (!GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::Expired))
+        {
+            FadeStealthTalents();
             return;
+        }
+
+        Unit* target = GetTarget();
 
         // Reset cooldown on stealth if needed
-        if (unitTarget->GetSpellHistory()->HasCooldown(SPELL_ROGUE_STEALTH))
-            unitTarget->GetSpellHistory()->ResetCooldown(SPELL_ROGUE_STEALTH);
+        if (target->GetSpellHistory()->HasCooldown(SPELL_ROGUE_STEALTH))
+            target->GetSpellHistory()->ResetCooldown(SPELL_ROGUE_STEALTH);
 
-        unitTarget->CastSpell(nullptr, SPELL_ROGUE_STEALTH, true);
+        target->CastSpell(nullptr, SPELL_ROGUE_STEALTH, true);
     }
 
     void Register() override
     {
-        AfterEffectApply.Register(&spell_rog_vanish::ApplyStealth, EFFECT_1, SPELL_AURA_MOD_STEALTH, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        AfterEffectApply.Register(&spell_rog_vanish::HandleEffectApply, EFFECT_0, SPELL_AURA_MOD_SHAPESHIFT, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        AfterEffectRemove.Register(&spell_rog_vanish::HandleEffectRemove, EFFECT_0, SPELL_AURA_MOD_SHAPESHIFT, AURA_EFFECT_HANDLE_REAL);
+        DoEffectCalcAmount.Register(&spell_rog_vanish::HandleSpeedIncrease, EFFECT_2, SPELL_AURA_MOD_SPEED_ALWAYS);
     }
 };
 

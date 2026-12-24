@@ -2541,6 +2541,13 @@ void Spell::AddDestTarget(SpellDestination const& dest, uint32 effIndex)
     m_destTargets[effIndex] = dest;
 }
 
+// Spells which were already on their way when the target used a sanctuary effect (Vanish, Invisibility) fizzle
+static bool IsFizzledBySanctuary(Spell const* spell, Unit const* target, uint64 timeDelay)
+{
+    return !spell->m_spellInfo->HasAttribute(SPELL_ATTR8_IGNORE_SANCTUARY) && spell->getState() == SPELL_STATE_LAUNCHED
+        && spell->GetCaster() != target && !spell->IsPositive() && (GameTime::GetGameTimeMS() - timeDelay) <= target->m_lastSanctuaryTime;
+}
+
 void Spell::TargetInfo::PreprocessTarget(Spell* spell)
 {
     Unit* unit = spell->m_caster->GetGUID() == TargetGUID ? spell->m_caster->ToUnit() : ObjectAccessor::GetUnit(*spell->m_caster, TargetGUID);
@@ -2555,6 +2562,16 @@ void Spell::TargetInfo::PreprocessTarget(Spell* spell)
     spell->m_healing = Healing;
 
     _spellHitTarget = nullptr;
+
+    // Neither combat nor damage nor auras, and no missinfo in that case
+    if (IsFizzledBySanctuary(spell, unit, TimeDelay))
+    {
+        MissCondition = SPELL_MISS_EVADE;
+        EffectMask = 0;
+        Damage = 0;
+        Healing = 0;
+        return;
+    }
 
     if (MissCondition == SPELL_MISS_NONE || (MissCondition == SPELL_MISS_BLOCK && !spell->GetSpellInfo()->HasAttribute(SPELL_ATTR3_COMPLETELY_BLOCKED)))
         _spellHitTarget = unit;
@@ -2627,7 +2644,7 @@ void Spell::TargetInfo::DoTargetSpellHit(Spell* spell, uint8 effIndex)
     if (unit->IsAlive() != IsAlive)
         return;
 
-    if (!spell->m_spellInfo->HasAttribute(SPELL_ATTR8_IGNORE_SANCTUARY) && spell->getState() == SPELL_STATE_LAUNCHED && !spell->IsPositive() && (GameTime::GetGameTimeMS() - TimeDelay) <= unit->m_lastSanctuaryTime)
+    if (IsFizzledBySanctuary(spell, unit, TimeDelay))
         return;                                             // No missinfo in that case
 
     if (_spellHitTarget)

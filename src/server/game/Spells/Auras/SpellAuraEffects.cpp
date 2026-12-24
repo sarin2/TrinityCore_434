@@ -1658,6 +1658,10 @@ void AuraEffect::HandleModStealth(AuraApplication const* aurApp, uint8 mode, boo
 
         if (!target->HasAuraType(SPELL_AURA_MOD_STEALTH)) // if last SPELL_AURA_MOD_STEALTH
         {
+            // Vanish is replacing Stealth and applies its own stealth effect next: the target must not be seen in between
+            if (target->HasAura(11327))
+                return;
+
             target->m_stealth.DelFlag(type);
 
             target->RemoveStandFlags(UNIT_STAND_FLAGS_CREEP);
