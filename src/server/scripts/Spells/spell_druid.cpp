@@ -40,6 +40,7 @@ enum DruidSpells
 {
     SPELL_DRUID_ASTRAL_ALIGNMENT            = 90164,
     SPELL_DRUID_BLOOD_IN_THE_WATER_SCRIPT   = 80863,
+    SPELL_DRUID_BERSERK                     = 50334,
     SPELL_DRUID_BLOOM                       = 90159,
     SPELL_DRUID_BRUTAL_IMPACT_R1            = 16940,
     SPELL_DRUID_WRATH                       = 5176,
@@ -60,6 +61,7 @@ enum DruidSpells
     SPELL_DRUID_EUPHORIA                    = 81061,
     SPELL_DRUID_EUPHORIA_MANA_ENERGIZE      = 81070,
     SPELL_DRUID_EUPHORIA_ENERGIZE           = 81069,
+    SPELL_DRUID_FERAL_AGGRESSION_R1         = 16858,
     SPELL_DRUID_FERAL_CHARGE_BEAR           = 16979,
     SPELL_DRUID_FERAL_CHARGE_CAT            = 49376,
     SPELL_DRUID_FERAL_SWIFTNESS             = 17002,
@@ -97,7 +99,13 @@ enum DruidSpells
     SPELL_DRUID_NATURES_BOUNTY              = 96206,
     SPELL_DRUID_NATURES_GRACE               = 16880,
     SPELL_DRUID_NATURES_TORMENT_COOLDOWN    = 93432,
+    SPELL_DRUID_NATURES_WARD_R1             = 33881,
+    SPELL_DRUID_PRIMAL_MADNESS_R1           = 80316,
+    SPELL_DRUID_PRIMAL_MADNESS_R2           = 80317,
+    SPELL_DRUID_PRIMAL_MADNESS_ENERGY_R1    = 80879,
+    SPELL_DRUID_PRIMAL_MADNESS_ENERGY_R2    = 80886,
     SPELL_DRUID_PULVERIZE_TRIGGERED         = 80951,
+    SPELL_DRUID_REND_AND_TEAR_R1            = 48432,
     SPELL_DRUID_REVITALIZE_R1               = 48539,
     SPELL_DRUID_RIP                         = 1079,
     SPELL_DRUID_SURVIVAL_INSTINCTS          = 50322,
@@ -115,6 +123,7 @@ enum DruidSpells
     SPELL_DRUID_REGROWTH_REFRESH            = 93036,
     SPELL_DRUID_REJUVENATION                = 774,
     SPELL_DRUID_REJUVENATION_DIRECT_HEAL    = 64801,
+    SPELL_DRUID_TIGER_S_FURY                = 5217,
     SPELL_DRUID_TIGER_S_FURY_ENERGIZE       = 51178,
     SPELL_DRUID_TREE_OF_LIFE                = 33891,
     SPELL_DRUID_TREE_OF_LIFE_PASSIVE_1      = 5420,
@@ -150,9 +159,62 @@ enum MiscSpells
     SPELL_REPLENISHMENT                     = 57669
 };
 
+// Primal Madness - increases the energy pool for as long as Tiger's Fury or Berserk lasts
+void ApplyPrimalMadness(Unit* target, Aura const* source)
+{
+    Aura const* primalMadness = target->GetAuraOfRankedSpell(SPELL_DRUID_PRIMAL_MADNESS_R1, target->GetGUID());
+    if (!primalMadness || target->GetShapeshiftForm() != FORM_CAT)
+        return;
+
+    uint32 spellId = primalMadness->GetId() == SPELL_DRUID_PRIMAL_MADNESS_R1 ? SPELL_DRUID_PRIMAL_MADNESS_ENERGY_R1 : SPELL_DRUID_PRIMAL_MADNESS_ENERGY_R2;
+    target->CastSpell(target, spellId, CastSpellExtraArgs(true).AddSpellMod(SPELLVALUE_DURATION, source->GetDuration()));
+}
+
+void RemovePrimalMadness(Unit* target, uint32 otherSourceId)
+{
+    // Tiger's Fury may still be active when Berserk ends and vice versa
+    if (target->HasAura(otherSourceId))
+        return;
+
+    target->RemoveAurasDueToSpell(SPELL_DRUID_PRIMAL_MADNESS_ENERGY_R1);
+    target->RemoveAurasDueToSpell(SPELL_DRUID_PRIMAL_MADNESS_ENERGY_R2);
+}
+
+// Rend and Tear - Maul and Shred deal more damage to bleeding targets
+void ApplyRendAndTear(Unit const* caster, Unit const* victim, float& pctMod)
+{
+    if (!victim->HasAuraState(AURA_STATE_BLEEDING))
+        return;
+
+    if (AuraEffect const* rendAndTear = caster->GetAuraEffectOfRankedSpell(SPELL_DRUID_REND_AND_TEAR_R1, EFFECT_0))
+        AddPct(pctMod, rendAndTear->GetAmount());
+}
+
 // 50334 - Berserk
 class spell_dru_berserk : public AuraScript
 {
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+            {
+                SPELL_DRUID_PRIMAL_MADNESS_R1,
+                SPELL_DRUID_PRIMAL_MADNESS_R2,
+                SPELL_DRUID_PRIMAL_MADNESS_ENERGY_R1,
+                SPELL_DRUID_PRIMAL_MADNESS_ENERGY_R2,
+                SPELL_DRUID_TIGER_S_FURY
+            });
+    }
+
+    void HandlePrimalMadnessApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        ApplyPrimalMadness(GetTarget(), GetAura());
+    }
+
+    void HandlePrimalMadnessRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        RemovePrimalMadness(GetTarget(), SPELL_DRUID_TIGER_S_FURY);
+    }
+
     void HandleEffectApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
         // Remove cooldown on Mangle (bear)
@@ -165,6 +227,8 @@ class spell_dru_berserk : public AuraScript
 
     void Register() override
     {
+        AfterEffectApply.Register(&spell_dru_berserk::HandlePrimalMadnessApply, EFFECT_0, SPELL_AURA_ADD_PCT_MODIFIER, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        AfterEffectRemove.Register(&spell_dru_berserk::HandlePrimalMadnessRemove, EFFECT_0, SPELL_AURA_ADD_PCT_MODIFIER, AURA_EFFECT_HANDLE_REAL);
         AfterEffectApply.Register(&spell_dru_berserk::HandleEffectApply, EFFECT_1, SPELL_AURA_ADD_PCT_MODIFIER, AURA_EFFECT_HANDLE_REAL);
     }
 };
@@ -668,7 +732,13 @@ class spell_dru_lifebloom : public AuraScript
     void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
         if (Unit* caster = GetCaster())
+        {
             amount = caster->SpellHealingBonusDone(GetUnitOwner(), GetSpellInfo(), amount, HEAL, EFFECT_1) / GetStackAmount();
+
+            // Gift of the Earthmother increases the final heal
+            if (AuraEffect const* giftEffect = caster->GetDummyAuraEffect(SPELLFAMILY_DRUID, SPELL_ICON_ID_GIFT_OF_THE_EARTHMOTHER, EFFECT_0))
+                AddPct(amount, giftEffect->GetAmount());
+        }
     }
 
     void Register() override
@@ -977,6 +1047,59 @@ class spell_dru_tiger_s_fury : public SpellScript
     void Register() override
     {
         AfterHit.Register(&spell_dru_tiger_s_fury::OnHit);
+    }
+};
+
+class spell_dru_tiger_s_fury_AuraScript : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+            {
+                SPELL_DRUID_BERSERK,
+                SPELL_DRUID_PRIMAL_MADNESS_R1,
+                SPELL_DRUID_PRIMAL_MADNESS_R2,
+                SPELL_DRUID_PRIMAL_MADNESS_ENERGY_R1,
+                SPELL_DRUID_PRIMAL_MADNESS_ENERGY_R2
+            });
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        ApplyPrimalMadness(GetTarget(), GetAura());
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        RemovePrimalMadness(GetTarget(), SPELL_DRUID_BERSERK);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply.Register(&spell_dru_tiger_s_fury_AuraScript::HandleApply, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        AfterEffectRemove.Register(&spell_dru_tiger_s_fury_AuraScript::HandleRemove, EFFECT_0, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 80879, 80886 - Primal Madness
+class spell_dru_primal_madness : public AuraScript
+{
+    void HandleApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        // The maximum has already been raised, now fill the additional part
+        GetTarget()->ModifyPower(POWER_ENERGY, aurEff->GetAmount());
+    }
+
+    void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        // Must happen before the maximum is lowered, otherwise the energy is capped first and then reduced once more
+        GetTarget()->ModifyPower(POWER_ENERGY, -aurEff->GetAmount());
+    }
+
+    void Register() override
+    {
+        AfterEffectApply.Register(&spell_dru_primal_madness::HandleApply, EFFECT_0, SPELL_AURA_MOD_INCREASE_ENERGY, AURA_EFFECT_HANDLE_REAL);
+        OnEffectRemove.Register(&spell_dru_primal_madness::HandleRemove, EFFECT_0, SPELL_AURA_MOD_INCREASE_ENERGY, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -1944,14 +2067,96 @@ class spell_dru_nourish : public SpellScript
 // 6807 - Maul (Bear Form)
 class spell_dru_maul : public SpellScript
 {
-    void CalculateDamage(Unit* /*victim*/, int32& damage, int32& /*flatMod*/, float& /*pctMod*/)
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_REND_AND_TEAR_R1 });
+    }
+
+    void CalculateDamage(Unit* victim, int32& damage, int32& /*flatMod*/, float& pctMod)
     {
         damage = 35 + GetCaster()->GetTotalAttackPowerValue(BASE_ATTACK) * 0.19f -1;
+        ApplyRendAndTear(GetCaster(), victim, pctMod);
     }
 
     void Register() override
     {
         CalcDamage.Register(&spell_dru_maul::CalculateDamage);
+    }
+};
+
+// 5221 - Shred (Cat Form)
+class spell_dru_shred : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_REND_AND_TEAR_R1 });
+    }
+
+    void CalculateDamage(Unit* victim, int32& /*damage*/, int32& /*flatMod*/, float& pctMod)
+    {
+        ApplyRendAndTear(GetCaster(), victim, pctMod);
+    }
+
+    void Register() override
+    {
+        CalcDamage.Register(&spell_dru_shred::CalculateDamage);
+    }
+};
+
+// 16857 - Faerie Fire (Feral)
+class spell_dru_faerie_fire_feral : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_FERAL_AGGRESSION_R1, spellInfo->Effects[EFFECT_0].TriggerSpell });
+    }
+
+    void HandleFeralAggression(SpellEffIndex effIndex)
+    {
+        // Feral Aggression - applies several stacks at once
+        AuraEffect const* feralAggression = GetCaster()->GetAuraEffectOfRankedSpell(SPELL_DRUID_FERAL_AGGRESSION_R1, EFFECT_0);
+        if (!feralAggression)
+            return;
+
+        PreventHitDefaultEffect(effIndex);
+        GetCaster()->CastSpell(GetHitUnit(), GetSpellInfo()->Effects[effIndex].TriggerSpell, CastSpellExtraArgs(true).AddSpellMod(SPELLVALUE_AURA_STACK, feralAggression->GetAmount()));
+    }
+
+    void Register() override
+    {
+        OnEffectLaunchTarget.Register(&spell_dru_faerie_fire_feral::HandleFeralAggression, EFFECT_0, SPELL_EFFECT_TRIGGER_SPELL);
+    }
+};
+
+// -33881 - Nature's Ward
+class spell_dru_natures_ward : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRUID_NATURES_WARD_R1, SPELL_DRUID_REJUVENATION });
+    }
+
+    bool CheckProc(ProcEventInfo& /*eventInfo*/)
+    {
+        // The damage has already been dealt at this point. Only the first rank stores the health limit
+        int32 healthLimit = sSpellMgr->AssertSpellInfo(SPELL_DRUID_NATURES_WARD_R1)->Effects[EFFECT_1].BasePoints;
+        Unit const* target = GetTarget();
+        if (!target->IsAlive() || target->HealthAbovePct(healthLimit))
+            return false;
+
+        return roll_chance_i(GetEffect(EFFECT_0)->GetAmount());
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+        GetTarget()->CastSpell(GetTarget(), SPELL_DRUID_REJUVENATION, CastSpellExtraArgs(aurEff));
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_dru_natures_ward::CheckProc);
+        OnEffectProc.Register(&spell_dru_natures_ward::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
 
@@ -2272,6 +2477,7 @@ void AddSC_druid_spell_scripts()
     RegisterSpellScript(spell_dru_empowered_touch_script);
     RegisterSpellScript(spell_dru_enrage);
     RegisterSpellScript(spell_dru_entangling_roots);
+    RegisterSpellScript(spell_dru_faerie_fire_feral);
     RegisterSpellScript(spell_dru_feral_charge);
     RegisterSpellScript(spell_dru_ferocious_bite);
     RegisterSpellScript(spell_dru_firebloom);
@@ -2291,7 +2497,9 @@ void AddSC_druid_spell_scripts()
     RegisterSpellScript(spell_dru_moonfire);
     RegisterSpellScript(spell_dru_natures_bounty);
     RegisterSpellScript(spell_dru_natures_grace);
+    RegisterSpellScript(spell_dru_natures_ward);
     RegisterSpellScript(spell_dru_nourish);
+    RegisterSpellScript(spell_dru_primal_madness);
     RegisterSpellScript(spell_dru_pulverize);
     RegisterSpellScript(spell_dru_regrowth);
     RegisterSpellScript(spell_dru_regrowth_refresh);
@@ -2300,6 +2508,7 @@ void AddSC_druid_spell_scripts()
     RegisterSpellScript(spell_dru_savage_defense);
     RegisterSpellAndAuraScriptPair(spell_dru_savage_roar, spell_dru_savage_roar_AuraScript);
     RegisterSpellScript(spell_dru_shooting_stars);
+    RegisterSpellScript(spell_dru_shred);
     RegisterSpellScript(spell_dru_skull_bash);
     RegisterSpellScript(spell_dru_stampede_triggered);
     RegisterSpellScript(spell_dru_starfall_dummy);
@@ -2308,7 +2517,7 @@ void AddSC_druid_spell_scripts()
     RegisterSpellScript(spell_dru_swift_flight_passive);
     RegisterSpellScript(spell_dru_swift_flight_form);
     RegisterSpellScript(spell_dru_flight_form);
-    RegisterSpellScript(spell_dru_tiger_s_fury);
+    RegisterSpellAndAuraScriptPair(spell_dru_tiger_s_fury, spell_dru_tiger_s_fury_AuraScript);
     RegisterSpellScript(spell_dru_tree_of_life);
     RegisterSpellScript(spell_dru_typhoon);
     RegisterSpellScript(spell_dru_t10_restoration_4p_bonus);

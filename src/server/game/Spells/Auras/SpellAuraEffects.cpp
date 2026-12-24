@@ -1378,6 +1378,15 @@ void AuraEffect::HandleShapeshiftBoosts(Unit* target, bool apply) const
                     target->CastSpell(target, 24932, this);
             }
 
+            // Feral Swiftness - the talent itself is bound to Cat Form, the dodge bonus applies in Cat and Bear Form
+            if (GetMiscValue() == FORM_CAT || GetMiscValue() == FORM_BEAR)
+            {
+                if (plrTarget->HasSpell(24866))
+                    target->CastSpell(target, 24864, this);
+                else if (plrTarget->HasSpell(17002))
+                    target->CastSpell(target, 24867, this);
+            }
+
             // Heart of the Wild
             if (AuraEffect const* heartOfTheWild = target->GetAuraEffectOfRankedSpell(17003, EFFECT_0))
             {
@@ -1445,11 +1454,11 @@ void AuraEffect::HandleShapeshiftBoosts(Unit* target, bool apply) const
                         args.AddSpellMod(SPELLVALUE_BASE_POINT0, aurEff->GetAmount());
                         target->CastSpell(target, 48418, args);
                     }
-                    // Survival of the Fittest
-                    if (AuraEffect const* aurEff = target->GetAuraEffect(SPELL_AURA_MOD_TOTAL_STAT_PERCENTAGE, SPELLFAMILY_DRUID, 961, EFFECT_0))
+                    // Thick Hide
+                    if (AuraEffect const* aurEff = target->GetAuraEffectOfRankedSpell(16929, EFFECT_1))
                     {
                         CastSpellExtraArgs args(this);
-                        args.AddSpellMod(SPELLVALUE_BASE_POINT0, aurEff->GetSpellInfo()->Effects[EFFECT_2].CalcValue());
+                        args.AddSpellMod(SPELLVALUE_BASE_POINT0, aurEff->GetAmount());
                         target->CastSpell(target, 62069, args);
                     }
                     break;
