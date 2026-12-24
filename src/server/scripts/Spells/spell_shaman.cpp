@@ -25,6 +25,7 @@
 #include "Item.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
@@ -88,6 +89,13 @@ enum ShamanSpells
     SPELL_SHAMAN_RIPTIDE                        = 61295,
     SPELL_SHAMAN_SATED                          = 57724,
     SPELL_SHAMAN_SEARING_FLAMES_DAMAGE          = 77661,
+    SPELL_SHAMAN_SEASONED_WINDS_R1              = 16086,
+    SPELL_SHAMAN_SEASONED_WINDS_FIRE            = 97618,
+    SPELL_SHAMAN_SEASONED_WINDS_FROST           = 97619,
+    SPELL_SHAMAN_SEASONED_WINDS_NATURE          = 97620,
+    SPELL_SHAMAN_SEASONED_WINDS_ARCANE          = 97621,
+    SPELL_SHAMAN_SEASONED_WINDS_SHADOW          = 97622,
+    SPELL_SHAMAN_SPIRIT_LINK_TRANSFER           = 98021,
     SPELL_SHAMAN_ITEM_T9_LAVA_BURST_DOT         = 71824,
     SPELL_SHAMAN_ITEM_T12_ENHANCEMENT_2P_BONUS  = 99209,
     SPELL_SHAMAN_STORM_EARTH_AND_FIRE           = 51483,
@@ -987,6 +995,112 @@ class spell_sha_rolling_thunder : public AuraScript
     }
 };
 
+// 98020 - Spirit Link
+class spell_sha_spirit_link : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SHAMAN_SPIRIT_LINK_TRANSFER });
+    }
+
+    void CollectTarget(SpellEffIndex /*effIndex*/)
+    {
+        // Priests in their Spirit of Redemption are already dead and must not give away health
+        Unit* target = GetHitUnit();
+        if (target->IsAlive() && !target->HasAuraType(SPELL_AURA_SPIRIT_OF_REDEMPTION))
+            _targets.push_back(target);
+    }
+
+    void RedistributeHealth()
+    {
+        Unit* caster = GetCaster();
+        if (!caster || _targets.size() < 2)
+            return;
+
+        uint64 health = 0;
+        uint64 maxHealth = 0;
+        for (Unit const* target : _targets)
+        {
+            health += target->GetHealth();
+            maxHealth += target->GetMaxHealth();
+        }
+
+        if (!maxHealth)
+            return;
+
+        for (Unit* target : _targets)
+        {
+            // Everyone ends up with the same percentage of maximum health, the sum of all health does not change
+            int32 newHealth = std::max<int32>(int32(health * target->GetMaxHealth() / maxHealth), 1);
+            int32 difference = newHealth - int32(target->GetHealth());
+            if (!difference)
+                continue;
+
+            CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
+            args.AddSpellMod(difference < 0 ? SPELLVALUE_BASE_POINT0 : SPELLVALUE_BASE_POINT1, std::abs(difference));
+            caster->CastSpell(target, SPELL_SHAMAN_SPIRIT_LINK_TRANSFER, args);
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_sha_spirit_link::CollectTarget, EFFECT_0, SPELL_EFFECT_DUMMY);
+        AfterCast.Register(&spell_sha_spirit_link::RedistributeHealth);
+    }
+
+private:
+    std::vector<Unit*> _targets;
+};
+
+// 98021 - Spirit Link
+class spell_sha_spirit_link_transfer : public SpellScript
+{
+    // The default handlers would let absorbs, resistances and healing modifiers change the amount.
+    // The health is only moved between the targets, so it has to arrive unchanged
+    void PreventDefault(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+    }
+
+    void TakeHealth(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!caster || !target->IsAlive())
+            return;
+
+        int32 amount = std::min<int32>(GetEffectValue(), int32(target->GetHealth()) - 1);
+        if (amount <= 0)
+            return;
+
+        SpellNonMeleeDamage damageInfo(caster, target, GetSpellInfo()->Id, GetSpellInfo()->GetSchoolMask());
+        damageInfo.damage = amount;
+        caster->SendSpellNonMeleeDamageLog(&damageInfo);
+        target->ModifyHealth(-amount);
+    }
+
+    void GiveHealth(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        int32 amount = GetEffectValue();
+        if (!caster || !target->IsAlive() || amount <= 0)
+            return;
+
+        HealInfo healInfo(caster, target, amount, GetSpellInfo(), GetSpellInfo()->GetSchoolMask());
+        Unit::DealHeal(healInfo);
+        caster->SendHealSpellLog(healInfo);
+    }
+
+    void Register() override
+    {
+        OnEffectLaunchTarget.Register(&spell_sha_spirit_link_transfer::PreventDefault, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        OnEffectLaunchTarget.Register(&spell_sha_spirit_link_transfer::PreventDefault, EFFECT_1, SPELL_EFFECT_HEAL);
+        OnEffectHitTarget.Register(&spell_sha_spirit_link_transfer::TakeHealth, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        OnEffectHitTarget.Register(&spell_sha_spirit_link_transfer::GiveHealth, EFFECT_1, SPELL_EFFECT_HEAL);
+    }
+};
+
 // -82984 - Telluric Currents
 class spell_sha_telluric_currents : public AuraScript
 {
@@ -1503,6 +1617,85 @@ class spell_sha_flametongue_weapon : public AuraScript
     }
 };
 
+// 57994 - Wind Shear
+class spell_sha_wind_shear : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+            {
+                SPELL_SHAMAN_SEASONED_WINDS_R1,
+                SPELL_SHAMAN_SEASONED_WINDS_FIRE,
+                SPELL_SHAMAN_SEASONED_WINDS_FROST,
+                SPELL_SHAMAN_SEASONED_WINDS_NATURE,
+                SPELL_SHAMAN_SEASONED_WINDS_ARCANE,
+                SPELL_SHAMAN_SEASONED_WINDS_SHADOW
+            });
+    }
+
+    // Called right before the interrupt, the conditions are those of Spell::EffectInterruptCast
+    void StoreInterruptedSchools(SpellEffIndex /*effIndex*/)
+    {
+        Unit const* target = GetHitUnit();
+        if (!target || !target->IsAlive())
+            return;
+
+        for (uint32 i = CURRENT_FIRST_NON_MELEE_SPELL; i < CURRENT_AUTOREPEAT_SPELL; ++i)
+        {
+            Spell const* spell = target->GetCurrentSpell(i);
+            if (!spell || !spell->GetSpellInfo()->CanBeInterrupted(target))
+                continue;
+
+            if (spell->getState() == SPELL_STATE_CHANNELING || (spell->getState() == SPELL_STATE_PREPARING && spell->GetCastTime() > 0))
+                _interruptedSchools |= spell->GetSpellInfo()->GetSchoolMask();
+        }
+    }
+
+    void HandleSeasonedWinds()
+    {
+        Unit* caster = GetCaster();
+        if (!caster || !_interruptedSchools)
+            return;
+
+        AuraEffect const* seasonedWinds = caster->GetAuraEffectOfRankedSpell(SPELL_SHAMAN_SEASONED_WINDS_R1, EFFECT_0);
+        if (!seasonedWinds)
+            return;
+
+        // The amount only exists as formula in the description of the talent
+        int32 const level = caster->getLevel();
+        int32 resistance = level;
+        if (level > 70)
+            resistance += (level - 70) * 5;
+        if (level > 80)
+            resistance += (level - 80) * 7;
+
+        if (seasonedWinds->GetId() == SPELL_SHAMAN_SEASONED_WINDS_R1)
+            resistance /= 2;
+
+        static constexpr std::pair<SpellSchoolMask, uint32> ResistanceSpells[] =
+        {
+            { SPELL_SCHOOL_MASK_FIRE,   SPELL_SHAMAN_SEASONED_WINDS_FIRE   },
+            { SPELL_SCHOOL_MASK_NATURE, SPELL_SHAMAN_SEASONED_WINDS_NATURE },
+            { SPELL_SCHOOL_MASK_FROST,  SPELL_SHAMAN_SEASONED_WINDS_FROST  },
+            { SPELL_SCHOOL_MASK_SHADOW, SPELL_SHAMAN_SEASONED_WINDS_SHADOW },
+            { SPELL_SCHOOL_MASK_ARCANE, SPELL_SHAMAN_SEASONED_WINDS_ARCANE }
+        };
+
+        for (auto const& [school, spellId] : ResistanceSpells)
+            if (_interruptedSchools & school)
+                caster->CastSpell(caster, spellId, CastSpellExtraArgs(seasonedWinds).AddSpellBP0(resistance));
+    }
+
+    void Register() override
+    {
+        OnEffectLaunchTarget.Register(&spell_sha_wind_shear::StoreInterruptedSchools, EFFECT_0, SPELL_EFFECT_INTERRUPT_CAST);
+        AfterHit.Register(&spell_sha_wind_shear::HandleSeasonedWinds);
+    }
+
+private:
+    uint32 _interruptedSchools = 0;
+};
+
 // 33757 - Windfury Weapon (Passive)
 class spell_sha_windfury_weapon : public AuraScript
 {
@@ -1882,11 +2075,14 @@ void AddSC_shaman_spell_scripts()
     RegisterSpellScript(spell_sha_resurgence);
     RegisterSpellScript(spell_sha_rolling_thunder);
     RegisterSpellScript(spell_sha_searing_bolt);
+    RegisterSpellScript(spell_sha_spirit_link);
+    RegisterSpellScript(spell_sha_spirit_link_transfer);
     RegisterSpellScript(spell_sha_static_shock);
     RegisterSpellScript(spell_sha_telluric_currents);
     RegisterSpellScript(spell_sha_thunderstorm);
     RegisterSpellScript(spell_sha_tidal_waves);
     RegisterSpellScript(spell_sha_totemic_mastery);
     RegisterSpellScript(spell_sha_unleash_elements);
+    RegisterSpellScript(spell_sha_wind_shear);
     RegisterSpellScript(spell_sha_windfury_weapon);
 }
