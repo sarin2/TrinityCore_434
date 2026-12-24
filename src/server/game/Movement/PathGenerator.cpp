@@ -93,6 +93,8 @@ bool PathGenerator::CalculatePath(G3D::Vector3 const& startPoint, G3D::Vector3 c
         !HaveTile(startPoint) || !HaveTile(endPoint))
     {
         BuildShortcut();
+        if (!_sourceUnit || !_sourceUnit->HasUnitState(UNIT_STATE_IGNORE_PATHFINDING))
+            AddGroundPointsToShortcut();
         _type = PathType(PATHFIND_NORMAL | PATHFIND_NOT_USING_PATH);
         return true;
     }
@@ -660,6 +662,47 @@ void PathGenerator::BuildShortcut()
     NormalizePath();
 
     _type = PATHFIND_SHORTCUT;
+}
+
+// Nothing is known about slopes without a navigation mesh. Creatures would walk through the air or through the ground on the straight line
+void PathGenerator::AddGroundPointsToShortcut()
+{
+    static constexpr float PointDistance = 4.0f;
+    static constexpr float MinDeviation = 0.5f;
+    static constexpr float MaxDeviation = 10.0f; // everything beyond is a hole or another floor
+    static constexpr uint32 MaxPoints = 60;
+
+    Creature const* creature = _source->ToCreature();
+    if (!creature || creature->CanFly() || creature->IsGravityDisabled() || creature->IsInWater() || creature->GetTransport() || _pathPoints.size() != 2)
+        return;
+
+    G3D::Vector3 const start = _pathPoints[0];
+    G3D::Vector3 const end = _pathPoints[1];
+    float const distance = (end - start).xy().length();
+    uint32 const steps = std::min<uint32>(uint32(std::ceil(distance / PointDistance)), MaxPoints);
+    if (steps < 2)
+        return;
+
+    bool isUneven = false;
+    Movement::PointsArray points;
+    points.reserve(steps + 1);
+    points.push_back(start);
+    for (uint32 i = 1; i < steps; ++i)
+    {
+        G3D::Vector3 point = start.lerp(end, float(i) / float(steps));
+        float const groundZ = creature->GetMapHeight(point.x, point.y, point.z + 1.0f);
+        float const deviation = std::fabs(groundZ + creature->GetHoverOffset() - point.z);
+        if (deviation < MaxDeviation)
+        {
+            isUneven = isUneven || deviation > MinDeviation;
+            point.z = groundZ + creature->GetHoverOffset();
+        }
+        points.push_back(point);
+    }
+    points.push_back(end);
+
+    if (isUneven)
+        _pathPoints = std::move(points);
 }
 
 void PathGenerator::CreateFilter()
