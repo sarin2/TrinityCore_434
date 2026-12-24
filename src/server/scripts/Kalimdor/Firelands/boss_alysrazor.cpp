@@ -108,6 +108,7 @@ enum Spells
     SPELL_BLAZING_CLAW                          = 99843,
     SPELL_MOLTING                               = 99464,
     SPELL_MOLTING_FULL_POWER                    = 99504,
+    SPELL_CREATE_PYRESHELL_FRAGMENT             = 100519,
     SPELL_CANCEL_WINGS_OF_FLAME                 = 99932,
     SPELL_CANCEL_MOLTEN_FEATHERS                = 99933,
     SPELL_HARSH_WINDS                           = 100640,
@@ -1126,6 +1127,7 @@ struct boss_alysrazor : public BossAI
                     me->AttackStop();
                     me->SetReactState(REACT_PASSIVE);
                     DoCastSelf(SPELL_MOLTING_FULL_POWER, true); // also triggers Full Power
+                    instance->SetData(DATA_CHARGE_FOCUS, NPC_DULL_PYRESHELL_FOCUS);
                     StartFlightPhase(1ms);
                 }
                 else
@@ -1513,6 +1515,8 @@ struct npc_alysrazor_molten_egg : public NullCreatureAI
 
             if (me->GetEntry() == NPC_MOLTEN_EGG_1)
                 alysrazor->AI()->Talk(SAY_ANNOUNCE_EGGS);
+            if (_instance->GetData(DATA_DELEGATION_ACTIVE))
+                DoCastSelf(SPELL_CREATE_PYRESHELL_FRAGMENT, true);
             alysrazor->SummonCreature(me->GetEntry() == NPC_MOLTEN_EGG_1 ? NPC_VORACIOUS_HATCHLING_1 : NPC_VORACIOUS_HATCHLING_2, me->GetPosition(),
                 TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10 * IN_MILLISECONDS);
             me->DespawnOrUnsummon(1s);

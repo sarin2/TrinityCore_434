@@ -57,6 +57,11 @@ enum FLDataTypes
     DATA_RAGEFACE,
     DATA_SHANNOX_HUNTING,
     DATA_ALYSRAZOR_INTRO_STARTED,
+
+    // Quest line of the legendary staff
+    DATA_CHARGE_FOCUS,          // Set by the bosses, the value is the entry of the focus which has been hit
+    DATA_DELEGATION_ACTIVE,     // At least one player is collecting the focuses
+    DATA_VOLCANUS_EVENT,
 };
 
 enum FLCreatureIds
@@ -162,6 +167,20 @@ enum FLCreatureIds
     NPC_CLOUDBURST                          = 54147,
     NPC_BREADTH_OF_FROST                    = 53953,
     NPC_MAGMA                               = 53729,
+
+    // Quest line of the legendary staff
+    NPC_MOLTEN_LORD                         = 53115,
+    NPC_BRANCH_OF_NORDRASSIL                = 53796,
+    NPC_TORMENTED_PROTECTOR                 = 53825,
+    NPC_BURNING_TREANT                      = 53832,
+    NPC_VOLCANUS                            = 53833,
+    NPC_DULL_RHYOLITE_FOCUS                 = 53951,
+    NPC_DULL_PYRESHELL_FOCUS                = 53963,
+    NPC_DULL_EMBERSTONE_FOCUS               = 53968,
+    NPC_DULL_CHITINOUS_FOCUS                = 53970,
+    NPC_CIRCLE_OF_THORNS_PORTAL             = 54247,
+    NPC_ANVIL_OF_CONFLAGRATION_PORTAL       = 54250,
+    NPC_HEART_OF_RAGNAROS                   = 54293,
 };
 
 enum FLGameobjectIds
@@ -176,6 +195,26 @@ enum FLGameobjectIds
     GO_SULFURON_BRIDGE                      = 209251,
     GO_BRIDGE_FORMING_WALL                  = 209277,
     GO_MOLTEN_METEOR                        = 208966,
+
+    // Quest line of the legendary staff
+    GO_EMBERSTONE_FRAGMENT                  = 209035,
+    GO_PYRESHELL_FRAGMENT                   = 209036,
+    GO_OBSIDIAN_FLECKED_CHITIN              = 209037,
+    GO_CIRCLE_OF_THORNS_PORTAL              = 209098,
+    GO_BRANCH_OF_NORDRASSIL                 = 209100,
+};
+
+enum FLLegendaryStaffQuests
+{
+    QUEST_DELEGATION                        = 29234,
+    QUEST_HEART_OF_FLAME_ALLIANCE           = 29307,
+    QUEST_HEART_OF_FLAME_HORDE              = 29308,
+    QUEST_CIRCLE_OF_THORNS_OPENED           = 29432, // Hidden, the player has already combined the focuses
+};
+
+enum FLSharedActions
+{
+    ACTION_CHARGE_FOCUS                     = 100
 };
 
 enum FLSpawnGroups

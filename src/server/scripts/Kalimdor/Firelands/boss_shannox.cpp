@@ -293,6 +293,7 @@ struct boss_shannox : public BossAI
             spear->CastSpell(spear, SPELL_SPEAR_VISUAL, true);
             spear->CastSpell(spear, SPELL_MAGMA_FLARE, CastSpellExtraArgs(TRIGGERED_FULL_MASK).SetOriginalCaster(me->GetGUID()));
             StartEruptions(spear->GetPosition());
+            instance->SetData(DATA_CHARGE_FOCUS, NPC_DULL_EMBERSTONE_FOCUS);
         }
 
         if (Creature* riplimb = instance->GetCreature(DATA_RIPLIMB))

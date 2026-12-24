@@ -512,6 +512,7 @@ struct boss_lord_rhyolith : public BossAI
                 case EVENT_CONCUSSIVE_STOMP:
                     Talk(SAY_CONCUSSIVE_STOMP);
                     DoCastAOE(SPELL_CONCUSSIVE_STOMP);
+                    instance->SetData(DATA_CHARGE_FOCUS, NPC_DULL_RHYOLITE_FOCUS);
                     events.Repeat(30s);
                     break;
                 case EVENT_UPDATE_BALANCE:

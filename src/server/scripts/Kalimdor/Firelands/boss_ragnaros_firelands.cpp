@@ -63,7 +63,7 @@ enum Spells
     SPELL_LIVING_METEOR                         = 99267,
     SPELL_ACHIEVEMENT_CHECK                     = 101091,
     SPELL_AWARD_REPUTATION_BOSS_KILL            = 101620,
-    SPELL_HEART_OF_RAGNAROS                     = 101253, // @todo: handle
+    SPELL_HEART_OF_RAGNAROS                     = 101253,
     SPELL_RAGNAROS_KILL_CREDIT                  = 102237, // Serverside Spell
     SPELL_SUMMON_CHEST                          = 101095,
     SPELL_DEATH                                 = 99430,
@@ -457,6 +457,9 @@ struct boss_ragnaros_firelands : public BossAI
             case NPC_MALFURION_STORMRAGE:
             case NPC_CENARIUS:
                 _archdruidGUIDs.push_back(summon->GetGUID());
+                break;
+            case NPC_HEART_OF_RAGNAROS:
+                // Must not vanish together with Ragnaros
                 break;
             default:
                 summons.Summon(summon);
@@ -907,7 +910,7 @@ private:
         {
             DoCastAOE(SPELL_ACHIEVEMENT_CHECK);
             DoCastAOE(SPELL_AWARD_REPUTATION_BOSS_KILL);
-            //DoCastAOE(SPELL_HEART_OF_RAGNAROS);
+            DoCastAOE(SPELL_HEART_OF_RAGNAROS, true);
 
             if (!IsHeroic())
             {

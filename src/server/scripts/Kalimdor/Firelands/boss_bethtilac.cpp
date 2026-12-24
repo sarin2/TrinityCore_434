@@ -285,6 +285,8 @@ struct boss_bethtilac : public BossAI
         if (spell->Id != SPELL_SMOLDERING_DEVASTATION || reason != SPELL_FINISHED_SUCCESSFUL_CAST || !me->IsEngaged())
             return;
 
+        instance->SetData(DATA_CHARGE_FOCUS, NPC_DULL_CHITINOUS_FOCUS);
+
         if (++_smolderingDevastations >= MAX_SMOLDERING_DEVASTATIONS)
         {
             // Beth'tilac leaves the web and does not call for new spiders anymore

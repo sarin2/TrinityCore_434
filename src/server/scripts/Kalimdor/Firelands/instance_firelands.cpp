@@ -25,6 +25,7 @@
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "Map.h"
+#include "Player.h"
 
 namespace Firelands
 {
@@ -74,7 +75,11 @@ DoorData const doorData[] =
 
 enum Spells
 {
-    SPELL_MAGMA = 108773
+    SPELL_MAGMA                     = 108773,
+
+    // Quest line of the legendary staff
+    SPELL_SMOULDERING               = 101093,
+    SPELL_START_LEGENDARY_QUEST     = 101618
 };
 
 BossBoundaryData const boundaries =
@@ -97,7 +102,11 @@ enum FirelandsMisc
     SHANNOX_REQUIRED_TRASH_KILLS    = 15,
 
     // The Sulfuron Bridge is a destructible building whose "destroyed" state is the completely formed bridge
-    SULFURON_BRIDGE_FORMED_FLAGS    = 0x00100000 /*map object*/ | GO_FLAG_DESTROYED | GO_FLAG_NODESPAWN
+    SULFURON_BRIDGE_FORMED_FLAGS    = 0x00100000 /*map object*/ | GO_FLAG_DESTROYED | GO_FLAG_NODESPAWN,
+
+    // Triggered by combining the four charged focuses
+    EVENT_ID_OPEN_CIRCLE_OF_THORNS  = 28888,
+    FRAGMENT_DURATION               = 60 // seconds
 };
 
 class DelayedAttackStartEvent : public BasicEvent
@@ -130,12 +139,15 @@ enum Events
 {
     EVENT_RESPAWN_MAJORDOMO_STAGHELM = 1,
     EVENT_FORM_SULFURON_BRIDGE,
-    EVENT_START_SHANNOX_HUNT
+    EVENT_START_SHANNOX_HUNT,
+    EVENT_APPLY_SMOULDERING
 };
 
 Position const MajordomoStaghelmSpawnPosition   = { 570.2274f, -61.82986f,  90.42272f, 3.1415927f };
 Position const MajordomoStaghelmRespawnPosition = { 523.4965f, -61.987846f, 83.94701f, 3.1415927f };
 Position const ShannoxSpawnPosition             = { 47.88f,    -66.98f,     53.73f,    3.1415927f };
+Position const CircleOfThornsPortalPosition     = { 176.344f,  284.411f,    84.9f,     0.558505f };
+Position const AnvilOfConflagrationExitPosition = { 484.0f,    472.0f,      247.0f,    2.2f };
 
 class instance_firelands : public InstanceMapScript
 {
@@ -144,7 +156,8 @@ class instance_firelands : public InstanceMapScript
 
         struct instance_firelands_InstanceScript : public InstanceScript
         {
-            instance_firelands_InstanceScript(InstanceMap* map) : InstanceScript(map), _firstRagnarosSpawn(true), _slainTrashCount(0), _shannoxHunting(false), _alysrazorIntroStarted(false)
+            instance_firelands_InstanceScript(InstanceMap* map) : InstanceScript(map), _firstRagnarosSpawn(true), _slainTrashCount(0), _shannoxHunting(false), _alysrazorIntroStarted(false),
+                _circleOfThornsOpened(false), _volcanusEventState(NOT_STARTED)
             {
                 SetHeaders(DataHeader);
                 SetBossNumber(EncounterCount);
@@ -194,9 +207,34 @@ class instance_firelands : public InstanceMapScript
                     case NPC_MAGMA:
                         _magmaGUIDs.push_back(creature->GetGUID());
                         break;
+                    case NPC_DULL_RHYOLITE_FOCUS:
+                    case NPC_DULL_PYRESHELL_FOCUS:
+                    case NPC_DULL_EMBERSTONE_FOCUS:
+                    case NPC_DULL_CHITINOUS_FOCUS:
+                        _focusGUIDs.insert(creature->GetGUID());
+                        break;
                     default:
                         break;
                 }
+            }
+
+            void OnCreatureRemove(Creature* creature) override
+            {
+                InstanceScript::OnCreatureRemove(creature);
+                _focusGUIDs.erase(creature->GetGUID());
+            }
+
+            void OnPlayerEnter(Player* player) override
+            {
+                // The focuses do not have to be collected again if the player has not been able to defeat Volcanus
+                if (player->GetQuestStatus(QUEST_DELEGATION) == QUEST_STATUS_INCOMPLETE && player->GetQuestRewardStatus(QUEST_CIRCLE_OF_THORNS_OPENED))
+                    OpenCircleOfThorns();
+            }
+
+            void ProcessEvent(WorldObject* /*target*/, uint32 eventId, WorldObject* /*invoker*/) override
+            {
+                if (eventId == EVENT_ID_OPEN_CIRCLE_OF_THORNS)
+                    OpenCircleOfThorns();
             }
 
             void OnGameObjectCreate(GameObject* go) override
@@ -252,6 +290,16 @@ class instance_firelands : public InstanceMapScript
                             if (majordomo->IsAIEnabled())
                                 majordomo->AI()->DoAction(ACTION_DRUID_OF_THE_FLAME_DIED);
                         break;
+                    case NPC_MOLTEN_LORD:
+                        // Slaying one of the Molten Lords starts the quest line of the legendary staff
+                        instance->DoOnPlayers([](Player* player) { player->CastSpell(player, SPELL_START_LEGENDARY_QUEST, true); });
+                        break;
+                    case NPC_CINDERWEB_DRONE:
+                        SpawnFragment(GO_OBSIDIAN_FLECKED_CHITIN, unit->GetPosition());
+                        break;
+                    case NPC_CRYSTAL_PRISON:
+                        SpawnFragment(GO_EMBERSTONE_FRAGMENT, unit->GetPosition());
+                        break;
                     default:
                         break;
                 }
@@ -261,6 +309,13 @@ class instance_firelands : public InstanceMapScript
             {
                 if (!InstanceScript::SetBossState(type, state))
                     return false;
+
+                // The essence of all bosses except for Ragnaros is able to empower the Runestaff of Nordrassil
+                if (state == DONE && type != DATA_RAGNAROS)
+                {
+                    _smoulderingBosses.push_back(type);
+                    _events.RescheduleEvent(EVENT_APPLY_SMOULDERING, 1s);
+                }
 
                 switch (type)
                 {
@@ -324,6 +379,26 @@ class instance_firelands : public InstanceMapScript
                                 if (shannox->IsAIEnabled())
                                     shannox->AI()->DoAction(ACTION_START_HUNT);
                             break;
+                        case EVENT_APPLY_SMOULDERING:
+                            for (uint32 bossId : _smoulderingBosses)
+                            {
+                                Creature* boss = GetCreature(bossId);
+                                if (!boss || boss->IsAlive())
+                                    continue;
+
+                                bool isRequired = false;
+                                instance->DoOnPlayers([&isRequired](Player* player)
+                                {
+                                    if (player->GetQuestStatus(QUEST_HEART_OF_FLAME_ALLIANCE) == QUEST_STATUS_INCOMPLETE
+                                        || player->GetQuestStatus(QUEST_HEART_OF_FLAME_HORDE) == QUEST_STATUS_INCOMPLETE)
+                                        isRequired = true;
+                                });
+
+                                if (isRequired)
+                                    boss->AddAura(SPELL_SMOULDERING, boss);
+                            }
+                            _smoulderingBosses.clear();
+                            break;
                         default:
                             break;
                     }
@@ -340,6 +415,10 @@ class instance_firelands : public InstanceMapScript
                         return uint8(_shannoxHunting);
                     case DATA_ALYSRAZOR_INTRO_STARTED:
                         return uint8(_alysrazorIntroStarted);
+                    case DATA_DELEGATION_ACTIVE:
+                        return uint8(IsDelegationActive());
+                    case DATA_VOLCANUS_EVENT:
+                        return _volcanusEventState;
                     default:
                         break;
                 }
@@ -356,6 +435,15 @@ class instance_firelands : public InstanceMapScript
                         break;
                     case DATA_ALYSRAZOR_INTRO_STARTED:
                         _alysrazorIntroStarted = value != 0;
+                        break;
+                    case DATA_VOLCANUS_EVENT:
+                        _volcanusEventState = value;
+                        break;
+                    case DATA_CHARGE_FOCUS:
+                        for (ObjectGuid const& guid : _focusGUIDs)
+                            if (Creature* focus = instance->GetCreature(guid))
+                                if (focus->GetEntry() == value && focus->IsAIEnabled())
+                                    focus->AI()->DoAction(ACTION_CHARGE_FOCUS);
                         break;
                     case DATA_MAGMA_KNOCKBACK:
                         for (ObjectGuid const& guid : _magmaGUIDs)
@@ -413,6 +501,45 @@ class instance_firelands : public InstanceMapScript
                 SaveToDB();
             }
 
+            bool IsDelegationActive() const
+            {
+                for (MapReference const& reference : instance->GetPlayers())
+                    if (Player* player = reference.GetSource())
+                        if (player->GetQuestStatus(QUEST_DELEGATION) == QUEST_STATUS_INCOMPLETE)
+                            return true;
+
+                return false;
+            }
+
+            // The fragments are not owned by the slain creature, otherwise they would vanish together with its corpse
+            void SpawnFragment(uint32 entry, Position const& position)
+            {
+                if (!IsDelegationActive())
+                    return;
+
+                GameObject* fragment = new GameObject();
+                if (!fragment->Create(instance->GenerateLowGuid<HighGuid::GameObject>(), entry, instance, position,
+                    QuaternionData::fromEulerAnglesZYX(position.GetOrientation(), 0.0f, 0.0f), 255, GO_STATE_READY))
+                {
+                    delete fragment;
+                    return;
+                }
+
+                fragment->SetRespawnTime(FRAGMENT_DURATION);
+                fragment->SetSpawnedByDefault(false);
+                instance->AddToMap(fragment);
+            }
+
+            void OpenCircleOfThorns()
+            {
+                if (_circleOfThornsOpened)
+                    return;
+
+                _circleOfThornsOpened = true;
+                instance->SummonCreature(NPC_CIRCLE_OF_THORNS_PORTAL, CircleOfThornsPortalPosition);
+                instance->SummonCreature(NPC_ANVIL_OF_CONFLAGRATION_PORTAL, AnvilOfConflagrationExitPosition);
+            }
+
             bool _firstRagnarosSpawn;
             uint32 _slainTrashCount;
             bool _shannoxHunting;
@@ -422,6 +549,10 @@ class instance_firelands : public InstanceMapScript
             ObjectGuid _sulfuronBridgeWallGUID;
             GuidVector _splittingBlowGUIDs;
             GuidVector _magmaGUIDs;
+            GuidSet _focusGUIDs;
+            std::vector<uint32> _smoulderingBosses;
+            bool _circleOfThornsOpened;
+            uint32 _volcanusEventState;
         };
 
         InstanceScript* GetInstanceScript(InstanceMap* map) const override

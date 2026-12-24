@@ -79,6 +79,7 @@ void AddSC_boss_anomalus();
 void AddSC_boss_ormorok();
 void AddSC_boss_keristrasza();
 void AddSC_instance_nexus();
+void AddSC_nexus_through_a_glass_darkly();
 void AddSC_boss_drakos();                //The Nexus The Oculus
 void AddSC_boss_urom();
 void AddSC_boss_varos();
@@ -262,6 +263,7 @@ void AddNorthrendScripts()
     AddSC_boss_ormorok();
     AddSC_boss_keristrasza();
     AddSC_instance_nexus();
+    AddSC_nexus_through_a_glass_darkly();
     AddSC_boss_drakos();                //The Nexus The Oculus
     AddSC_boss_urom();
     AddSC_boss_varos();
