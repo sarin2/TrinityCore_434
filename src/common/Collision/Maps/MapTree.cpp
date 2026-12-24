@@ -281,22 +281,12 @@ namespace VMAP
         }
         FILE* tf = OpenMapTileFile(basePath, mapID, tileX, tileY, vm).File;
         if (!tf)
-        {
-            fclose(rf);
-            return LoadResult::FileNotFound;
-        }
+            result = LoadResult::FileNotFound;
         else
         {
-            std::string tilefile = basePath + getTileFileName(mapID, tileX, tileY);
-            FILE* tf = fopen(tilefile.c_str(), "rb");
-            if (!tf)
-                result = LoadResult::FileNotFound;
-            else
-            {
-                if (!readChunk(tf, chunk, VMAP_MAGIC, 8))
-                    result = LoadResult::VersionMismatch;
-                fclose(tf);
-            }
+            if (!readChunk(tf, chunk, VMAP_MAGIC, 8))
+                result = LoadResult::VersionMismatch;
+            fclose(tf);
         }
         fclose(rf);
         return result;
