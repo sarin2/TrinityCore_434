@@ -29,6 +29,7 @@
 #include "SpellAuras.h"
 #include "SpellAuraEffects.h"
 #include "Stats.h"
+#include "Totem.h"
 #include "Unit.h"
 #include "Util.h"
 #include "Group.h"
@@ -808,6 +809,9 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
         SetCreateHealth(health);
         SetCreateMana(baseStats->BaseMana);
 
+        if (m_owner->GetCharmerOrOwnerPlayerOrPlayerItself())
+            SetStatFlatModifier(UNIT_MOD_ARMOR, BASE_VALUE, float(baseStats->GenerateArmor(cinfo)));
+
         Stats& stats = GetStats();
         stats.SetBaseStatValue(StatType::Strength, 22);
         stats.SetBaseStatValue(StatType::Agility, 22);
@@ -822,6 +826,45 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
     // Power
     SetPowerType(powerType);
 
+    // The elementals of the shaman belong to the totem which has summoned them
+    Unit* statOwner = m_owner;
+    if (Totem const* totem = m_owner->ToTotem())
+        statOwner = totem->GetOwner();
+
+    auto inheritHealth = [&](float staminaPct)
+    {
+        if (Player* player = statOwner->ToPlayer())
+            SetCreateHealth(GetCreateHealth() + uint32(CalculatePct(player->GetHealthBonusFromStamina(), staminaPct)));
+    };
+
+    auto inheritArmor = [&](float armorPct)
+    {
+        SetStatFlatModifier(UNIT_MOD_ARMOR, BASE_VALUE, GetFlatModifierValue(UNIT_MOD_ARMOR, BASE_VALUE) + CalculatePct(float(statOwner->GetArmor()), armorPct));
+    };
+
+    auto inheritAttackPower = [&](float attackPower)
+    {
+        SetStatFlatModifier(UNIT_MOD_ATTACK_POWER, TOTAL_VALUE, attackPower);
+    };
+
+    auto inheritSpellHitChance = [&]()
+    {
+        // The hit chance of melee attacks is capped at 8% and the one of spells at 17%
+        m_modSpellHitChance = statOwner->m_modSpellHitChance;
+        m_modMeleeHitChance = statOwner->m_modSpellHitChance * 8.0f / 17.0f;
+    };
+
+    // The passed damage is the one at level 85, it follows the base damage of the creature on lower levels
+    auto setWeaponDamage = [&](float minDamage, float maxDamage)
+    {
+        float scale = 1.0f;
+        if (float maxLevelDamage = sObjectMgr->GetCreatureBaseStats(DEFAULT_MAX_LEVEL, cinfo->unit_class)->GenerateBaseDamage(cinfo))
+            scale = sObjectMgr->GetCreatureBaseStats(petlevel, cinfo->unit_class)->GenerateBaseDamage(cinfo) / maxLevelDamage;
+
+        SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, minDamage * scale);
+        SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, maxDamage * scale);
+    };
+
     // Damage
     SetBonusDamage(0);
     switch (petType)
@@ -830,6 +873,8 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
         {
             SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, float(petlevel - (petlevel / 4)));
             SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, float(petlevel + (petlevel / 4)));
+            if (IsPetGhoul())
+                setWeaponDamage(330.0f, 630.0f);
             break;
         }
         case HUNTER_PET:
@@ -849,44 +894,52 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
             {
                 case ENTRY_TREANT:
                 {
-                    float bonusDmg = GetOwner()->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_NATURE) * 0.15f;
-                    SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, float(petlevel * 2.5f - (petlevel / 2) + bonusDmg));
-                    SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, float(petlevel * 2.5f + (petlevel / 2) + bonusDmg));
-                    SetCreateHealth(m_owner->CountPctFromMaxHealth(10));
+                    SetBaseAttackTime(BASE_ATTACK, 1900);
+                    setWeaponDamage(252.0f, 357.0f);
+                    inheritAttackPower(statOwner->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_NATURE, true) * 0.65f);
+                    inheritHealth(31.89f);
+                    inheritArmor(35.0f);
+                    inheritSpellHitChance();
                     break;
                 }
                 case ENTRY_EARTH_ELEMENTAL:
                 {
-                    if (Unit* owner = m_owner->GetOwner())
-                        SetCreateHealth(owner->CountPctFromMaxHealth(75));
-
-                    SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, float(petlevel * 4 - petlevel));
-                    SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, float(petlevel * 4 + petlevel));
+                    setWeaponDamage(354.0f, 396.0f);
+                    inheritAttackPower(statOwner->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_NATURE, true) * 0.749f);
+                    inheritHealth(106.0f);
+                    inheritSpellHitChance();
                     break;
                 }
                 case ENTRY_FIRE_ELEMENTAL:
                 {
-                    if (Unit* owner = m_owner->GetOwner())
-                    {
-                        SetCreateHealth(owner->CountPctFromMaxHealth(75));
-                        SetBonusDamage(int32(owner->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_FIRE) * 0.5f));
-                    }
-
-                    SetCreateMana(28 + 10 * petlevel);
-                    SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, float(petlevel * 4 - petlevel));
-                    SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, float(petlevel * 4 + petlevel));
+                    int32 spellPower = statOwner->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_FIRE, true);
+                    setWeaponDamage(429.0f, 463.0f);
+                    inheritAttackPower(spellPower * 4.9f);
+                    SetBonusDamage(int32(spellPower * 0.5883f));
+                    inheritHealth(80.0f);
+                    inheritSpellHitChance();
                     break;
                 }
                 case ENTRY_SHADOWFIEND:
                 {
-                    SetCreateMana(28 + 10 * petlevel);
-                    SetCreateHealth(28 + 30 * petlevel);
-                    int32 bonus_dmg = int32(GetOwner()->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_SHADOW)* 0.375f);
-                    SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, float((petlevel * 4 - petlevel) + bonus_dmg));
-                    SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, float((petlevel * 4 + petlevel) + bonus_dmg));
-
+                    SetBaseAttackTime(BASE_ATTACK, cinfo->BaseAttackTime);
+                    setWeaponDamage(331.5f, 406.5f);
+                    inheritAttackPower(statOwner->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_SHADOW, true) * 4.9f);
+                    inheritHealth(30.0f);
+                    inheritSpellHitChance();
                     break;
                 }
+                case ENTRY_MIRROR_IMAGE_FROST:
+                case ENTRY_MIRROR_IMAGE_ARCANE:
+                case ENTRY_MIRROR_IMAGE_FIRE:
+                    // The spell power of the mage is already part of their spells (see Spell::EffectSchoolDMG)
+                    inheritSpellHitChance();
+                    break;
+                case ENTRY_ANCIENT_GUARDIAN_RETRIBUTION:
+                    // Does not benefit from the attack power of the paladin
+                    setWeaponDamage(5576.0f, 7265.0f);
+                    m_modMeleeHitChance = statOwner->m_modMeleeHitChance + statOwner->GetTotalAuraModifier(SPELL_AURA_MOD_HIT_CHANCE);
+                    break;
                 case ENTRY_VENOMOUS_SNAKE:
                 {
                     SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, float((petlevel / 2) - 25));
@@ -901,24 +954,15 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
                 }
                 case ENTRY_SPIRIT_WOLF:
                 {
-                    SetCreateHealth(30 * petlevel);
-                    float dmg_multiplier = 0.50f;
-                    if (m_owner->GetAuraEffect(63271, 0)) // Glyph of Feral Spirit
-                        dmg_multiplier = 0.80f;
+                    float attackPowerPct = 32.96f;
+                    if (AuraEffect const* glyph = m_owner->GetAuraEffect(63271, EFFECT_0)) // Glyph of Feral Spirit
+                        attackPowerPct += glyph->GetAmount();
 
-                    SetBonusDamage(int32(m_owner->GetTotalAttackPowerValue(BASE_ATTACK) * dmg_multiplier));
-
-                    // wolf attack speed is 1.5s
                     SetBaseAttackTime(BASE_ATTACK, cinfo->BaseAttackTime);
-
-                    SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, float((petlevel * 4 - petlevel)));
-                    SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, float((petlevel * 4 + petlevel)));
-
-                    // 14AP == 1dps, wolf's strike speed == 1.5s so dmg = AP / 14 * 1.5
-                    SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, m_owner->GetTotalAttackPowerValue(BASE_ATTACK) * dmg_multiplier / 14);
-                    SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, m_owner->GetTotalAttackPowerValue(BASE_ATTACK) * dmg_multiplier / 14);
-
-                    SetStatFlatModifier(UNIT_MOD_ARMOR, BASE_VALUE, float(GetOwner()->GetArmor()) * 0.35f);  // Bonus Armor (35% of player armor)
+                    setWeaponDamage(583.0f, 876.0f);
+                    inheritAttackPower(CalculatePct(m_owner->GetTotalAttackPowerValue(BASE_ATTACK), attackPowerPct));
+                    inheritHealth(31.89f);
+                    inheritArmor(35.0f);
                     if (!HasAura(58877))        // Spirit Hunt
                         AddAura(58877, this);
                     if (!HasAura(61783))        // Feral Pet Scaling
@@ -928,15 +972,8 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
                 case ENTRY_GARGOYLE:
                 {
                     SetCreateHealth(m_owner->CountPctFromMaxHealth(70));
-                    if (Player* owner = m_owner->ToPlayer())
-                    {
-                        float bonus = owner->GetRatingBonusValue(CR_HASTE_MELEE);
-                        bonus += owner->GetTotalAuraModifier(SPELL_AURA_MOD_MELEE_HASTE_3) +
-                            owner->GetTotalAuraModifier(SPELL_AURA_MOD_MELEE_RANGED_HASTE);
-                        ApplyCastTimePercentMod(bonus, true);
-                    }
-
-                    SetBonusDamage(int32(GetOwner()->GetTotalAttackPowerValue(BASE_ATTACK) * 0.5f));
+                    ApplyCastTimePercentMod((1.0f / m_owner->m_modAttackSpeedPct[BASE_ATTACK] - 1.0f) * 100.0f, true);
+                    SetBonusDamage(int32(m_owner->GetTotalAttackPowerValue(BASE_ATTACK) * 0.7f));
                     SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, float(petlevel - (petlevel / 4)));
                     SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, float(petlevel + (petlevel / 4)));
                     break;
@@ -945,7 +982,6 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
                 {
                     SetCreateHealth(m_owner->CountPctFromMaxHealth(18));
                     SetBaseAttackTime(BASE_ATTACK, 1400);
-                    SetBonusDamage(int32(m_owner->GetTotalAttackPowerValue(BASE_ATTACK) * 0.006f));
                     float minDamage = m_owner->GetTotalAttackPowerValue(BASE_ATTACK) * 0.05f;
                     float maxDamage = m_owner->GetTotalAttackPowerValue(BASE_ATTACK) * 0.05f;
                     SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, minDamage);
@@ -956,47 +992,35 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
                 }
                 case ENTRY_INFERNAL:
                 {
-                    if (m_owner->GetTypeId() == TYPEID_PLAYER) // Infernal get 100% of owners spell, Immolation has his own coef.
-                        SetBonusDamage(int32(m_owner->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_SPELL)));
-
-                    float mod = 1;
-                    if (petlevel < 60)
-                        mod = 5 + (petlevel - 50) / 4;
-                    if (petlevel < 70)
-                        mod = 10 + (petlevel - 70) / 4;
-                    else if (petlevel <= 80)
-                        mod = 15 + (petlevel - 80) / 2;
-                    else
-                        mod = 20 + (petlevel - 85) / 2;
-                    if (mod < 0)
-                        mod = 0;
-                    float minDamage = (petlevel - (petlevel / 4)) * mod;
-                    float maxDamage = (petlevel + (petlevel / 4)) * mod;
-                    float attackPower = ((minDamage + maxDamage) /4) * 7;
-                    SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, minDamage);
-                    SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, maxDamage);
-                    SetStatFlatModifier(UNIT_MOD_ATTACK_POWER, BASE_VALUE, attackPower);
-                    SetCreateHealth(m_owner->CountPctFromMaxHealth(40));
+                    int32 spellPower = m_owner->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_FIRE, true);
+                    setWeaponDamage(330.0f, 494.9f);
+                    SetStatPctModifier(UNIT_MOD_DAMAGE_MAINHAND, BASE_PCT, 3.2f);
+                    inheritAttackPower(spellPower * 0.57f);
+                    SetBonusDamage(int32(spellPower * 0.15f));
+                    inheritHealth(75.0f);
+                    inheritSpellHitChance();
                     break;
                 }
                 case ENTRY_EBON_IMP:
-                    SetBonusDamage(m_owner->SpellBaseDamageBonusDone(SPELL_SCHOOL_MASK_FIRE));
+                    // Benefits from the haste of the warlock only
+                    setWeaponDamage(876.0f, 1251.0f);
+                    ApplyAttackTimePercentMod(BASE_ATTACK, (1.0f / m_owner->GetFloatValue(UNIT_MOD_CAST_SPEED) - 1.0f) * 100.0f, true);
+                    inheritSpellHitChance();
                     break;
                 case ENTRY_ARMY_OF_THE_DEAD_GHOUL:
                 {
-                    SetCreateHealth(m_owner->CountPctFromMaxHealth(30));
-                    SetBonusDamage(int32(GetOwner()->GetTotalAttackPowerValue(BASE_ATTACK) * 0.5f));
-                    float minDamage = m_owner->GetTotalAttackPowerValue(BASE_ATTACK) * 0.05f;
-                    float maxDamage = m_owner->GetTotalAttackPowerValue(BASE_ATTACK) * 0.05f;
-                    SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, minDamage);
-                    SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, maxDamage);
+                    // The attack power of the death knight has next to no influence on the damage of these ghouls
+                    setWeaponDamage(330.0f, 630.0f);
+                    inheritHealth(90.4f);
                     if (!HasAura(62137))        // Avoidance
                         CastSpell(this, 62137, true);
                     break;
                 }
                 case ENTRY_GHOUL:
-                    if (!HasAura(62137))        // Avoidance
-                        CastSpell(this, 62137, true);
+                    setWeaponDamage(330.0f, 630.0f);
+                    for (uint32 spellId : { 62137, 54566, 51996, 61697, 110474 }) // Avoidance and Death Knight Pet Scaling 01, 02, 03 and 05
+                        if (!HasAura(spellId))
+                            CastSpell(this, spellId, true);
                     break;
                 default:
                 {
@@ -1018,6 +1042,14 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
             break;
         }
     }
+
+    // The values above are only stored until now
+    SetCanModifyStats(true);
+    UpdateAllResistances();
+    UpdateMaxHealth();
+    UpdateAttackPowerAndDamage();
+    for (uint8 i = POWER_MANA; i < MAX_POWERS; ++i)
+        UpdateMaxPower(PowerType(i));
 
     SetFullHealth();
     SetPower(POWER_MANA, GetMaxPower(POWER_MANA));

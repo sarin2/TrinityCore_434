@@ -35,7 +35,9 @@ enum DeathKnightSpells
     SPELL_DK_SUMMON_GARGOYLE_1      = 49206,
     SPELL_DK_SUMMON_GARGOYLE_2      = 50514,
     SPELL_DK_DISMISS_GARGOYLE       = 50515,
-    SPELL_DK_SANCTUARY              = 54661
+    SPELL_DK_SANCTUARY              = 54661,
+    SPELL_DK_PET_SCALING_3          = 61697,
+    SPELL_DK_PET_SCALING_5          = 110474
 };
 
 class npc_pet_dk_ebon_gargoyle : public CreatureScript
@@ -65,6 +67,13 @@ class npc_pet_dk_ebon_gargoyle : public CreatureScript
                         me->Attack((*iter), false);
                         break;
                     }
+            }
+
+            void IsSummonedBy(Unit* /*summoner*/) override
+            {
+                // Hit and critical strike chance, everything else is set in Guardian::InitStatsForLevel
+                DoCastSelf(SPELL_DK_PET_SCALING_3);
+                DoCastSelf(SPELL_DK_PET_SCALING_5);
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -326,8 +335,6 @@ private:
     // The stats are taken once when the weapon is summoned
     void InheritOwnerStats(Unit const* owner)
     {
-        // Guardians which are no pets do not update their stats by default
-        me->SetCanModifyStats(true);
         me->SetBaseAttackTime(BASE_ATTACK, me->GetCreatureTemplate()->BaseAttackTime);
 
         // The average weapon damage of the owner comes from Death Knight Rune Weapon, only the damage range around it is set here

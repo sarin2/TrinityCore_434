@@ -1076,12 +1076,7 @@ void Guardian::UpdateAttackPowerAndDamage(bool ranged)
     // automatically update weapon damage after attack power modification
     UpdateDamagePhysical(BASE_ATTACK);
 
-    // update pet spell power
-    int32 spellDamage = 0;
-    for (auto itr : GetAuraEffectsByType(SPELL_AURA_MOD_DAMAGE_DONE))
-        spellDamage += itr->GetAmount();
-
-    SetBonusDamage(spellDamage);
+    UpdatePetSpellPower();
 }
 
 void Guardian::UpdateDamagePhysical(WeaponAttackType attType)
@@ -1089,30 +1084,11 @@ void Guardian::UpdateDamagePhysical(WeaponAttackType attType)
     if (attType > BASE_ATTACK)
         return;
 
-    float bonusDamage = 0.0f;
-    if (m_owner->GetTypeId() == TYPEID_PLAYER)
-    {
-        //force of nature
-        if (GetEntry() == ENTRY_TREANT)
-        {
-            int32 spellDmg = int32(m_owner->GetUInt32Value(PLAYER_FIELD_MOD_DAMAGE_DONE_POS + AsUnderlyingType(SPELL_SCHOOL_NATURE))) + m_owner->GetUInt32Value(PLAYER_FIELD_MOD_DAMAGE_DONE_NEG + AsUnderlyingType(SPELL_SCHOOL_NATURE));
-            if (spellDmg > 0)
-                bonusDamage = spellDmg * 0.09f;
-        }
-        //greater fire elemental
-        else if (GetEntry() == ENTRY_FIRE_ELEMENTAL)
-        {
-            int32 spellDmg = int32(m_owner->GetUInt32Value(PLAYER_FIELD_MOD_DAMAGE_DONE_POS + AsUnderlyingType(SPELL_SCHOOL_FIRE))) + m_owner->GetUInt32Value(PLAYER_FIELD_MOD_DAMAGE_DONE_NEG + AsUnderlyingType(SPELL_SCHOOL_FIRE));
-            if (spellDmg > 0)
-                bonusDamage = spellDmg * 0.4f;
-        }
-    }
-
     UnitMods unitMod = UNIT_MOD_DAMAGE_MAINHAND;
 
     float att_speed = float(GetBaseAttackTime(BASE_ATTACK))/1000.0f;
 
-    float base_value  = GetFlatModifierValue(unitMod, BASE_VALUE) + GetTotalAttackPowerValue(attType) / 14.0f * att_speed + bonusDamage;
+    float base_value  = GetFlatModifierValue(unitMod, BASE_VALUE) + GetTotalAttackPowerValue(attType) / 14.0f * att_speed;
     float base_pct    = GetPctModifierValue(unitMod, BASE_PCT);
     float total_value = GetFlatModifierValue(unitMod, TOTAL_VALUE);
     float total_pct   = GetPctModifierValue(unitMod, TOTAL_PCT);
@@ -1143,9 +1119,21 @@ void Guardian::UpdateDamagePhysical(WeaponAttackType attType)
     SetStatFloatValue(UNIT_FIELD_MAXDAMAGE, maxdamage);
 }
 
+// Sets the spell power which a guardian inherits from its owner without an aura
 void Guardian::SetBonusDamage(int32 damage)
 {
-    //m_bonusSpellDamage = damage;
-    if (GetOwner()->GetTypeId() == TYPEID_PLAYER)
-        GetOwner()->SetUInt32Value(PLAYER_PET_SPELL_POWER, damage);
+    m_bonusSpellDamage = damage;
+    UpdatePetSpellPower();
+}
+
+void Guardian::UpdatePetSpellPower()
+{
+    if (GetOwner()->GetTypeId() != TYPEID_PLAYER)
+        return;
+
+    int32 spellDamage = m_bonusSpellDamage;
+    for (AuraEffect const* aurEff : GetAuraEffectsByType(SPELL_AURA_MOD_DAMAGE_DONE))
+        spellDamage += aurEff->GetAmount();
+
+    GetOwner()->SetUInt32Value(PLAYER_PET_SPELL_POWER, spellDamage);
 }

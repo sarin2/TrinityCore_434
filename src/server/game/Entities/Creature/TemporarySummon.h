@@ -33,8 +33,14 @@ enum PetEntries
     ENTRY_INFERNAL                  = 89,
     ENTRY_EBON_IMP                  = 50675,
 
-    // Mage Pet
+    // Mage Pet/Minions
     ENTRY_WATER_ELEMENTAL           = 510,
+    ENTRY_MIRROR_IMAGE_FROST        = 31216,
+    ENTRY_MIRROR_IMAGE_ARCANE       = 47243,
+    ENTRY_MIRROR_IMAGE_FIRE         = 47244,
+
+    // Paladin Minion
+    ENTRY_ANCIENT_GUARDIAN_RETRIBUTION = 46506,
 
     // Druid Minion
     ENTRY_TREANT                    = 1964,
@@ -129,6 +135,7 @@ class TC_GAME_API Guardian : public Minion
         int32 GetBonusDamage() const { return m_bonusSpellDamage; }
         float GetBonusStatFromOwner(StatType stat) const { return m_statFromOwner[AsUnderlyingType(stat)]; }
         void SetBonusDamage(int32 damage);
+        void UpdatePetSpellPower();
     protected:
         int32   m_bonusSpellDamage;
         float   m_statFromOwner[5];

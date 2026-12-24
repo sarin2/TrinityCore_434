@@ -34,6 +34,7 @@ enum PriestSpells
     SPELL_PRIEST_GLYPH_OF_SHADOWFIEND       = 58228,
     SPELL_PRIEST_SHADOWFIEND_DEATH          = 57989,
     SPELL_PRIEST_LIGHTWELL_CHARGES          = 59907,
+    SPELL_PRIEST_PET_SCALING_05             = 89962,
 
     // Shadowfiend and Shadowy Apparition
     SPELL_PRIEST_ITEM_T13_SHADOW_4P_BONUS   = 105844,
@@ -104,6 +105,12 @@ class npc_pet_pri_shadowfiend : public CreatureScript
 
             void IsSummonedBy(Unit* summoner) override
             {
+                // The melee attacks of the Shadowfiend use the critical strike chance of the priest's shadow spells
+                if (summoner->GetTypeId() == TYPEID_PLAYER)
+                    DoCastSelf(SPELL_PRIEST_PET_SCALING_05, CastSpellExtraArgs(TRIGGERED_FULL_MASK)
+                        .AddSpellBP0(int32(summoner->GetFloatValue(PLAYER_SPELL_CRIT_PERCENTAGE1 + AsUnderlyingType(SPELL_SCHOOL_SHADOW))))
+                        .AddSpellMod(SPELLVALUE_BASE_POINT2, 0));
+
                 if (summoner->HasAura(SPELL_PRIEST_GLYPH_OF_SHADOWFIEND))
                     DoCastAOE(SPELL_PRIEST_SHADOWFIEND_DEATH);
             }

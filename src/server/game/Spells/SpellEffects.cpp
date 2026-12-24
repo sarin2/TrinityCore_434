@@ -405,15 +405,6 @@ void Spell::EffectSchoolDMG(SpellEffIndex effIndex)
                             return;
                         break;
                     }
-                    // Gargoyle Strike
-                    case 51963:
-                    {
-                        damage = 60;
-                        // about +4 base spell dmg per level
-                        if (unitCaster && unitCaster->getLevel() >= 60)
-                            damage += (unitCaster->getLevel() - 60) * 4;
-                        break;
-                    }
                     case 88082: // Fireball (Mirror Image)
                     case 59638: // Frost Bolt (Mirror Image)
                     case 88084: // Arcane Blast (Mirror Image)

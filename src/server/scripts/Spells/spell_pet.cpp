@@ -429,62 +429,27 @@ class spell_warl_pet_passive : public AuraScript
     }
 };
 
-class spell_sha_pet_scaling_04 : public SpellScriptLoader
+// 61783 - Feral Spirit Pet Scaling 04
+class spell_sha_pet_scaling_04 : public AuraScript
 {
-public:
-    spell_sha_pet_scaling_04() : SpellScriptLoader("spell_sha_pet_scaling_04") { }
-
-    class spell_sha_pet_scaling_04_AuraScript : public AuraScript
+    void CalculateAmountMeleeHit(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
     {
-        bool Load() override
-        {
-            if (!GetCaster() || !GetCaster()->GetOwner() || GetCaster()->GetOwner()->GetTypeId() != TYPEID_PLAYER)
-                return false;
-            return true;
-        }
+        canBeRecalculated = true;
+        if (Unit const* owner = GetUnitOwner()->GetOwner())
+            amount += int32(owner->m_modMeleeHitChance + owner->GetTotalAuraModifier(SPELL_AURA_MOD_HIT_CHANCE));
+    }
 
-        void CalculateAmountMeleeHit(AuraEffect const* /* aurEff */, int32& amount, bool& canBeRecalculated)
-        {
-            canBeRecalculated = true;
-            if (Player* owner = GetCaster()->GetOwner()->ToPlayer())
-            {
-                // For others recalculate it from:
-                float HitMelee = 0.0f;
-                // Increase hit from SPELL_AURA_MOD_HIT_CHANCE
-                HitMelee += owner->GetTotalAuraModifier(SPELL_AURA_MOD_HIT_CHANCE);
-                // Increase hit melee from meele hit ratings
-                HitMelee += owner->GetRatingBonusValue(CR_HIT_MELEE);
-
-                amount += int32(HitMelee);
-            }
-        }
-
-        void CalculateAmountSpellHit(AuraEffect const* /* aurEff */, int32& amount, bool& canBeRecalculated)
-        {
-            canBeRecalculated = true;
-            if (Player* owner = GetCaster()->GetOwner()->ToPlayer())
-            {
-                // For others recalculate it from:
-                float HitSpell = 0.0f;
-                // Increase hit from SPELL_AURA_MOD_SPELL_HIT_CHANCE
-                HitSpell += owner->GetTotalAuraModifier(SPELL_AURA_MOD_SPELL_HIT_CHANCE);
-                // Increase hit spell from spell hit ratings
-                HitSpell += owner->GetRatingBonusValue(CR_HIT_SPELL);
-
-                amount += int32(HitSpell);
-            }
-        }
-
-        void Register() override
-        {
-            DoEffectCalcAmount.Register(&spell_sha_pet_scaling_04_AuraScript::CalculateAmountMeleeHit, EFFECT_0, SPELL_AURA_MOD_HIT_CHANCE);
-            DoEffectCalcAmount.Register(&spell_sha_pet_scaling_04_AuraScript::CalculateAmountSpellHit, EFFECT_1, SPELL_AURA_MOD_SPELL_HIT_CHANCE);
-        }
-    };
-
-    AuraScript* GetAuraScript() const override
+    void CalculateAmountSpellHit(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
     {
-        return new spell_sha_pet_scaling_04_AuraScript();
+        canBeRecalculated = true;
+        if (Unit const* owner = GetUnitOwner()->GetOwner())
+            amount += int32(owner->m_modSpellHitChance);
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount.Register(&spell_sha_pet_scaling_04::CalculateAmountMeleeHit, EFFECT_0, SPELL_AURA_MOD_HIT_CHANCE);
+        DoEffectCalcAmount.Register(&spell_sha_pet_scaling_04::CalculateAmountSpellHit, EFFECT_1, SPELL_AURA_MOD_SPELL_HIT_CHANCE);
     }
 };
 
@@ -790,11 +755,11 @@ class spell_dk_pet_scaling_01 : public AuraScript
         canBeRecalculated = true;
         if (Player* owner = GetCaster()->GetOwner()->ToPlayer())
         {
-            uint8 percentage = 45;
+            float percentage = 90.4f;
 
             // Glyph of Raise Dead
             if (AuraEffect const* aurEff = owner->GetDummyAuraEffect(SPELLFAMILY_DEATHKNIGHT, DEATH_KNIGHT_ICON_ID_GLYPH_OF_RAISE_DEAD, EFFECT_0))
-                percentage += aurEff->GetAmount();
+                AddPct(percentage, aurEff->GetAmount());
 
             amount = int32(CalculatePct(owner->GetStat(StatType::Stamina), percentage));
         }
@@ -805,13 +770,13 @@ class spell_dk_pet_scaling_01 : public AuraScript
         canBeRecalculated = true;
         if (Player* owner = GetCaster()->GetOwner()->ToPlayer())
         {
-            uint8 percentage = 70;
+            float percentage = 101.0f;
 
             // Glyph of Raise Dead
             if (AuraEffect const* aurEff = owner->GetDummyAuraEffect(SPELLFAMILY_DEATHKNIGHT, DEATH_KNIGHT_ICON_ID_GLYPH_OF_RAISE_DEAD, EFFECT_0))
-                percentage += aurEff->GetAmount();
+                AddPct(percentage, aurEff->GetAmount());
 
-            amount = int32(CalculatePct(owner->GetStat(StatType::Stamina), percentage));
+            amount = int32(CalculatePct(owner->GetStat(StatType::Strength), percentage));
         }
     }
 
@@ -846,14 +811,7 @@ class spell_dk_pet_scaling_02 : public AuraScript
     {
         canBeRecalculated = true;
         if (Player* owner = GetCaster()->GetOwner()->ToPlayer())
-        {
-            // For others recalculate it from:
-            float HasteMelee = 0.0f;
-            // Increase hit from SPELL_AURA_MOD_HIT_CHANCE
-            HasteMelee += (1 - owner->m_modAttackSpeedPct[BASE_ATTACK]) * 100;
-
-            amount += int32(HasteMelee);
-        }
+            amount += int32(std::lround((1.0f / owner->m_modAttackSpeedPct[BASE_ATTACK] - 1.0f) * 100.0f));
     }
 
     void Register() override
@@ -1105,6 +1063,8 @@ void AddSC_pet_spell_scripts()
     RegisterSpellScript(spell_warl_pet_scaling_05);
     RegisterSpellScript(spell_warl_pet_scaling_06);
     RegisterSpellScript(spell_warl_pet_passive);
+
+    RegisterSpellScript(spell_sha_pet_scaling_04);
 
     RegisterSpellScript(spell_hun_pet_scaling_01);
     RegisterSpellScript(spell_hun_pet_scaling_02);
