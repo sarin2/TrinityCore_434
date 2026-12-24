@@ -24,6 +24,7 @@
 #include "ScriptMgr.h"
 #include "Containers.h"
 #include "Creature.h"
+#include "GameTime.h"
 #include "GridNotifiers.h"
 #include "Pet.h"
 #include "Player.h"
@@ -47,6 +48,10 @@ enum DeathKnightSpells
     SPELL_DK_BLOOD_STRIKE                       = 45902,
     SPELL_DK_BLOOD_STRIKE_OFFHAND               = 66215,
     SPELL_DK_BUTCHERY                           = 50163,
+    SPELL_DK_CHAINS_OF_ICE_ROOT_R1              = 96293,
+    SPELL_DK_CHAINS_OF_ICE_ROOT_R2              = 96294,
+    SPELL_DK_CHILBLAINS_R1                      = 50040,
+    SPELL_DK_CHILBLAINS_R2                      = 50041,
     SPELL_DK_CORPSE_EXPLOSION_TRIGGERED         = 43999,
     SPELL_DK_DANCING_RUNE_WEAPON_PARRY_BONUS    = 81256,
     SPELL_DK_DARK_SIMULACRUM_OVERRIDE_BAR       = 77616,
@@ -70,6 +75,7 @@ enum DeathKnightSpells
     SPELL_DK_FROST_PRESENCE                     = 48266,
     SPELL_DK_FROST_STRIKE                       = 49143,
     SPELL_DK_FROST_STRIKE_OFFHAND               = 66196,
+    SPELL_DK_GLYPH_OF_CHAINS_OF_ICE             = 58620,
     SPELL_DK_IMPROVED_BLOOD_PRESENCE_R1         = 50365,
     SPELL_DK_IMPROVED_BLOOD_PRESENCE            = 63611,
     SPELL_DK_IMPROVED_DEATH_STRIKE              = 62905,
@@ -204,12 +210,20 @@ class spell_dk_blood_boil : public SpellScript
     bool Load() override
     {
         _executed = false;
-        return GetCaster()->GetTypeId() == TYPEID_PLAYER && GetCaster()->getClass() == CLASS_DEATH_KNIGHT;
+        return true;
+    }
+
+    // According to tooltip: ($m1+0.08*$AP), diseased targets take 50% additional damage
+    void CalculateDamage(Unit* victim, int32& /*damage*/, int32& flatMod, float& pctMod)
+    {
+        flatMod += GetCaster()->GetTotalAttackPowerValue(BASE_ATTACK) * 0.08f;
+        if (victim->GetDiseasesByCaster(GetCaster()->GetGUID(), false))
+            AddPct(pctMod, 50.0f);
     }
 
     void HandleAfterHit()
     {
-        if (_executed || !GetHitUnit())
+        if (_executed || !GetHitUnit() || GetCaster()->GetTypeId() != TYPEID_PLAYER || GetCaster()->getClass() != CLASS_DEATH_KNIGHT)
             return;
 
         _executed = true;
@@ -218,6 +232,7 @@ class spell_dk_blood_boil : public SpellScript
 
     void Register() override
     {
+        CalcDamage.Register(&spell_dk_blood_boil::CalculateDamage);
         AfterHit.Register(&spell_dk_blood_boil::HandleAfterHit);
     }
 
@@ -267,6 +282,44 @@ class spell_dk_butchery : public AuraScript
     void Register() override
     {
         OnEffectProc.Register(&spell_dk_butchery::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 45524 - Chains of Ice
+class spell_dk_chains_of_ice : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+            {
+                SPELL_DK_CHAINS_OF_ICE_ROOT_R1,
+                SPELL_DK_CHAINS_OF_ICE_ROOT_R2,
+                SPELL_DK_CHILBLAINS_R1,
+                SPELL_DK_CHILBLAINS_R2,
+                SPELL_DK_GLYPH_OF_CHAINS_OF_ICE
+            });
+    }
+
+    // According to tooltip: ($m3+0.08*$AP), the damage effect has no base value without the glyph
+    void CalculateDamage(Unit* /*victim*/, int32& /*damage*/, int32& flatMod, float& /*pctMod*/)
+    {
+        if (GetCaster()->HasAura(SPELL_DK_GLYPH_OF_CHAINS_OF_ICE))
+            flatMod += GetCaster()->GetTotalAttackPowerValue(BASE_ATTACK) * 0.08f;
+    }
+
+    void HandleChilblains(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        if (caster->HasAura(SPELL_DK_CHILBLAINS_R2))
+            caster->CastSpell(GetHitUnit(), SPELL_DK_CHAINS_OF_ICE_ROOT_R2, true);
+        else if (caster->HasAura(SPELL_DK_CHILBLAINS_R1))
+            caster->CastSpell(GetHitUnit(), SPELL_DK_CHAINS_OF_ICE_ROOT_R1, true);
+    }
+
+    void Register() override
+    {
+        CalcDamage.Register(&spell_dk_chains_of_ice::CalculateDamage);
+        OnEffectHitTarget.Register(&spell_dk_chains_of_ice::HandleChilblains, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
     }
 };
 
@@ -1791,6 +1844,14 @@ class spell_dk_dancing_rune_weapon : public AuraScript
     void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
     {
         PreventDefaultAction();
+
+        // The aura procs for each target of an area spell but the weapon repeats each cast only once
+        std::pair<uint32, uint32> cast(eventInfo.GetSpellInfo()->Id, GameTime::GetGameTimeMS());
+        if (cast == _lastRepeatedCast)
+            return;
+
+        _lastRepeatedCast = cast;
+
         std::list<Creature*> runeWeapon;
         GetTarget()->GetAllMinionsByEntry(runeWeapon, GetSpellInfo()->Effects[EFFECT_0].MiscValue);
         if (runeWeapon.empty())
@@ -1807,6 +1868,9 @@ class spell_dk_dancing_rune_weapon : public AuraScript
         DoCheckProc.Register(&spell_dk_dancing_rune_weapon::CheckProc);
         OnEffectProc.Register(&spell_dk_dancing_rune_weapon::HandleProc, EFFECT_1, SPELL_AURA_DUMMY);
     }
+
+private:
+    std::pair<uint32, uint32> _lastRepeatedCast; // spell id, game time
 };
 
 // 77606 - Dark Simulacrum
@@ -1955,6 +2019,7 @@ void AddSC_deathknight_spell_scripts()
     RegisterSpellScript(spell_dk_blood_strike);
     RegisterSpellScript(spell_dk_blood_rites);
     RegisterSpellScript(spell_dk_butchery);
+    RegisterSpellScript(spell_dk_chains_of_ice);
     RegisterSpellScript(spell_dk_crimson_scourge);
     RegisterSpellScript(spell_dk_dancing_rune_weapon);
     RegisterSpellScript(spell_dk_dark_simulacrum);

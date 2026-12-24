@@ -431,16 +431,6 @@ void Spell::EffectSchoolDMG(SpellEffIndex effIndex)
             {
                 if (!unitCaster)
                     break;
-                // Blood Boil - bonus for diseased targets
-                if (m_spellInfo->SpellFamilyFlags[0] & 0x00040000)
-                {
-                    if (unitTarget->GetAuraEffect(SPELL_AURA_PERIODIC_DAMAGE, SPELLFAMILY_DEATHKNIGHT, 0, 0, 0x00000002, m_caster->GetGUID()))
-                    {
-                        damage += m_damage / 2;
-                        damage += int32(unitCaster->GetTotalAttackPowerValue(BASE_ATTACK) * 0.035f);
-                    }
-                }
-
                 // Merciless Combat (Icy Touch and Howling Blast)
                 if (m_spellInfo->SpellFamilyFlags[0] & 0x2 || m_spellInfo->SpellFamilyFlags[1] & 0x2)
                     if (unitTarget->GetHealthPct() < 35.0f)

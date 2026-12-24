@@ -2705,6 +2705,9 @@ void SpellInfo::_LoadSpellDiminishInfo()
                 // Mark of Blood
                 else if ((SpellFamilyFlags[0] & 0x10000000) && SpellIconID == 2285)
                     return DIMINISHING_LIMITONLY;
+                // Chains of Ice (Chilblains) - shares diminishing with the roots which are cast directly
+                else if (Id == 96293 || Id == 96294)
+                    return DIMINISHING_CONTROLLED_ROOT;
                 break;
             }
             default:
