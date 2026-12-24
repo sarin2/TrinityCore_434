@@ -915,6 +915,10 @@ private:
                 DoCastSelf(SPELL_SUMMON_CHEST);
                 DoCastSelf(SPELL_DEATH);
                 instance->instance->PermBindAllPlayers();
+
+                // He is defeated without dying, so nothing else rewards the kill
+                if (Player* player = me->SelectNearestPlayer(500.f))
+                    player->RewardPlayerAndGroupAtKill(me, false);
             }
             else
             {

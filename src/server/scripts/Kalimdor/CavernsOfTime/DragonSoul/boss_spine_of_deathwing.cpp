@@ -279,6 +279,11 @@ struct boss_spine_of_deathwing : public BossAI
         SendHeadAnimation(me, HEAD_ANIMATION_SCREAM);
         SummonGreaterCache();
 
+        // Nobody damages Deathwing himself, so his death alone rewards no one
+        if (killer == me)
+            if (Player* player = me->SelectNearestPlayer(500.f))
+                player->RewardPlayerAndGroupAtKill(me, false);
+
         // The last plate flies away, then the film shows the fall of Deathwing into the Maelstrom
         me->m_Events.AddEventAtOffset([this]()
         {
