@@ -79,8 +79,8 @@ INSERT INTO `creature_equip_template` (`CreatureID`, `ID`, `ItemID1`) VALUES
 -- Gameobjects
 -- ----------------------------------------------------------------------------
 DELETE FROM `gameobject_template` WHERE `entry`= 209100;
-INSERT INTO `gameobject_template` (`entry`, `type`, `displayId`, `name`, `size`, `Data1`, `ScriptName`) VALUES
-(209100, 10, 10729, 'Branch of Nordrassil', 1, 29234, 'go_firelands_branch_of_nordrassil');
+INSERT INTO `gameobject_template` (`entry`, `type`, `displayId`, `name`, `IconName`, `castBarCaption`, `unk1`, `size`, `Data1`, `AIName`, `ScriptName`) VALUES
+(209100, 10, 10729, 'Branch of Nordrassil', '', '', '', 1, 29234, '', 'go_firelands_branch_of_nordrassil');
 
 DELETE FROM `gameobject_template_locale` WHERE `entry`= 209100;
 INSERT INTO `gameobject_template_locale` (`entry`, `locale`, `name`) VALUES

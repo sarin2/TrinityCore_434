@@ -30,6 +30,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "PassiveAI.h"
+#include "PathGenerator.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellInfo.h"
@@ -64,6 +65,7 @@ enum Creatures
 
 enum Spells
 {
+    SPELL_TELEPORT_VISUAL_ONLY          = 41232,
     SPELL_TWILIGHT_BLAST                = 99148,
     SPELL_ARCANE_MISSILES               = 99282,
     SPELL_FROSTBOLT                     = 99376,
@@ -131,20 +133,20 @@ enum Stages : uint8
     STAGE_VISION
 };
 
-// The way to each of the stages
+// The way to each of the stages, it starts at the current position of Tarecgosa
 std::vector<Position> const StagePaths[] =
 {
     { },
     { { 200.0f, -5.0f, -16.6f }, { 260.0f, -1.0f, -16.6f }, { 296.0f, 0.0f, -16.6f } },
-    { { 300.0f, 40.0f, -16.6f }, { 300.0f, 96.0f, -16.6f } },
-    { { 306.0f, 134.0f, -16.6f }, { 310.0f, 146.0f, -18.5f }, { 320.0f, 153.0f, -22.5f }, { 325.0f, 155.0f, -23.0f }, { 367.0f, 157.0f, -34.0f }, { 405.0f, 171.0f, -34.6f } },
+    { { 300.0f, 43.0f, -16.6f }, { 300.0f, 54.0f, -16.6f }, { 300.0f, 96.0f, -16.6f } },
+    { { 306.0f, 134.0f, -16.4f }, { 310.0f, 146.0f, -18.5f }, { 318.0f, 153.0f, -22.5f }, { 325.0f, 155.0f, -23.0f }, { 367.0f, 157.0f, -34.0f }, { 373.0f, 158.0f, -34.4f }, { 405.0f, 171.0f, -34.6f } },
     {
-        { 427.0f, 177.0f, -34.6f }, { 448.0f, 171.0f, -34.6f }, { 478.0f, 157.0f, -33.6f }, { 521.0f, 155.0f, -23.0f }, { 528.0f, 153.0f, -23.0f }, { 533.0f, 149.0f, -20.0f },
-        { 536.0f, 146.0f, -18.0f }, { 538.0f, 139.0f, -18.0f }, { 545.0f, 102.0f, -16.3f }, { 526.0f, 92.0f, -16.3f }
+        { 427.0f, 177.0f, -34.6f }, { 430.0f, 177.0f, -34.6f }, { 473.0f, 157.5f, -34.2f }, { 478.0f, 157.0f, -33.6f }, { 521.0f, 155.0f, -23.0f }, { 528.0f, 153.0f, -23.0f }, { 533.0f, 149.0f, -20.0f },
+        { 536.0f, 146.0f, -18.0f }, { 538.0f, 139.0f, -18.0f }, { 546.0f, 103.0f, -16.4f }, { 545.0f, 95.0f, -16.5f }, { 538.0f, 92.0f, -16.3f }, { 526.0f, 92.0f, -16.3f }
     },
-    { { 545.0f, 100.0f, -16.3f }, { 554.0f, 92.0f, -16.6f } },
-    { { 575.0f, 90.0f, -16.6f }, { 592.0f, 88.0f, -16.8f }, { 604.0f, 86.0f, -17.9f } },
-    { { 614.0f, 84.0f, -18.5f }, { 620.0f, 80.0f, -19.9f } }
+    { { 538.0f, 92.0f, -16.3f }, { 554.0f, 92.0f, -16.6f } },
+    { { 588.0f, 95.0f, -16.6f }, { 600.0f, 98.0f, -17.9f }, { 607.0f, 98.0f, -17.6f }, { 613.0f, 91.0f, -18.3f } },
+    { { 616.0f, 86.0f, -19.6f }, { 620.0f, 80.0f, -19.9f } }
 };
 
 Position const ThyrinarSpawnPosition    = { 637.0f, 78.0f, -20.0f, 3.14f };
@@ -368,14 +370,43 @@ private:
     void MoveToStage(uint8 stage)
     {
         _stage = stage;
-        std::vector<Position> const& path = StagePaths[stage];
+        std::vector<Position> const& waypoints = StagePaths[stage];
         me->SetWalk(false);
-        float distance = me->GetExactDist(path.front());
+
+        // The first point of a spline is always the current position
+        std::vector<Position> path = { me->GetPosition() };
+
+        // The fights end at different positions
+        PathGenerator generator(me);
+        if (generator.CalculatePath(waypoints.front()) && generator.GetPathType() == PATHFIND_NORMAL)
+            for (size_t i = 1; i + 1 < generator.GetPath().size(); ++i)
+                AddToPath(path, { generator.GetPath()[i].x, generator.GetPath()[i].y, generator.GetPath()[i].z });
+        for (Position const& waypoint : waypoints)
+            AddToPath(path, waypoint);
+
+        float distance = 0.0f;
         for (size_t i = 1; i < path.size(); ++i)
             distance += path[i - 1].GetExactDist(path[i]);
 
         _moveTime = uint32(distance / TarecgosaRunSpeed * float(IN_MILLISECONDS)) + 500;
         me->GetMotionMaster()->MoveSmoothPath(stage, path.data(), path.size(), false, false, TarecgosaRunSpeed);
+    }
+
+    // Follows the ground, the straight line between two points passes through stairs and ramps
+    void AddToPath(std::vector<Position>& path, Position const& destination) const
+    {
+        Position const start = path.back();
+        uint32 const steps = std::max<uint32>(1, uint32(std::ceil(start.GetExactDist2d(&destination) / 4.0f)));
+        for (uint32 i = 1; i <= steps; ++i)
+        {
+            float const progress = float(i) / float(steps);
+            float const x = start.GetPositionX() + (destination.GetPositionX() - start.GetPositionX()) * progress;
+            float const y = start.GetPositionY() + (destination.GetPositionY() - start.GetPositionY()) * progress;
+            float const z = start.GetPositionZ() + (destination.GetPositionZ() - start.GetPositionZ()) * progress;
+            float groundZ = z;
+            me->UpdateGroundPositionZ(x, y, groundZ);
+            path.emplace_back(x, y, std::fabs(groundZ - z) < 4.0f ? groundZ : z);
+        }
     }
 
     void UpdateMovement(uint32 diff)
@@ -406,6 +437,7 @@ private:
 
         _enemyGUIDs.insert(enemy->GetGUID());
         enemy->SetFaction(FACTION_NEXUS_GUARDIAN);
+        enemy->CastSpell(enemy, SPELL_TELEPORT_VISUAL_ONLY, true);
         if (target)
             enemy->AI()->AttackStart(target);
         return enemy;
@@ -524,8 +556,8 @@ private:
                 _scheduler.Schedule(5s, [this](TaskContext /*context*/)
                 {
                     SpeakLine(me, TEXT_TWILIGHT_DRAGONS, GetPlayer());
-                    SummonEnemy(NPC_TWILIGHT_RIFTWEAVER, { 626.0f, 72.0f, -20.2f, 2.6f }, GetPlayer());
-                    if (Creature* riftweaver = SummonEnemy(NPC_TWILIGHT_RIFTWEAVER, { 626.0f, 94.0f, -18.4f, 3.4f }, me))
+                    SummonEnemy(NPC_TWILIGHT_RIFTWEAVER, { 634.0f, 74.0f, -20.5f, 2.4f }, GetPlayer());
+                    if (Creature* riftweaver = SummonEnemy(NPC_TWILIGHT_RIFTWEAVER, { 632.0f, 92.0f, -19.2f, 3.1f }, me))
                         Assist(riftweaver);
                 }).Schedule(9s, [this](TaskContext /*context*/)
                 {
@@ -782,6 +814,7 @@ struct npc_nexus_thyrinar : public ScriptedAI
                         if (Creature* invader = tarecgosa->SummonCreature(NPC_TWILIGHT_INVADER, ThyrinarSpawnPosition, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10 * IN_MILLISECONDS))
                         {
                             invader->SetFaction(FACTION_NEXUS_GUARDIAN);
+                            invader->CastSpell(invader, SPELL_TELEPORT_VISUAL_ONLY, true);
                             invader->AI()->AttackStart(me->GetVictim());
                         }
                     }

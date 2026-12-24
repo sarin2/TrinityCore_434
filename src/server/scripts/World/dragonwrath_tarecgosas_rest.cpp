@@ -27,6 +27,7 @@
 #include "GameObject.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "PhasingHandler.h"
@@ -522,10 +523,10 @@ struct npc_dragonwrath_tarecgosa_intro : public dragonwrath_private_scene
         me->GetMotionMaster()->MovePoint(0, { TarecgosaIntroLanding.GetPositionX(), TarecgosaIntroLanding.GetPositionY(), TarecgosaIntroLanding.GetPositionZ() + 5.0f }, false, 18.0f);
 
         At(1s, [this](Player* player) { Speak(me, player, TEXT_TARECGOSA_WHAT_FOOLISHNESS, SOUND_TARECGOSA_INTRO_1); });
-        At(5500ms, [this](Player* /*player*/)
+        At(5s, [this](Player* /*player*/)
         {
             me->GetMotionMaster()->Clear();
-            me->GetMotionMaster()->MoveLand(0, TarecgosaIntroLanding);
+            me->GetMotionMaster()->MoveLand(0, TarecgosaIntroLanding, 4.0f);
         });
         At(7s, [this](Player* player)
         {
@@ -537,6 +538,7 @@ struct npc_dragonwrath_tarecgosa_intro : public dragonwrath_private_scene
         At(12s, [this](Player* player) { Speak(me, player, TEXT_TARECGOSA_NO_PLACE_FOR_MORTALS, SOUND_TARECGOSA_INTRO_3); });
         At(17s, [this](Player* player) { Speak(me, player, TEXT_TARECGOSA_FLEE_AT_ONCE, SOUND_TARECGOSA_INTRO_4); });
         // Afterwards the quest giver, who stands at the same position, becomes visible
+        At(21s, [this](Player* /*player*/) { me->SetFacingTo(TarecgosaIntroLanding.GetOrientation()); });
         At(22s, [this](Player* player) { CompleteScene(player, CREDIT_TIMELESS_EYE); });
     }
 };
@@ -555,7 +557,10 @@ struct npc_dragonwrath_ambush : public dragonwrath_private_scene
         {
             for (Position const& portal : AmbushPortalPositions)
                 if (Creature* bunny = SummonActor(NPC_PORTAL_BUNNY, GetGroundPosition(portal.GetPositionX(), portal.GetPositionY(), portal.GetPositionZ(), portal.GetOrientation())))
+                {
+                    _portalGUIDs.push_back(bunny->GetGUID());
                     bunny->CastSpell(bunny, SPELL_TWILIGHT_PORTAL, true);
+                }
         });
 
         At(6s, [this](Player* player)
@@ -655,15 +660,15 @@ struct npc_dragonwrath_ambush : public dragonwrath_private_scene
                 if (!attacker)
                     continue;
 
-                // The commander dies in the explosion, the survivors flee
+                // The commander dies in the explosion, the survivors flee through the portals
                 if (attacker->GetEntry() == NPC_TWILIGHT_WYRMKIN)
                     attacker->KillSelf();
                 else
                 {
+                    Position const portal = attacker->GetHomePosition();
                     attacker->SetWalk(false);
-                    float const angle = me->GetAngle(attacker);
-                    attacker->GetMotionMaster()->MovePoint(0, GetGroundPosition(me->GetPositionX() + 30.0f * std::cos(angle), me->GetPositionY() + 30.0f * std::sin(angle), me->GetPositionZ(), angle), false);
-                    attacker->DespawnOrUnsummon(4s);
+                    attacker->GetMotionMaster()->MovePoint(0, portal, false);
+                    attacker->DespawnOrUnsummon(Milliseconds(uint32(attacker->GetExactDist(portal) / attacker->GetSpeed(MOVE_RUN) * 1000.0f)));
                 }
             }
         });
@@ -684,6 +689,9 @@ struct npc_dragonwrath_ambush : public dragonwrath_private_scene
 
         At(31500ms, [this](Player* /*player*/)
         {
+            for (ObjectGuid const& guid : _portalGUIDs)
+                if (Creature* bunny = GetActor(guid))
+                    bunny->DespawnOrUnsummon();
             if (Creature* tarecgosa = GetActor(_tarecgosaGUID))
                 tarecgosa->SetStandState(UNIT_STAND_STATE_DEAD);
         });
@@ -698,6 +706,7 @@ private:
     }
 
     GuidVector _attackerGUIDs;
+    GuidVector _portalGUIDs;
     ObjectGuid _tarecgosaGUID;
     ObjectGuid _bombGUID;
 };
@@ -788,10 +797,18 @@ struct npc_dragonwrath_alignment : public dragonwrath_private_scene
             {
                 arygos->SetCanFly(true);
                 arygos->SetDisableGravity(true);
-                arygos->GetMotionMaster()->MovePoint(0, { arygos->GetPositionX() + 40.0f, arygos->GetPositionY() - 90.0f, arygos->GetPositionZ() + 45.0f }, false, 20.0f);
+                Position position = arygos->GetPosition();
+                position.m_positionZ += 10.0f;
+                arygos->GetMotionMaster()->MoveTakeoff(0, position, 7.0f);
             }
         });
-        At(time + 14s, [this](Player* player) { CompleteScene(player, CREDIT_ASCENSION_WITNESSED); });
+        // He is still on the way when the scene ends
+        At(time + 9500ms, [this](Player* /*player*/)
+        {
+            if (Creature* arygos = GetActor(_arygosGUID))
+                arygos->GetMotionMaster()->MovePoint(0, { arygos->GetPositionX() + 53.0f, arygos->GetPositionY() - 119.0f, arygos->GetPositionZ() + 50.0f }, false, 22.0f);
+        });
+        At(time + 15s, [this](Player* player) { CompleteScene(player, CREDIT_ASCENSION_WITNESSED); });
     }
 
     void CleanUp(Player* player) override
@@ -866,18 +883,45 @@ private:
     std::unordered_map<ObjectGuid, ObjectGuid> _scenes;
 };
 
+struct CeremonyFlight
+{
+    Position Destination;
+    // Turns the direction from which the dragon arrives, there are buildings and trees on the straight way. In degrees
+    float ApproachAngle;
+
+    // The dragons use the same route when they leave
+    Position GetPointOnRoute(float progress) const
+    {
+        float const angle = Destination.GetOrientation() + float(M_PI) + ApproachAngle * float(M_PI) / 180.0f;
+        return { Destination.GetPositionX() + 75.0f * progress * std::cos(angle), Destination.GetPositionY() + 75.0f * progress * std::sin(angle), Destination.GetPositionZ() + 56.0f * progress };
+    }
+};
+
 struct CeremonyInfo
 {
     uint32 Entry;
     uint32 Quest;
     Position DiscPosition;
-    Position KalecgosPosition;
+    CeremonyFlight Kalecgos;
+    std::array<CeremonyFlight, 4> Dragons;
 };
 
 CeremonyInfo const Ceremonies[] =
 {
-    { NPC_HALLEGOSA_ALLIANCE, QUEST_THE_STUFF_OF_LEGENDS_ALLIANCE, { -8652.0f, 752.0f, 97.1f, 5.66f }, { -8638.0f, 742.0f, 112.0f, 2.52f } },
-    { NPC_HALLEGOSA_HORDE,    QUEST_THE_STUFF_OF_LEGENDS_HORDE,    { 1596.0f, -4362.0f, 21.2f, 2.43f }, { 1582.0f, -4350.0f, 36.0f, 5.57f } }
+    {
+        NPC_HALLEGOSA_ALLIANCE, QUEST_THE_STUFF_OF_LEGENDS_ALLIANCE, { -8652.0f, 752.0f, 97.1f, 5.66f }, { { -8638.0f, 742.0f, 117.0f, 2.52f }, 45.0f },
+        { {
+            { { -8628.1f, 753.8f, 117.1f, 3.22f }, 0.0f }, { { -8636.6f, 770.4f, 117.1f, 4.02f }, 0.0f },
+            { { -8646.1f, 728.7f, 129.1f, 1.82f }, 0.0f }, { { -8675.5f, 747.0f, 129.1f, 0.22f }, 0.0f }
+        } }
+    },
+    {
+        NPC_HALLEGOSA_HORDE, QUEST_THE_STUFF_OF_LEGENDS_HORDE, { 1596.0f, -4362.0f, 21.2f, 2.43f }, { { 1582.0f, -4350.0f, 36.0f, 5.57f }, 90.0f },
+        { {
+            { { 1572.0f, -4361.7f, 41.2f, 6.27f }, 45.0f }, { { 1579.1f, -4379.0f, 41.2f, 0.79f }, 0.0f },
+            { { 1592.2f, -4338.3f, 41.2f, 4.87f }, -45.0f }, { { 1610.4f, -4342.8f, 47.2f, 4.07f }, 30.0f }
+        } }
+    }
 };
 
 // 53371, 53466 - Hallegosa
@@ -928,6 +972,14 @@ private:
         _scheduler.Schedule(time, [action = std::forward<Action>(action)](TaskContext /*context*/) { action(); });
     }
 
+    // Returns the time which is needed for the way
+    Milliseconds WalkTo(Position const& position)
+    {
+        me->SetWalk(true);
+        me->GetMotionMaster()->MovePoint(0, position);
+        return Milliseconds(uint32(me->GetExactDist2d(position) / me->GetSpeed(MOVE_WALK) * 1000.0f)) + 1s;
+    }
+
     void Speak(ObjectGuid speakerGUID, uint32 textId)
     {
         Creature* speaker = ObjectAccessor::GetCreature(*me, speakerGUID);
@@ -940,14 +992,11 @@ private:
             speaker->PlayDirectSound(text->SoundEntriesID);
     }
 
-    Creature* SummonDragon(uint32 entry, Position const& destination, float flightDistance)
+    Creature* SummonDragon(uint32 entry, CeremonyFlight const& flight)
     {
-        // The dragons approach from the outside
-        float const angle = destination.GetOrientation() + float(M_PI);
-        Position start = destination;
-        start.m_positionX += flightDistance * std::cos(angle);
-        start.m_positionY += flightDistance * std::sin(angle);
-        start.m_positionZ += 45.0f;
+        Position const& destination = flight.Destination;
+        Position start = flight.GetPointOnRoute(1.0f);
+        start.SetOrientation(start.GetAngle(destination));
 
         Creature* dragon = me->SummonCreature(entry, start, TEMPSUMMON_MANUAL_DESPAWN);
         if (!dragon)
@@ -957,7 +1006,15 @@ private:
         dragon->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
         dragon->SetCanFly(true);
         dragon->SetDisableGravity(true);
-        dragon->GetMotionMaster()->MovePoint(0, destination, false, 16.0f);
+        _exits[dragon->GetGUID()] = flight.GetPointOnRoute(2.0f);
+
+        // The dragons turn towards the disc when they arrive
+        Movement::MoveSplineInit init(dragon);
+        init.MoveTo(destination.GetPositionX(), destination.GetPositionY(), destination.GetPositionZ(), false);
+        init.SetFly();
+        init.SetVelocity(18.0f);
+        init.SetFacing(destination.GetOrientation());
+        dragon->GetMotionMaster()->LaunchMoveSpline(std::move(init));
         return dragon;
     }
 
@@ -969,40 +1026,28 @@ private:
         Speak(me->GetGUID(), TEXT_HALLEGOSA_FOLLOW_ME);
 
         Position const disc = ceremony.DiscPosition;
-        Position const kalecgosPosition = ceremony.KalecgosPosition;
+        Position const kalecgosPosition = ceremony.Kalecgos.Destination;
 
         // Stops a few yards in front of the disc
         Position side = disc;
         side.m_positionX += 4.0f * std::cos(disc.GetOrientation() - float(M_PI_2));
         side.m_positionY += 4.0f * std::sin(disc.GetOrientation() - float(M_PI_2));
         me->UpdateGroundPositionZ(side.m_positionX, side.m_positionY, side.m_positionZ);
-        me->SetWalk(true);
-        me->GetMotionMaster()->MovePoint(0, side);
-
-        Milliseconds const arrival = Milliseconds(uint32(me->GetExactDist2d(side) / me->GetSpeed(MOVE_WALK) * 1000.0f)) + 1s;
+        Milliseconds const arrival = WalkTo(side);
         At(arrival, [this, disc]()
         {
             Speak(me->GetGUID(), TEXT_HALLEGOSA_STAND_UPON_DISC);
             me->SetFacingTo(disc.GetOrientation());
             me->SummonCreature(NPC_DRAGON_DISC, disc, TEMPSUMMON_MANUAL_DESPAWN);
         });
-        At(arrival + 2s, [this, disc]()
+        At(arrival + 2s, [this, &ceremony]()
         {
-            for (uint8 i = 0; i < 4; ++i)
-            {
-                // Two dragons on each side of Kalecgos
-                float const angle = disc.GetOrientation() + (i < 2 ? 1.0f : -1.0f) * (0.7f + 0.8f * (i % 2));
-                Position position = disc;
-                position.m_positionX += 24.0f * std::cos(angle);
-                position.m_positionY += 24.0f * std::sin(angle);
-                position.m_positionZ += 20.0f;
-                position.SetOrientation(Position::NormalizeOrientation(angle + float(M_PI)));
-                SummonDragon(NPC_BLUE_DRAGON_CEREMONY, position, 50.0f);
-            }
+            for (CeremonyFlight const& flight : ceremony.Dragons)
+                SummonDragon(NPC_BLUE_DRAGON_CEREMONY, flight);
         });
-        At(arrival + 5s, [this, kalecgosPosition]()
+        At(arrival + 5s, [this, &ceremony]()
         {
-            if (Creature* kalecgos = SummonDragon(NPC_KALECGOS_CEREMONY, kalecgosPosition, 60.0f))
+            if (Creature* kalecgos = SummonDragon(NPC_KALECGOS_CEREMONY, ceremony.Kalecgos))
                 _kalecgosGUID = kalecgos->GetGUID();
         });
 
@@ -1045,26 +1090,25 @@ private:
                     player->KilledMonsterCredit(CREDIT_CEREMONY_WITNESSED);
 
             _summons.DespawnEntry(NPC_DRAGON_DISC);
-            for (ObjectGuid const& guid : _summons)
-            {
+            for (auto const& [guid, exit] : _exits)
                 if (Creature* dragon = ObjectAccessor::GetCreature(*me, guid))
-                {
-                    float const angle = dragon->GetOrientation() + float(M_PI);
-                    dragon->GetMotionMaster()->MovePoint(0, { dragon->GetPositionX() + 70.0f * std::cos(angle), dragon->GetPositionY() + 70.0f * std::sin(angle), dragon->GetPositionZ() + 50.0f }, false, 20.0f);
-                }
-            }
-            me->GetMotionMaster()->MoveTargetedHome();
-        });
-        At(speech + 62s, [this]()
-        {
-            _summons.DespawnAll();
-            me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
-            _running = false;
+                    dragon->GetMotionMaster()->MovePoint(0, exit, false, 20.0f);
+            _exits.clear();
+
+            // The dragons are out of sight before they are removed
+            At(7s, [this]() { _summons.DespawnAll(); });
+            At(std::max<Milliseconds>(WalkTo(me->GetHomePosition()), 7500ms), [this]()
+            {
+                me->SetFacingTo(me->GetHomePosition().GetOrientation());
+                me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                _running = false;
+            });
         });
     }
 
     SummonList _summons;
     TaskScheduler _scheduler;
+    std::unordered_map<ObjectGuid, Position> _exits;
     ObjectGuid _playerGUID;
     ObjectGuid _kalecgosGUID;
     bool _running;

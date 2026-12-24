@@ -99,19 +99,19 @@ float const ClickDistance                   = 15.0f;
 float const ArenaRadius                     = 130.0f;
 float const ArenaMinZ                       = 225.0f;
 
-Position const ArenaCenter                  = { 455.0f, 500.0f, 245.0f, 0.0f };
-Position const AnvilArrivalPosition         = { 480.0f, 480.0f, 246.5f, 2.3f };
-Position const CircleOfThornsReturnPosition = { 184.0f, 289.0f, 87.0f, 0.56f };
-Position const VolcanusSpawnPosition        = { 450.0f, 492.0f, 246.0f, 5.6f };
-Position const ProtectorSpawnPosition       = { 440.0f, 520.0f, 246.0f, 5.3f };
+Position const ArenaCenter                  = { 455.0f, 500.0f, 243.9f, 0.0f };
+Position const AnvilArrivalPosition         = { 480.0f, 480.0f, 246.1f, 2.3f };
+Position const CircleOfThornsReturnPosition = { 184.0f, 289.0f, 86.1f, 0.56f };
+Position const VolcanusSpawnPosition        = { 450.0f, 492.0f, 243.4f, 5.6f };
+Position const ProtectorSpawnPosition       = { 440.0f, 520.0f, 243.5f, 5.3f };
 
 Position const HarbingerSpawnPositions[] =
 {
-    { 440.0f, 486.0f, 246.0f, 0.60f },
-    { 447.0f, 524.0f, 246.0f, 5.30f },
-    { 478.0f, 512.0f, 246.0f, 3.60f },
-    { 425.0f, 505.0f, 246.0f, 0.00f },
-    { 465.0f, 480.0f, 246.0f, 1.90f }
+    { 440.0f, 486.0f, 243.3f, 0.60f },
+    { 447.0f, 524.0f, 243.8f, 5.30f },
+    { 478.0f, 512.0f, 243.3f, 3.60f },
+    { 425.0f, 505.0f, 243.3f, 0.00f },
+    { 465.0f, 480.0f, 245.7f, 1.90f }
 };
 
 bool IsOnDelegation(Player const* player)

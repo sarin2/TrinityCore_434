@@ -162,7 +162,7 @@ std::array<Position, 4> const CavePositions =
     { 23.1198f, 296.748f, 82.7261f },
     { 134.87f,  359.465f, 85.5022f },
     { 97.9861f, 451.188f, 86.2171f },
-    { 4.66146f, 484.189f, 79.1088f }
+    { 17.0f,    484.189f, 78.3f    }
 }};
 
 // Egg satchels at the borders of the web
@@ -425,9 +425,14 @@ private:
 
     void SummonAtCave(uint32 entry, Position const& cave, float distance)
     {
+        // The caves are narrow, the additional summons are only spread along the way into the cavern
+        float const angle = cave.GetAngle(GroundPosition);
+        float const forward = frand(0.0f, distance);
+        float const sideways = frand(-distance, distance) / 3.0f;
         Position position = cave;
-        position.m_positionX += frand(-distance, distance);
-        position.m_positionY += frand(-distance, distance);
+        position.m_positionX += forward * std::cos(angle) - sideways * std::sin(angle);
+        position.m_positionY += forward * std::sin(angle) + sideways * std::cos(angle);
+        position.SetOrientation(angle);
         me->UpdateAllowedPositionZ(position.m_positionX, position.m_positionY, position.m_positionZ);
         me->SummonCreature(entry, position, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5 * IN_MILLISECONDS);
     }

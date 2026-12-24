@@ -409,9 +409,14 @@ private:
         if (!path || path->Nodes.empty())
             return;
 
-        auto closestNode = std::min_element(path->Nodes.begin(), path->Nodes.end(), [this](WaypointNode const& left, WaypointNode const& right)
+        // Do not walk through the rocks at the border of the plateau if there is a free way to another point
+        auto getDistance = [this](WaypointNode const& node)
         {
-            return me->GetExactDist2dSq(left.X, left.Y) < me->GetExactDist2dSq(right.X, right.Y);
+            return std::make_pair(!me->IsWithinLOS(node.X, node.Y, node.Z + 2.0f), me->GetExactDist2dSq(node.X, node.Y));
+        };
+        auto closestNode = std::min_element(path->Nodes.begin(), path->Nodes.end(), [&getDistance](WaypointNode const& left, WaypointNode const& right)
+        {
+            return getDistance(left) < getDistance(right);
         });
 
         me->GetMotionMaster()->MoveIdle(); // the active generator must not use the path while it is being changed
