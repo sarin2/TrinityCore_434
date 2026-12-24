@@ -910,6 +910,11 @@ void SmartAI::SetFollow(Unit* target, float dist, float angle, uint32 credit, ui
 
 void SmartAI::StopFollow(bool complete)
 {
+    // Remember who gets the credit, the scripts of the event below may start a new follow
+    ObjectGuid const followGuid = _followGuid;
+    uint32 const followCredit = _followCredit;
+    uint32 const followCreditType = _followCreditType;
+
     _followGuid.Clear();
     _followDist = 0;
     _followAngle = 0;
@@ -922,13 +927,13 @@ void SmartAI::StopFollow(bool complete)
     if (!complete)
         return;
 
-    Player* player = ObjectAccessor::GetPlayer(*me, _followGuid);
-    if (player)
+    Player* player = ObjectAccessor::GetPlayer(*me, followGuid);
+    if (player && followCredit)
     {
-        if (!_followCreditType)
-            player->RewardPlayerAndGroupAtEvent(_followCredit, me);
+        if (!followCreditType)
+            player->RewardPlayerAndGroupAtEvent(followCredit, me);
         else
-            player->GroupEventHappens(_followCredit, me);
+            player->GroupEventHappens(followCredit, me);
     }
 
     SetDespawnTime(5000);
