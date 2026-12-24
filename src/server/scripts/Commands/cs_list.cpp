@@ -596,11 +596,14 @@ public:
                                         Field* fields3          = result3->Fetch();
                                         uint32 item_entry       = fields3[0].GetUInt32();
                                         uint32 item_count       = fields3[1].GetUInt32();
-                                        QueryResult result4;
-                                        result4 = WorldDatabase.PQuery("SELECT name, quality FROM item_template WHERE entry = '%u'", item_entry);
-                                        Field* fields1          = result4->Fetch();
-                                        std::string item_name   = fields1[0].GetString();
-                                        int item_quality        = fields1[1].GetUInt8();
+                                        // items are client data (Item.db2, Item-sparse.db2), there is no table for them
+                                        std::string item_name   = "unknown";
+                                        uint32 item_quality     = ITEM_QUALITY_POOR;
+                                        if (ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(item_entry))
+                                        {
+                                            item_name = itemTemplate->GetName(handler->GetSessionDbcLocale());
+                                            item_quality = std::min<uint32>(itemTemplate->GetQuality(), MAX_ITEM_QUALITY - 1);
+                                        }
                                         if (handler->GetSession())
                                         {
                                             uint32 color = ItemQualityColors[item_quality];

@@ -1502,6 +1502,13 @@ public:
             return false;
 
         uint32 opcode = (uint32)atoi(x);
+        if (opcode >= target->GetValuesCount())
+        {
+            handler->PSendSysMessage(LANG_TOO_BIG_INDEX, opcode, target->GetGUID().GetCounter(), target->GetValuesCount());
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
+
         uint32 val = (uint32)atoi(y);
         if (val > 32)                                         //uint32 = 32 bits
             return false;

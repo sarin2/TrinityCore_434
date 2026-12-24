@@ -1129,6 +1129,11 @@ bool ChatHandler::extractPlayerTarget(char* args, Player** player, ObjectGuid* p
     }
     else
     {
+        // Callers read the arguments behind the name with strtok(nullptr, ...). Without a name strtok has not seen
+        // this text yet and would go on in the text of an earlier command, which is freed already.
+        if (args)
+            strtok(args, " ");
+
         Player* pl = getSelectedPlayerOrSelf();
         // if allowed player pointer
         if (player)

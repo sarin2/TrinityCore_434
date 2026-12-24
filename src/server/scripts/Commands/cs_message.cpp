@@ -230,7 +230,8 @@ public:
 
         if (argStr == "remove")
         {
-            std::string name = strtok(nullptr, " ");
+            char const* nameStr = strtok(nullptr, " ");
+            std::string name = nameStr ? nameStr : "";
             if (normalizePlayerName(name))
             {
                 if (Player* player = ObjectAccessor::FindPlayerByName(name))

@@ -142,7 +142,7 @@ public:
             char const* itemIdStr = strtok(itemStr, ":");
             char const* itemCountStr = strtok(nullptr, " ");
 
-            uint32 itemId = atoi(itemIdStr);
+            uint32 itemId = itemIdStr ? atoi(itemIdStr) : 0;
             if (!itemId)
                 return false;
 
@@ -162,7 +162,8 @@ public:
                 return false;
             }
 
-            while (itemCount > item_proto->GetMaxStackSize())
+            // stop at the limit, it is reported below
+            while (itemCount > item_proto->GetMaxStackSize() && items.size() <= MAX_MAIL_ITEMS)
             {
                 items.push_back(ItemPair(itemId, item_proto->GetMaxStackSize()));
                 itemCount -= item_proto->GetMaxStackSize();

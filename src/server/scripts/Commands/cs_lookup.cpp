@@ -1003,7 +1003,7 @@ public:
         if (!*args)
             return false;
 
-        // can be nullptr in console call
+        // nullptr in console call or when a creature is selected
         Player* target = handler->getSelectedPlayer();
 
         // title name have single string arg for player name
@@ -1027,7 +1027,7 @@ public:
             CharTitlesEntry const* titleInfo = sCharTitlesStore.LookupEntry(id);
             if (titleInfo)
             {
-                std::string name = target->getGender() == GENDER_MALE ? titleInfo->Name : titleInfo->Name1;
+                std::string name = target && target->getGender() == GENDER_FEMALE ? titleInfo->Name1 : titleInfo->Name;
 
                 if (name.empty())
                     continue;

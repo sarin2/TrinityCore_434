@@ -33,7 +33,11 @@ char const* Trinity::ChatCommands::ArgInfo<AchievementEntry const*>::TryConsume(
 {
     Variant <Hyperlink<achievement>, uint32> val;
     if ((args = CommandArgsConsumerSingle<decltype(val)>::TryConsumeTo(val, args)))
+    {
         data = boost::apply_visitor(AchievementVisitor(), val);
+        if (!data) // no such achievement
+            return nullptr;
+    }
     return args;
 }
 

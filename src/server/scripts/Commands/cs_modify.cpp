@@ -983,12 +983,17 @@ public:
             return false;
         }
 
-        uint32 currencyId = atoi(strtok((char*)args, " "));
+        char const* currencyStr = strtok((char*)args, " ");
+        char const* amountStr = strtok(nullptr, " ");
+        if (!currencyStr || !amountStr)
+            return false;
+
+        uint32 currencyId = atoi(currencyStr);
         const CurrencyTypesEntry* currencyType =  sCurrencyTypesStore.LookupEntry(currencyId);
         if (!currencyType)
             return false;
 
-        uint32 amount = atoi(strtok(nullptr, " "));
+        uint32 amount = atoi(amountStr);
         if (!amount)
             return false;
 
