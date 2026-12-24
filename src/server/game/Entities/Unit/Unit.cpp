@@ -9670,6 +9670,18 @@ bool Unit::isFrozen() const
 ProcFlagsHit createProcHitMask(SpellNonMeleeDamage* damageInfo, SpellMissInfo missCondition)
 {
     ProcFlagsHit hitMask = PROC_HIT_NONE;
+
+    // Only spells with SPELL_ATTR3_COMPLETELY_BLOCKED miss their target when they are blocked. All others hit it for reduced damage
+    if (missCondition == SPELL_MISS_BLOCK)
+    {
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(damageInfo->SpellID);
+        if (spellInfo && !spellInfo->HasAttribute(SPELL_ATTR3_COMPLETELY_BLOCKED))
+        {
+            hitMask |= PROC_HIT_BLOCK;
+            missCondition = SPELL_MISS_NONE;
+        }
+    }
+
     // Check victim state
     if (missCondition != SPELL_MISS_NONE)
     {
@@ -9685,7 +9697,6 @@ ProcFlagsHit createProcHitMask(SpellNonMeleeDamage* damageInfo, SpellMissInfo mi
                 hitMask |= PROC_HIT_PARRY;
                 break;
             case SPELL_MISS_BLOCK:
-                // spells can't be partially blocked (it's damage can though)
                 hitMask |= PROC_HIT_BLOCK | PROC_HIT_FULL_BLOCK;
                 break;
             case SPELL_MISS_EVADE:

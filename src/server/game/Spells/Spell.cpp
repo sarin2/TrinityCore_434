@@ -66,6 +66,12 @@
 
 extern SpellEffectHandlerFn SpellEffectHandlers[TOTAL_SPELL_EFFECTS];
 
+// A blocked spell still hits its target for reduced damage, unless it has SPELL_ATTR3_COMPLETELY_BLOCKED
+static bool IsPartiallyBlocked(SpellMissInfo missCondition, SpellInfo const* spellInfo)
+{
+    return missCondition == SPELL_MISS_BLOCK && !spellInfo->HasAttribute(SPELL_ATTR3_COMPLETELY_BLOCKED);
+}
+
 SpellDestination::SpellDestination()
 {
     _position.Relocate(0, 0, 0, 0);
@@ -2836,7 +2842,7 @@ void Spell::TargetInfo::DoDamageAndTriggers(Spell* spell)
         spell->m_procSpellType |= procSpellType;
 
         // Do not take combo points on dodge and miss
-        if (MissCondition != SPELL_MISS_NONE && spell->m_needComboPoints && spell->m_targets.GetUnitTargetGUID() == TargetGUID)
+        if (MissCondition != SPELL_MISS_NONE && !IsPartiallyBlocked(MissCondition, spell->m_spellInfo) && spell->m_needComboPoints && spell->m_targets.GetUnitTargetGUID() == TargetGUID)
             spell->m_needComboPoints = false;
 
         // _spellHitTarget can be null if spell is missed in DoSpellHitOnUnit
@@ -5613,7 +5619,7 @@ void Spell::HandleHolyPower(Player* caster)
 
     if (ObjectGuid targetGUID = m_targets.GetUnitTargetGUID())
     {
-        auto ihit = std::find_if(std::begin(m_UniqueTargetInfo), std::end(m_UniqueTargetInfo), [&](TargetInfo const& targetInfo) { return targetInfo.TargetGUID == targetGUID && targetInfo.MissCondition != SPELL_MISS_NONE && targetInfo.MissCondition != SPELL_MISS_MISS; });
+        auto ihit = std::find_if(std::begin(m_UniqueTargetInfo), std::end(m_UniqueTargetInfo), [&](TargetInfo const& targetInfo) { return targetInfo.TargetGUID == targetGUID && targetInfo.MissCondition != SPELL_MISS_NONE && targetInfo.MissCondition != SPELL_MISS_MISS && !IsPartiallyBlocked(targetInfo.MissCondition, m_spellInfo); });
         if (ihit != std::end(m_UniqueTargetInfo))
             hit = false;
     }
