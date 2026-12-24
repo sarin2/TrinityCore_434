@@ -153,7 +153,8 @@ class boss_ingvar_the_plunderer : public CreatureScript
                 me->RemoveAura(SPELL_INGVAR_FEIGN_DEATH);
                 DoCast(me, SPELL_INGVAR_TRANSFORM, true);
                 me->UpdateEntry(NPC_INGVAR_UNDEAD);
-                events.ScheduleEvent(EVENT_JUST_TRANSFORMED, IN_MILLISECONDS / 2, 0, PHASE_EVENT);
+                // His enemies are offline in the threat list while he is immune, the list is only refreshed once per second
+                events.ScheduleEvent(EVENT_JUST_TRANSFORMED, IN_MILLISECONDS * 3 / 2, 0, PHASE_EVENT);
             }
 
             void JustEngagedWith(Unit* who) override

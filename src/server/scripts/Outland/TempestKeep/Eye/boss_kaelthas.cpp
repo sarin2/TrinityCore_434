@@ -793,7 +793,8 @@ class boss_kaelthas : public CreatureScript
                             me->GetMotionMaster()->MovePoint(POINT_TRANSITION_CENTER_ASCENDING, TransitionPos[1]);
                             break;
                         case EVENT_TRANSITION_2:
-                            DoCast(me, SPELL_KAEL_GAINING_POWER);
+                            // He moves while he channels, a spell focus would keep him in place
+                            DoCast(me, SPELL_KAEL_GAINING_POWER, TRIGGERED_IGNORE_SET_FACING);
                             me->GetMotionMaster()->Clear();
                             me->RemoveUnitMovementFlag(MOVEMENTFLAG_ROOT);
                             me->GetMotionMaster()->MovePoint(POINT_TRANSITION_HALFWAY_ASCENDING, TransitionPos[2], false);
@@ -811,7 +812,7 @@ class boss_kaelthas : public CreatureScript
                             me->InterruptNonMeleeSpells(false);
                             me->RemoveAurasDueToSpell(SPELL_NETHER_BEAM_VISUAL3);
                             DoCast(me, SPELL_KAEL_EXPLODES3, true);
-                            DoCast(me, SPELL_KAEL_STUNNED); // Core doesn't handle the emote properly while flying.
+                            DoCast(me, SPELL_KAEL_STUNNED, TRIGGERED_IGNORE_SET_FACING); // Core doesn't handle the emote properly while flying.
                             me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_DROWNED);
 
                             // Destroy the surrounding environment.

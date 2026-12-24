@@ -131,7 +131,16 @@ ConditionSourceInfo::ConditionSourceInfo(WorldObject* target0, WorldObject* targ
     mConditionTargets[0] = target0;
     mConditionTargets[1] = target1;
     mConditionTargets[2] = target2;
-    mConditionMap = target0 ? target0->GetMap() : nullptr;
+    mConditionMap = nullptr;
+    // Timed events of SmartAI have no invoker, take the map from the first target that exists
+    for (WorldObject* target : mConditionTargets)
+    {
+        if (target)
+        {
+            mConditionMap = target->GetMap();
+            break;
+        }
+    }
     mLastFailedCondition = nullptr;
 }
 
