@@ -377,6 +377,19 @@ UPDATE `creature_addon` `a` JOIN `creature` `c` ON `c`.`guid` = `a`.`guid` SET `
 -- Thrall and the bosses wait for the players at their places
 UPDATE `creature` SET `MovementType` = 0, `wander_distance` = 0 WHERE `map` = 940 AND `id` IN (54548, 55779, 54972, 54971, 54590, 54968, 54938);
 
+-- The group on the ledge above the canyon does not wander around, it leaps down when Thrall arrives
+UPDATE `creature` SET `MovementType` = 0, `wander_distance` = 0 WHERE `guid` IN (254423, 254424, 254425, 254426, 254427);
+
+-- The drakes land in the canyon, their old places on top of the mountain can hardly be reached on foot
+UPDATE `creature` SET `position_x` = 4284, `position_y` = 534, `position_z` = -6.3, `orientation` = 3.1 WHERE `guid` = 254593;
+UPDATE `creature` SET `position_x` = 4294, `position_y` = 544, `position_z` = -6.5, `orientation` = 3.1 WHERE `guid` = 254595;
+UPDATE `creature` SET `position_x` = 4288, `position_y` = 556, `position_z` = -7.3, `orientation` = 3.1 WHERE `guid` = 254596;
+UPDATE `creature` SET `position_x` = 4276, `position_y` = 564, `position_z` = -6.7, `orientation` = 3.1 WHERE `guid` = 254598;
+UPDATE `creature` SET `position_x` = 4264, `position_y` = 568, `position_z` = -6.5, `orientation` = 3.1 WHERE `guid` = 254601;
+
+-- The second spell belongs to a quest elsewhere and stuns the player, who is then unable to mount the drake
+DELETE FROM `npc_spellclick_spells` WHERE `npc_entry` = 55549 AND `spell_id` = 90102;
+
 -- This target dummy would hit every player of the instance with Seeping Light all the time
 UPDATE `creature_template_addon` SET `auras` = '' WHERE `entry` = 55445;
 UPDATE `creature_addon` `a` JOIN `creature` `c` ON `c`.`guid` = `a`.`guid` SET `a`.`auras` = '' WHERE `c`.`map` = 940 AND `c`.`id` = 55445;

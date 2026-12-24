@@ -38,6 +38,9 @@ enum HOTDataTypes
     // Progress of the escort, see HOTStages
     DATA_STAGE,
 
+    // The group on the ledge above the canyon: any value lets them leap down, returns how many of them are alive
+    DATA_LEDGE_AMBUSH,
+
     // The five spawns of Thrall, in the order in which the players meet them
     DATA_THRALL_ENTRANCE,
     DATA_THRALL_ARCURION,
@@ -116,7 +119,7 @@ enum HOTGameObjectIds
 enum HOTActions
 {
     ACTION_STAGE_CHANGED = 1,       // Thrall
-    ACTION_START_ENCOUNTER,         // Arcurion, Archbishop Benedictus
+    ACTION_START_ENCOUNTER,         // Arcurion, Asira Dawnslayer, Archbishop Benedictus
     ACTION_ENCOUNTER_STARTED,       // Thrall
     ACTION_ENCOUNTER_RESET,         // Thrall
     ACTION_ENCOUNTER_DONE,          // Thrall

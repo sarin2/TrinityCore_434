@@ -93,6 +93,7 @@ enum Events
 
     // Life Warden
     EVENT_CHECK_ASIRA,
+    EVENT_ARRIVED,
     EVENT_TAKE_OFF
 };
 
@@ -138,6 +139,7 @@ enum Misc
 {
     POINT_ESCORT                = 1,
     POINT_DRAKE_LANDING         = 1,
+    POINT_DRAKE_ARRIVAL         = 2,
 
     ACTION_EMERGE               = 100,
 
@@ -175,7 +177,7 @@ std::array<EscortStep, 3> const CanyonExitSteps =
     { { 4692.0f, 23.0f, 65.6f }, NO_TEXT                   }
 }};
 
-std::array<EscortStep, 16> const CanyonSteps =
+std::array<EscortStep, 13> const CanyonSteps =
 {{
     { { 4393.0f, 440.0f, 26.1f }, NO_TEXT                  },
     { { 4383.0f, 426.0f, 14.6f }, SAY_ASIRA_ENEMIES_1      },
@@ -188,11 +190,8 @@ std::array<EscortStep, 16> const CanyonSteps =
     { { 4316.0f, 525.0f, -8.8f }, NO_TEXT                  },
     { { 4338.0f, 562.0f, -3.5f }, SAY_ASIRA_ENEMIES_4      },
     { { 4310.0f, 560.0f, -8.2f }, NO_TEXT                  },
-    { { 4264.0f, 533.0f, -6.3f }, SAY_ASIRA_DRAKES         },
-    { { 4256.0f, 532.0f, -1.3f }, NO_TEXT                  },
-    { { 4250.0f, 532.0f, 3.6f }, NO_TEXT                   },
-    { { 4242.0f, 532.0f, 13.6f }, NO_TEXT                  },
-    { { 4232.0f, 546.0f, 12.1f }, SAY_ASIRA_ABOVE_US       }
+    { { 4288.0f, 548.0f, -6.6f }, NO_TEXT                  },
+    { { 4266.0f, 538.0f, -6.5f }, SAY_ASIRA_DRAKES         }
 }};
 
 std::array<EscortStep, 11> const WyrmrestSteps =
@@ -669,7 +668,7 @@ struct npc_hour_of_twilight_icy_tomb : public NullCreatureAI
 // 54972 - Thrall
 struct npc_hour_of_twilight_thrall_canyon : public ThrallAI
 {
-    npc_hour_of_twilight_thrall_canyon(Creature* creature) : ThrallAI(creature, STAGE_CANYON), _asiraDead(false) { }
+    npc_hour_of_twilight_thrall_canyon(Creature* creature) : ThrallAI(creature, STAGE_CANYON), _asiraDead(false), _ambushActive(false) { }
 
     void InitializeAI() override
     {
@@ -713,6 +712,8 @@ struct npc_hour_of_twilight_thrall_canyon : public ThrallAI
                 StopFighting();
                 me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
                 _events.CancelEvent(EVENT_DIALOGUE_1);
+                _events.CancelEvent(EVENT_DIALOGUE_3);
+                _events.CancelEvent(EVENT_DIALOGUE_4);
                 _events.ScheduleEvent(EVENT_FAREWELL, 5s);
                 break;
             default:
@@ -727,6 +728,16 @@ protected:
         switch (eventId)
         {
             case EVENT_DIALOGUE_1:
+                Talk(SAY_ASIRA_ABOVE_US);
+                _instance->SetData(DATA_LEDGE_AMBUSH, 1);
+                _ambushActive = true;
+                break;
+            case EVENT_DIALOGUE_3:
+                if (Creature* asira = _instance->GetCreature(DATA_ASIRA_DAWNSLAYER))
+                    asira->AI()->DoAction(ACTION_START_ENCOUNTER);
+                _events.ScheduleEvent(EVENT_DIALOGUE_4, 3s);
+                break;
+            case EVENT_DIALOGUE_4:
                 Talk(SAY_ASIRA_ASSASSIN);
                 break;
             case EVENT_FAREWELL:
@@ -739,8 +750,8 @@ protected:
                 me->Mount(DISPLAY_LIFE_WARDEN);
                 me->SetDisableGravity(true);
                 Position destination = me->GetPosition();
-                destination.m_positionX -= 60.0f;
-                destination.m_positionZ += 45.0f;
+                destination.m_positionX -= 40.0f;
+                destination.m_positionZ += 55.0f;
                 me->GetMotionMaster()->Clear();
                 me->GetMotionMaster()->MovePoint(0, destination, false, 14.0f);
                 _events.ScheduleEvent(EVENT_LEAVE, 5s);
@@ -756,11 +767,29 @@ protected:
 
     void EscortFinished() override
     {
-        _events.ScheduleEvent(EVENT_DIALOGUE_1, 4s);
+        if (!_asiraDead)
+            _events.ScheduleEvent(EVENT_DIALOGUE_1, 4s);
+    }
+
+    void CheckIdle() override
+    {
+        if (!_ambushActive)
+            return;
+
+        // Asira Dawnslayer appears as soon as the group from the ledge has been defeated
+        if (Creature* enemy = SelectEnemy())
+            Fight(enemy);
+        else if (!_instance->GetData(DATA_LEDGE_AMBUSH))
+        {
+            _ambushActive = false;
+            if (!_asiraDead)
+                _events.ScheduleEvent(EVENT_DIALOGUE_3, 3s);
+        }
     }
 
 private:
     bool _asiraDead;
+    bool _ambushActive;
 };
 
 // 54634 - Thrall
@@ -1099,12 +1128,14 @@ struct npc_hour_of_twilight_rising_fire_totem : public NullCreatureAI
 // 55549 - Life Warden
 struct npc_hour_of_twilight_life_warden : public ScriptedAI
 {
-    npc_hour_of_twilight_life_warden(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()) { }
+    npc_hour_of_twilight_life_warden(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()), _asiraWasAlive(false) { }
 
     void InitializeAI() override
     {
         me->SetReactState(REACT_PASSIVE);
-        UpdateAvailability();
+        me->SetVisible(false);
+        me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+        _events.ScheduleEvent(EVENT_CHECK_ASIRA, 1s);
     }
 
     void PassengerBoarded(Unit* passenger, int8 /*seatId*/, bool apply) override
@@ -1136,13 +1167,17 @@ struct npc_hour_of_twilight_life_warden : public ScriptedAI
         switch (_events.ExecuteEvent())
         {
             case EVENT_CHECK_ASIRA:
-                UpdateAvailability();
+                CheckAsira();
+                break;
+            case EVENT_ARRIVED:
+                me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
                 break;
             case EVENT_TAKE_OFF:
             {
                 Position const path[] =
                 {
-                    { me->GetPositionX() - 25.0f, me->GetPositionY() - 10.0f, me->GetPositionZ() + 30.0f },
+                    { me->GetPositionX() - 20.0f, me->GetPositionY(), me->GetPositionZ() + 45.0f },
+                    { 4190.0f, 520.0f, 95.0f },
                     { 4060.0f, 480.0f, 115.0f },
                     { 4030.0f, 390.0f, 105.0f },
                     { 4000.0f, 320.0f, 70.0f },
@@ -1160,21 +1195,34 @@ struct npc_hour_of_twilight_life_warden : public ScriptedAI
 
 private:
     // The drakes arrive after the death of Asira Dawnslayer
-    void UpdateAvailability()
+    void CheckAsira()
     {
-        bool available = _instance->GetBossState(DATA_ASIRA_DAWNSLAYER) == DONE;
-        me->SetVisible(available);
-        if (available)
-            me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
-        else
+        if (_instance->GetBossState(DATA_ASIRA_DAWNSLAYER) != DONE)
         {
-            me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+            _asiraWasAlive = true;
             _events.ScheduleEvent(EVENT_CHECK_ASIRA, 2s);
+            return;
         }
+
+        // Thrall announces them before he leaves
+        if (_asiraWasAlive)
+        {
+            _asiraWasAlive = false;
+            _events.ScheduleEvent(EVENT_CHECK_ASIRA, 11s);
+            return;
+        }
+
+        Position const destination = me->GetHomePosition();
+        me->NearTeleportTo(destination.GetPositionX() - 45.0f, destination.GetPositionY() + 10.0f, destination.GetPositionZ() + 65.0f, destination.GetOrientation());
+        me->SetVisible(true);
+        me->GetMotionMaster()->Clear();
+        me->GetMotionMaster()->MovePoint(POINT_DRAKE_ARRIVAL, destination, false, 20.0f);
+        _events.ScheduleEvent(EVENT_ARRIVED, 5s);
     }
 
     InstanceScript* _instance;
     EventMap _events;
+    bool _asiraWasAlive;
 };
 
 // 210026 - Portal

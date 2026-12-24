@@ -285,9 +285,10 @@ struct EscortStep
     EscortGoal Goal;
     uint32 PortalIndex;
     Position DemonPosition;
+    bool IsDescent = false;     // straight down the steep side of a platform, there is no path to follow
 };
 
-std::array<EscortStep, 14> const CourtyardEscortSteps =
+std::array<EscortStep, 21> const CourtyardEscortSteps =
 {{
     { { 3192.0f, -4896.0f, 194.4f }, EscortGoal::None,   0, { } },
     { { 3214.0f, -4900.0f, 194.4f }, EscortGoal::None,   0, { } },
@@ -297,9 +298,16 @@ std::array<EscortStep, 14> const CourtyardEscortSteps =
     { { 3318.0f, -4937.0f, 181.1f }, EscortGoal::Demon,  0, { 3330.6f, -4916.1f, 184.5f } },
     { { 3340.0f, -4905.0f, 181.1f }, EscortGoal::Demon,  0, { 3358.8f, -4897.4f, 183.4f } },
     { { 3422.0f, -4887.0f, 181.1f }, EscortGoal::Portal, 1, { } },
-    { { 3440.0f, -4862.0f, 181.1f }, EscortGoal::None,   0, { } },
+    { { 3391.0f, -4835.0f, 181.1f }, EscortGoal::None,   0, { } },
+    { { 3392.0f, -4821.0f, 181.0f }, EscortGoal::None,   0, { } },
+    { { 3405.0f, -4795.0f, 194.2f }, EscortGoal::None,   0, { } },
+    { { 3414.0f, -4780.0f, 194.1f }, EscortGoal::None,   0, { } },
+    { { 3428.0f, -4786.0f, 189.7f }, EscortGoal::None,   0, { } },
+    { { 3436.0f, -4799.0f, 189.7f }, EscortGoal::None,   0, { } },
+    { { 3446.0f, -4820.0f, 189.7f }, EscortGoal::None,   0, { } },
+    { { 3451.0f, -4832.0f, 194.2f }, EscortGoal::None,   0, { } },
     { { 3461.0f, -4857.0f, 194.1f }, EscortGoal::Portal, 2, { } },
-    { { 3440.0f, -4862.0f, 181.1f }, EscortGoal::None,   0, { } },
+    { { 3440.0f, -4862.0f, 181.1f }, EscortGoal::None,   0, { }, true },
     { { 3400.0f, -4845.0f, 181.1f }, EscortGoal::None,   0, { } },
     { { 3360.0f, -4828.0f, 181.1f }, EscortGoal::Demon,  0, { 3343.9f, -4811.9f, 185.2f } },
     { { 3345.0f, -4866.0f, 181.1f }, EscortGoal::None,   0, { } }
@@ -479,7 +487,7 @@ private:
         _arrived = false;
         me->SetWalk(false);
         me->GetMotionMaster()->Clear();
-        me->GetMotionMaster()->MovePoint(POINT_ESCORT + _step, CourtyardEscortSteps[_step].Destination);
+        me->GetMotionMaster()->MovePoint(POINT_ESCORT + _step, CourtyardEscortSteps[_step].Destination, !CourtyardEscortSteps[_step].IsDescent);
     }
 
     bool HasAliveCreatureNear(uint32 entry, Position const& position, float distance) const
@@ -543,7 +551,13 @@ private:
                         player->CastSpell(player, SPELL_SHADOWCLOAK, true);
 
         if (me->IsInCombat())
-            return;
+        {
+            if (me->GetVictim() || _instance->GetBossState(BOSS_PEROTHARN) == IN_PROGRESS)
+                return;
+
+            // An enemy whom he does not fight against must not hold him up
+            StopFighting();
+        }
 
         if (Unit* enemy = SelectEnemyOfPlayers())
         {
@@ -862,7 +876,13 @@ private:
             case State::Escort:
             {
                 if (me->IsInCombat())
-                    break;
+                {
+                    if (me->GetVictim())
+                        break;
+
+                    // An enemy whom he does not fight against must not hold him up
+                    StopFighting();
+                }
 
                 if (Creature* doomguard = SelectDoomguard())
                 {

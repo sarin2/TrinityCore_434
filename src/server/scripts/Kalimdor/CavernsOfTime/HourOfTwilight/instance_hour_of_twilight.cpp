@@ -20,9 +20,11 @@
 #include "CreatureAI.h"
 #include "InstanceScript.h"
 #include "Map.h"
+#include "MotionMaster.h"
 #include "hour_of_twilight.h"
 
 #include <algorithm>
+#include <array>
 #include <sstream>
 
 namespace HourOfTwilight
@@ -51,6 +53,18 @@ DoorData const doorData[] =
     { GO_ICE_WALL_EXIT,     DATA_ARCURION,  DOOR_TYPE_PASSAGE   },
     { 0,                    0,              DOOR_TYPE_ROOM      } // END
 };
+
+// The ground between the canyon and the ledge is too steep, neither players nor creatures are able to walk there
+Position const LedgePosition = { 4234.0f, 538.0f, 12.5f };
+
+std::array<Position, 5> const LedgeAmbushLandingPositions =
+{{
+    { 4252.0f, 546.0f, -6.4f, 5.9f },
+    { 4255.0f, 552.0f, -6.2f, 5.7f },
+    { 4260.0f, 556.0f, -6.0f, 5.2f },
+    { 4266.0f, 556.0f, -6.1f, 4.7f },
+    { 4272.0f, 552.0f, -6.5f, 4.2f }
+}};
 
 class instance_hour_of_twilight : public InstanceMapScript
 {
@@ -96,6 +110,17 @@ public:
                     if (GetBossState(DATA_ARCHBISHOP_BENEDICTUS) == DONE)
                         creature->DespawnOrUnsummon(1ms, 7 * 24h);
                     break;
+                case NPC_TWILIGHT_RANGER:
+                case NPC_TWILIGHT_SHADOW_WALKER:
+                case NPC_TWILIGHT_THUG:
+                case NPC_TWILIGHT_BRUISER:
+                    // They wait for Thrall, before that nobody can reach them
+                    if (creature->GetExactDist(LedgePosition) < 15.0f)
+                    {
+                        creature->SetImmuneToAll(true);
+                        _ledgeAmbushers.push_back(creature->GetGUID());
+                    }
+                    break;
                 default:
                     break;
             }
@@ -103,11 +128,29 @@ public:
 
         uint32 GetData(uint32 type) const override
         {
-            return type == DATA_STAGE ? _stage : 0;
+            switch (type)
+            {
+                case DATA_STAGE:
+                    return _stage;
+                case DATA_LEDGE_AMBUSH:
+                    return uint32(std::count_if(_ledgeAmbushers.begin(), _ledgeAmbushers.end(), [this](ObjectGuid const& guid)
+                    {
+                        Creature* ambusher = instance->GetCreature(guid);
+                        return ambusher && ambusher->IsAlive();
+                    }));
+                default:
+                    return 0;
+            }
         }
 
         void SetData(uint32 type, uint32 value) override
         {
+            if (type == DATA_LEDGE_AMBUSH)
+            {
+                StartLedgeAmbush();
+                return;
+            }
+
             // Players are able to skip nothing, but a stage can be reached more than once
             if (type != DATA_STAGE || value <= _stage)
                 return;
@@ -122,6 +165,24 @@ public:
         }
 
     private:
+        void StartLedgeAmbush()
+        {
+            std::size_t index = 0;
+            for (ObjectGuid const& guid : _ledgeAmbushers)
+            {
+                Creature* ambusher = instance->GetCreature(guid);
+                if (!ambusher || !ambusher->IsAlive() || !ambusher->IsImmuneToPC())
+                    continue;
+
+                Position const& destination = LedgeAmbushLandingPositions[index++ % LedgeAmbushLandingPositions.size()];
+                ambusher->SetImmuneToAll(false);
+                ambusher->SetHomePosition(destination);
+                ambusher->GetMotionMaster()->Clear();
+                ambusher->GetMotionMaster()->MoveJump(destination, 20.0f, 14.0f);
+            }
+        }
+
+        GuidVector _ledgeAmbushers;
         uint32 _stage;
     };
 

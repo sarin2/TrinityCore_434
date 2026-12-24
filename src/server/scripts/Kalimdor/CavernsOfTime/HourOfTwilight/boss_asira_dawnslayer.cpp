@@ -20,6 +20,7 @@
 #include "DynamicObject.h"
 #include "InstanceScript.h"
 #include "Map.h"
+#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
@@ -45,6 +46,8 @@ enum Events
 {
     EVENT_CHECK_PLAYERS = 1,
     EVENT_INTRO,
+    EVENT_LEAP_DOWN,
+    EVENT_LANDED,
     EVENT_MARK_OF_SILENCE,
     EVENT_CHOKING_SMOKE_BOMB,
     EVENT_BLADE_BARRIER
@@ -63,22 +66,33 @@ enum Texts
     SAY_WIPE            = 8
 };
 
+// She awaits the players on a ledge which cannot be reached on foot, the fight takes place in the canyon below
+Position const CanyonLandingPosition = { 4254.0f, 558.0f, -6.3f, 5.6f };
+
 struct boss_asira_dawnslayer : public BossAI
 {
-    boss_asira_dawnslayer(Creature* creature) : BossAI(creature, DATA_ASIRA_DAWNSLAYER), _introDone(false), _bladeBarrierCast(false) { }
+    boss_asira_dawnslayer(Creature* creature) : BossAI(creature, DATA_ASIRA_DAWNSLAYER), _introStarted(false), _bladeBarrierCast(false) { }
 
     void Reset() override
     {
         _Reset();
         _bladeBarrierCast = false;
-        if (!_introDone)
+        if (!_introStarted)
+        {
+            me->SetImmuneToAll(true);
             events.ScheduleEvent(EVENT_CHECK_PLAYERS, 1s);
+        }
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action == ACTION_START_ENCOUNTER)
+            StartIntro();
     }
 
     void JustEngagedWith(Unit* who) override
     {
         events.Reset();
-        _introDone = true;
         BossAI::JustEngagedWith(who);
         Talk(SAY_AGGRO);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
@@ -138,17 +152,24 @@ struct boss_asira_dawnslayer : public BossAI
             switch (eventId)
             {
                 case EVENT_CHECK_PLAYERS:
-                    if (IsPlayerNearby(70.0f))
-                    {
-                        _introDone = true;
-                        Talk(SAY_INTRO_1);
-                        events.ScheduleEvent(EVENT_INTRO, 5s);
-                    }
+                    // Usually Thrall calls her, but she does not ignore players who come close to her ledge without him
+                    if (!IsThrallNearby(60.0f) && IsPlayerNearby(30.0f))
+                        StartIntro();
                     else
                         events.Repeat(1s);
                     break;
                 case EVENT_INTRO:
                     Talk(SAY_INTRO_2);
+                    events.ScheduleEvent(EVENT_LEAP_DOWN, 5s);
+                    break;
+                case EVENT_LEAP_DOWN:
+                    me->SetHomePosition(CanyonLandingPosition);
+                    me->GetMotionMaster()->Clear();
+                    me->GetMotionMaster()->MoveJump(CanyonLandingPosition, 20.0f, 14.0f);
+                    events.ScheduleEvent(EVENT_LANDED, 2s);
+                    break;
+                case EVENT_LANDED:
+                    me->SetImmuneToAll(false);
                     break;
                 case EVENT_MARK_OF_SILENCE:
                     Talk(SAY_MARK_OF_SILENCE);
@@ -178,6 +199,17 @@ struct boss_asira_dawnslayer : public BossAI
     }
 
 private:
+    void StartIntro()
+    {
+        if (_introStarted)
+            return;
+
+        _introStarted = true;
+        events.CancelEvent(EVENT_CHECK_PLAYERS);
+        Talk(SAY_INTRO_1);
+        events.ScheduleEvent(EVENT_INTRO, 7s);
+    }
+
     bool IsPlayerNearby(float distance) const
     {
         for (MapReference const& ref : me->GetMap()->GetPlayers())
@@ -186,6 +218,12 @@ private:
                     return true;
 
         return false;
+    }
+
+    bool IsThrallNearby(float distance) const
+    {
+        Creature* thrall = instance->GetCreature(DATA_THRALL_CANYON);
+        return thrall && me->IsWithinDistInMap(thrall, distance);
     }
 
     void CleanupEncounter()
@@ -203,7 +241,7 @@ private:
                 thrall->AI()->DoAction(action);
     }
 
-    bool _introDone;
+    bool _introStarted;
     bool _bladeBarrierCast;
 };
 
