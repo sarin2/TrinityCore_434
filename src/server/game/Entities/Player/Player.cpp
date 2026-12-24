@@ -14615,11 +14615,10 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
         UpdatePvPState();
     }
 
-    SendQuestUpdate(quest_id);
+    SendQuestUpdate(quest_id, false);
 
-    bool updateVisibility = false;
-    if (quest->HasFlag(QUEST_FLAGS_UPDATE_PHASESHIFT))
-        updateVisibility = PhasingHandler::OnConditionChange(this, false);
+    // The questgiver has to stay visible until the dialogues are done
+    bool updateVisibility = PhasingHandler::OnConditionChange(this, false);
 
     //Update QuestGivers
     SendQuestGiverStatusMultiple();
@@ -15366,7 +15365,7 @@ void Player::RemoveRewardedQuest(uint32 questId, bool update /*= true*/)
         SendQuestUpdate(questId);
 }
 
-void Player::SendQuestUpdate(uint32 questId)
+void Player::SendQuestUpdate(uint32 questId, bool updatePhases /*= true*/)
 {
     SpellAreaForQuestMapBounds saBounds = sSpellMgr->GetSpellAreaForQuestMapBounds(questId);
 
@@ -15415,6 +15414,10 @@ void Player::SendQuestUpdate(uint32 questId)
     }
 
     UpdateVisibleGameobjectsOrSpellClicks();
+
+    // Phases and terrain swaps can depend on any quest status, not only on rewarded quests
+    if (updatePhases)
+        PhasingHandler::OnConditionChange(this);
 }
 
 bool Player::SatisfyFirstLFGReward(uint32 dungeonId, uint8 maxRewCount) const

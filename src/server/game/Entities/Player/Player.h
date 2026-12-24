@@ -1352,7 +1352,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void SetQuestStatus(uint32 questId, QuestStatus status, bool update = true);
         void RemoveActiveQuest(uint32 questId, bool update = true);
         void RemoveRewardedQuest(uint32 questId, bool update = true);
-        void SendQuestUpdate(uint32 questId);
+        void SendQuestUpdate(uint32 questId, bool updatePhases = true);
         QuestGiverStatus GetQuestDialogStatus(Object* questGiver);
         bool SatisfyFirstLFGReward(uint32 dungeonId, uint8 maxRewCount) const;
         uint8 GetFirstRewardCountForDungeonId(uint32 dungeon);
