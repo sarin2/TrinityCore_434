@@ -296,6 +296,7 @@ struct TC_GAME_API ImmunityInfo
     uint32 MechanicImmuneMask = 0;
     uint32 DispelImmune = 0;
     uint32 DamageSchoolMask = 0;
+    bool RemoveEffectsWithMechanic = false;                 // effects with these mechanics do not return when the immunity ends
 
     boost::container::flat_set<AuraType> AuraTypeImmune;
     boost::container::flat_set<SpellEffects> SpellEffectImmune;

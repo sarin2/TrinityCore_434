@@ -2540,6 +2540,18 @@ void UnitAura::AddStaticApplication(Unit* target, uint8 effMask)
     _staticApplications[target->GetGUID()] |= effMask;
 }
 
+// Effects which an immunity of the target currently suppresses will not be applied again when that immunity ends, only by a new cast
+void UnitAura::RemoveSuppressedStaticEffects(AuraApplication const* aurApp, uint32 mechanicMask)
+{
+    auto itr = _staticApplications.find(aurApp->GetTarget()->GetGUID());
+    if (itr == _staticApplications.end())
+        return;
+
+    for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+        if (!aurApp->HasEffect(i) && (GetSpellInfo()->GetEffectMechanicMask(i) & mechanicMask))
+            itr->second &= ~(1 << i);
+}
+
 void UnitAura::Heartbeat()
 {
     Aura::Heartbeat();

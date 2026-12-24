@@ -338,6 +338,7 @@ class TC_GAME_API UnitAura : public Aura
         DiminishingGroup GetDiminishGroup() const { return m_AuraDRGroup; }
 
         void AddStaticApplication(Unit* target, uint8 effMask);
+        void RemoveSuppressedStaticEffects(AuraApplication const* aurApp, uint32 mechanicMask);
 
         void Heartbeat() override;
         void HandlePeriodicFoodSpellVisualKit();

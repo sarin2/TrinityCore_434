@@ -3070,6 +3070,7 @@ void SpellInfo::_LoadImmunityInfo()
                     case 59752: // Every Man for Himself
                         mechanicImmunityMask |= IMMUNE_TO_MOVEMENT_IMPAIRMENT_AND_LOSS_CONTROL_MASK;
                         immuneInfo.AuraTypeImmune.insert(SPELL_AURA_USE_NORMAL_MOVEMENT_SPEED);
+                        immuneInfo.RemoveEffectsWithMechanic = true;
                         break;
                     case 34471: // The Beast Within
                     case 19574: // Bestial Wrath
@@ -3078,6 +3079,10 @@ void SpellInfo::_LoadImmunityInfo()
                         break;
                     case 54508: // Demonic Empowerment
                         mechanicImmunityMask |= (1 << MECHANIC_SNARE) | (1 << MECHANIC_ROOT) | (1 << MECHANIC_STUN);
+                        break;
+                    case 18461: // Vanish Purge - breaks the effects, its immunity only lasts for a second
+                        immuneInfo.RemoveEffectsWithMechanic = true;
+                        mechanicImmunityMask |= 1 << miscVal;
                         break;
                     default:
                         if (miscVal < 1)
@@ -3205,7 +3210,15 @@ void SpellInfo::ApplyAllSpellImmunitiesTo(Unit* target, uint8 effIndex, bool app
         if (HasAttribute(SPELL_ATTR1_IMMUNITY_PURGES_EFFECT))
         {
             if (apply)
+            {
                 target->RemoveAurasWithMechanic(mechanicImmunity, AuraRemoveFlags::ByDefault, Id);
+
+                // Auras with other effects are still there and only had the matching ones suppressed
+                if (immuneInfo.RemoveEffectsWithMechanic)
+                    for (auto const& [spellId, aurApp] : target->GetAppliedAuras())
+                        if (UnitAura* aura = aurApp->GetBase()->ToUnitAura())
+                            aura->RemoveSuppressedStaticEffects(aurApp, mechanicImmunity);
+            }
             else
             {
                 std::vector<Aura*> aurasToUpdateTargets;
