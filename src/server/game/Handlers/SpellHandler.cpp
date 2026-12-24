@@ -265,8 +265,13 @@ void WorldSession::HandleGameobjectReportUse(WorldPacket& recvPacket)
 
 void WorldSession::HandleCastSpellOpcode(WorldPackets::Spells::CastSpell& cast)
 {
-    // ignore for remote control state (for player case)
     Unit* mover = GetGameClient()->GetActivelyMovedUnit();
+
+    // A feared or confused player does not move any unit but can still use the spells which are allowed in that state
+    if (!mover && _player->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED) && !_player->IsCharmed())
+        mover = _player;
+
+    // ignore for remote control state (for player case)
     if (!mover || (mover != _player && mover->IsPlayer()))
         return;
 
