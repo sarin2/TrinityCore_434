@@ -605,8 +605,7 @@ public:
 
         creature->SetMaxHealth(100 + 30*lvl);
         creature->SetHealth(100 + 30*lvl);
-        creature->SetLevel(lvl);
-        creature->SaveToDB();
+        creature->SetLevel(lvl);                                // lasts until the next respawn, a spawn has no level of its own
 
         return true;
     }
@@ -984,7 +983,9 @@ public:
         }
 
         // update position in memory
+        sObjectMgr->RemoveCreatureFromGrid(lowguid, data);
         const_cast<CreatureData*>(data)->spawnPoint.Relocate(*player);
+        sObjectMgr->AddCreatureToGrid(lowguid, data);
 
         WorldDatabasePreparedStatement* stmt = WorldDatabase.GetPreparedStatement(WORLD_UPD_CREATURE_POSITION);
 
@@ -1046,7 +1047,23 @@ public:
 
         creature->SetDisplayId(displayId, true);
 
-        creature->SaveToDB();
+        CreatureData* data = const_cast<CreatureData*>(sObjectMgr->GetCreatureData(creature->GetSpawnId()));
+        if (!data)
+            return true;
+
+        // a spawn can only choose between the models of its template
+        if (!creature->GetCreatureTemplate()->GetModelWithDisplayId(displayId))
+        {
+            handler->PSendSysMessage("Creature template %u does not have the model %u, it is not saved and lasts until the next respawn.", creature->GetEntry(), displayId);
+            return true;
+        }
+
+        data->displayid = displayId;
+
+        WorldDatabasePreparedStatement* stmt = WorldDatabase.GetPreparedStatement(WORLD_UPD_CREATURE_MODEL);
+        stmt->setUInt32(0, displayId);
+        stmt->setUInt32(1, creature->GetSpawnId());
+        WorldDatabase.Execute(stmt);
 
         return true;
     }
@@ -1164,9 +1181,35 @@ public:
         else
             return false;
 
+        CreatureData* data = const_cast<CreatureData*>(sObjectMgr->GetCreatureData(lowguid));
+
+        // same rules as when spawns are loaded: a wander distance is required for random movement and not allowed without movement
+        float wanderDistance = data ? data->wanderDistance : creature->GetWanderDistance();
+        if (move_type == IDLE_MOTION_TYPE)
+            wanderDistance = 0.0f;
+        else if (move_type == RANDOM_MOTION_TYPE && wanderDistance <= 0.0f)
+        {
+            handler->SendSysMessage("The creature has no wander distance, use .npc set wanderdistance to make it move randomly.");
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
+
         // update movement type
         //if (doNotDelete == false)
         //    WaypointMgr.DeletePath(lowguid);
+
+        // the creature is created from this data when it respawns
+        if (data)
+        {
+            data->movementType = move_type;
+            data->wanderDistance = wanderDistance;
+
+            WorldDatabasePreparedStatement* stmt = WorldDatabase.GetPreparedStatement(WORLD_UPD_CREATURE_WANDER_DISTANCE);
+            stmt->setFloat(0, wanderDistance);
+            stmt->setUInt8(1, uint8(move_type));
+            stmt->setUInt32(2, lowguid);
+            WorldDatabase.Execute(stmt);
+        }
 
         if (creature)
         {
@@ -1174,6 +1217,7 @@ public:
             if (doNotDelete == false)
                 creature->LoadPath(0);
 
+            creature->SetWanderDistance(wanderDistance);
             creature->SetDefaultMovementType(move_type);
             creature->GetMotionMaster()->Initialize();
             if (creature->IsAlive())                            // dead creature will reset movement generator at respawn
@@ -1181,7 +1225,6 @@ public:
                 creature->setDeathState(JUST_DIED);
                 creature->Respawn();
             }
-            creature->SaveToDB();
         }
         if (doNotDelete == false)
         {
@@ -1195,6 +1238,26 @@ public:
         return true;
     }
 
+    // Stores the phase of a spawn and nothing else of it, a spawn has either a phase or a phase group
+    static void SaveSpawnPhase(Creature* creature, uint32 phaseId, uint32 phaseGroup)
+    {
+        CreatureData* data = const_cast<CreatureData*>(sObjectMgr->GetCreatureData(creature->GetSpawnId()));
+        if (!data)
+            return;
+
+        data->phaseId = phaseId;
+        data->phaseGroup = phaseGroup;
+
+        WorldDatabasePreparedStatement* stmt = WorldDatabase.GetPreparedStatement(WORLD_UPD_CREATURE_PHASE);
+        stmt->setUInt32(0, phaseId);
+        stmt->setUInt32(1, phaseGroup);
+        stmt->setUInt32(2, creature->GetSpawnId());
+        WorldDatabase.Execute(stmt);
+
+        // resetting the phases of the creature removed its terrain swap as well
+        PhasingHandler::InitDbVisibleMapId(creature->GetPhaseShift(), data->terrainSwapMap);
+    }
+
     //npc phase handling
     //change phase of creature
     static bool HandleNpcSetPhaseGroup(ChatHandler* handler, char const* args)
@@ -1203,6 +1266,12 @@ public:
             return false;
 
         uint32 phaseGroupId = (uint32)atoi((char*)args);
+        if (!sDBCManager.GetPhasesForGroup(phaseGroupId))
+        {
+            handler->SendSysMessage(LANG_PHASE_NOTFOUND);
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
 
         Creature* creature = handler->getSelectedCreature();
         if (!creature || creature->IsPet())
@@ -1216,7 +1285,7 @@ public:
         PhasingHandler::AddPhaseGroup(creature, phaseGroupId, true);
         creature->SetDBPhase(-int(phaseGroupId));
 
-        creature->SaveToDB();
+        SaveSpawnPhase(creature, 0, phaseGroupId);
 
         return true;
     }
@@ -1248,7 +1317,7 @@ public:
         PhasingHandler::AddPhase(creature, phaseID, true);
         creature->SetDBPhase(phaseID);
 
-        creature->SaveToDB();
+        SaveSpawnPhase(creature, phaseID, 0);
 
         return true;
     }
@@ -1277,6 +1346,13 @@ public:
             guidLow = creature->GetSpawnId();
         else
             return false;
+
+        // the creature is created from this data when it respawns
+        if (CreatureData* data = const_cast<CreatureData*>(sObjectMgr->GetCreatureData(guidLow)))
+        {
+            data->wanderDistance = option;
+            data->movementType = mtype;
+        }
 
         creature->SetWanderDistance((float)option);
         creature->SetDefaultMovementType(mtype);
@@ -1333,6 +1409,9 @@ public:
         stmt->setUInt32(1, guidLow);
 
         WorldDatabase.Execute(stmt);
+
+        if (CreatureData* data = const_cast<CreatureData*>(sObjectMgr->GetCreatureData(guidLow)))
+            data->spawntimesecs = spawnTime;
 
         creature->SetRespawnDelay((uint32)spawnTime);
         handler->PSendSysMessage(LANG_COMMAND_SPAWNTIME, spawnTime);
@@ -1720,6 +1799,26 @@ public:
         return true;
     }
 
+    static void AddFormationMember(ObjectGuid::LowType leaderGUID, ObjectGuid::LowType memberGUID, float distance, float angle)
+    {
+        FormationInfo groupMember;
+        groupMember.LeaderGUID      = leaderGUID;
+        groupMember.FollowDistance  = distance;
+        groupMember.FollowAngle     = angle;
+        groupMember.GroupAI         = FLAG_MEMBERS_ASSIST_MEMBER | FLAG_IDLE_IN_FORMATION;
+        groupMember.InversionPoint1 = -1;
+        groupMember.InversionPoint2 = -1;
+        sFormationMgr->CreatureGroupMap[memberGUID] = groupMember;
+
+        WorldDatabasePreparedStatement* stmt = WorldDatabase.GetPreparedStatement(WORLD_INS_CREATURE_FORMATION);
+        stmt->setUInt32(0, leaderGUID);
+        stmt->setUInt32(1, memberGUID);
+        stmt->setFloat(2, distance);
+        stmt->setFloat(3, angle * 180 / float(M_PI));           // the table has degrees
+        stmt->setUInt32(4, groupMember.GroupAI);
+        WorldDatabase.Execute(stmt);
+    }
+
     static bool HandleNpcAddFormationCommand(ChatHandler* handler, char const* args)
     {
         if (!*args)
@@ -1736,35 +1835,43 @@ public:
         }
 
         ObjectGuid::LowType lowguid = creature->GetSpawnId();
-        if (creature->GetFormation())
+        CreatureGroupInfoType const& formations = sFormationMgr->CreatureGroupMap;
+        auto itr = formations.find(lowguid);
+        if (itr != formations.end())
         {
-            handler->PSendSysMessage("Selected creature is already member of group %u", creature->GetFormation()->GetId());
+            handler->PSendSysMessage("Selected creature is already member of group %u", itr->second.LeaderGUID);
+            handler->SetSentErrorMessage(true);
             return false;
         }
 
-        if (!lowguid)
+        // the place in the formation is the current place of the creature next to its leader
+        Creature* leader = handler->GetCreatureFromPlayerMapByDbGuid(leaderGUID);
+        if (!leader)
+        {
+            handler->PSendSysMessage(LANG_COMMAND_CREATGUIDNOTFOUND, leaderGUID);
+            handler->SetSentErrorMessage(true);
             return false;
+        }
 
-        Player* chr = handler->GetSession()->GetPlayer();
-        FormationInfo group_member;
+        // a formation only works when its leader is a member too
+        itr = formations.find(leaderGUID);
+        if (itr == formations.end())
+        {
+            AddFormationMember(leaderGUID, leaderGUID, 0.0f, 0.0f);
+            leader->SearchFormation();
+        }
+        else if (itr->second.LeaderGUID != leaderGUID)
+        {
+            handler->PSendSysMessage("Creature %u can't be a leader, it is member of group %u", leaderGUID, itr->second.LeaderGUID);
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
 
-        group_member.FollowAngle   = (creature->GetAngle(chr) - chr->GetOrientation()) * 180 / float(M_PI);
-        group_member.FollowDistance    = std::sqrt(std::pow(chr->GetPositionX() - creature->GetPositionX(), 2.f) + std::pow(chr->GetPositionY() - creature->GetPositionY(), 2.f));
-        group_member.LeaderGUID     = leaderGUID;
-        group_member.GroupAI        = 0;
-
-        sFormationMgr->CreatureGroupMap[lowguid] = group_member;
-        creature->SearchFormation();
-
-        WorldDatabasePreparedStatement* stmt = WorldDatabase.GetPreparedStatement(WORLD_INS_CREATURE_FORMATION);
-
-        stmt->setUInt32(0, leaderGUID);
-        stmt->setUInt32(1, lowguid);
-        stmt->setFloat(2, group_member.FollowAngle);
-        stmt->setFloat(3, group_member.FollowDistance);
-        stmt->setUInt32(4, uint32(group_member.GroupAI));
-
-        WorldDatabase.Execute(stmt);
+        if (creature != leader)
+        {
+            AddFormationMember(leaderGUID, lowguid, creature->GetExactDist2d(leader), Position::NormalizeOrientation(creature->GetAngle(leader) - leader->GetOrientation()));
+            creature->SearchFormation();
+        }
 
         handler->PSendSysMessage("Creature %u added to formation with leader %u", lowguid, leaderGUID);
 

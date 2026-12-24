@@ -40,6 +40,7 @@ EndScriptData */
 #include "Player.h"
 #include "PoolMgr.h"
 #include "RBAC.h"
+#include "Transport.h"
 #include "WorldSession.h"
 
 // definitions are over in cs_npc.cpp
@@ -387,6 +388,56 @@ public:
         }
     }
 
+    // Moves a spawn: stores the new position and nothing else of the spawn
+    static void SetSpawnPosition(GameObject* object, float x, float y, float z, float o)
+    {
+        ObjectGuid::LowType spawnId = object->GetSpawnId();
+        GameObjectData* data = const_cast<GameObjectData*>(sObjectMgr->GetGameObjectData(spawnId));
+        if (!data)
+            return;
+
+        object->Relocate(x, y, z, o);
+
+        // spawns of a transport are stored relative to it
+        TransportBase* transport = object->GetTransport();
+        if (transport)
+        {
+            transport->CalculatePassengerOffset(x, y, z, &o);
+            object->m_movementInfo.transport.pos.Relocate(x, y, z, o);
+        }
+
+        sObjectMgr->RemoveGameobjectFromGrid(spawnId, data);
+        data->spawnPoint.Relocate(x, y, z, o);
+        data->rotation = object->GetLocalRotation();
+        sObjectMgr->AddGameobjectToGrid(spawnId, data);
+
+        uint8 index = 0;
+        WorldDatabasePreparedStatement* stmt = WorldDatabase.GetPreparedStatement(WORLD_UPD_GAMEOBJECT_POSITION);
+        stmt->setFloat(index++, data->spawnPoint.GetPositionX());
+        stmt->setFloat(index++, data->spawnPoint.GetPositionY());
+        stmt->setFloat(index++, data->spawnPoint.GetPositionZ());
+        stmt->setFloat(index++, data->spawnPoint.GetOrientation());
+        stmt->setFloat(index++, data->rotation.x);
+        stmt->setFloat(index++, data->rotation.y);
+        stmt->setFloat(index++, data->rotation.z);
+        stmt->setFloat(index++, data->rotation.w);
+        stmt->setUInt32(index++, spawnId);
+        WorldDatabase.Execute(stmt);
+
+        if (transport)
+            return;
+
+        // Clients keep showing an object they already know at its old place, replace it with a new one
+        Map* map = object->GetMap();
+        object->AddObjectToRemoveList();
+        if (map->IsGridLoaded(x, y)) // otherwise it is created together with its grid
+        {
+            object = new GameObject();
+            if (!object->LoadFromDB(spawnId, map, true))
+                delete object;
+        }
+    }
+
     //turn selected object
     static bool HandleGameObjectTurnCommand(ChatHandler* handler, char const* args)
     {
@@ -429,11 +480,10 @@ public:
             oz = player->GetOrientation();
         }
 
-        object->Relocate(object->GetPositionX(), object->GetPositionY(), object->GetPositionZ());
         object->SetLocalRotationAngles(oz, oy, ox);
-        object->SaveToDB();
+        SetSpawnPosition(object, object->GetPositionX(), object->GetPositionY(), object->GetPositionZ(), oz);
 
-        handler->PSendSysMessage(LANG_COMMAND_TURNOBJMESSAGE, object->GetGUID().GetCounter(), object->GetGOInfo()->name.c_str(), object->GetGUID().GetCounter(), oz);
+        handler->PSendSysMessage(LANG_COMMAND_TURNOBJMESSAGE, guidLow, object->GetGOInfo()->name.c_str(), guidLow, oz);
 
         return true;
     }
@@ -485,10 +535,9 @@ public:
             }
         }
 
-        object->Relocate(x, y, z, object->GetOrientation());
-        object->SaveToDB();
+        SetSpawnPosition(object, x, y, z, object->GetOrientation());
 
-        handler->PSendSysMessage(LANG_COMMAND_MOVEOBJMESSAGE, object->GetGUID().GetCounter(), object->GetGOInfo()->name.c_str(), object->GetGUID().GetCounter());
+        handler->PSendSysMessage(LANG_COMMAND_MOVEOBJMESSAGE, guidLow, object->GetGOInfo()->name.c_str(), guidLow);
 
         return true;
     }

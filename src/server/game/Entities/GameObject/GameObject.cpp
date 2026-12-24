@@ -1391,8 +1391,12 @@ void GameObject::SaveToDB(uint32 mapid, uint8 spawnMask)
     if (!data.spawnGroupData)
         data.spawnGroupData = sObjectMgr->GetDefaultSpawnGroup();
 
-    data.phaseId = GetDBPhase() > 0 ? GetDBPhase() : data.phaseId;
-    data.phaseGroup = GetDBPhase() < 0 ? -GetDBPhase() : data.phaseGroup;
+    // a spawn has either a phase or a phase group
+    if (GetDBPhase())
+    {
+        data.phaseId = GetDBPhase() > 0 ? GetDBPhase() : 0;
+        data.phaseGroup = GetDBPhase() < 0 ? -GetDBPhase() : 0;
+    }
 
     // Update in DB
     WorldDatabaseTransaction trans = WorldDatabase.BeginTransaction();
@@ -1408,6 +1412,10 @@ void GameObject::SaveToDB(uint32 mapid, uint8 spawnMask)
     stmt->setUInt32(index++, GetEntry());
     stmt->setUInt16(index++, uint16(mapid));
     stmt->setUInt8(index++, spawnMask);
+    stmt->setUInt8(index++, data.phaseUseFlags);
+    stmt->setUInt32(index++, data.phaseId);
+    stmt->setUInt32(index++, data.phaseGroup);
+    stmt->setInt32(index++, data.terrainSwapMap);
     stmt->setFloat(index++, GetPositionX());
     stmt->setFloat(index++, GetPositionY());
     stmt->setFloat(index++, GetPositionZ());
@@ -1416,9 +1424,13 @@ void GameObject::SaveToDB(uint32 mapid, uint8 spawnMask)
     stmt->setFloat(index++, m_localRotation.y);
     stmt->setFloat(index++, m_localRotation.z);
     stmt->setFloat(index++, m_localRotation.w);
-    stmt->setInt32(index++, int32(m_respawnDelayTime));
+    stmt->setInt32(index++, data.spawntimesecs);
     stmt->setUInt8(index++, GetGoAnimProgress());
     stmt->setUInt8(index++, uint8(GetGoState()));
+    if (std::string const& scriptName = sObjectMgr->GetScriptName(data.scriptId); !scriptName.empty())
+        stmt->setString(index++, scriptName);
+    else
+        stmt->setNull(index++);
     trans->Append(stmt);
 
     WorldDatabase.CommitTransaction(trans);

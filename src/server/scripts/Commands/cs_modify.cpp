@@ -33,6 +33,7 @@ EndScriptData */
 #include "Player.h"
 #include "RBAC.h"
 #include "ReputationMgr.h"
+#include "SpellPackets.h"
 #include "StringConvert.h"
 #include "WorldSession.h"
 
@@ -160,10 +161,9 @@ public:
     {
         int32 energy, energymax;
         Player* target = handler->getSelectedPlayerOrSelf();
-        int8 const energyMultiplier = 10;
-        if (CheckModifyResources(handler, args, target, energy, energymax, energyMultiplier))
+        if (CheckModifyResources(handler, args, target, energy, energymax))
         {
-            NotifyModification(handler, target, LANG_YOU_CHANGE_ENERGY, LANG_YOURS_ENERGY_CHANGED, energy / energyMultiplier, energymax / energyMultiplier);
+            NotifyModification(handler, target, LANG_YOU_CHANGE_ENERGY, LANG_YOURS_ENERGY_CHANGED, energy, energymax);
             target->SetMaxPower(POWER_ENERGY, energymax);
             target->SetPower(POWER_ENERGY, energy);
             TC_LOG_DEBUG("misc", handler->GetTrinityString(LANG_CURRENT_ENERGY), target->GetMaxPower(POWER_ENERGY));
@@ -296,11 +296,19 @@ public:
 
         uint8 spellflatid = atoi(pspellflatid);
         uint8 op   = atoi(pop);
-        uint16 val = atoi(pval);
+        int32 val = atoi(pval);
         if (!pmark)
             mark = 65535;
         else
             mark = atoi(pmark);
+
+        // spellflatid is the number of a bit in the 96 bit wide spell class mask
+        if (spellflatid >= 96 || op >= MAX_SPELLMOD)
+        {
+            handler->SendSysMessage(LANG_BAD_VALUE);
+            handler->SetSentErrorMessage(true);
+            return false;
+        }
 
         Player* target = handler->getSelectedPlayerOrSelf();
         if (target == nullptr)
@@ -318,12 +326,14 @@ public:
         if (handler->needReportToTarget(target))
             ChatHandler(target->GetSession()).PSendSysMessage(LANG_YOURS_SPELLFLATID_CHANGED, handler->GetNameLink().c_str(), spellflatid, val, mark);
 
-        WorldPacket data(SMSG_SET_FLAT_SPELL_MODIFIER, (1+1+2+2));
-        data << uint8(spellflatid);
-        data << uint8(op);
-        data << uint16(val);
-        data << uint16(mark);
-        target->SendDirectMessage(&data);
+        // this only changes what the client shows, the server does not use the modifier
+        WorldPackets::Spells::SetSpellModifier packet(SMSG_SET_FLAT_SPELL_MODIFIER);
+        WorldPackets::Spells::SpellModifier& spellModifier = packet.Modifiers.emplace_back();
+        spellModifier.ModIndex = op;
+        WorldPackets::Spells::SpellModifierData& modifierData = spellModifier.ModifierData.emplace_back();
+        modifierData.ClassIndex = spellflatid;
+        modifierData.ModifierValue = float(val);
+        target->SendDirectMessage(packet.Write());
 
         return true;
     }
@@ -596,15 +606,14 @@ public:
         }
         else
         {
+            // give only what still fits into the purse
+            int64 const moneyLimit = targetMoney < MAX_MONEY_AMOUNT ? int64(MAX_MONEY_AMOUNT - targetMoney) : 0;
+            if (moneyToAdd > moneyLimit)
+                moneyToAdd = moneyLimit;
+
             handler->PSendSysMessage(LANG_YOU_GIVE_MONEY, moneyToAdd, handler->GetNameLink(target).c_str());
             if (handler->needReportToTarget(target))
                 ChatHandler(target->GetSession()).PSendSysMessage(LANG_YOURS_MONEY_GIVEN, handler->GetNameLink().c_str(), moneyToAdd);
-
-            if (moneyToAdd >= int64(MAX_MONEY_AMOUNT))
-                moneyToAdd = MAX_MONEY_AMOUNT;
-
-            if (targetMoney >= uint64(MAX_MONEY_AMOUNT) - moneyToAdd)
-                moneyToAdd -= targetMoney;
 
             target->ModifyMoney(moneyToAdd);
         }

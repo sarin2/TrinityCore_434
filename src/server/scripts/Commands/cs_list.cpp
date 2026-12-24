@@ -139,7 +139,7 @@ public:
                 {
                     auto const creBounds = Trinity::Containers::MapEqualRange(thisMap->GetCreatureBySpawnIdStore(), guid);
                     for (auto& [spawnId, creature] : creBounds)
-                        handler->PSendSysMessage(LANG_CREATURE_LIST_CHAT, std::to_string(guid).c_str(), std::to_string(guid).c_str(), cInfo->Name.c_str(),
+                        handler->PSendSysMessage(LANG_CREATURE_LIST_CHAT, guid, guid, cInfo->Name.c_str(),
                         x, y, z, mapId, creature->GetGUID().ToString().c_str(), creature->IsAlive() ? "*" : " ");
                     liveFound = creBounds.begin() != creBounds.end();
                 }
@@ -448,7 +448,7 @@ public:
                 {
                     auto const goBounds = Trinity::Containers::MapEqualRange(thisMap->GetGameObjectBySpawnIdStore(), guid);
                     for (auto& [spawnId, go] : goBounds)
-                        handler->PSendSysMessage(LANG_GO_LIST_CHAT, std::to_string(guid).c_str(), entry, std::to_string(guid).c_str(), gInfo->name.c_str(), x, y, z, mapId,
+                        handler->PSendSysMessage(LANG_GO_LIST_CHAT, guid, entry, guid, gInfo->name.c_str(), x, y, z, mapId,
                         go->GetGUID().ToString().c_str(), go->isSpawned() ? "*" : " ");
                     liveFound = goBounds.begin() != goBounds.end();
                 }

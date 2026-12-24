@@ -1325,9 +1325,6 @@ void Creature::SaveToDB(uint32 mapid, uint8 spawnMask)
     CreatureData& data = sObjectMgr->NewOrExistCreatureData(m_spawnId);
 
     uint32 displayId = GetNativeDisplayId();
-    uint32 npcflag = GetUInt32Value(UNIT_NPC_FLAGS);
-    uint32 unit_flags = GetUInt32Value(UNIT_FIELD_FLAGS);
-    uint32 unit_flags2 = GetUInt32Value(UNIT_FIELD_FLAGS_2);
 
     // check if it's a custom model and if not, use 0 for displayId
     CreatureTemplate const* cinfo = GetCreatureTemplate();
@@ -1336,15 +1333,6 @@ void Creature::SaveToDB(uint32 mapid, uint8 spawnMask)
         for (CreatureModel model : cinfo->Models)
             if (displayId && displayId == model.CreatureDisplayID)
                 displayId = 0;
-
-        if (npcflag == cinfo->npcflag)
-            npcflag = 0;
-
-        if (unit_flags == cinfo->unit_flags)
-            unit_flags = 0;
-
-        if (unit_flags2 == cinfo->unit_flags2)
-            unit_flags2 = 0;
     }
 
     if (!data.spawnId)
@@ -1373,14 +1361,16 @@ void Creature::SaveToDB(uint32 mapid, uint8 spawnMask)
     data.movementType = !m_wanderDistance && GetDefaultMovementType() == RANDOM_MOTION_TYPE
         ? IDLE_MOTION_TYPE : GetDefaultMovementType();
     data.spawnMask = spawnMask;
-    data.npcflag = npcflag;
-    data.unit_flags = unit_flags;
-    data.unit_flags2 = unit_flags2;
+    // npcflag, unit_flags and unit_flags2 stay as they are, without a value the spawn uses the flags of its template
     if (!data.spawnGroupData)
         data.spawnGroupData = sObjectMgr->GetDefaultSpawnGroup();
 
-    data.phaseId = GetDBPhase() > 0 ? GetDBPhase() : data.phaseId;
-    data.phaseGroup = GetDBPhase() < 0 ? -GetDBPhase() : data.phaseGroup;
+    // a spawn has either a phase or a phase group
+    if (GetDBPhase())
+    {
+        data.phaseId = GetDBPhase() > 0 ? GetDBPhase() : 0;
+        data.phaseGroup = GetDBPhase() < 0 ? -GetDBPhase() : 0;
+    }
 
     // update in DB
     WorldDatabaseTransaction trans = WorldDatabase.BeginTransaction();
@@ -1397,23 +1387,35 @@ void Creature::SaveToDB(uint32 mapid, uint8 spawnMask)
     stmt->setUInt32(index++, GetEntry());
     stmt->setUInt16(index++, uint16(mapid));
     stmt->setUInt8(index++, spawnMask);
+    stmt->setUInt8(index++, data.phaseUseFlags);
     stmt->setUInt32(index++, data.phaseId);
     stmt->setUInt32(index++, data.phaseGroup);
+    stmt->setInt32(index++, data.terrainSwapMap);
     stmt->setUInt32(index++, displayId);
     stmt->setInt32(index++, int32(GetCurrentEquipmentId()));
-    stmt->setFloat(index++, GetPositionX());
-    stmt->setFloat(index++, GetPositionY());
-    stmt->setFloat(index++, GetPositionZ());
-    stmt->setFloat(index++, GetOrientation());
+    stmt->setFloat(index++, data.spawnPoint.GetPositionX());
+    stmt->setFloat(index++, data.spawnPoint.GetPositionY());
+    stmt->setFloat(index++, data.spawnPoint.GetPositionZ());
+    stmt->setFloat(index++, data.spawnPoint.GetOrientation());
     stmt->setUInt32(index++, m_respawnDelay);
-    stmt->setFloat(index++, m_wanderDistance);
+    stmt->setFloat(index++, data.wanderDistance);
     stmt->setUInt32(index++, 0);
     stmt->setUInt32(index++, GetHealth());
     stmt->setUInt32(index++, GetPower(POWER_MANA));
-    stmt->setUInt8(index++, uint8(GetDefaultMovementType()));
-    stmt->setUInt32(index++, npcflag);
-    stmt->setUInt32(index++, unit_flags);
-    stmt->setUInt32(index++, unit_flags2);
+    stmt->setUInt8(index++, data.movementType);
+
+    for (Optional<uint32> const& flags : { data.npcflag, data.unit_flags, data.unit_flags2 })
+    {
+        if (flags)
+            stmt->setUInt32(index++, *flags);
+        else
+            stmt->setNull(index++);
+    }
+
+    if (std::string const& scriptName = sObjectMgr->GetScriptName(data.scriptId); !scriptName.empty())
+        stmt->setString(index++, scriptName);
+    else
+        stmt->setNull(index++);
     trans->Append(stmt);
 
     WorldDatabase.CommitTransaction(trans);
