@@ -890,6 +890,15 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
         }
         default:
         {
+            if (!IsOwnedByPlayer())
+            {
+                SetBaseAttackTime(BASE_ATTACK, cinfo->BaseAttackTime);
+                SetBaseAttackTime(OFF_ATTACK, cinfo->BaseAttackTime);
+                SetBaseAttackTime(RANGED_ATTACK, cinfo->RangeAttackTime);
+                SetBaseCombatStats(sObjectMgr->GetCreatureBaseStats(petlevel, cinfo->unit_class));
+                break;
+            }
+
             switch (GetEntry())
             {
                 case ENTRY_TREANT:
@@ -1048,6 +1057,7 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
     UpdateAllResistances();
     UpdateMaxHealth();
     UpdateAttackPowerAndDamage();
+    UpdateAttackPowerAndDamage(true);
     for (uint8 i = POWER_MANA; i < MAX_POWERS; ++i)
         UpdateMaxPower(PowerType(i));
 

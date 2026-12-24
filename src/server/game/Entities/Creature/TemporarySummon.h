@@ -132,6 +132,9 @@ class TC_GAME_API Guardian : public Minion
         void UpdateAttackPowerAndDamage(bool ranged = false) override;
         void UpdateDamagePhysical(WeaponAttackType attType) override;
 
+        // Guardians of anyone else have the damage, attack speed, attack power and armor of a normal creature
+        bool IsOwnedByPlayer() const { return m_ownedByPlayer; }
+
         int32 GetBonusDamage() const { return m_bonusSpellDamage; }
         float GetBonusStatFromOwner(StatType stat) const { return m_statFromOwner[AsUnderlyingType(stat)]; }
         void SetBonusDamage(int32 damage);
@@ -139,6 +142,7 @@ class TC_GAME_API Guardian : public Minion
     protected:
         int32   m_bonusSpellDamage;
         float   m_statFromOwner[5];
+        bool const m_ownedByPlayer;
 };
 
 class TC_GAME_API Puppet : public Minion

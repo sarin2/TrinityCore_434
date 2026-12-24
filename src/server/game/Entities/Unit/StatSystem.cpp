@@ -1047,6 +1047,12 @@ void Guardian::UpdateMaxPower(PowerType power)
 
 void Guardian::UpdateAttackPowerAndDamage(bool ranged)
 {
+    if (!IsOwnedByPlayer())
+    {
+        Creature::UpdateAttackPowerAndDamage(ranged);
+        return;
+    }
+
     if (ranged)
         return;
 
@@ -1081,6 +1087,12 @@ void Guardian::UpdateAttackPowerAndDamage(bool ranged)
 
 void Guardian::UpdateDamagePhysical(WeaponAttackType attType)
 {
+    if (!IsOwnedByPlayer())
+    {
+        Creature::UpdateDamagePhysical(attType);
+        return;
+    }
+
     if (attType > BASE_ATTACK)
         return;
 

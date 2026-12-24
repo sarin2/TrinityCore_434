@@ -25,6 +25,7 @@
 #include "Pet.h"
 #include "Player.h"
 #include "Stats.h"
+#include "Totem.h"
 
 TempSummon::TempSummon(SummonPropertiesEntry const* properties, Unit* owner, bool isWorldObject) :
 Creature(isWorldObject), m_Properties(properties), m_type(TEMPSUMMON_MANUAL_DESPAWN),
@@ -378,8 +379,19 @@ bool Minion::IsWarlockMinion() const
     }
 }
 
+// Includes the guardians of totems, pets, other guardians and of creatures or vehicles which are controlled by a player
+static bool BelongsToPlayer(Unit const* unit)
+{
+    // Totems do not have an owner guid
+    if (Totem const* totem = unit->ToTotem())
+        return BelongsToPlayer(totem->GetOwner());
+
+    return unit->IsPlayer() || unit->GetCharmerOrOwnerGUID().IsPlayer() ||
+        (unit->IsGuardian() && static_cast<Guardian const*>(unit)->IsOwnedByPlayer());
+}
+
 Guardian::Guardian(SummonPropertiesEntry const* properties, Unit* owner, bool isWorldObject) : Minion(properties, owner, isWorldObject)
-, m_bonusSpellDamage(0)
+, m_bonusSpellDamage(0), m_ownedByPlayer(BelongsToPlayer(owner))
 {
     memset(m_statFromOwner, 0, sizeof(float)*AsUnderlyingType(StatType::Max));
     m_unitTypeMask |= UNIT_MASK_GUARDIAN;

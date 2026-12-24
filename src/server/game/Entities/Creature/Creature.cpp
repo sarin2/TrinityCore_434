@@ -1466,6 +1466,13 @@ void Creature::UpdateLevelDependantStats()
             break;
     }
 
+    SetBaseCombatStats(stats);
+}
+
+void Creature::SetBaseCombatStats(CreatureBaseStats const* stats)
+{
+    CreatureTemplate const* cInfo = GetCreatureTemplate();
+
     // damage
     float basedamage = stats->GenerateBaseDamage(cInfo);
 
