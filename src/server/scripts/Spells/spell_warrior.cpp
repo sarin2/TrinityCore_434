@@ -961,9 +961,10 @@ class spell_warr_devastate : public SpellScript
 
     void HandleDamageBonus(SpellEffIndex /*effIndex*/)
     {
-        if (Unit* caster = GetCaster())
-            if (Aura* sunder = GetHitUnit()->GetAura(SPELL_WARRIOR_SUNDER_ARMOR, caster->GetGUID()))
-                SetEffectValue(GetEffectValue() + GetEffectValue() * sunder->GetStackAmount());
+        // The bonus counts every application on the target including the one of this hit, which is applied after the damage has been calculated.
+        // Warriors share the stacks, so the aura may belong to another caster
+        if (Aura const* sunder = GetHitUnit()->GetAura(SPELL_WARRIOR_SUNDER_ARMOR))
+            SetEffectValue(GetEffectValue() * std::min<int32>(sunder->GetStackAmount() + 1, sunder->GetSpellInfo()->StackAmount));
     }
 
     void HandleSunderArmor(SpellEffIndex /*effIndex*/)

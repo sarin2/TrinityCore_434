@@ -2853,6 +2853,13 @@ void Spell::EffectWeaponDmg(SpellEffIndex effIndex)
         }
     }
 
+    // The value of the effect being handled may have been changed by SpellScript::SetEffectValue, do not calculate it again.
+    // Scripts can't change the values of the preceding weapon damage effects this way, use the CalcDamage hook for these
+    auto getEffectValue = [&](uint8 index) -> int32
+    {
+        return index == effIndex ? damage : CalculateDamage(index, unitTarget);
+    };
+
     bool normalized = false;
     float weaponDamagePercentMod = 1.0f;
     for (uint8 j = 0; j < MAX_SPELL_EFFECTS; ++j)
@@ -2861,14 +2868,14 @@ void Spell::EffectWeaponDmg(SpellEffIndex effIndex)
         {
             case SPELL_EFFECT_WEAPON_DAMAGE:
             case SPELL_EFFECT_WEAPON_DAMAGE_NOSCHOOL:
-                fixed_bonus += CalculateDamage(j, unitTarget);
+                fixed_bonus += getEffectValue(j);
                 break;
             case SPELL_EFFECT_NORMALIZED_WEAPON_DMG:
-                fixed_bonus += CalculateDamage(j, unitTarget);
+                fixed_bonus += getEffectValue(j);
                 normalized = true;
                 break;
             case SPELL_EFFECT_WEAPON_PERCENT_DAMAGE:
-                ApplyPct(weaponDamagePercentMod, CalculateDamage(j, unitTarget));
+                ApplyPct(weaponDamagePercentMod, getEffectValue(j));
                 break;
             default:
                 break;                               // not weapon damage effect, just skip
