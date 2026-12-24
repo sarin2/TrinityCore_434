@@ -283,6 +283,12 @@ public:
 ## npc_injured_draenei
 ######*/
 
+enum InjuredDraenei
+{
+    NPC_FLASH_HEAL_PRACTICE_CREDIT = 44175,
+    SPELL_PRIEST_FLASH_HEAL        = 2061
+};
+
 class npc_injured_draenei : public CreatureScript
 {
 public:
@@ -311,6 +317,14 @@ public:
         void JustEngagedWith(Unit* /*who*/) override { }
 
         void MoveInLineOfSight(Unit* /*who*/) override { }
+
+        // Quest 26970 (Aiding the Injured)
+        void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+        {
+            if (spell->Id == SPELL_PRIEST_FLASH_HEAL)
+                if (Player* player = caster->ToPlayer())
+                    player->KilledMonsterCredit(NPC_FLASH_HEAL_PRACTICE_CREDIT);
+        }
 
         void UpdateAI(uint32 /*diff*/) override { }
     };
