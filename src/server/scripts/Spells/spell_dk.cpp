@@ -24,6 +24,7 @@
 #include "ScriptMgr.h"
 #include "Containers.h"
 #include "Creature.h"
+#include "CreatureAI.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "Pet.h"
@@ -87,6 +88,7 @@ enum DeathKnightSpells
     SPELL_DK_MASTER_OF_GHOULS                   = 52143,
     SPELL_DK_OBLITERATE                         = 49020,
     SPELL_DK_OBLITERATE_OFFHAND                 = 66198,
+    SPELL_DK_OUTBREAK                           = 77575,
     SPELL_DK_PLAGUE_STRIKE                      = 45462,
     SPELL_DK_PLAGUE_STRIKE_OFFHAND              = 66216,
     SPELL_DK_RESILIENT_INFECTION                = 90721,
@@ -1817,7 +1819,8 @@ class spell_dk_dancing_rune_weapon : public AuraScript
             {
                 SPELL_DK_ITEM_T12_BLOOD_4P_BONUS,
                 SPELL_DK_FLAMING_RUNE_WEAPON,
-                SPELL_DK_DANCING_RUNE_WEAPON_PARRY_BONUS
+                SPELL_DK_DANCING_RUNE_WEAPON_PARRY_BONUS,
+                SPELL_DK_OUTBREAK
             });
     }
 
@@ -1838,7 +1841,11 @@ class spell_dk_dancing_rune_weapon : public AuraScript
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
-        return eventInfo.GetProcTarget() && eventInfo.GetProcSpell() && eventInfo.GetProcSpell()->GetCaster() == GetTarget();
+        if (!eventInfo.GetProcTarget() || !eventInfo.GetProcSpell() || eventInfo.GetProcSpell()->GetCaster() != GetTarget())
+            return false;
+
+        // Outbreak deals no damage itself, the weapon has to repeat it to apply its own diseases
+        return (eventInfo.GetSpellTypeMask() & PROC_SPELL_TYPE_DAMAGE) || eventInfo.GetSpellInfo()->Id == SPELL_DK_OUTBREAK;
     }
 
     void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
@@ -1857,8 +1864,23 @@ class spell_dk_dancing_rune_weapon : public AuraScript
         if (runeWeapon.empty())
             return;
 
+        // The first target which procs is not the main target when the cast missed that one
+        Unit* mainTarget = eventInfo.GetProcSpell()->m_targets.GetUnitTarget();
+        Unit* target = mainTarget ? mainTarget : eventInfo.GetProcTarget();
+
+        // Death Coil calculates the damage before it casts the spell which deals it, the weapon needs the same base points
+        CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
+        if (eventInfo.GetSpellInfo()->Id == SPELL_DK_DEATH_COIL_DAMAGE)
+            args.AddSpellBP0(eventInfo.GetProcSpell()->CalculateDamage(EFFECT_0, eventInfo.GetProcTarget()));
+
         for (Creature* weapon : runeWeapon)
-            weapon->CastSpell(eventInfo.GetProcTarget(), eventInfo.GetSpellInfo()->Id, true);
+        {
+            // The weapon keeps the enemy which it attacked first, it has to follow the death knight to the next one to be in range
+            if (mainTarget && weapon->GetVictim() != mainTarget && weapon->IsAIEnabled())
+                weapon->AI()->AttackStart(mainTarget);
+
+            weapon->CastSpell(target, eventInfo.GetSpellInfo()->Id, args);
+        }
     }
 
     void Register() override

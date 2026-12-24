@@ -944,6 +944,7 @@ class spell_dk_pet_scaling_05 : public AuraScript
     }
 };
 
+// 51906 - Death Knight Rune Weapon
 class spell_dk_rune_weapon_scaling_02 : public AuraScript
 {
     bool Load() override
@@ -962,7 +963,9 @@ class spell_dk_rune_weapon_scaling_02 : public AuraScript
             if (!owner)
                 return;
 
-            amount += owner->CalculateDamage(BASE_ATTACK, true, true);
+            // Average weapon damage of the owner for the attack speed of the rune weapon. The attack power is inherited by the weapon itself
+            float damage = (owner->GetWeaponDamageRange(BASE_ATTACK, MINDAMAGE) + owner->GetWeaponDamageRange(BASE_ATTACK, MAXDAMAGE)) / 2.0f;
+            amount += int32(damage / owner->GetAPMultiplier(BASE_ATTACK, false) * pet->GetAPMultiplier(BASE_ATTACK, false));
         }
     }
 
@@ -971,21 +974,33 @@ class spell_dk_rune_weapon_scaling_02 : public AuraScript
         canBeRecalculated = true;
         if (!GetCaster() || !GetCaster()->GetOwner())
             return;
-        if (Player* owner = GetCaster()->GetOwner()->ToPlayer())
-        {
-            // For others recalculate it from:
-            float HasteMelee = 0.0f;
-            // Increase hit from SPELL_AURA_MOD_HIT_CHANCE
-            HasteMelee += (1 - owner->m_modAttackSpeedPct[BASE_ATTACK]) * 100;
 
-            amount += int32(HasteMelee);
-        }
+        if (Player* owner = GetCaster()->GetOwner()->ToPlayer())
+            amount += int32(std::lround((1.0f / owner->m_modAttackSpeedPct[BASE_ATTACK] - 1.0f) * 100.0f));
+    }
+
+    // The damage penalty of the spell applies on top of the damage bonuses of the owner
+    void CalculateAmountDamagePct(AuraEffect const* /*aurEff*/, int32& amount, bool& canBeRecalculated)
+    {
+        canBeRecalculated = true;
+        Unit* owner = GetUnitOwner()->GetOwner();
+        if (!owner)
+            return;
+
+        float damagePct = owner->GetTotalAuraMultiplier(SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, [](AuraEffect const* aurEff) -> bool
+        {
+            return (aurEff->GetMiscValue() & SPELL_SCHOOL_MASK_ALL) == SPELL_SCHOOL_MASK_ALL;
+        });
+
+        AddPct(damagePct, amount);
+        amount = int32(std::lround((damagePct - 1.0f) * 100.0f));
     }
 
     void Register() override
     {
         DoEffectCalcAmount.Register(&spell_dk_rune_weapon_scaling_02::CalculateDamageDoneAmount, EFFECT_0, SPELL_AURA_MOD_DAMAGE_DONE);
         DoEffectCalcAmount.Register(&spell_dk_rune_weapon_scaling_02::CalculateAmountMeleeHaste, EFFECT_1, SPELL_AURA_MELEE_SLOW);
+        DoEffectCalcAmount.Register(&spell_dk_rune_weapon_scaling_02::CalculateAmountDamagePct, EFFECT_2, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE);
     }
 };
 

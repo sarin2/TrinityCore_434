@@ -299,7 +299,8 @@ enum DancingRuneWeapon
 {
     SPELL_COPY_WEAPON_1                 = 63416,
     SPELL_DANCING_RUNE_WEAPON_VISUAL    = 53160,
-    SPELL_COPY_WEAPON_2                 = 63418
+    SPELL_COPY_WEAPON_2                 = 63418,
+    SPELL_DEATH_KNIGHT_RUNE_WEAPON      = 51906
 };
 
 struct npc_pet_dk_rune_weapon : public AggressorAI
@@ -316,6 +317,29 @@ struct npc_pet_dk_rune_weapon : public AggressorAI
             DoCast(summoner, spellId, true);
 
         DoCastSelf(SPELL_DANCING_RUNE_WEAPON_VISUAL);
+
+        if (summoner->GetTypeId() == TYPEID_PLAYER)
+            InheritOwnerStats(summoner);
+    }
+
+private:
+    // The stats are taken once when the weapon is summoned
+    void InheritOwnerStats(Unit const* owner)
+    {
+        // Guardians which are no pets do not update their stats by default
+        me->SetCanModifyStats(true);
+        me->SetBaseAttackTime(BASE_ATTACK, me->GetCreatureTemplate()->BaseAttackTime);
+
+        // The average weapon damage of the owner comes from Death Knight Rune Weapon, only the damage range around it is set here
+        float const damageRange = owner->GetWeaponDamageRange(BASE_ATTACK, MAXDAMAGE) - owner->GetWeaponDamageRange(BASE_ATTACK, MINDAMAGE);
+        float const deviation = damageRange / 2.0f / owner->GetAPMultiplier(BASE_ATTACK, false);
+        me->SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, -deviation);
+        me->SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, deviation);
+        me->SetStatFlatModifier(UNIT_MOD_ATTACK_POWER, TOTAL_VALUE, owner->GetTotalAttackPowerValue(BASE_ATTACK));
+
+        DoCastSelf(SPELL_DEATH_KNIGHT_RUNE_WEAPON);
+        DoCastSelf(SPELL_DEATH_KNIGHT_PET_SCALING_3);
+        DoCastSelf(SPELL_DEATH_KNIGHT_PET_SCALING_5);
     }
 };
 }
