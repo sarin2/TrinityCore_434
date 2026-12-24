@@ -53,6 +53,7 @@ enum WarriorSpells
     SPELL_WARRIOR_GLYPH_OF_EXECUTION                = 58367,
     SPELL_WARRIOR_IMPENDING_VICTORY                 = 80128,
     SPELL_WARRIOR_INTERCEPT                         = 20252,
+    SPELL_WARRIOR_INTERVENE_THREAT                  = 59667,
     SPELL_WARRIOR_JUGGERNAUT_CRIT_BONUS_BUFF        = 65156,
     SPELL_WARRIOR_JUGGERNAUT_CRIT_BONUS_TALENT      = 64976,
     SPELL_WARRIOR_LAST_STAND_TRIGGERED              = 12976,
@@ -331,6 +332,46 @@ class spell_warr_intimidating_shout : public SpellScript
     {
         OnObjectAreaTargetSelect.Register(&spell_warr_intimidating_shout::FilterTargets, EFFECT_1, TARGET_UNIT_SRC_AREA_ENEMY);
         OnObjectAreaTargetSelect.Register(&spell_warr_intimidating_shout::FilterTargets, EFFECT_2, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+};
+
+// 3411 - Intervene
+class spell_warr_intervene : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARRIOR_INTERVENE_THREAT });
+    }
+
+    // The protected unit casts the threat reduction itself because it lowers the threat of its caster
+    void HandleThreatReduction(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->CastSpell(GetHitUnit(), SPELL_WARRIOR_INTERVENE_THREAT, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_warr_intervene::HandleThreatReduction, EFFECT_1, SPELL_EFFECT_APPLY_AURA);
+    }
+};
+
+// 59667 - Intervene (threat reduction)
+class spell_warr_intervene_threat : public SpellScript
+{
+    // Only enemies which already have the protected unit on their threat list may be affected
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Unit* caster = GetCaster();
+        targets.remove_if([caster](WorldObject* target)
+        {
+            Unit* unit = target->ToUnit();
+            return !unit || !unit->GetThreatManager().IsThreatenedBy(caster, true);
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_warr_intervene_threat::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
     }
 };
 
@@ -1189,6 +1230,8 @@ void AddSC_warrior_spell_scripts()
     RegisterSpellScript(spell_warr_heroic_fury);
     RegisterSpellScript(spell_warr_heroic_leap);
     RegisterSpellScript(spell_warr_heroic_strike);
+    RegisterSpellScript(spell_warr_intervene);
+    RegisterSpellScript(spell_warr_intervene_threat);
     RegisterSpellScript(spell_warr_intimidating_shout);
     RegisterSpellScript(spell_warr_item_t12_dps_2p_bonus);
     RegisterSpellScript(spell_warr_item_t13_dps_4p_bonus);

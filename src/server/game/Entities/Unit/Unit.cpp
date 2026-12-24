@@ -1164,7 +1164,15 @@ void Unit::DealSpellDamage(SpellNonMeleeDamage* damageInfo, bool durabilityLoss)
 
     rage *= 10;
 
-    AddPct(rage, attacker->GetTotalAuraModifier(SPELL_AURA_MOD_RAGE_FROM_DAMAGE_DEALT));
+    int32 ragePct = attacker->GetTotalAuraModifier(SPELL_AURA_MOD_RAGE_FROM_DAMAGE_DEALT);
+
+    // Sentinel - additional rage from attacking targets that are not attacking the warrior
+    // Creatures lose their target field while they are stunned, so their current victim is used instead
+    if (AuraEffect const* sentinel = attacker->GetAuraEffect(29144, EFFECT_1))
+        if (victim->IsCreature() ? victim->GetVictim() != attacker : victim->GetTarget() != attacker->GetGUID())
+            ragePct += sentinel->GetAmount();
+
+    AddPct(rage, ragePct);
 
     return rage;
 }
