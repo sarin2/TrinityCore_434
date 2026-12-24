@@ -103,6 +103,18 @@ enum Spells
     SPELL_DEATH                                         = 110101,
     SPELL_DEATHWING_KILL_CREDIT                         = 111533,
     SPELL_TIME_ZONE_PHASE_TWO                           = 106761,
+    SPELL_CORRUPTING_PARASITE_TARGETING                 = 108597,
+    SPELL_CORRUPTING_PARASITE                           = 108649,
+    SPELL_CONGEALING_BLOOD_SUMMON                       = 109091,
+    SPELL_BERSERK                                       = 64238,
+
+    // Corrupting Parasite
+    SPELL_UNSTABLE_CORRUPTION                           = 108813,
+    SPELL_PARASITIC_BACKLASH                            = 108787,
+    SPELL_TIME_ZONE_PARASITE                            = 108646,
+
+    // Congealing Blood
+    SPELL_CONGEALING_BLOOD_HEAL                         = 109102,
 
     // Limb Tentacle
     SPELL_LIMB_EMERGE_VISUAL                            = 107991,
@@ -148,6 +160,7 @@ enum Spells
     SPELL_TIME_ZONE_MISSILE                             = 105799,
     SPELL_TIME_ZONE_MISSILE_PHASE_TWO                   = 107055,
     SPELL_CAUTERIZE                                     = 105565,
+    SPELL_CAUTERIZE_PARASITE                            = 108840,
     SPELL_CONCENTRATION_KALECGOS                        = 106644,
     SPELL_CONCENTRATION_YSERA                           = 106643,
     SPELL_CONCENTRATION_ALEXSTRASZA                     = 106641,
@@ -201,6 +214,9 @@ enum Events
     EVENT_SUMMON_ELEMENTIUM_FRAGMENTS,
     EVENT_PREPARE_TIME_ZONE,
     EVENT_DISENGAGE,
+    EVENT_CORRUPTING_PARASITE,
+    EVENT_CONGEALING_BLOOD,
+    EVENT_BERSERK,
 
     // Mutated Corruption
     EVENT_CRUSH_TARGETING,
@@ -215,6 +231,7 @@ enum Events
     EVENT_TIME_ZONE,
     EVENT_TIME_ZONE_PHASE_TWO,
     EVENT_CAUTERIZE,
+    EVENT_CAUTERIZE_PARASITE,
     EVENT_TALK_PHASE_TWO,
     EVENT_TALK_CHARGE_DRAGON_SOUL,
 
@@ -231,6 +248,7 @@ enum Actions
     ACTION_ASSAULT_PLATFORM         = 0,
     ACTION_LIMB_TENTACLE_DAMAGED    = 1,
     ACTION_DEATH                    = 2,
+    ACTION_PARASITE_DETACHED        = 3,
 
     // Dragon Aspects
     ACTION_ASSAULTED                = 0,
@@ -241,6 +259,7 @@ enum Actions
     ACTION_TALK_PHASE_TWO           = 5,
     ACTION_TALK_CHARGE_DRAGON_SOUL  = 6,
     ACTION_CAST_TIME_ZONE           = 7,
+    ACTION_CAUTERIZE_PARASITE       = 8,
 
     // Elemetium Bolt
     ACTION_LAUNCH_ELEMENTIUM_BOLT   = 0,
@@ -347,7 +366,10 @@ enum MovePoints
     POINT_ID_ELEMENTIUM_BOLT_2  = 2,
 
     // Dragon Aspects
-    POINT_ID_CONCENTRATION      = 1
+    POINT_ID_CONCENTRATION      = 1,
+
+    // Congealing Blood
+    POINT_ID_DEATHWING          = 1
 };
 
 enum PhaseGroups
@@ -456,9 +478,14 @@ Movement::PointsArray AlexstraszaPath =
     {-11865.57f, 12193.88f, 54.98875f }
 };
 
+// Heroic: the head of Deathwing rests on this side of the platform, the congealing blood flows back to it
+Position const CongealingBloodDestination = { -12082.f, 12145.f, -2.65f };
+static constexpr uint8 const CongealingBloodCount = 9;
+
 struct boss_madness_of_deathwing : public BossAI
 {
-    boss_madness_of_deathwing(Creature* creature) : BossAI(creature, DATA_MADNESS_OF_DEATHWING), _firstAssault(true), _assaultedDragonAspect(0), _aspectForKilledTentacle(0)
+    boss_madness_of_deathwing(Creature* creature) : BossAI(creature, DATA_MADNESS_OF_DEATHWING), _firstAssault(true), _assaultedDragonAspect(0), _aspectForKilledTentacle(0),
+        _parasites(0), _hemorrhages(0), _congealingBloods(0)
     {
         me->SetReactState(REACT_PASSIVE);
         _playersAtAspects = { };
@@ -482,6 +509,7 @@ struct boss_madness_of_deathwing : public BossAI
 
         events.SetPhase(PHASE_ONE);
         events.ScheduleEvent(EVENT_ASSAULT_ASPECTS, 5s, 0, PHASE_ONE);
+        events.ScheduleEvent(EVENT_BERSERK, 15min);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
@@ -645,6 +673,12 @@ struct boss_madness_of_deathwing : public BossAI
                         if (alexstrasza->IsAIEnabled())
                             alexstrasza->AI()->DoAction(ACTION_CAUTERIZE);
                 break;
+            case ACTION_PARASITE_DETACHED:
+                if (!_limbData[DRAGON_ASPECT_ALEXSTRASZA].TentacleKilled)
+                    if (Creature* alexstrasza = GetDragonAspect(DRAGON_ASPECT_ALEXSTRASZA))
+                        if (alexstrasza->IsAIEnabled())
+                            alexstrasza->AI()->DoAction(ACTION_CAUTERIZE_PARASITE);
+                break;
             case ACTION_DEATH:
                 me->PlayDirectSound(SOUND_ID_DRAGON_ROAR);
                 DoCastSelf(SPELL_DEATH);
@@ -663,6 +697,9 @@ struct boss_madness_of_deathwing : public BossAI
 
         events.Update(diff);
 
+        if (IsHeroic() && events.IsInPhase(PHASE_TWO))
+            CheckCongealingBlood();
+
         while (uint32 eventId = events.ExecuteEvent())
         {
             switch (eventId)
@@ -675,17 +712,23 @@ struct boss_madness_of_deathwing : public BossAI
                         events.ScheduleEvent(EVENT_FACE_PLATFORM, 18s, 0, PHASE_ONE);
                         events.ScheduleEvent(EVENT_SEND_ENCOUNTER_FRAME, 11s, 0, PHASE_ONE);
                         events.ScheduleEvent(EVENT_CATACLYSM, 1min + 55s, 0, PHASE_ONE);
-                        events.ScheduleEvent(EVENT_HEMORRHAGE, 1min + 26s, 0, PHASE_ONE);
+                        events.ScheduleEvent(EVENT_HEMORRHAGE, IsHeroic() ? 56s : 86s, 0, PHASE_ONE);
                         events.ScheduleEvent(EVENT_ELEMENTIUM_BOLT, 41s, 0, PHASE_ONE);
+                        if (IsHeroic())
+                            events.ScheduleEvent(EVENT_CORRUPTING_PARASITE, 11s, 0, PHASE_ONE);
                         _firstAssault = false;
                     }
                     else
                     {
                         events.ScheduleEvent(EVENT_FACE_PLATFORM, 14s, 0, PHASE_ONE);
                         events.ScheduleEvent(EVENT_CATACLYSM, 2min + 13s, 0, PHASE_ONE);
-                        events.ScheduleEvent(EVENT_HEMORRHAGE, 1min + 43s, 0, PHASE_ONE);
+                        events.ScheduleEvent(EVENT_HEMORRHAGE, IsHeroic() ? 73s : 103s, 0, PHASE_ONE);
                         events.ScheduleEvent(EVENT_ELEMENTIUM_BOLT, 58s, 0, PHASE_ONE);
+                        if (IsHeroic())
+                            events.ScheduleEvent(EVENT_CORRUPTING_PARASITE, 22s, 0, PHASE_ONE);
                     }
+
+                    _parasites = 0;
 
                     DoCastAOE(SPELL_ASSAULT_ASPECTS);
                     Talk(SAY_ANNOUNCE_ASSAULT_ASPECTS);
@@ -764,6 +807,22 @@ struct boss_madness_of_deathwing : public BossAI
                     if (events.IsInPhase(PHASE_TWO))
                         events.Repeat(90s);
                     break;
+                case EVENT_CORRUPTING_PARASITE:
+                    DoCastAOE(SPELL_CORRUPTING_PARASITE_TARGETING, true);
+                    // Two parasites for each platform
+                    if (++_parasites < 2)
+                        events.Repeat(1min);
+                    break;
+                case EVENT_CONGEALING_BLOOD:
+                    SpillCongealingBlood();
+                    if (--_congealingBloods)
+                        events.Repeat(500ms);
+                    break;
+                case EVENT_BERSERK:
+                    DoCastSelf(SPELL_BERSERK, true);
+                    if (Creature* deathwing = GetPhaseTwoDeathwing())
+                        deathwing->CastSpell(deathwing, SPELL_BERSERK, true);
+                    break;
                 case EVENT_DISENGAGE:
                     summons.DespawnAll();
                     instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
@@ -782,6 +841,39 @@ private:
     LimbTentacleData _limbData;
     std::array<uint8, MAX_DRAGON_ASPECTS> _playersAtAspects;
     GuidVector _mutatedCorruptionGUIDs;
+    uint8 _parasites;
+    uint8 _hemorrhages;
+    uint8 _congealingBloods;
+
+    // Heroic: Deathwing hemorrhages at 15, 10 and 5% health
+    void CheckCongealingBlood()
+    {
+        Creature* deathwing = GetPhaseTwoDeathwing();
+        if (!deathwing || _hemorrhages >= 3 || !deathwing->HealthBelowPct(15 - 5 * _hemorrhages))
+            return;
+
+        ++_hemorrhages;
+        _congealingBloods = CongealingBloodCount;
+        _congealingBloodTargetGUID.Clear();
+
+        // The blood appears on the far side of the platform
+        std::list<Creature*> targets;
+        me->GetCreatureListWithEntryInGrid(targets, NPC_CONGEALING_BLOOD_TARGET, 500.f);
+        targets.remove_if([](Creature* target) { return target->GetExactDist2d(CongealingBloodDestination) < 30.f; });
+        if (!targets.empty())
+            _congealingBloodTargetGUID = Trinity::Containers::SelectRandomContainerElement(targets)->GetGUID();
+
+        events.RescheduleEvent(EVENT_CONGEALING_BLOOD, 1ms, 0, PHASE_TWO);
+    }
+
+    void SpillCongealingBlood()
+    {
+        // The missile spell 109089 is far too slow for the distance between the boss and the platform
+        if (Creature* target = ObjectAccessor::GetCreature(*me, _congealingBloodTargetGUID))
+            me->CastSpell(target->GetRandomNearPosition(6.f), SPELL_CONGEALING_BLOOD_SUMMON, true);
+    }
+
+    ObjectGuid _congealingBloodTargetGUID;
 
     void SetupLimbs()
     {
@@ -914,6 +1006,7 @@ private:
             events.CancelEvent(EVENT_HEMORRHAGE);
             events.CancelEvent(EVENT_ELEMENTIUM_BOLT);
             events.CancelEvent(EVENT_FACE_PLATFORM);
+            events.CancelEvent(EVENT_CORRUPTING_PARASITE);
 
             // Prepare our next assault
             events.ScheduleEvent(EVENT_ASSAULT_ASPECTS, 6s + 500ms, 0, PHASE_ONE);
@@ -970,12 +1063,16 @@ private:
         summons.DespawnEntry(NPC_ELEMENTIUM_TERROR);
         summons.DespawnEntry(NPC_TIME_ZONE);
         summons.DespawnEntry(NPC_TAIL_TENTACLE);
+        summons.DespawnEntry(NPC_CONGEALING_BLOOD);
+        summons.DespawnEntry(NPC_CORRUPTING_PARASITE);
+        events.CancelEvent(EVENT_BERSERK);
 
         me->RemoveAurasDueToSpell(SPELL_SHRAPNEL_PERIODIC);
         me->PlayDirectSound(SOUND_ID_DRAGON_ROAR);
         DoCastSelf(SPELL_SLUMP_OUTRO);
 
         instance->DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, SPELL_DEATHWING_KILL_CREDIT, 0, me);
+        instance->UpdateEncounterStateForSpellCast(SPELL_DEATHWING_KILL_CREDIT, me);
         instance->instance->PermBindAllPlayers();
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_TETANUS);
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_DEGENERATIVE_BITE);
@@ -1203,6 +1300,60 @@ struct npc_madness_of_deathwing_regenerative_blood : public ScriptedAI
 
 private:
     InstanceScript* _instance;
+};
+
+// Heroic: leaves the body of a player and explodes unless it gets killed in time
+struct npc_madness_of_deathwing_corrupting_parasite : public ScriptedAI
+{
+    npc_madness_of_deathwing_corrupting_parasite(Creature* creature) : ScriptedAI(creature) { }
+
+    void JustAppeared() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        DoZoneInCombat();
+        me->m_Events.AddEventAtOffset([this]() { DoCastAOE(SPELL_UNSTABLE_CORRUPTION); }, 500ms);
+    }
+
+    void EnterEvadeMode(EvadeReason /*why*/) override { }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        me->DespawnOrUnsummon(4s);
+    }
+
+    void UpdateAI(uint32 /*diff*/) override { }
+};
+
+// Heroic: flows back to Deathwing and heals him
+struct npc_madness_of_deathwing_congealing_blood : public ScriptedAI
+{
+    npc_madness_of_deathwing_congealing_blood(Creature* creature) : ScriptedAI(creature) { }
+
+    void JustAppeared() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        DoZoneInCombat();
+        me->SetWalk(true);
+        me->GetMotionMaster()->MovePoint(POINT_ID_DEATHWING, CongealingBloodDestination);
+    }
+
+    void EnterEvadeMode(EvadeReason /*why*/) override { }
+
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (type != POINT_MOTION_TYPE || pointId != POINT_ID_DEATHWING)
+            return;
+
+        DoCastSelf(SPELL_CONGEALING_BLOOD_HEAL, true);
+        me->DespawnOrUnsummon(500ms);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        me->DespawnOrUnsummon(4s);
+    }
+
+    void UpdateAI(uint32 /*diff*/) override { }
 };
 
 struct npc_madness_of_deathwing_elementium_bolt : public NullCreatureAI
@@ -1454,6 +1605,9 @@ struct npc_madness_of_deathwing_dragon_aspect : public NullCreatureAI
                 // We're going to use a event here in case of multiple cauterize calls within a short time window
                 _events.ScheduleEvent(EVENT_CAUTERIZE, 1ms);
                 break;
+            case ACTION_CAUTERIZE_PARASITE:
+                _events.ScheduleEvent(EVENT_CAUTERIZE_PARASITE, 1s);
+                break;
             case ACTION_TALK_PHASE_TWO:
                 _events.ScheduleEvent(EVENT_TALK_PHASE_TWO, 16s);
                 break;
@@ -1519,6 +1673,9 @@ struct npc_madness_of_deathwing_dragon_aspect : public NullCreatureAI
                     break;
                 case EVENT_CAUTERIZE:
                     DoCastSelf(SPELL_CAUTERIZE);
+                    break;
+                case EVENT_CAUTERIZE_PARASITE:
+                    DoCastSelf(SPELL_CAUTERIZE_PARASITE);
                     break;
                 case EVENT_TALK_PHASE_TWO:
                     Talk(SAY_PHASE_TWO);
@@ -2506,6 +2663,120 @@ class spell_madness_of_deathwing_elementium_blast : public SpellScript
     }
 };
 
+// 108597 - Corrupting Parasite
+class spell_madness_of_deathwing_corrupting_parasite_targeting : public SpellScript
+{
+    void SelectTarget(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([](WorldObject* target) { return target->GetTypeId() != TYPEID_PLAYER; });
+        Trinity::Containers::RandomResize(targets, 1);
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), uint32(GetEffectValue()), true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_madness_of_deathwing_corrupting_parasite_targeting::SelectTarget, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget.Register(&spell_madness_of_deathwing_corrupting_parasite_targeting::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 108649 - Corrupting Parasite
+class spell_madness_of_deathwing_corrupting_parasite : public AuraScript
+{
+    void HandleApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(GetTarget(), uint32(aurEff->GetAmount()), true);
+    }
+
+    // The tentacle of the parasite is visible on the back of the player
+    void HandleApplyVehicle(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        if (Creature* tentacle = caster->SummonCreature(NPC_CORRUPTING_PARASITE_TENTACLE, GetTarget()->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, Milliseconds(GetMaxDuration())))
+        {
+            tentacle->SetReactState(REACT_PASSIVE);
+            tentacle->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+            tentacle->CastSpell(GetTarget(), VEHICLE_SPELL_RIDE_HARDCODED, true);
+        }
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* deathwing = GetCaster();
+        if (!deathwing || !deathwing->IsInCombat())
+            return;
+
+        // The parasite leaves the player even if it has killed its host
+        Unit* host = GetTarget();
+        host->CastSpell(host, SPELL_PARASITIC_BACKLASH, true);
+        if (deathwing->SummonCreature(NPC_CORRUPTING_PARASITE, host->GetPosition()))
+            if (Creature* boss = deathwing->ToCreature())
+                boss->AI()->DoAction(ACTION_PARASITE_DETACHED);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply.Register(&spell_madness_of_deathwing_corrupting_parasite::HandleApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectApply.Register(&spell_madness_of_deathwing_corrupting_parasite::HandleApplyVehicle, EFFECT_1, SPELL_AURA_SET_VEHICLE_ID, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove.Register(&spell_madness_of_deathwing_corrupting_parasite::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 108601 - Corrupting Parasite
+class spell_madness_of_deathwing_corrupting_parasite_damage : public AuraScript
+{
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        // Every tick is a quarter stronger than the first one, the Time Zone of Nozdormu halves the damage
+        int32 damage = aurEff->GetBaseAmount() + CalculatePct(aurEff->GetBaseAmount(), 25 * (aurEff->GetTickNumber() - 1));
+        if (GetTarget()->HasAura(SPELL_TIME_ZONE_PARASITE))
+            damage /= 2;
+        GetEffect(EFFECT_0)->SetAmount(damage);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_madness_of_deathwing_corrupting_parasite_damage::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+    }
+};
+
+// 108787 - Parasitic Backlash
+class spell_madness_of_deathwing_parasitic_backlash : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Unit* caster = GetCaster();
+        targets.remove_if([caster](WorldObject* target) { return target == caster || target->GetTypeId() != TYPEID_PLAYER; });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_madness_of_deathwing_parasitic_backlash::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ALLY);
+    }
+};
+
+// 108813 - Unstable Corruption
+class spell_madness_of_deathwing_unstable_corruption : public SpellScript
+{
+    void HandleDamage(SpellEffIndex /*effIndex*/)
+    {
+        SetHitDamage(int32(GetCaster()->CountPctFromCurHealth(GetSpellInfo()->Effects[EFFECT_0].CalcValue(GetCaster()))));
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_madness_of_deathwing_unstable_corruption::HandleDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
 class spell_madness_of_deathwing_cataclysm : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -2620,6 +2891,8 @@ void AddSC_boss_madness_of_deathwing()
     RegisterDragonSoulCreatureAI(npc_madness_of_deathwing_limb_tentacle);
     RegisterDragonSoulCreatureAI(npc_madness_of_deathwing_mutated_corruption);
     RegisterDragonSoulCreatureAI(npc_madness_of_deathwing_regenerative_blood);
+    RegisterDragonSoulCreatureAI(npc_madness_of_deathwing_corrupting_parasite);
+    RegisterDragonSoulCreatureAI(npc_madness_of_deathwing_congealing_blood);
     RegisterDragonSoulCreatureAI(npc_madness_of_deathwing_elementium_bolt);
     RegisterDragonSoulCreatureAI(npc_madness_of_deathwing_thrall);
     RegisterDragonSoulCreatureAI(npc_madness_of_deathwing_dragon_aspect);
@@ -2658,6 +2931,11 @@ void AddSC_boss_madness_of_deathwing()
     RegisterSpellScript(spell_madness_of_deathwing_corrupted_blood);
     RegisterSpellScript(spell_madness_of_deathwing_spellweave);
     RegisterSpellScript(spell_madness_of_deathwing_elementium_blast);
+    RegisterSpellScript(spell_madness_of_deathwing_corrupting_parasite_targeting);
+    RegisterSpellScript(spell_madness_of_deathwing_corrupting_parasite);
+    RegisterSpellScript(spell_madness_of_deathwing_corrupting_parasite_damage);
+    RegisterSpellScript(spell_madness_of_deathwing_parasitic_backlash);
+    RegisterSpellScript(spell_madness_of_deathwing_unstable_corruption);
     RegisterSpellScript(spell_madness_of_deathwing_cataclysm);
     new at_madness_of_deathwing_carrying_winds_jump();
     new at_madness_of_deathwing_carrying_winds_land();
