@@ -219,6 +219,10 @@ class TC_GAME_API CreatureAI : public UnitAI
         virtual void WaypointReached(uint32 /*nodeId*/, uint32 /*pathId*/) { }
         virtual void WaypointPathEnded(uint32 /*nodeId*/, uint32 /*pathId*/) { }
 
+        // Returns true when the AI may react to the arrival at the node. Creatures stop at such a node instead of passing it on a curve.
+        // It is not known what a script does in its hooks, so all nodes count
+        virtual bool HasWaypointEvent(uint32 nodeId, uint32 pathId) const;
+
         /// == Fields =======================================
 
         virtual void PassengerBoarded(Unit* /*passenger*/, int8 /*seatId*/, bool /*apply*/) { }

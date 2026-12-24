@@ -476,6 +476,11 @@ void SmartAI::WaypointPathEnded(uint32 nodeId, uint32 pathId)
     }
 }
 
+bool SmartAI::HasWaypointEvent(uint32 nodeId, uint32 pathId) const
+{
+    return mScript.HasWaypointEvent(nodeId, pathId);
+}
+
 void SmartAI::MovementInform(uint32 type, uint32 id)
 {
     if (type == POINT_MOTION_TYPE && id == SMART_ESCORT_LAST_OOC_POINT)

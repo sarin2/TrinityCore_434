@@ -24,15 +24,130 @@
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "ObjectMgr.h"
+#include "PathGenerator.h"
 #include "Transport.h"
 #include "WaypointManager.h"
+#include <algorithm>
 
-WaypointMovementGenerator<Creature>::WaypointMovementGenerator(uint32 pathId, bool repeating) : _lastSplineId(0), _pathId(pathId), _waypointDelay(0),
+namespace
+{
+    // Nodes without a stop are joined into one spline until it has this length. The next spline takes over before the end is reached
+    constexpr float JoinedPathLength = 100.0f;
+    constexpr size_t JoinedPathMaxNodes = 20;
+
+    // MoveSplineInitArgs::Validate rejects points which are closer to each other
+    constexpr float MinPointDistance = 0.1f;
+
+    // Generated points next to a node leave no room to round the corner
+    constexpr float MinGeneratedPointDistance = 2.0f;
+
+    // Movement flags which select the speed and the kind of the spline
+    constexpr uint32 SplineMovementFlags = MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_FLYING | MOVEMENTFLAG_CAN_FLY | MOVEMENTFLAG_DISABLE_GRAVITY;
+
+    // Creatures which turn back walk up to the node and turn around there (150 degrees)
+    constexpr float TurnBackCosine = -0.866f;
+
+    // Appends the way from the end of the path to the node
+    void AppendPathToNode(Creature* creature, WaypointNode const& node, Movement::PointsArray& path)
+    {
+        Movement::PointsArray points;
+        float minDistance = MinPointDistance;
+
+        if (!node.SplinePoints.empty())
+        {
+            points = node.SplinePoints;
+            points.emplace_back(node.X, node.Y, node.Z);
+        }
+        else
+        {
+            PathGenerator generator(creature);
+            if (generator.CalculatePath(path.back(), G3D::Vector3(node.X, node.Y, node.Z)) && !(generator.GetPathType() & PATHFIND_NOPATH))
+            {
+                points.assign(generator.GetPath().begin() + 1, generator.GetPath().end());
+                minDistance = MinGeneratedPointDistance;
+            }
+            else
+                points.emplace_back(node.X, node.Y, node.Z);
+        }
+
+        G3D::Vector3 const end = points.back();
+        points.pop_back();
+
+        for (G3D::Vector3 const& point : points)
+            if ((point - path.back()).length() >= minDistance && (end - point).length() >= minDistance)
+                path.push_back(point);
+
+        if ((end - path.back()).length() >= MinPointDistance)
+            path.push_back(end);
+    }
+
+    /*
+        The catmullrom curve of flying creatures swings out wide around a node between long distances and turns a loop when a short distance is followed by a long one.
+        Additional points on the straight line between two points keep the curve close to the nodes.
+    */
+    void AddCurveSupportPoints(Movement::PointsArray& path, std::vector<int32>& nodeIndices)
+    {
+        struct CurvePoint
+        {
+            G3D::Vector3 Position;
+            int32 PathIndex;        // -1 for added points
+        };
+
+        constexpr float MaxCurveDistance = 10.0f;
+        constexpr float MaxDistanceRatio = 3.0f;
+
+        std::vector<CurvePoint> points;
+        points.reserve(path.size());
+        for (size_t i = 0; i < path.size(); ++i)
+            points.push_back({ path[i], int32(i) });
+
+        // The distances may grow only slowly in both directions
+        for (uint8 direction = 0; direction < 2; ++direction)
+        {
+            std::vector<CurvePoint> result;
+            result.reserve(points.size() * 2);
+            for (CurvePoint const& point : points)
+            {
+                while (result.size() > 1)
+                {
+                    CurvePoint const& last = result.back();
+                    float previousDistance = (last.Position - result[result.size() - 2].Position).length();
+                    if (last.PathIndex >= 0)
+                        previousDistance = std::min(previousDistance, MaxCurveDistance);
+
+                    G3D::Vector3 const line = point.Position - last.Position;
+                    float const distance = line.length();
+                    if (distance <= previousDistance * MaxDistanceRatio)
+                        break;
+
+                    result.push_back({ last.Position + line * (previousDistance * 2.0f / distance), -1 });
+                }
+                result.push_back(point);
+            }
+            std::reverse(result.begin(), result.end());
+            points = std::move(result);
+        }
+
+        std::vector<int32> newIndices(path.size());
+        path.clear();
+        for (CurvePoint const& point : points)
+        {
+            if (point.PathIndex >= 0)
+                newIndices[point.PathIndex] = int32(path.size());
+            path.push_back(point.Position);
+        }
+
+        for (int32& index : nodeIndices)
+            index = newIndices[index];
+    }
+}
+
+WaypointMovementGenerator<Creature>::WaypointMovementGenerator(uint32 pathId, bool repeating) : _lastSplineId(0), _splineMoveType(0), _splineMovementFlags(0), _joinTime(-1), _splineContinues(false), _pathId(pathId), _waypointDelay(0),
     _waypointReached(true), _recalculateSpeed(false), _repeating(repeating), _loadedFromDB(true), _stalled(false), _hasBeenStalled(false), _done(false)
 {
 }
 
-WaypointMovementGenerator<Creature>::WaypointMovementGenerator(WaypointPath& path, bool repeating) : _lastSplineId(0), _pathId(0), _waypointDelay(0),
+WaypointMovementGenerator<Creature>::WaypointMovementGenerator(WaypointPath& path, bool repeating) : _lastSplineId(0), _splineMoveType(0), _splineMovementFlags(0), _joinTime(-1), _splineContinues(false), _pathId(0), _waypointDelay(0),
     _waypointReached(true), _recalculateSpeed(false), _repeating(repeating), _loadedFromDB(false), _stalled(false), _hasBeenStalled(false), _done(false)
 {
     _path = &path;
@@ -74,6 +189,10 @@ void WaypointMovementGenerator<Creature>::DoInitialize(Creature* creature)
 
 void WaypointMovementGenerator<Creature>::DoFinalize(Creature* creature)
 {
+    // Do not run through all the remaining nodes of the spline when nothing else moves the creature
+    if (_splineNodes.size() > 1 && IsRunningOwnSpline(creature))
+        creature->StopMoving();
+
     creature->ClearUnitState(UNIT_STATE_ROAMING | UNIT_STATE_ROAMING_MOVE);
     creature->SetWalk(false);
 }
@@ -152,11 +271,107 @@ void WaypointMovementGenerator<Creature>::ProcessWaypointArrival(Creature* creat
         AI->WaypointReached(waypoint.Id, _path->Id);
     }
 
-    // All hooks called and infos updated. Time to increment the waypoint node id
-    if (_path && !_path->Nodes.empty()) // ensure that the path has not been changed in one of the hooks.
-        _currentNode = (_currentNode + 1) % _path->Nodes.size();
-
     _waypointReached = true;
+
+    // All hooks called and infos updated. Time to increment the waypoint node id
+    if (!_path || _path->Nodes.empty()) // ensure that the path has not been changed in one of the hooks.
+        return;
+
+    _currentNode = (_currentNode + 1) % _path->Nodes.size();
+
+    // The spline does not end here but leads on to the next node
+    if (_splineNodes.size() > 1 && IsRunningOwnSpline(creature))
+    {
+        if (!IsAllowedToMove(creature) || (creature->IsFormationLeader() && !creature->IsFormationLeaderMoveAllowed()))
+        {
+            creature->StopMoving();
+            return;
+        }
+
+        _splineNodes.erase(_splineNodes.begin());
+
+        // A change of the speed needs a new spline, it is launched from here
+        WaypointNode const& nextWaypoint = _path->Nodes[_currentNode];
+        if (nextWaypoint.MoveType == _splineMoveType && (creature->GetUnitMovementFlags() & SplineMovementFlags) == _splineMovementFlags)
+        {
+            _waypointReached = false;
+            UpdateJoinTime(creature);
+
+            if (CreatureAI* AI = creature->AI())
+                AI->WaypointStarted(nextWaypoint.Id, _path->Id);
+        }
+    }
+}
+
+bool WaypointMovementGenerator<Creature>::IsRunningOwnSpline(Creature const* creature) const
+{
+    return !creature->movespline->Finalized() && creature->movespline->GetId() == _lastSplineId;
+}
+
+// Appends the points of the running spline which lead to the current node. Starting over on the way to a node would lead back to the first of its spline points
+bool WaypointMovementGenerator<Creature>::AppendRemainingPath(Creature const* creature, Movement::PointsArray& path) const
+{
+    if (_splineNodes.empty() || !IsRunningOwnSpline(creature))
+        return false;
+
+    Movement::MoveSpline::MySpline const& spline = creature->movespline->_Spline();
+    int32 const nodeIndex = spline.first() + _splineNodes.front();
+    if (nodeIndex > spline.last() || creature->movespline->_currentSplineIdx() >= nodeIndex)
+        return false;
+
+    for (int32 i = creature->movespline->_currentSplineIdx() + 1; i <= nodeIndex; ++i)
+        if ((spline.getPoint(i) - path.back()).length() >= MinPointDistance)
+            path.push_back(spline.getPoint(i));
+
+    return true;
+}
+
+// The next spline has to take over on the way to the last node, otherwise the creature would stop there
+void WaypointMovementGenerator<Creature>::UpdateJoinTime(Creature const* creature)
+{
+    _joinTime = -1;
+    if (_splineContinues && _splineNodes.size() == 1 && IsRunningOwnSpline(creature))
+        _joinTime = std::min(creature->movespline->timeRemaining() / 2, int32(JoinedPathLength / 2.0f / creature->movespline->Velocity() * 1000.0f));
+}
+
+bool WaypointMovementGenerator<Creature>::IsPassThroughNode(Creature* creature, uint32 nodeIndex, Movement::PointsArray const& path) const
+{
+    // The end of the path
+    if (!_repeating && nodeIndex + 1 >= _path->Nodes.size())
+        return false;
+
+    // Waypoints on transports are offsets, there is no path between them that could be generated
+    if (!creature->GetTransGUID().IsEmpty())
+        return false;
+
+    WaypointNode const& node = _path->Nodes[nodeIndex];
+    WaypointNode const& nextNode = _path->Nodes[(nodeIndex + 1) % _path->Nodes.size()];
+    if (node.Delay || node.EventId)
+        return false;
+
+    // Everything that is set for a whole spline has to be the same on both sides
+    if (node.MoveType > WAYPOINT_MOVE_TYPE_RUN || nextNode.MoveType != node.MoveType || nextNode.Velocity != node.Velocity)
+        return false;
+
+    // There is no navigation mesh yet for the way to the next node, it would lead through the air or through the ground
+    if (!creature->GetMap()->IsGridLoaded(nextNode.X, nextNode.Y))
+        return false;
+
+    if (path.size() > 1)
+    {
+        G3D::Vector3 const arrival = path.back() - path[path.size() - 2];
+        G3D::Vector3 const departure = G3D::Vector3(nextNode.X, nextNode.Y, nextNode.Z) - path.back();
+        if (arrival.dot(departure) < arrival.length() * departure.length() * TurnBackCosine)
+            return false;
+    }
+
+    // Reactions of the AI are expected to happen at the node and not on the way to the next one
+    if (!node.SmoothTransition)
+        if (CreatureAI const* AI = creature->AI())
+            if (AI->HasWaypointEvent(node.Id, _path->Id))
+                return false;
+
+    return true;
 }
 
 void WaypointMovementGenerator<Creature>::StartMove(Creature* creature, bool relaunch /*= false*/)
@@ -171,6 +386,9 @@ void WaypointMovementGenerator<Creature>::StartMove(Creature* creature, bool rel
         }
     }
 
+    // The running spline is only extended on the way to its last node, the speed changes at the nodes
+    bool const isExtension = relaunch && !_waypointReached && !_recalculateSpeed && !_hasBeenStalled && IsRunningOwnSpline(creature);
+
     // Step two: node selection is done, build spline data
     creature->AddUnitState(UNIT_STATE_ROAMING_MOVE);
     WaypointNode const& waypoint = _path->Nodes.at(_currentNode);
@@ -181,39 +399,57 @@ void WaypointMovementGenerator<Creature>::StartMove(Creature* creature, bool rel
     if (useTransportPath)
         init.DisableTransportPathTransformations();
 
-    // Determining if we have pre-set spline points in database. Use database data when present, otherwise do own calculations (custom and legacy support)
-    if (!waypoint.SplinePoints.empty())
+    uint32 lastNode = _currentNode;
+    bool hasDatabaseSplinePoints = !waypoint.SplinePoints.empty();
+    _splineContinues = false;
+
+    if (useTransportPath && !hasDatabaseSplinePoints)
     {
-        // We have spline points in waypoint_data_addon table so instead of calculating a path, we append the db side spline points and run that one instead.
-        int32 splineIndex = 0;
-
-        std::vector<G3D::Vector3>::const_iterator itr = waypoint.SplinePoints.begin();
-        if (splineIndex)
-            std::advance(itr, splineIndex);
-
-        init.Path().reserve(waypoint.SplinePoints.size() - splineIndex);
-        std::copy(itr, waypoint.SplinePoints.end(), std::back_inserter(init.Path()));
-
-        // Spline points are appended, now add our starting vertex and destination to the path and we're good to go.
-        init.Path().insert(init.Path().begin(), PositionToVector3(creature->GetPosition()));
-        init.Path().insert(init.Path().end(), PositionToVector3({ waypoint.X, waypoint.Y, waypoint.Z }));
+        _splineNodes.clear();
+        init.MoveTo(waypoint.X, waypoint.Y, waypoint.Z);
+        _splineNodes.push_back(int32(init.Path().size()) - 1);
     }
     else
     {
-        // We have no db spline points, so we are going to fall back to default waypoint behaivior.
-        if (waypoint.SmoothTransition && !creature->movespline->Finalized() && _lastSplineId == creature->movespline->GetId())
+        // Join the nodes up to the next stop into one spline. The creature does not halt at the nodes in between and the client is able to round the corners
+        Movement::PointsArray& path = init.Path();
+        path.push_back(PositionToVector3(creature->GetPosition()));
+        bool hasPathToNode = !useTransportPath && !_waypointReached && AppendRemainingPath(creature, path);
+        _splineNodes.clear();
+
+        float length = 0.0f;
+        while (true)
         {
-            // We are still running our previous waypoint spline. Use its final destination as starting point for our next path.
-            init.MoveTo(creature->movespline->FinalDestination(), PositionToVector3({ waypoint.X, waypoint.Y, waypoint.Z }));
-            if (!init.Path().empty())
-                init.Path().insert(init.Path().begin(), PositionToVector3(creature->GetPosition()));
+            size_t const start = hasPathToNode ? 1 : path.size();
+            if (!hasPathToNode)
+                AppendPathToNode(creature, _path->Nodes[lastNode], path);
+            hasPathToNode = false;
+
+            for (size_t i = start; i < path.size(); ++i)
+                length += (path[i] - path[i - 1]).length();
+
+            _splineNodes.push_back(int32(path.size()) - 1);
+            if (!IsPassThroughNode(creature, lastNode, path))
+                break;
+
+            if (length >= JoinedPathLength || _splineNodes.size() >= JoinedPathMaxNodes)
+            {
+                _splineContinues = true;
+                break;
+            }
+
+            lastNode = (lastNode + 1) % _path->Nodes.size();
+            hasDatabaseSplinePoints = hasDatabaseSplinePoints || !_path->Nodes[lastNode].SplinePoints.empty();
         }
-        else
-            init.MoveTo(waypoint.X, waypoint.Y, waypoint.Z);
+
+        // The creature is already there
+        if (path.size() == 1)
+            path.push_back(path.front());
     }
 
-    if (waypoint.Orientation.has_value() && waypoint.Delay > 0)
-        init.SetFacing(*waypoint.Orientation);
+    WaypointNode const& lastWaypoint = _path->Nodes[lastNode];
+    if (lastWaypoint.Orientation.has_value() && lastWaypoint.Delay > 0)
+        init.SetFacing(*lastWaypoint.Orientation);
 
     switch (waypoint.MoveType)
     {
@@ -235,6 +471,9 @@ void WaypointMovementGenerator<Creature>::StartMove(Creature* creature, bool rel
 
     if (creature->CanFly())
     {
+        if (!hasDatabaseSplinePoints)
+            AddCurveSupportPoints(init.Path(), _splineNodes);
+
         init.SetFly();
         init.SetSmooth();
         init.SetUncompressed();
@@ -242,11 +481,19 @@ void WaypointMovementGenerator<Creature>::StartMove(Creature* creature, bool rel
 
     if (waypoint.Velocity > 0.f)
         init.SetVelocity(waypoint.Velocity);
+    else if (isExtension)
+        init.SetVelocity(creature->movespline->Velocity());
 
-    init.Launch();
-
-    if (!creature->movespline->Finalized())
+    // Do not try again with every update when the path is invalid
+    if (init.Launch() > 0)
         _lastSplineId = creature->movespline->GetId();
+    else
+        _waypointDelay = 1000;
+
+    _splineMoveType = waypoint.MoveType;
+    if (!isExtension)
+        _splineMovementFlags = creature->GetUnitMovementFlags() & SplineMovementFlags;
+    UpdateJoinTime(creature);
 
     // Inform formation
     creature->SignalFormationMovement();
@@ -269,12 +516,22 @@ bool WaypointMovementGenerator<Creature>::DoUpdate(Creature* creature, uint32 di
     if (_done || !_path || _path->Nodes.empty())
         return true;
 
+    // The path has been reloaded with less nodes
+    if (_currentNode >= _path->Nodes.size())
+        _currentNode = 0;
+
     // Basic movement check: if the creature's waypoint movement is paused or if it's rooted or casting a non-movement spell, stop movement
     if (!IsAllowedToMove(creature) && !creature->movespline->Finalized())
     {
         creature->StopMoving();
         _lastSplineId = 0;
+        if (!_waypointReached)
+            _hasBeenStalled = true;
     }
+
+    // Something else has stopped the creature on its way, for example a stun
+    if (!_waypointReached && creature->movespline->Finalized() && creature->movespline->GetId() != _lastSplineId)
+        _hasBeenStalled = true;
 
     WaypointNode const& waypoint = _path->Nodes.at(_currentNode);
 
@@ -305,6 +562,9 @@ bool WaypointMovementGenerator<Creature>::DoUpdate(Creature* creature, uint32 di
     // Timers are ready, let's try to move
     if (IsAllowedToMove(creature) && (_waypointReached || _recalculateSpeed || _hasBeenStalled))
         StartMove(creature, _recalculateSpeed || _hasBeenStalled);
+    else if (_joinTime >= 0 && IsRunningOwnSpline(creature) && creature->movespline->timeRemaining() <= _joinTime
+        && IsAllowedToMove(creature) && (!creature->IsFormationLeader() || creature->IsFormationLeaderMoveAllowed()))
+        StartMove(creature, true);
 
     return true;
 }
@@ -355,18 +615,9 @@ bool WaypointMovementGenerator<Creature>::IsAllowedToMove(Creature* creature) co
 
 void WaypointMovementGenerator<Creature>::UpdateWaypointState(Creature* creature, WaypointNode const& waypointNode)
 {
-    bool hasArrived = false;
     if (creature->movespline->GetId() != _lastSplineId)
         return;
 
-    if (!waypointNode.SmoothTransition)
-    {
-        if (creature->movespline->Finalized())
-            hasArrived = true;
-    }
-    else if (creature->movespline->MaxPathIdx() >= 1 && creature->movespline->currentPathIdx() >= creature->movespline->MaxPathIdx() - 1)
-        hasArrived = true;
-
-    if (hasArrived)
+    if (creature->movespline->Finalized() || (!_splineNodes.empty() && creature->movespline->currentPathIdx() >= _splineNodes.front()))
         ProcessWaypointArrival(creature, waypointNode);
 }

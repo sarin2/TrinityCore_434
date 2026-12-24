@@ -3657,6 +3657,23 @@ bool SmartScript::IsGameObject(WorldObject* obj)
     return obj && obj->GetTypeId() == TYPEID_GAMEOBJECT;
 }
 
+bool SmartScript::HasWaypointEvent(uint32 nodeId, uint32 pathId) const
+{
+    return std::any_of(mEvents.begin(), mEvents.end(), [nodeId, pathId](SmartScriptHolder const& holder)
+    {
+        SmartEvent const& smartEvent = holder.event;
+        switch (smartEvent.type)
+        {
+            case SMART_EVENT_WAYPOINT_REACHED:
+                return (!smartEvent.waypoint.pointID || smartEvent.waypoint.pointID == nodeId) && (!smartEvent.waypoint.pathID || smartEvent.waypoint.pathID == pathId);
+            case SMART_EVENT_MOVEMENTINFORM:
+                return !smartEvent.movementInform.type || smartEvent.movementInform.type == WAYPOINT_MOTION_TYPE;
+            default:
+                return false;
+        }
+    });
+}
+
 void SmartScript::OnUpdate(uint32 const diff)
 {
     if ((mScriptType == SMART_SCRIPT_TYPE_CREATURE || mScriptType == SMART_SCRIPT_TYPE_GAMEOBJECT) && !GetBaseObject())

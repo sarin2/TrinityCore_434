@@ -34,6 +34,11 @@
 #include "Vehicle.h"
 #include <queue>
 
+bool CreatureAI::HasWaypointEvent(uint32 /*nodeId*/, uint32 /*pathId*/) const
+{
+    return me->GetScriptId() != 0;
+}
+
 //Disable CreatureAI when charmed
 void CreatureAI::OnCharmed(bool isNew)
 {

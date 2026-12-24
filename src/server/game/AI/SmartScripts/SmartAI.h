@@ -72,6 +72,7 @@ class TC_GAME_API SmartAI : public CreatureAI
         void WaypointStarted(uint32 nodeId, uint32 pathId) override;
         void WaypointReached(uint32 nodeId, uint32 pathId) override;
         void WaypointPathEnded(uint32 nodeId, uint32 pathId) override;
+        bool HasWaypointEvent(uint32 nodeId, uint32 pathId) const override;
 
         void SetScript9(SmartScriptHolder& e, uint32 entry, Unit* invoker);
         SmartScript* GetScript() { return &mScript; }

@@ -147,10 +147,6 @@ WaypointMgr* WaypointMgr::instance()
 
 void WaypointMgr::ReloadPath(uint32 id)
 {
-    auto itr = _waypointStore.find(id);
-    if (itr != _waypointStore.end())
-        _waypointStore.erase(itr);
-
     WorldDatabasePreparedStatement* stmt = WorldDatabase.GetPreparedStatement(WORLD_SEL_WAYPOINT_DATA_BY_ID);
 
     stmt->setUInt32(0, id);
@@ -158,7 +154,12 @@ void WaypointMgr::ReloadPath(uint32 id)
     PreparedQueryResult result = WorldDatabase.Query(stmt);
 
     if (!result)
+    {
+        auto itr = _waypointStore.find(id);
+        if (itr != _waypointStore.end())
+            itr->second.Nodes.clear();
         return;
+    }
 
     std::vector<WaypointNode> values;
     do
@@ -193,13 +194,44 @@ void WaypointMgr::ReloadPath(uint32 id)
         }
 
         waypoint.Delay = fields[7].GetUInt32();
-        waypoint.EventId = fields[8].GetUInt32();
-        waypoint.EventChance = fields[9].GetUInt8();
+        waypoint.SmoothTransition = fields[8].GetBool();
+        waypoint.EventId = fields[9].GetUInt32();
+        waypoint.EventChance = fields[10].GetInt16();
 
         values.push_back(std::move(waypoint));
     }
     while (result->NextRow());
 
+    stmt = WorldDatabase.GetPreparedStatement(WORLD_SEL_WAYPOINT_DATA_ADDON_BY_ID);
+    stmt->setUInt32(0, id);
+
+    if (PreparedQueryResult addonResult = WorldDatabase.Query(stmt))
+    {
+        do
+        {
+            Field* fields = addonResult->Fetch();
+            uint32 pointId = fields[0].GetUInt32();
+
+            auto itr = std::find_if(values.begin(), values.end(), [pointId](WaypointNode const& node) { return node.Id == pointId; });
+            if (itr == values.end())
+            {
+                TC_LOG_ERROR("sql.sql", "Tried to load waypoint_data_addon data for PointID %u of PathID %u but there is no such point in waypoint_data. Ignoring.", pointId, id);
+                continue;
+            }
+
+            float x = fields[1].GetFloat();
+            float y = fields[2].GetFloat();
+            float z = fields[3].GetFloat();
+
+            Trinity::NormalizeMapCoord(x);
+            Trinity::NormalizeMapCoord(y);
+
+            itr->SplinePoints.push_back(G3D::Vector3(x, y, z));
+        }
+        while (addonResult->NextRow());
+    }
+
+    // Creatures which are on this path keep a pointer to it, so replace its content only
     _waypointStore[id] = WaypointPath(id, std::move(values));
 }
 

@@ -24,7 +24,7 @@
 #include "MoveSpline.h"
 
 FormationMovementGenerator::FormationMovementGenerator(Unit* leader, float range, float angle, int32 point1, int32 point2) :
-    AbstractPursuer(PursuingType::Formation, leader), _range(range), _angle(angle), _point1(point1), _point2(point2), _lastLeaderSplineID(0), _hasPredictedDestination(false) { }
+    AbstractPursuer(PursuingType::Formation, leader), _range(range), _angle(angle), _point1(point1), _point2(point2), _lastLeaderSplineID(0), _lastLeaderWaypoint(0), _hasPredictedDestination(false) { }
 
 void FormationMovementGenerator::DoInitialize(Creature* owner)
 {
@@ -61,24 +61,10 @@ bool FormationMovementGenerator::DoUpdate(Creature* owner, uint32 diff)
         return true;
     }
 
-    // Formation leader has launched a new spline, launch a new one for our member as well
+    // Formation leader has launched a new spline or heads for the next waypoint, launch a new one for our member as well
     // This action does not reset the regular movement launch cycle interval
-    if (!target->movespline->Finalized() && target->movespline->GetId() != _lastLeaderSplineID)
+    if (!target->movespline->Finalized() && (UpdateLeaderWaypoint(target) || target->movespline->GetId() != _lastLeaderSplineID))
     {
-        // Update formation angle
-        if ((_point1 >= 0 || _point2 >= 0) && target->IsCreature())
-        {
-            if (CreatureGroup* formation = target->ToCreature()->GetFormation())
-            {
-                if (Creature* leader = formation->getLeader())
-                {
-                    uint8 currentWaypoint = leader->GetCurrentWaypointInfo().first;
-                    if (currentWaypoint == _point1 || currentWaypoint == _point2)
-                        _angle = float(M_PI) * 2 - _angle;
-                }
-            }
-        }
-
         LaunchMovement(owner, target);
         _lastLeaderSplineID = target->movespline->GetId();
         return true;
@@ -104,6 +90,25 @@ bool FormationMovementGenerator::DoUpdate(Creature* owner, uint32 diff)
         owner->SetFacingTo(target->GetOrientation());
         MovementInform(owner);
     }
+
+    return true;
+}
+
+// Returns true when the leader has reached another waypoint. One spline of the leader may lead through several waypoints and several splines may lead to the same one
+bool FormationMovementGenerator::UpdateLeaderWaypoint(Unit const* target)
+{
+    if (!target->IsCreature())
+        return false;
+
+    uint32 const currentWaypoint = target->ToCreature()->GetCurrentWaypointInfo().first;
+    if (currentWaypoint == _lastLeaderWaypoint)
+        return false;
+
+    _lastLeaderWaypoint = currentWaypoint;
+
+    // Update formation angle
+    if (int32(currentWaypoint) == _point1 || int32(currentWaypoint) == _point2)
+        _angle = float(M_PI) * 2 - _angle;
 
     return true;
 }

@@ -61,6 +61,9 @@ class TC_GAME_API SmartScript
         static bool IsCharmedCreature(WorldObject* obj);
         static bool IsGameObject(WorldObject* obj);
 
+        // Returns true when there is an event for the arrival at the waypoint
+        bool HasWaypointEvent(uint32 nodeId, uint32 pathId) const;
+
         void OnUpdate(const uint32 diff);
         void OnMoveInLineOfSight(Unit* who);
 

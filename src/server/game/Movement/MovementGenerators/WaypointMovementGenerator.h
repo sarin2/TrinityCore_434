@@ -27,6 +27,7 @@
 
 #include "DBCStructure.h"
 #include "MovementGenerator.h"
+#include "MoveSplineInitArgs.h"
 #include "PathMovementBase.h"
 #include "Timer.h"
 
@@ -60,10 +61,19 @@ class WaypointMovementGenerator<Creature> : public MovementGeneratorMedium<Creat
     private:
         void ProcessWaypointArrival(Creature*, WaypointNode const&);
         void StartMove(Creature*, bool relaunch = false);
+        bool IsPassThroughNode(Creature*, uint32 nodeIndex, Movement::PointsArray const& path) const;
+        bool IsRunningOwnSpline(Creature const*) const;
+        bool AppendRemainingPath(Creature const*, Movement::PointsArray& path) const;
+        void UpdateJoinTime(Creature const*);
         bool IsAllowedToMove(Creature*) const;
         void UpdateWaypointState(Creature*, WaypointNode const&);
 
         uint32 _lastSplineId;
+        std::vector<int32> _splineNodes;    // Path index of every node the running spline still has to reach, the first one belongs to the current node
+        uint32 _splineMoveType;
+        uint32 _splineMovementFlags;
+        int32 _joinTime;                    // Remaining time of the running spline at which the next one takes over, negative when the spline ends in a stop
+        bool _splineContinues;              // The last node of the running spline is passed without a stop
         uint32 _pathId;
         int32 _waypointDelay;
         Optional<int32> _pauseTime;

@@ -261,6 +261,7 @@ namespace Movement
         args.path_Idx_offset = 0;
         args.path.resize(2);
         TransportPathTransform transform(unit, args.TransformForTransport);
+        args.path[0] = transform(start);
         args.path[1] = transform(dest);
     }
 
