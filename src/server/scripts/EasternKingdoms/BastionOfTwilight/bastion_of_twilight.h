@@ -76,7 +76,12 @@ enum BoTDataTypes
     DATA_VALIONA_AURA_DUMMY,
 
     /*Cho'Gall*/
-    DATA_FULL_HEROIC_ID
+    DATA_FULL_HEROIC_ID,
+
+    /*Sinestra*/
+    DATA_CALEN,
+    DATA_SINESTRA_CHANNEL_TARGET,
+    DATA_CACHE_OF_THE_BROODMOTHER
 };
 
 enum BoTCreatures
@@ -132,6 +137,22 @@ enum BoTCreatures
     NPC_MALFORMATION                    = 43888,
     NPC_SPIKED_TENTACLE_TRIGGER         = 50265,
 
+    /*Sinestra*/
+    NPC_CALEN                           = 46277,
+    NPC_SINESTRA_CHANNEL_TARGET         = 46835,
+    NPC_PULSING_TWILIGHT_EGG            = 46842,
+    NPC_TWILIGHT_WHELP_1                = 47265,
+    NPC_TWILIGHT_WHELP_2                = 48047,
+    NPC_TWILIGHT_WHELP_3                = 48048,
+    NPC_TWILIGHT_WHELP_4                = 48049,
+    NPC_TWILIGHT_WHELP_5                = 48050,
+    NPC_TWILIGHT_ESSENCE                = 48018,
+    NPC_TWILIGHT_SPITECALLER            = 48415,
+    NPC_TWILIGHT_DRAKE                  = 48436,
+    NPC_SHADOW_ORB                      = 49862,
+    NPC_BARRIER_COSMETIC_STALKER        = 51608,
+    NPC_TWILIGHT_FLAMES                 = 51629,
+
     // Generic Creatures
     NPC_CHOGALL                         = 46965,
     NPC_INVISIBLE_STALKER               = 42098,
@@ -149,7 +170,9 @@ enum BoTGameObjects
     GO_CHOGALL_ENTRANCE                 = 205228,
     GO_WHELP_CAGE                       = 205087,
     GO_WHELP_CAGE_BASE                  = 205088,
-    GO_GRIM_BATOL_RAID_TRAP_DOOR        = 205898
+    GO_GRIM_BATOL_RAID_TRAP_DOOR        = 205898,
+    GO_SINESTRA_FIRE_WALL               = 207679,
+    GO_CACHE_OF_THE_BROODMOTHER         = 208045
 };
 
 enum BoTActions
@@ -177,11 +200,14 @@ enum BoTEvents
 {
     EVENT_CAST_DANCING_FLAMES = 1,
     EVENT_CHOGALL_TALK_THERALION_AND_VALIONA_DEAD,
+    EVENT_OPEN_TRAP_DOOR,
+    EVENT_PROTECT_FALLING_PLAYERS
 };
 
 enum BoTSpells
 {
     SPELL_DANCING_FLAMES_VISUAL = 83962,
+    SPELL_SAFE_FALL             = 90744,
     SPELL_BERSERK               = 26662
 };
 

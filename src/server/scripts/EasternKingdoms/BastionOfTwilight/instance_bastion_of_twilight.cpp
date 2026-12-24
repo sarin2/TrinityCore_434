@@ -23,6 +23,7 @@
 #include "InstanceScript.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "Player.h"
 #include "TemporarySummon.h"
 
 namespace BastionOfTwilight
@@ -47,6 +48,8 @@ ObjectData const creatureData[] =
     { NPC_ASCENDANT_COUNCIL_CONTROLLER, DATA_ASCENDANT_COUNCIL_CONTROLLER   },
     { NPC_CORRUPTION,                   DATA_CORRUPTION                     },
     { NPC_CHOGALL,                      DATA_CHOGALL_EVENT                  },
+    { NPC_CALEN,                        DATA_CALEN                          },
+    { NPC_SINESTRA_CHANNEL_TARGET,      DATA_SINESTRA_CHANNEL_TARGET        },
     { 0,                                0                                   } // END
 };
 
@@ -54,6 +57,7 @@ ObjectData const gameobjectData[] =
 {
     { GO_GRIM_BATOL_RAID_TRAP_DOOR, DATA_GRIM_BATOL_RAID_TRAP_DOOR  },
     { GO_WHELP_CAGE,                DATA_WHELP_CAGE                 },
+    { GO_CACHE_OF_THE_BROODMOTHER,  DATA_CACHE_OF_THE_BROODMOTHER   },
     { 0,                            0                               } // END
 };
 
@@ -66,6 +70,7 @@ DoorData const doorData[] =
     { GO_ASCENDANT_COUNCIL_ENTRANCE,        DATA_ASCENDANT_COUNCIL,         DOOR_TYPE_ROOM      },
     { GO_ASCENDANT_COUNCIL_EXIT,            DATA_ASCENDANT_COUNCIL,         DOOR_TYPE_PASSAGE   },
     { GO_CHOGALL_ENTRANCE,                  DATA_CHOGALL,                   DOOR_TYPE_ROOM      },
+    { GO_SINESTRA_FIRE_WALL,                DATA_SINESTRA,                  DOOR_TYPE_ROOM      },
     { 0,                                    0,                              DOOR_TYPE_ROOM      } // END
 };
 
@@ -78,6 +83,12 @@ enum MapEvents
 };
 
 Position const BreathFlightTargetStalkerSortPos = { -740.677f, -592.328f, 859.455f };
+
+// The shaft below Cho'gall's platform which leads down to Sinestra's lair
+Position const TrapDoorShaftPos = { -1162.03f, -798.951f, 834.604f };
+float constexpr TrapDoorShaftRadius = 60.0f;
+float constexpr TrapDoorShaftTopZ   = 825.0f;
+float constexpr TrapDoorShaftFloorZ = 480.0f;
 
 class instance_bastion_of_twilight final : public InstanceMapScript
 {
@@ -168,6 +179,22 @@ class instance_bastion_of_twilight final : public InstanceMapScript
             void OnGameObjectCreate(GameObject* go) override
             {
                 InstanceScript::OnGameObjectCreate(go);
+
+                switch (go->GetEntry())
+                {
+                    case GO_GRIM_BATOL_RAID_TRAP_DOOR:
+                        // Keep the way down to Sinestra open when the instance has been reloaded
+                        if (instance->IsHeroic() && GetBossState(DATA_CHOGALL) == DONE)
+                            go->SetGoState(GO_STATE_ACTIVE);
+                        break;
+                    case GO_CACHE_OF_THE_BROODMOTHER:
+                        // The default loot mode is the 10 player loot, the 25 player loot uses the first additional mode
+                        if (instance->Is25ManRaid())
+                            go->SetLootMode(LOOT_MODE_HARD_MODE_1);
+                        break;
+                    default:
+                        break;
+                }
             }
 
             bool SetBossState(uint32 type, EncounterState state) override
@@ -210,6 +237,19 @@ class instance_bastion_of_twilight final : public InstanceMapScript
 
                             events.ScheduleEvent(EVENT_CHOGALL_TALK_THERALION_AND_VALIONA_DEAD, 6s);
                         }
+                        break;
+                    case DATA_CHOGALL:
+                        if (state == DONE && instance->IsHeroic())
+                        {
+                            // Cho'gall smashes the trap door on his own, this just makes sure that the way down is open in any case
+                            events.ScheduleEvent(EVENT_OPEN_TRAP_DOOR, 6s);
+                            events.ScheduleEvent(EVENT_PROTECT_FALLING_PLAYERS, 1s);
+                        }
+                        break;
+                    case DATA_SINESTRA:
+                        if (state == DONE)
+                            if (GameObject* cache = GetGameObject(DATA_CACHE_OF_THE_BROODMOTHER))
+                                DoRespawnGameObject(cache->GetGUID(), DAY);
                         break;
                     default:
                         break;
@@ -292,7 +332,8 @@ class instance_bastion_of_twilight final : public InstanceMapScript
                         return portalCount;
                     }
                     case DATA_FULL_HEROIC_ID:
-                        return false;
+                        // The difficulty cannot be changed within a lockout, so every encounter of a heroic instance has been done in heroic mode
+                        return instance->IsHeroic();
                     case DATA_ACTIVE_DRAGON_FLAGS:
                         return _activeDragonFlags;
                     default:
@@ -340,6 +381,25 @@ class instance_bastion_of_twilight final : public InstanceMapScript
                         case EVENT_CHOGALL_TALK_THERALION_AND_VALIONA_DEAD:
                             if (Creature* chogall = GetCreature(DATA_CHOGALL))
                                 chogall->AI()->DoAction(ACTION_TALK_THERALION_AND_VALIONA_DEAD);
+                            break;
+                        case EVENT_OPEN_TRAP_DOOR:
+                            if (GameObject* trapDoor = GetGameObject(DATA_GRIM_BATOL_RAID_TRAP_DOOR))
+                                if (trapDoor->GetGoState() != GO_STATE_ACTIVE)
+                                    trapDoor->SetGoState(GO_STATE_ACTIVE);
+                            break;
+                        case EVENT_PROTECT_FALLING_PLAYERS:
+                            // It is a long way down, jumping into the shaft is the only way to reach Sinestra and must not be lethal
+                            for (MapReference const& ref : instance->GetPlayers())
+                            {
+                                Player* player = ref.GetSource();
+                                if (!player || !player->IsAlive() || player->HasAura(SPELL_SAFE_FALL))
+                                    continue;
+
+                                if (player->GetPositionZ() < TrapDoorShaftTopZ && player->GetPositionZ() > TrapDoorShaftFloorZ
+                                    && player->GetExactDist2d(TrapDoorShaftPos) < TrapDoorShaftRadius)
+                                    player->CastSpell(player, SPELL_SAFE_FALL, true);
+                            }
+                            events.Repeat(500ms);
                             break;
                         default:
                             break;

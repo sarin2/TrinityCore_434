@@ -2906,6 +2906,7 @@ void SpellInfo::_LoadImmunityInfo()
                 switch (miscVal)
                 {
                     case 96:   // Free Friend, Uncontrollable Frenzy, Warlord's Presence
+                    case 1810: // Indomitable
                     {
                         mechanicImmunityMask |= IMMUNE_TO_MOVEMENT_IMPAIRMENT_AND_LOSS_CONTROL_MASK;
 
