@@ -24,6 +24,10 @@ void WaypointMgr::Load()
 {
     uint32 oldMSTime = getMSTime();
 
+    // Creatures which are on a path keep a pointer to it, so a reload may only replace the nodes
+    for (auto& pair : _waypointStore)
+        pair.second.Nodes.clear();
+
     //                                               0   1      2           3           4           5            6         7          8      9                 10      11
     QueryResult result = WorldDatabase.Query("SELECT id, point, position_x, position_y, position_z, orientation, velocity, move_type, delay, smoothTransition, action, action_chance FROM waypoint_data ORDER BY id, point");
 

@@ -942,12 +942,13 @@ public:
     static bool HandleReloadWpCommand(ChatHandler* handler, char const* args)
     {
         if (*args != 'a')
-            TC_LOG_INFO("misc", "Re-Loading Waypoints data from 'waypoints_data'");
+            TC_LOG_INFO("misc", "Re-Loading Waypoints data from 'waypoint_data' and 'waypoint_data_addon'");
 
         sWaypointMgr->Load();
+        sWaypointMgr->LoadWaypointAddons();
 
         if (*args != 'a')
-            handler->SendGlobalGMSysMessage("DB Table 'waypoint_data' reloaded.");
+            handler->SendGlobalGMSysMessage("DB Tables 'waypoint_data' and 'waypoint_data_addon' reloaded.");
 
         return true;
     }

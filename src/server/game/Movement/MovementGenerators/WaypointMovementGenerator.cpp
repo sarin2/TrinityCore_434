@@ -590,8 +590,8 @@ bool WaypointMovementGenerator<Creature>::GetResetPosition(Unit* /*owner*/, floa
     if (!_path || _path->Nodes.empty())
         return false;
 
-    ASSERT(_currentNode < _path->Nodes.size(), "WaypointMovementGenerator::GetResetPos: tried to reference a node id (%u) which is not included in path (%u)", _currentNode, _path->Id);
-    WaypointNode const& waypoint = _path->Nodes.at(_currentNode);
+    // The path may have been reloaded with less nodes while the creature was busy with something else
+    WaypointNode const& waypoint = _path->Nodes[_currentNode < _path->Nodes.size() ? _currentNode : 0];
 
     x = waypoint.X;
     y = waypoint.Y;
