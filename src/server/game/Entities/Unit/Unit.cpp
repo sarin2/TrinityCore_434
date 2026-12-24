@@ -3932,7 +3932,13 @@ void Unit::RemoveMovementImpairingAuras(bool withRoot)
     if (withRoot)
         RemoveAurasWithMechanic(1 << MECHANIC_ROOT, AuraRemoveFlags::ByDefault, 0, true);
 
-    RemoveAurasWithMechanic(1 << MECHANIC_ROOT, AuraRemoveFlags::ByDefault, 0, false);
+    // Auras with other effects only lose the snare
+    for (auto const& [spellId, aurApp] : m_appliedAuras)
+        if (!aurApp->GetBase()->GetSpellInfo()->HasAttribute(SPELL_ATTR0_NO_IMMUNITIES))
+            if (UnitAura* aura = aurApp->GetBase()->ToUnitAura())
+                aura->RemoveStaticEffects(aurApp, 1 << MECHANIC_SNARE);
+
+    RemoveAurasWithMechanic(1 << MECHANIC_SNARE);
 }
 
 void Unit::RemoveAurasWithMechanic(uint32 mechanicMaskToRemove, AuraRemoveFlags removeMode, uint32 exceptSpellId, bool withEffectMechanics)

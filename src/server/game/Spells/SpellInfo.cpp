@@ -3217,7 +3217,7 @@ void SpellInfo::ApplyAllSpellImmunitiesTo(Unit* target, uint8 effIndex, bool app
                 if (immuneInfo.RemoveEffectsWithMechanic)
                     for (auto const& [spellId, aurApp] : target->GetAppliedAuras())
                         if (UnitAura* aura = aurApp->GetBase()->ToUnitAura())
-                            aura->RemoveSuppressedStaticEffects(aurApp, mechanicImmunity);
+                            aura->RemoveStaticEffects(aurApp, mechanicImmunity, true);
             }
             else
             {
