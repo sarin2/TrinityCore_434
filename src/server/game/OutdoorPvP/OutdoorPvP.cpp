@@ -181,7 +181,7 @@ bool OPvPCapturePoint::Update(uint32 diff)
         return false;
 
     uint32 Challenger = 0;
-    float maxDiff = m_maxSpeed * diff;
+    float maxDiff = m_maxSpeed * diff / float(IN_MILLISECONDS); // m_maxSpeed is per second
 
     if (fact_diff < 0)
     {

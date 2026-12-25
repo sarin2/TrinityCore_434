@@ -2633,8 +2633,9 @@ void GameObject::ModifyHealth(int32 change, WorldObject* attackerOrHealer /*= nu
         player->SendDirectMessage(&data);
     }
 
-    if (change < 0 && GetGOInfo()->building.damagedEvent)
-        GameEvents::Trigger(GetGOInfo()->building.damagedEvent, attackerOrHealer, this);
+    // damageEvent is sent on every hit, damagedEvent only once by SetDestructibleState
+    if (change < 0 && GetGOInfo()->building.damageEvent)
+        GameEvents::Trigger(GetGOInfo()->building.damageEvent, attackerOrHealer, this);
 
 
     GameObjectDestructibleState newState = GetDestructibleState();

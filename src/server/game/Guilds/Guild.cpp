@@ -3786,7 +3786,7 @@ void Guild::CompleteChallenge(uint8 challengeType, Player* source)
 
     _currChallengeCount[challengeType]++;
     uint64 gold = GetLevel() >= sWorld->getIntConfig(CONFIG_GUILD_MAX_LEVEL) ? _challengeGoldMaxLevel[challengeType] : _challengeGold[challengeType];
-    uint32 xp = GetLevel() >= sWorld->getIntConfig(CONFIG_GUILD_MAX_LEVEL) ? _challengeXp[challengeType] : 0;
+    uint32 xp = GetLevel() < sWorld->getIntConfig(CONFIG_GUILD_MAX_LEVEL) ? _challengeXp[challengeType] : 0;
 
     WorldPackets::Guild::GuildChallengeCompleted completed;
 

@@ -7629,10 +7629,10 @@ int32 Unit::MeleeDamageBonusDone(Unit* victim, int32 damage, WeaponAttackType at
 
         // Add SPELL_AURA_MOD_MELEE_DAMAGE_FROM_CASTER percent bonus
         // This aura name is a bit misleading but it's actually only suposed to increase melee auto attack damage
-        AddPct(DoneTotalMod, victim->GetTotalAuraMultiplier(SPELL_AURA_MOD_MELEE_DAMAGE_FROM_CASTER, [this](AuraEffect const* effect)->bool
+        DoneTotalMod *= victim->GetTotalAuraMultiplier(SPELL_AURA_MOD_MELEE_DAMAGE_FROM_CASTER, [this](AuraEffect const* effect)->bool
         {
             return effect->GetCasterGUID() == GetGUID();
-        }));
+        });
     }
 
     if (spell)
@@ -10904,7 +10904,8 @@ void Unit::PlayOneShotAnimKitId(uint16 animKitId)
         if ((durabilityLoss && !player && !victim->ToPlayer()->InBattleground()) || (player && sWorld->getBoolConfig(CONFIG_DURABILITY_LOSS_IN_PVP)))
         {
             double baseLoss = sWorld->getRate(RATE_DURABILITY_LOSS_ON_DEATH);
-            uint32 loss = uint32(baseLoss - (baseLoss * plrVictim->GetTotalAuraMultiplier(SPELL_AURA_MOD_DURABILITY_LOSS)));
+            // the client expects a whole percentage, reduced the same way as in Player::DurabilityLoss
+            uint32 loss = uint32(std::lround(baseLoss * 100.0 / plrVictim->GetTotalAuraMultiplier(SPELL_AURA_MOD_DURABILITY_LOSS)));
             TC_LOG_DEBUG("entities.unit", "We are dead, losing %u percent durability", loss);
             // Durability loss is calculated more accurately again for each item in Player::DurabilityLoss
             plrVictim->DurabilityLossAll(baseLoss, false);

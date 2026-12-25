@@ -1798,8 +1798,6 @@ void AuraEffect::HandlePhaseGroup(AuraApplication const* aurApp, uint8 mode, boo
 
     Unit* target = aurApp->GetTarget();
 
-    PhasingHandler::AddPhaseGroup(target, uint32(GetMiscValueB()), true);
-
     if (apply)
         PhasingHandler::AddPhaseGroup(target, uint32(GetMiscValueB()), true);
     else

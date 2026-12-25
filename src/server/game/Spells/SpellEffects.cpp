@@ -554,11 +554,7 @@ void Spell::EffectTriggerSpell(SpellEffIndex effIndex)
     // original caster guid only for GO cast
     CastSpellExtraArgs args(TRIGGERED_FULL_MASK & ~(TRIGGERED_IGNORE_POWER_COST | TRIGGERED_IGNORE_REAGENT_COST));
     args.SetOriginalCaster(m_originalCasterGUID);
-
-    if (!m_castItemGUID.IsEmpty() && sSpellMgr->AssertSpellInfo(m_spellInfo->Effects[effIndex].TriggerSpell)->HasAttribute(SPELL_ATTR2_RETAIN_ITEM_CAST))
-        if (Unit const* unitAuraCaster = args.TriggeringAura->GetCaster())
-            if (Player const* triggeringAuraCaster = unitAuraCaster->ToPlayer())
-                args.CastItem = triggeringAuraCaster->GetItemByGuid(m_castItemGUID);
+    args.SetTriggeringSpell(this); // hands over the cast item if the triggered spell has SPELL_ATTR2_RETAIN_ITEM_CAST
 
     // set basepoints for trigger with value effect
     if (m_spellInfo->Effects[effIndex].Effect == SPELL_EFFECT_TRIGGER_SPELL_WITH_VALUE)
@@ -1726,7 +1722,7 @@ void Spell::EffectOpenLock(SpellEffIndex effIndex)
     ObjectGuid guid;
 
     // Get lockId
-    GameObjectTemplate const* goInfo;
+    GameObjectTemplate const* goInfo = nullptr;
     if (gameObjTarget)
     {
         goInfo = gameObjTarget->GetGOInfo();
@@ -1816,7 +1812,7 @@ void Spell::EffectOpenLock(SpellEffIndex effIndex)
                         player->UpdateGatherSkill(skillId, pureSkillValue, reqSkillValue);
 
             // Some chests do grant experience when opened
-            if (goInfo->type == GAMEOBJECT_TYPE_CHEST)
+            if (goInfo && goInfo->type == GAMEOBJECT_TYPE_CHEST)
             {
                 // Chests, such as gathering nodes and treasure chests calculate their XP rewards just like quests
                 if (uint8 xpDifficulty = goInfo->chest.xpDifficulty)
@@ -2329,7 +2325,7 @@ void Spell::EffectLearnSkill(SpellEffIndex effIndex)
     if (!playerTarget)
         return;
 
-    if (damage < 0)
+    if (damage < 1)
         return;
 
     uint32 skillid = m_spellInfo->Effects[effIndex].MiscValue;
