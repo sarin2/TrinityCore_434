@@ -220,7 +220,7 @@ struct boss_majordomo_staghelm : public BossAI
             case ACTION_BALEROC_DIED:
                 me->setActive(true);
                 events.SetPhase(PHASE_INTRO);
-                events.ScheduleEvent(EVENT_BALEROC_DIED_1, 10s);
+                events.ScheduleEvent(EVENT_BALEROC_DIED_1, 16s);
                 break;
             case ACTION_DRUID_OF_THE_FLAME_DIED:
                 ++_killedDruidsOfTheFlameCount;
@@ -319,11 +319,11 @@ struct boss_majordomo_staghelm : public BossAI
                     break;
                 case EVENT_BALEROC_DIED_1:
                     Talk(SAY_BALEROC_DIED_1);
-                    events.ScheduleEvent(EVENT_BALEROC_DIED_2, 11s);
+                    events.ScheduleEvent(EVENT_BALEROC_DIED_2, 12s);
                     break;
                 case EVENT_BALEROC_DIED_2:
                     Talk(SAY_BALEROC_DIED_2);
-                    events.ScheduleEvent(EVENT_BALEROC_DIED_3, 11s);
+                    events.ScheduleEvent(EVENT_BALEROC_DIED_3, 11s + 500ms);
                     break;
                 case EVENT_BALEROC_DIED_3:
                     Talk(SAY_BALEROC_DIED_3);

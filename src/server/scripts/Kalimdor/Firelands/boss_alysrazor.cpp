@@ -58,7 +58,29 @@ enum Texts
     SAY_ANNOUNCE_IGNITED        = 11,
     SAY_ANNOUNCE_FULL_POWER     = 12,
     SAY_ANNOUNCE_FIRESTORM      = 13,
-    SAY_ANNOUNCE_BERSERK        = 14
+    SAY_ANNOUNCE_BERSERK        = 14,
+    SAY_ANNOUNCE_LAVA_WORMS     = 15,
+
+    // Blazing Talon Initiate (east)
+    SAY_INITIATE_EAST_CALL      = 0,
+    SAY_INITIATE_EAST_BEHOLD    = 1,
+    SAY_INITIATE_EAST_WITNESS   = 2,
+
+    // Blazing Talon Initiate (west)
+    SAY_INITIATE_WEST_PERISH    = 0,
+    SAY_INITIATE_WEST_BEHOLD    = 1,
+
+    // Blazing Talon Clawshaper
+    SAY_CLAWSHAPER_LANDED       = 0,
+
+    // Herald of the Burning End
+    SAY_ANNOUNCE_CATACLYSM      = 0,
+    SAY_CATACLYSM               = 1,
+
+    // Majordomo Staghelm
+    SAY_STAGHELM_VISITORS       = 0,
+    SAY_STAGHELM_ALYSRA         = 1,
+    SAY_STAGHELM_FAREWELL       = 2
 };
 
 enum Spells
@@ -151,7 +173,13 @@ enum Spells
     // Herald of the Burning End and Molten Meteor
     SPELL_CATACLYSM                             = 100761,
     SPELL_MOLTEN_METEOR_PERIODIC                = 99215,
-    SPELL_MOLTEN_BOULDER                        = 99275
+    SPELL_MOLTEN_BOULDER                        = 99275,
+
+    // Majordomo Staghelm
+    SPELL_SMOLDERING_ROOTS                      = 100559,
+    SPELL_REMOVE_SMOLDERING_ROOTS               = 100561,
+    SPELL_SACRIFICE_TO_THE_FLAME                = 100557,
+    SPELL_FANDRAL_TRANSFORM                     = 100565
 };
 
 #define SPELL_SHARE_HEALTH          (me->GetEntry() == NPC_BLAZING_MONSTROSITY_LEFT ? SPELL_SHARE_HEALTH_LEFT : SPELL_SHARE_HEALTH_RIGHT)
@@ -181,7 +209,6 @@ enum Events
     EVENT_INITIATES,
     EVENT_BROODMOTHERS,
     EVENT_LAVA_WORMS,
-    EVENT_BLAZING_CLAW,
     EVENT_SWOOP,
     EVENT_SWOOP_END,
     EVENT_CATACLYSM,
@@ -189,12 +216,15 @@ enum Events
     EVENT_FIRESTORM_CAST,
     EVENT_FIRESTORM_END,
     EVENT_START_VORTEX_PHASE,
+    EVENT_TALK_CIRCLE,
     EVENT_FIERY_VORTEX,
     EVENT_FIERY_TORNADOES,
     EVENT_HARSH_WINDS,
     EVENT_BLAZING_POWER_GROUND,
     EVENT_START_BURNOUT_PHASE,
     EVENT_BURNOUT_LANDED,
+    EVENT_TALK_BURNOUT,
+    EVENT_TALK_IGNITED,
     EVENT_CHECK_MOLTEN_POWER,
     EVENT_BERSERK,
 
@@ -209,7 +239,20 @@ enum Events
     // Voracious Hatchling
     EVENT_IMPRINT,
     EVENT_CHECK_HUNGER,
-    EVENT_GUSHING_WOUND
+    EVENT_GUSHING_WOUND,
+
+    // Majordomo Staghelm
+    EVENT_STAGHELM_ROOTS,
+    EVENT_STAGHELM_TALK_ALYSRA,
+    EVENT_STAGHELM_SACRIFICE,
+    EVENT_STAGHELM_TALK_FAREWELL,
+    EVENT_STAGHELM_LEAVE
+};
+
+enum Actions
+{
+    ACTION_START_INTRO          = 1,
+    ACTION_ATTACK_RAID          = 2
 };
 
 enum Phases
@@ -235,6 +278,7 @@ enum MovePoints
 
 enum MiscData
 {
+    DATA_LANDING_TEXT           = 1,
     MODEL_INVISIBLE_STALKER     = 11686,
     ANIM_KIT_BIRD_WAKE          = 1469,
     ANIM_KIT_BIRD_TURN          = 1473,
@@ -825,19 +869,103 @@ class spell_alysrazor_fieroblast : public SpellScriptLoader
 
 // The arena of Alysrazor
 Position const ArenaCenter              = { -42.0f, -276.0f, 54.5f, 3.1415927f };
-Position const InitiateEastSpawn        = { 40.0f,  -276.0f, 85.0f };
-Position const InitiateEastLanding      = { -5.0f,  -276.0f, 54.0f };
-Position const InitiateWestSpawn        = { -130.0f, -276.0f, 85.0f };
-Position const InitiateWestLanding      = { -85.0f, -276.0f, 56.0f };
+Position const InitiateEastSpawn        = { -1.0f,  -370.0f, 85.0f };
+Position const InitiateEastLanding      = { -19.0f, -329.0f, 53.0f };
+Position const InitiateWestSpawn        = { -108.0f, -203.0f, 88.0f };
+Position const InitiateWestLanding      = { -76.0f, -240.0f, 57.5f };
 Position const BroodmotherSpawn1        = { -80.0f, -190.0f, 95.0f };
 Position const BroodmotherSpawn2        = { -80.0f, -370.0f, 95.0f };
 Position const MoltenEggPosition1       = { -60.0f, -248.0f, 58.0f };
 Position const MoltenEggPosition2       = { -60.0f, -304.0f, 58.0f };
+Position const StaghelmDestination      = { 190.0f, -248.0f, 110.0f };
 static constexpr float const ArenaRadius            = 55.0f;
 static constexpr float const FlightHeight           = 40.0f;
 static constexpr float const FlightRadius           = 45.0f;
 static constexpr float const SwoopHeight            = 8.0f;
+// The lane of the low flights during a Molting leads through the center to the volcano in the north-east
+static constexpr float const SwoopLaneOrientation   = -0.66f;
+static constexpr float const SwoopRadius            = 46.0f;
+static constexpr float const SwoopSpeed             = 9.2f;
+static constexpr Milliseconds const SwoopApproach   = 4s;
 static constexpr float const HarshWindsDistance     = 60.0f;
+
+// Times of the flight phase after the start of the encounter and after each Full Power.
+// The initiates land 5 seconds, the eggs open 19 seconds and the heralds start to cast 2 seconds after their event
+struct FlightTimes
+{
+    std::vector<Milliseconds> Moltings;
+    std::vector<Milliseconds> Initiates;
+    std::vector<Milliseconds> Broodmothers;
+    std::vector<Milliseconds> LavaWorms;
+    std::vector<Milliseconds> Heralds;
+    std::vector<Milliseconds> Firestorms;
+    Milliseconds Vortex;
+};
+
+FlightTimes const FirstFlightNormal =
+{
+    { 12500ms, 72500ms, 132500ms },
+    { 23s, 54500ms, 86s, 108s, 129s, 148s },
+    { 28s },
+    { 66s, 129s },
+    { },
+    { },
+    187s
+};
+
+FlightTimes const LaterFlightNormal =
+{
+    { 53s, 112s },
+    { 8500ms, 40s, 71500ms, 93s, 114s, 135s },
+    { 13s },
+    { 52s, 113s },
+    { },
+    { },
+    167s
+};
+
+// Each Firestorm on heroic difficulty comes with one more Molting and is followed by new eggs
+FlightTimes const FirstFlightHeroic =
+{
+    { 12500ms },
+    { 23s, 45s, 109s, 130s, 151s, 192s },
+    { 17s },
+    { 45s, 130s, 212s },
+    { 31s, 63s, 116s, 148s, 209s },
+    { 91s, 174s },
+    244s
+};
+
+FlightTimes const LaterFlightHeroic =
+{
+    { },
+    { 8s, 30s, 82s, 104s, 124s, 165s },
+    { 3s },
+    { 30s, 104s, 185s },
+    { 16s, 47s, 89s, 122s, 182s },
+    { 65s, 148s },
+    218s
+};
+
+// The first two waves arrive on both sides, the later ones alternate between east and west. One initiate speaks for each wave
+struct InitiateWave
+{
+    uint32 Speaker;
+    uint8 Text;
+    bool BothSides;
+};
+
+static constexpr std::array<InitiateWave, 6> const InitiateWaves =
+{{
+    { NPC_BLAZING_TALON_INITIATE_EAST, SAY_INITIATE_EAST_CALL,    true  },
+    { NPC_BLAZING_TALON_INITIATE_EAST, SAY_INITIATE_EAST_CALL,    true  },
+    { NPC_BLAZING_TALON_INITIATE_EAST, SAY_INITIATE_EAST_BEHOLD,  false },
+    { NPC_BLAZING_TALON_INITIATE_WEST, SAY_INITIATE_WEST_PERISH,  false },
+    { NPC_BLAZING_TALON_INITIATE_EAST, SAY_INITIATE_EAST_WITNESS, false },
+    { NPC_BLAZING_TALON_INITIATE_WEST, SAY_INITIATE_WEST_BEHOLD,  false }
+}};
+
+static constexpr uint8 const MaxIgnitions = 3;
 
 inline Position GetArenaPosition(WorldObject const* object, float distance, float angle, float height = 0.0f)
 {
@@ -859,7 +987,7 @@ inline float RandomAngle()
 struct boss_alysrazor : public BossAI
 {
     boss_alysrazor(Creature* creature) : BossAI(creature, DATA_ALYSRAZOR), _introState(IntroState::Waiting), _introTimer(2 * IN_MILLISECONDS),
-        _initiateWaves(0), _lavaWormWaves(0), _incendiaryClouds(0), _maneuvering(false) { }
+        _initiateWaves(0), _incendiaryClouds(0), _ignitions(0), _attackAfterLanding(false), _maneuvering(false) { }
 
     void InitializeAI() override
     {
@@ -894,6 +1022,7 @@ struct boss_alysrazor : public BossAI
         DoCastSelf(SPELL_FIRESTORM_INITIAL, true);
         DoCastAOE(SPELL_MOLTEN_FEATHER_BAR, true);
         SetVolcanicFire(true);
+        _ignitions = 0;
 
         events.ScheduleEvent(EVENT_BERSERK, 15min);
         // Delayed because the attack start still adds a chase movement after this call
@@ -948,6 +1077,19 @@ struct boss_alysrazor : public BossAI
         }
     }
 
+    void DoAction(int32 action) override
+    {
+        if (action != ACTION_ATTACK_RAID)
+            return;
+
+        // Alysrazor arrives after Majordomo Staghelm has left the arena
+        me->m_Events.AddEventAtOffset([this]()
+        {
+            _attackAfterLanding = true;
+            Land();
+        }, 9600ms);
+    }
+
     void MovementInform(uint32 type, uint32 id) override
     {
         if (type != POINT_MOTION_TYPE && type != EFFECT_MOTION_TYPE)
@@ -961,6 +1103,13 @@ struct boss_alysrazor : public BossAI
                 me->SetFacingTo(ArenaCenter.GetOrientation());
                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_IMMUNE_TO_PC);
                 me->SetReactState(REACT_AGGRESSIVE);
+                if (_attackAfterLanding)
+                {
+                    // The raid is held by the roots until she attacks
+                    DoCastAOE(SPELL_REMOVE_SMOLDERING_ROOTS, true);
+                    DoZoneInCombat();
+                }
+                _attackAfterLanding = false;
                 break;
             case POINT_TAKEOFF:
                 events.ScheduleEvent(EVENT_CIRCLE, 1ms);
@@ -972,7 +1121,8 @@ struct boss_alysrazor : public BossAI
                 events.ScheduleEvent(EVENT_SWOOP_END, 1ms);
                 break;
             case POINT_FIRESTORM:
-                events.ScheduleEvent(EVENT_FIRESTORM_CAST, 1ms);
+                Talk(SAY_ANNOUNCE_FIRESTORM);
+                events.ScheduleEvent(EVENT_FIRESTORM_CAST, 1s);
                 break;
             case POINT_BURNOUT:
                 events.ScheduleEvent(EVENT_BURNOUT_LANDED, 1ms, 0, PHASE_BURNOUT);
@@ -992,15 +1142,22 @@ struct boss_alysrazor : public BossAI
                 Circle();
                 break;
             case EVENT_START_FLIGHT_PHASE:
-                StartFlightPhase(7s);
+                StartFlightPhase();
                 break;
             case EVENT_TALK_FLIGHT:
                 Talk(SAY_FLIGHT);
                 break;
             case EVENT_MOLTING:
-                DoCastSelf(SPELL_MOLTING, true);
-                events.Repeat(60s);
+            {
+                // Alysrazor leaves her circle and crosses the arena close to the ground, starting at the nearer end of the lane
+                _maneuvering = true;
+                events.CancelEvent(EVENT_CIRCLE);
+                _swoopAngle = std::cos(ArenaCenter.GetAngle(me) - SwoopLaneOrientation) >= 0.0f ? SwoopLaneOrientation : SwoopLaneOrientation + float(M_PI);
+                Position const start = GetArenaPosition(me, SwoopRadius, _swoopAngle, SwoopHeight);
+                me->GetMotionMaster()->Clear();
+                me->GetMotionMaster()->MovePoint(POINT_SWOOP_START, start, false, me->GetExactDist(start) * float(IN_MILLISECONDS) / SwoopApproach.count());
                 break;
+            }
             case EVENT_BLAZING_POWER:
                 me->SummonCreature(NPC_BLAZING_POWER, me->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 3 * IN_MILLISECONDS);
                 events.Repeat(4s);
@@ -1014,38 +1171,32 @@ struct boss_alysrazor : public BossAI
                 break;
             case EVENT_INITIATES:
             {
-                static constexpr std::array<uint32, 7> const Intervals = { 31, 31, 21, 21, 21, 40, 40 };
-                me->SummonCreature(NPC_BLAZING_TALON_INITIATE_EAST, InitiateEastSpawn, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10 * IN_MILLISECONDS);
-                me->SummonCreature(NPC_BLAZING_TALON_INITIATE_WEST, InitiateWestSpawn, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10 * IN_MILLISECONDS);
-                if (_initiateWaves < Intervals.size())
-                    events.Repeat(Seconds(Intervals[_initiateWaves++]));
+                InitiateWave const& wave = InitiateWaves[_initiateWaves++ % InitiateWaves.size()];
+                for (uint32 entry : { NPC_BLAZING_TALON_INITIATE_EAST, NPC_BLAZING_TALON_INITIATE_WEST })
+                {
+                    if (!wave.BothSides && entry != wave.Speaker)
+                        continue;
+
+                    Creature* initiate = me->SummonCreature(entry, entry == NPC_BLAZING_TALON_INITIATE_EAST ? InitiateEastSpawn : InitiateWestSpawn, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10 * IN_MILLISECONDS);
+                    if (initiate && initiate->IsAIEnabled() && entry == wave.Speaker)
+                        initiate->AI()->SetData(DATA_LANDING_TEXT, wave.Text);
+                }
                 break;
             }
             case EVENT_BROODMOTHERS:
-                me->SummonCreature(NPC_BLAZING_BROODMOTHER_1, BroodmotherSpawn1, TEMPSUMMON_TIMED_DESPAWN, 40 * IN_MILLISECONDS);
-                me->SummonCreature(NPC_BLAZING_BROODMOTHER_2, BroodmotherSpawn2, TEMPSUMMON_TIMED_DESPAWN, 40 * IN_MILLISECONDS);
+                SummonBroodmothers();
                 break;
             case EVENT_LAVA_WORMS:
+                Talk(SAY_ANNOUNCE_LAVA_WORMS);
                 for (uint8 i = 0; i < 4; ++i)
                     me->SummonCreature(NPC_PLUMP_LAVA_WORM, GetArenaPosition(me, 28.0f, float(M_PI_4) + i * float(M_PI_2)), TEMPSUMMON_TIMED_DESPAWN, 45 * IN_MILLISECONDS);
-                if (++_lavaWormWaves < 2)
-                    events.Repeat(55s);
-                break;
-            case EVENT_BLAZING_CLAW:
-                if (_maneuvering)
-                {
-                    events.Repeat(3s);
-                    break;
-                }
-                _maneuvering = true;
-                _swoopAngle = RandomAngle();
-                me->GetMotionMaster()->Clear();
-                me->GetMotionMaster()->MovePoint(POINT_SWOOP_START, GetArenaPosition(me, 50.0f, _swoopAngle, SwoopHeight));
-                events.Repeat(30s);
                 break;
             case EVENT_SWOOP:
-                DoCastSelf(SPELL_BLAZING_CLAW, true);
-                me->GetMotionMaster()->MovePoint(POINT_SWOOP_END, GetArenaPosition(me, 50.0f, _swoopAngle + float(M_PI), SwoopHeight));
+                DoCastSelf(SPELL_MOLTING, true);
+                // The Firestorm replaces the Blazing Claw on heroic difficulty
+                if (!IsHeroic())
+                    DoCastSelf(SPELL_BLAZING_CLAW, true);
+                me->GetMotionMaster()->MovePoint(POINT_SWOOP_END, GetArenaPosition(me, SwoopRadius, _swoopAngle + float(M_PI), SwoopHeight), false, SwoopSpeed);
                 break;
             case EVENT_SWOOP_END:
                 me->RemoveAurasDueToSpell(SPELL_BLAZING_CLAW);
@@ -1053,7 +1204,6 @@ struct boss_alysrazor : public BossAI
                 break;
             case EVENT_CATACLYSM:
                 me->SummonCreature(NPC_HERALD_OF_THE_BURNING_END, GetArenaPosition(me, frand(5.0f, 25.0f), RandomAngle()), TEMPSUMMON_TIMED_DESPAWN, 20 * IN_MILLISECONDS);
-                events.Repeat(40s);
                 break;
             case EVENT_FIRESTORM:
             {
@@ -1063,16 +1213,22 @@ struct boss_alysrazor : public BossAI
                     break;
                 }
                 _maneuvering = true;
-                Talk(SAY_ANNOUNCE_FIRESTORM);
                 Position position = ArenaCenter;
                 position.m_positionZ += SwoopHeight;
                 me->GetMotionMaster()->Clear();
                 me->GetMotionMaster()->MovePoint(POINT_FIRESTORM, position);
-                events.Repeat(82s);
                 break;
             }
             case EVENT_FIRESTORM_CAST:
+                summons.DespawnEntry(NPC_BRUSHFIRE);
+                DoCastSelf(SPELL_MOLTING, true);
                 DoCastSelf(SPELL_FIRESTORM_HEROIC);
+                // The events are waiting for the end of the Firestorm
+                me->m_Events.AddEventAtOffset([this]()
+                {
+                    if (me->IsAlive() && me->IsEngaged())
+                        SummonBroodmothers();
+                }, 7s);
                 events.ScheduleEvent(EVENT_FIRESTORM_END, 11s);
                 break;
             case EVENT_FIRESTORM_END:
@@ -1089,10 +1245,12 @@ struct boss_alysrazor : public BossAI
                 }
                 StartVortexPhase();
                 break;
+            case EVENT_TALK_CIRCLE:
+                Talk(SAY_ANNOUNCE_CIRCLE);
+                break;
             case EVENT_FIERY_VORTEX:
                 Talk(SAY_ANNOUNCE_FIERY_VORTEX);
                 DoCastAOE(SPELL_CANCEL_WINGS_OF_FLAME, true);
-                DoCastAOE(SPELL_CANCEL_MOLTEN_FEATHERS, true);
                 me->SummonCreature(NPC_FIERY_VORTEX, GetArenaPosition(me, 0.0f, 0.0f), TEMPSUMMON_MANUAL_DESPAWN);
                 break;
             case EVENT_FIERY_TORNADOES:
@@ -1116,21 +1274,36 @@ struct boss_alysrazor : public BossAI
                 break;
             case EVENT_BURNOUT_LANDED:
                 Talk(SAY_ANNOUNCE_BURNOUT);
-                Talk(SAY_BURNOUT);
+                events.ScheduleEvent(EVENT_TALK_BURNOUT, 2s, 0, PHASE_BURNOUT);
                 me->SetDisableGravity(false);
                 me->SetControlled(true, UNIT_STATE_ROOT);
                 me->SetPower(POWER_MANA, 0);
                 DoCastSelf(SPELL_BURNOUT, true);
                 DoCastSelf(SPELL_SPARK, true);
-                me->SummonCreature(NPC_BLAZING_TALON_CLAWSHAPER, InitiateEastSpawn, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10 * IN_MILLISECONDS);
+                if (Creature* clawshaper = me->SummonCreature(NPC_BLAZING_TALON_CLAWSHAPER, InitiateEastSpawn, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10 * IN_MILLISECONDS))
+                    if (clawshaper->IsAIEnabled())
+                        clawshaper->AI()->SetData(DATA_LANDING_TEXT, SAY_CLAWSHAPER_LANDED);
                 me->SummonCreature(NPC_BLAZING_TALON_CLAWSHAPER, InitiateWestSpawn, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10 * IN_MILLISECONDS);
                 events.ScheduleEvent(EVENT_CHECK_MOLTEN_POWER, 1s, 0, PHASE_BURNOUT);
+                break;
+            case EVENT_TALK_BURNOUT:
+                Talk(SAY_BURNOUT);
+                break;
+            case EVENT_TALK_IGNITED:
+                Talk(SAY_IGNITED);
                 break;
             case EVENT_CHECK_MOLTEN_POWER:
                 if (events.IsInPhase(PHASE_BURNOUT) && me->GetPower(POWER_MANA) >= 50)
                     StartIgnitedPhase();
                 else if (events.IsInPhase(PHASE_IGNITED) && me->GetPower(POWER_MANA) >= 100)
                 {
+                    // Alysrazor remains on the ground until the end of the encounter
+                    if (_ignitions >= MaxIgnitions)
+                    {
+                        Talk(SAY_ANNOUNCE_BERSERK);
+                        break;
+                    }
+
                     Talk(SAY_ANNOUNCE_FULL_POWER);
                     me->RemoveAurasDueToSpell(SPELL_IGNITED);
                     me->RemoveAurasDueToSpell(SPELL_BLAZING_CLAW);
@@ -1138,7 +1311,8 @@ struct boss_alysrazor : public BossAI
                     me->SetReactState(REACT_PASSIVE);
                     DoCastSelf(SPELL_MOLTING_FULL_POWER, true); // also triggers Full Power
                     instance->SetData(DATA_CHARGE_FOCUS, NPC_DULL_PYRESHELL_FOCUS);
-                    StartFlightPhase(1ms);
+                    StartFlightPhase();
+                    events.ScheduleEvent(EVENT_TALK_FLIGHT, 2s, 0, PHASE_FLIGHT);
                 }
                 else
                     events.Repeat(500ms);
@@ -1197,60 +1371,80 @@ private:
             if (me->FindNearestCreature(entry, 200.0f))
                 return;
 
-        _introState = IntroState::Landing;
         if (!instance->GetData(DATA_ALYSRAZOR_INTRO_STARTED))
         {
-            instance->SetData(DATA_ALYSRAZOR_INTRO_STARTED, 1);
+            // Majordomo Staghelm has to notice the raid before the first attempt
+            Creature* staghelm = me->FindNearestCreature(NPC_MAJORDOMO_STAGHELM_INTRO, 200.0f);
+            if (staghelm && staghelm->IsAIEnabled())
+            {
+                if (!staghelm->SelectNearestPlayer(30.0f))
+                    return;
 
-            // Majordomo Staghelm has completed his ritual
-            std::list<Creature*> creatures;
-            GetCreatureListWithEntryInGrid(creatures, me, NPC_MAJORDOMO_STAGHELM_INTRO, 200.0f);
-            GetCreatureListWithEntryInGrid(creatures, me, NPC_CAPTIVE_DRUID_OF_THE_TALON, 200.0f);
-            for (Creature* creature : creatures)
-                creature->DespawnOrUnsummon(4s, 604800s);
+                instance->SetData(DATA_ALYSRAZOR_INTRO_STARTED, 1);
+                _introState = IntroState::Landing;
+                staghelm->AI()->DoAction(ACTION_START_INTRO);
+                return;
+            }
+
+            instance->SetData(DATA_ALYSRAZOR_INTRO_STARTED, 1);
         }
 
+        Land();
+    }
+
+    void Land()
+    {
+        _introState = IntroState::Landing;
         me->GetMotionMaster()->Clear();
         me->GetMotionMaster()->MovePoint(POINT_INTRO_LANDING, ArenaCenter);
     }
 
-    void StartFlightPhase(Milliseconds talkDelay)
+    void StartFlightPhase()
     {
         _initiateWaves = 0;
-        _lavaWormWaves = 0;
         _incendiaryClouds = 0;
         events.SetPhase(PHASE_FLIGHT);
         TakeOff();
 
-        events.ScheduleEvent(EVENT_TALK_FLIGHT, talkDelay, 0, PHASE_FLIGHT);
-        events.ScheduleEvent(EVENT_BLAZING_POWER, 8s, 0, PHASE_FLIGHT);
-        events.ScheduleEvent(EVENT_BROODMOTHERS, 8s, 0, PHASE_FLIGHT);
-        events.ScheduleEvent(EVENT_MOLTING, 12s, 0, PHASE_FLIGHT);
-        events.ScheduleEvent(EVENT_INCENDIARY_CLOUD, 14s, 0, PHASE_FLIGHT);
-        events.ScheduleEvent(EVENT_INITIATES, 17s, 0, PHASE_FLIGHT);
-        events.ScheduleEvent(EVENT_BLAZING_CLAW, 35s, 0, PHASE_FLIGHT);
-        events.ScheduleEvent(EVENT_LAVA_WORMS, 40s, 0, PHASE_FLIGHT);
-        if (IsHeroic())
+        auto schedule = [this](uint32 eventId, std::vector<Milliseconds> const& times)
         {
-            events.ScheduleEvent(EVENT_CATACLYSM, 33s, 0, PHASE_FLIGHT);
-            events.ScheduleEvent(EVENT_FIRESTORM, 94s, 0, PHASE_FLIGHT);
-        }
-        events.ScheduleEvent(EVENT_START_VORTEX_PHASE, IsHeroic() ? 250s : 165s, 0, PHASE_FLIGHT);
+            for (Milliseconds time : times)
+                events.ScheduleEvent(eventId, time, 0, PHASE_FLIGHT);
+        };
+
+        bool const isFirstFlight = _ignitions == 0;
+        FlightTimes const& times = IsHeroic() ? (isFirstFlight ? FirstFlightHeroic : LaterFlightHeroic) : (isFirstFlight ? FirstFlightNormal : LaterFlightNormal);
+        for (Milliseconds molting : times.Moltings)
+            events.ScheduleEvent(EVENT_MOLTING, molting - SwoopApproach, 0, PHASE_FLIGHT);
+        schedule(EVENT_INITIATES, times.Initiates);
+        schedule(EVENT_BROODMOTHERS, times.Broodmothers);
+        schedule(EVENT_LAVA_WORMS, times.LavaWorms);
+        schedule(EVENT_CATACLYSM, times.Heralds);
+        schedule(EVENT_FIRESTORM, times.Firestorms);
+        events.ScheduleEvent(EVENT_BLAZING_POWER, 8s, 0, PHASE_FLIGHT);
+        events.ScheduleEvent(EVENT_INCENDIARY_CLOUD, 14s, 0, PHASE_FLIGHT);
+        events.ScheduleEvent(EVENT_START_VORTEX_PHASE, times.Vortex, 0, PHASE_FLIGHT);
+    }
+
+    void SummonBroodmothers()
+    {
+        me->SummonCreature(NPC_BLAZING_BROODMOTHER_1, BroodmotherSpawn1, TEMPSUMMON_TIMED_DESPAWN, 40 * IN_MILLISECONDS);
+        me->SummonCreature(NPC_BLAZING_BROODMOTHER_2, BroodmotherSpawn2, TEMPSUMMON_TIMED_DESPAWN, 40 * IN_MILLISECONDS);
     }
 
     void StartVortexPhase()
     {
         events.SetPhase(PHASE_VORTEX);
         Talk(SAY_VORTEX);
-        Talk(SAY_ANNOUNCE_CIRCLE);
         summons.DespawnEntry(NPC_PLUMP_LAVA_WORM);
         Circle();
 
-        events.ScheduleEvent(EVENT_FIERY_VORTEX, 5s, 0, PHASE_VORTEX);
-        events.ScheduleEvent(EVENT_HARSH_WINDS, 8s, 0, PHASE_VORTEX);
-        events.ScheduleEvent(EVENT_BLAZING_POWER_GROUND, 8s, 0, PHASE_VORTEX);
-        events.ScheduleEvent(EVENT_FIERY_TORNADOES, 10s, 0, PHASE_VORTEX);
-        events.ScheduleEvent(EVENT_START_BURNOUT_PHASE, 38s, 0, PHASE_VORTEX);
+        events.ScheduleEvent(EVENT_TALK_CIRCLE, 2500ms, 0, PHASE_VORTEX);
+        events.ScheduleEvent(EVENT_FIERY_VORTEX, 10s, 0, PHASE_VORTEX);
+        events.ScheduleEvent(EVENT_HARSH_WINDS, 13s, 0, PHASE_VORTEX);
+        events.ScheduleEvent(EVENT_BLAZING_POWER_GROUND, 13s, 0, PHASE_VORTEX);
+        events.ScheduleEvent(EVENT_FIERY_TORNADOES, 13s, 0, PHASE_VORTEX);
+        events.ScheduleEvent(EVENT_START_BURNOUT_PHASE, 31s, 0, PHASE_VORTEX);
     }
 
     void StartBurnoutPhase()
@@ -1264,9 +1458,11 @@ private:
 
     void StartIgnitedPhase()
     {
+        ++_ignitions;
         events.SetPhase(PHASE_IGNITED);
         Talk(SAY_ANNOUNCE_IGNITED);
-        Talk(SAY_IGNITED);
+        events.ScheduleEvent(EVENT_TALK_IGNITED, 3500ms, 0, PHASE_IGNITED);
+        DoCastAOE(SPELL_CANCEL_MOLTEN_FEATHERS, true);
         me->RemoveAurasDueToSpell(SPELL_BURNOUT);
         me->RemoveAurasDueToSpell(SPELL_SPARK);
         me->SetControlled(false, UNIT_STATE_ROOT);
@@ -1331,10 +1527,79 @@ private:
     IntroState _introState;
     uint32 _introTimer;
     uint8 _initiateWaves;
-    uint8 _lavaWormWaves;
     uint8 _incendiaryClouds;
+    uint8 _ignitions;
+    bool _attackAfterLanding;
     bool _maneuvering;
     float _swoopAngle = 0.0f;
+};
+
+// Majordomo Staghelm welcomes the raid and sacrifices the captive druids before Alysrazor attacks for the first time
+struct npc_alysrazor_majordomo_staghelm : public NullCreatureAI
+{
+    npc_alysrazor_majordomo_staghelm(Creature* creature) : NullCreatureAI(creature), _instance(creature->GetInstanceScript()) { }
+
+    void DoAction(int32 action) override
+    {
+        if (action != ACTION_START_INTRO)
+            return;
+
+        me->SetFacingTo(me->GetAngle(&ArenaCenter));
+        Talk(SAY_STAGHELM_VISITORS);
+        _events.ScheduleEvent(EVENT_STAGHELM_ROOTS, 4800ms);
+        _events.ScheduleEvent(EVENT_STAGHELM_TALK_ALYSRA, 9600ms);
+        _events.ScheduleEvent(EVENT_STAGHELM_SACRIFICE, 19600ms);
+        _events.ScheduleEvent(EVENT_STAGHELM_TALK_FAREWELL, 25400ms);
+        _events.ScheduleEvent(EVENT_STAGHELM_LEAVE, 28600ms);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_STAGHELM_ROOTS:
+                    // Moves the raid into the arena
+                    DoCastAOE(SPELL_SMOLDERING_ROOTS);
+                    break;
+                case EVENT_STAGHELM_TALK_ALYSRA:
+                    Talk(SAY_STAGHELM_ALYSRA);
+                    break;
+                case EVENT_STAGHELM_SACRIFICE:
+                    DoCastSelf(SPELL_SACRIFICE_TO_THE_FLAME, true);
+                    break;
+                case EVENT_STAGHELM_TALK_FAREWELL:
+                    Talk(SAY_STAGHELM_FAREWELL);
+                    break;
+                case EVENT_STAGHELM_LEAVE:
+                {
+                    DoCastSelf(SPELL_FANDRAL_TRANSFORM, true);
+                    me->SetDisableGravity(true);
+                    me->GetMotionMaster()->MovePoint(0, StaghelmDestination, false, 20.0f);
+
+                    std::list<Creature*> druids;
+                    GetCreatureListWithEntryInGrid(druids, me, NPC_CAPTIVE_DRUID_OF_THE_TALON, 100.0f);
+                    for (Creature* druid : druids)
+                        druid->DespawnOrUnsummon(8s, 604800s);
+                    me->DespawnOrUnsummon(8s, 604800s);
+
+                    if (Creature* alysrazor = _instance->GetCreature(DATA_ALYSRAZOR))
+                        if (alysrazor->IsAIEnabled())
+                            alysrazor->AI()->DoAction(ACTION_ATTACK_RAID);
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+    }
+
+private:
+    InstanceScript* _instance;
+    EventMap _events;
 };
 
 // Base for the druids of the Blazing Talon which are arriving in the air
@@ -1347,6 +1612,12 @@ struct npc_alysrazor_blazing_talon : public ScriptedAI
 
     void EnterEvadeMode(EvadeReason /*why*/) override { }
 
+    void SetData(uint32 type, uint32 value) override
+    {
+        if (type == DATA_LANDING_TEXT)
+            _landingText = uint8(value);
+    }
+
     void MovementInform(uint32 type, uint32 id) override
     {
         if (type != POINT_MOTION_TYPE || id != POINT_LANDING)
@@ -1357,6 +1628,8 @@ struct npc_alysrazor_blazing_talon : public ScriptedAI
         me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
         me->SetReactState(REACT_AGGRESSIVE);
         DoZoneInCombat();
+        if (_landingText)
+            Talk(*_landingText);
         Landed();
     }
 
@@ -1393,6 +1666,7 @@ protected:
 
 private:
     bool _landed;
+    Optional<uint8> _landingText;
 };
 
 struct npc_alysrazor_blazing_talon_initiate : public npc_alysrazor_blazing_talon
@@ -1431,6 +1705,12 @@ struct npc_alysrazor_blazing_talon_initiate : public npc_alysrazor_blazing_talon
                 events.Repeat(500ms);
                 break;
             case EVENT_BRUSHFIRE:
+                // There are no new fires until the end of the Firestorm
+                if (me->HasAura(SPELL_BLAZING_SHIELD))
+                {
+                    events.Repeat(1s);
+                    break;
+                }
                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
                 {
                     me->SetFacingToObject(target);
@@ -1755,7 +2035,11 @@ struct npc_alysrazor_herald_of_the_burning_end : public NullCreatureAI
 
     void JustAppeared() override
     {
-        me->m_Events.AddEventAtOffset([this]() { DoCastSelf(SPELL_CATACLYSM); }, 2s);
+        me->m_Events.AddEventAtOffset([this]()
+        {
+            Talk(SAY_ANNOUNCE_CATACLYSM);
+            DoCastSelf(SPELL_CATACLYSM);
+        }, 2s);
     }
 
     void OnSpellCastFinished(SpellInfo const* spell, SpellFinishReason reason) override
@@ -1763,6 +2047,7 @@ struct npc_alysrazor_herald_of_the_burning_end : public NullCreatureAI
         if (spell->Id != SPELL_CATACLYSM || reason != SPELL_FINISHED_SUCCESSFUL_CAST)
             return;
 
+        Talk(SAY_CATACLYSM);
         if (Creature* alysrazor = _instance->GetCreature(DATA_ALYSRAZOR))
             alysrazor->SummonCreature(NPC_MOLTEN_METEOR, me->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 60 * IN_MILLISECONDS);
         me->m_Events.AddEventAtOffset([this]() { me->KillSelf(); }, 100ms);
@@ -2098,6 +2383,7 @@ void AddSC_boss_alysrazor()
     new spell_alysrazor_aggro_closest();
     new spell_alysrazor_fieroblast();
     RegisterFirelandsCreatureAI(boss_alysrazor);
+    RegisterFirelandsCreatureAI(npc_alysrazor_majordomo_staghelm);
     RegisterFirelandsCreatureAI(npc_alysrazor_blazing_talon_initiate);
     RegisterFirelandsCreatureAI(npc_alysrazor_blazing_talon_clawshaper);
     RegisterFirelandsCreatureAI(npc_alysrazor_blazing_broodmother);

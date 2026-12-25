@@ -78,6 +78,7 @@ enum Spells
     SPELL_BREADTH_OF_FROST_TRIGGER              = 100472,
     SPELL_ENTRAPPING_ROOTS                      = 100645,
     SPELL_EMPOWER_SULFURAS                      = 100604,
+    SPELL_BERSERK                               = 26662,
 
     // Magma Trap
     SPELL_MAGMA_TRAP_VISUAL                     = 98179,
@@ -236,6 +237,7 @@ enum Events
     EVENT_EMPOWER_SULFURAS,
     EVENT_DREADFLAME,
     EVENT_BREADTH_OF_FROST,
+    EVENT_BERSERK,
 
     // Son of Flame
     EVENT_MOVE_TOWARDS_SULFURAS,
@@ -430,6 +432,8 @@ struct boss_ragnaros_firelands : public BossAI
         events.ScheduleEvent(EVENT_HAND_OF_RAGNAROS, 26s, 0, PHASE_ONE);
         events.ScheduleEvent(EVENT_MAGMA_TRAP, 16s, 0, PHASE_ONE);
         events.ScheduleEvent(EVENT_SULFURAS_SMASH, 31s, 0, PHASE_ONE);
+        events.ScheduleEvent(EVENT_BERSERK, 18min);
+        _livingMeteorWaves = 0;
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
@@ -462,6 +466,12 @@ struct boss_ragnaros_firelands : public BossAI
                 // Must not vanish together with Ragnaros
                 break;
             default:
+                // Something was still in the air when Ragnaros was defeated
+                if (instance->GetBossState(DATA_RAGNAROS) == DONE)
+                {
+                    summon->DespawnOrUnsummon();
+                    return;
+                }
                 summons.Summon(summon);
                 break;
         }
@@ -480,9 +490,9 @@ struct boss_ragnaros_firelands : public BossAI
                 me->SetOrientationTowards(summon); // we need an immediately updated orientation for the next cast
                 DoCastSelf(SPELL_SULFURAS_SMASH_SUMMON);
 
-                // Sulfuras Smash delays the execution of Wrath of Ragnaros by 5,5s
+                // Both spells share a cooldown of 12 seconds, Wrath of Ragnaros follows as soon as it has expired
                 if (events.IsInPhase(PHASE_ONE))
-                    events.RescheduleEvent(EVENT_WRATH_OF_RAGNAROS, Milliseconds(events.GetTimeUntilEvent(EVENT_WRATH_OF_RAGNAROS)) + 5s + 500ms, 0, PHASE_ONE);
+                    events.RescheduleEvent(EVENT_WRATH_OF_RAGNAROS, 12s + 200ms, 0, PHASE_ONE);
                 break;
             case NPC_SULFURAS_SMASH_2:
                 if (summon->IsSummon())
@@ -548,7 +558,7 @@ struct boss_ragnaros_firelands : public BossAI
         {
             case ACTION_INVOKE_SONS_OF_FLAME_TRIGGERED:
                 Talk(SAY_INVOKE_SONS_OF_FLAME);
-                events.ScheduleEvent(EVENT_ANNOUNCE_END_OF_INTERMISSION, 42s, 0, events.IsInPhase(PHASE_INTERMISSION_1) ? PHASE_INTERMISSION_1 : PHASE_INTERMISSION_2);
+                events.ScheduleEvent(EVENT_ANNOUNCE_END_OF_INTERMISSION, IsHeroic() ? 45s : 42s, 0, events.IsInPhase(PHASE_INTERMISSION_1) ? PHASE_INTERMISSION_1 : PHASE_INTERMISSION_2);
                 if (events.IsInPhase(PHASE_INTERMISSION_2))
                     me->SummonCreatureGroup(SUMMON_GROUP_ID_LAVA_SCIONS);
                 break;
@@ -681,7 +691,6 @@ struct boss_ragnaros_firelands : public BossAI
                 case EVENT_WRATH_OF_RAGNAROS:
                     DoCastAOE(SPELL_WRATH_OF_RAGNAROS_AOE, CastSpellExtraArgs().AddSpellMod(SPELLVALUE_MAX_TARGETS, Is25ManRaid() ? 3 : 1));
                     Talk(SAY_WRATH_OF_RAGNAROS);
-                    events.Repeat(30s);
                     break;
                 case EVENT_HAND_OF_RAGNAROS:
                     DoCastAOE(SPELL_HAND_OF_RAGNAROS);
@@ -756,11 +765,11 @@ struct boss_ragnaros_firelands : public BossAI
                 case EVENT_ENGULFING_FLAMES:
                     DoCastAOE(IsHeroic() ? SPELL_WORLD_IN_FLAMES : static_cast<uint32>(SPELL_ENGULFING_FLAMES), CastSpellExtraArgs().AddSpellBP0(urand(0, 2)));
                     Talk(IsHeroic() ? SAY_ANNOUNCE_WORLD_IN_FLAMES : SAY_ANNOUNCE_ENGULFING_FLAMES);
-                    events.Repeat(events.IsInPhase(PHASE_TWO) ? 1min : 30s);
+                    events.Repeat(events.IsInPhase(PHASE_THREE) ? 30s : IsHeroic() ? 60s : 40s);
                     break;
                 case EVENT_ANNOUNCE_END_OF_INTERMISSION:
                     Talk(SAY_ANNOUNCE_EMERGE);
-                    events.ScheduleEvent(EVENT_FINISH_INTERMISSION, IsHeroic() ? 20s : 5s, 0, events.IsInPhase(PHASE_INTERMISSION_1) ? PHASE_INTERMISSION_1 : PHASE_INTERMISSION_2);
+                    events.ScheduleEvent(EVENT_FINISH_INTERMISSION, IsHeroic() ? 6s : 5s, 0, events.IsInPhase(PHASE_INTERMISSION_1) ? PHASE_INTERMISSION_1 : PHASE_INTERMISSION_2);
                     break;
                 case EVENT_FINISH_INTERMISSION:
                     FinishIntermissionPhase();
@@ -769,8 +778,10 @@ struct boss_ragnaros_firelands : public BossAI
                     // Living Meteor delays Sulfuras Smash by 2 seconds
                     events.RescheduleEvent(EVENT_SULFURAS_SMASH, Milliseconds(events.GetTimeUntilEvent(EVENT_SULFURAS_SMASH)) + 2s, 0, PHASE_THREE);
 
-                    DoCastAOE(SPELL_LIVING_METEOR, CastSpellExtraArgs().AddSpellMod(SPELLVALUE_MAX_TARGETS, 1));
-                    events.Repeat(1min);
+                    // The first two waves consist of one meteor, all others of two
+                    DoCastAOE(SPELL_LIVING_METEOR, CastSpellExtraArgs().AddSpellMod(SPELLVALUE_MAX_TARGETS, _livingMeteorWaves < 2 ? 1 : 2));
+                    ++_livingMeteorWaves;
+                    events.Repeat(45s);
                     break;
                 case EVENT_LEGS_HEAL:
                 {
@@ -820,16 +831,16 @@ struct boss_ragnaros_firelands : public BossAI
                     me->SetUnkillable(false);
                     events.ScheduleEvent(EVENT_SET_AGGRESSIVE_REACT_STATE, 5s, 0, PHASE_FOUR);
                     events.ScheduleEvent(EVENT_SUPERHEATED, 5s, 0, PHASE_FOUR);
-                    events.ScheduleEvent(EVENT_ENTRAPPING_ROOTS, 41s, 0, PHASE_FOUR);
+                    events.ScheduleEvent(EVENT_ENTRAPPING_ROOTS, 36s, 0, PHASE_FOUR);
                     events.ScheduleEvent(EVENT_DREADFLAME, 16s, 0, PHASE_FOUR);
-                    events.ScheduleEvent(EVENT_BREADTH_OF_FROST, 6s, 0, PHASE_FOUR);
+                    events.ScheduleEvent(EVENT_BREADTH_OF_FROST, 2s + 500ms, 0, PHASE_FOUR);
                     break;
                 case EVENT_SUPERHEATED:
                     DoCastSelf(SPELL_SUPERHEATED);
                     break;
                 case EVENT_ENTRAPPING_ROOTS:
                     DoCastAOE(SPELL_ENTRAPPING_ROOTS);
-                    events.ScheduleEvent(EVENT_EMPOWER_SULFURAS, 15s, 0, PHASE_FOUR);
+                    events.ScheduleEvent(EVENT_EMPOWER_SULFURAS, 20s, 0, PHASE_FOUR);
                     events.Repeat(55s);
                     break;
                 case EVENT_EMPOWER_SULFURAS:
@@ -845,6 +856,9 @@ struct boss_ragnaros_firelands : public BossAI
                 case EVENT_BREADTH_OF_FROST:
                     DoCastAOE(SPELL_BREADTH_OF_FROST_TRIGGER);
                     events.Repeat(46s);
+                    break;
+                case EVENT_BERSERK:
+                    DoCastSelf(SPELL_BERSERK, true);
                     break;
                 default:
                     break;
@@ -863,6 +877,7 @@ private:
     GuidVector _archdruidGUIDs;
     ObjectGuid _splittingBlowTargetGUID;
     uint8 _defeatedSonsOfFlame;
+    uint8 _livingMeteorWaves = 0;
     bool _defeated;
     bool _canBeKilled;
 
@@ -883,8 +898,8 @@ private:
 
         if (nextPhase == PHASE_TWO)
         {
-            events.ScheduleEvent(EVENT_SULFURAS_SMASH, 5s + 500ms, 0, PHASE_TWO);
-            events.ScheduleEvent(EVENT_MOLTEN_SEED, 15s, 0, PHASE_TWO);
+            events.ScheduleEvent(EVENT_SULFURAS_SMASH, IsHeroic() ? 5s + 500ms : 15s, 0, PHASE_TWO);
+            events.ScheduleEvent(EVENT_MOLTEN_SEED, IsHeroic() ? 15s : 22s, 0, PHASE_TWO);
             events.ScheduleEvent(EVENT_ENGULFING_FLAMES, 40s, 0, PHASE_TWO);
         }
         else if (nextPhase == PHASE_THREE)
@@ -1316,7 +1331,7 @@ struct npc_ragnaros_archdruid : public NullCreatureAI
                     if (me->GetEntry() == NPC_MALFURION_STORMRAGE)
                     {
                         _events.ScheduleEvent(EVENT_SAY_RAGNAROS_BOUND, 14s);
-                        _events.ScheduleEvent(EVENT_CLOUDBURST, 27s);
+                        _events.ScheduleEvent(EVENT_CLOUDBURST, 41s);
                     }
                     break;
                 }
@@ -2271,7 +2286,7 @@ class spell_ragnaros_cloudburst: public SpellScript
 
 class spell_ragnaros_dreadflame : public AuraScript
 {
-    void HandlePeriodic(AuraEffect const* aurEff)
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
     {
         Unit* target = GetTarget();
 
@@ -2287,7 +2302,10 @@ class spell_ragnaros_dreadflame : public AuraScript
                 if (CreatureAI* ai = creature->AI())
                     ai->SetData(DATA_CAST_DREADFLAMES, castCount);
 
-            _ticksUntilNextCast = GetNextCastTickAmount(aurEff->GetTickNumber());
+            // The pause shortens by one tick with every wave
+            _ticksUntilNextCast = _pauseTicks;
+            if (_pauseTicks > 2)
+                --_pauseTicks;
         }
     }
 
@@ -2298,14 +2316,7 @@ class spell_ragnaros_dreadflame : public AuraScript
 
 private:
     uint8 _ticksUntilNextCast = 1;
-
-    uint8 GetNextCastTickAmount(uint32 tickNumber)
-    {
-        uint8 const baseValue = 9;
-        uint8 const offset = std::min<uint32>(floor(tickNumber / 2), baseValue - 1);
-
-        return baseValue - offset;
-    }
+    uint8 _pauseTicks = 8;
 };
 
 class spell_ragnaros_dreadflame_control_aura_damage : public SpellScript

@@ -48,7 +48,9 @@ enum Texts
     SAY_ANNOUNCE_ARMOR_BROKEN   = 6,
     SAY_ARMOR_BROKEN            = 7,
     SAY_DEATH                   = 8,
-    SAY_SLAY                    = 9
+    SAY_SLAY                    = 9,
+    SAY_ANNOUNCE_SUPERHEATED    = 10,
+    SAY_SPARK_OF_RHYOLITH       = 11
 };
 
 enum Spells
@@ -111,6 +113,7 @@ enum Events
 {
     // Lord Rhyolith
     EVENT_CONCUSSIVE_STOMP = 1,
+    EVENT_TALK_CONCUSSIVE_STOMP,
     EVENT_UPDATE_BALANCE,
     EVENT_HEATED_VOLCANO,
     EVENT_BALANCE_FEET_HEALTH,
@@ -182,6 +185,7 @@ enum Balance : uint32
 enum Data
 {
     DATA_CURRENT_BALANCE            = 0,
+    DATA_IS_SPARK_WAVE              = 1,
     DATA_DAMAGE_PER_SECOND          = 0,
     DATA_RECENTLY_BROKEN_VOLCANO    = 0,
 };
@@ -211,7 +215,7 @@ static std::array<float, 2> BalanceDamageThresholds =
 struct boss_lord_rhyolith : public BossAI
 {
     boss_lord_rhyolith(Creature* creature) : BossAI(creature, DATA_LORD_RHYOLITH),
-        _currentBalance(CENTER_BALANCE), _transformationCount(0), _hasBrokenFirstVolcano(false), _achievementFailed(false), _hasBurningFeet(false) { }
+        _currentBalance(CENTER_BALANCE), _transformationCount(0), _elementalWaves(0), _hasBrokenFirstVolcano(false), _achievementFailed(false), _hasBurningFeet(false) { }
 
     void InitializeAI() override
     {
@@ -266,6 +270,7 @@ struct boss_lord_rhyolith : public BossAI
 
         events.SetPhase(PHASE_ONE);
         events.ScheduleEvent(EVENT_UPDATE_BALANCE, 500ms, 0, PHASE_ONE);
+        events.ScheduleEvent(EVENT_TALK_CONCUSSIVE_STOMP, 16s);
         events.ScheduleEvent(EVENT_CONCUSSIVE_STOMP, 16s, 0, PHASE_ONE);
         events.ScheduleEvent(EVENT_HEATED_VOLCANO, 30s, 0, PHASE_ONE);
         events.ScheduleEvent(EVENT_BALANCE_FEET_HEALTH, 5s, 0, PHASE_ONE);
@@ -474,6 +479,8 @@ struct boss_lord_rhyolith : public BossAI
         {
             case DATA_CURRENT_BALANCE:
                 return _currentBalance;
+            case DATA_IS_SPARK_WAVE:
+                return IsSparkWave();
             default:
                 return 0;
         }
@@ -510,11 +517,15 @@ struct boss_lord_rhyolith : public BossAI
         {
             switch (eventId)
             {
-                case EVENT_CONCUSSIVE_STOMP:
+                case EVENT_TALK_CONCUSSIVE_STOMP:
+                    // The yell keeps its pace in the second phase although the stomps are more frequent there
                     Talk(SAY_CONCUSSIVE_STOMP);
+                    events.Repeat(30s);
+                    break;
+                case EVENT_CONCUSSIVE_STOMP:
                     DoCastAOE(SPELL_CONCUSSIVE_STOMP);
                     instance->SetData(DATA_CHARGE_FOCUS, NPC_DULL_RHYOLITE_FOCUS);
-                    events.Repeat(30s);
+                    events.Repeat(events.IsInPhase(PHASE_TWO) ? 13s + 500ms : 30s);
                     break;
                 case EVENT_UPDATE_BALANCE:
                 {
@@ -556,7 +567,8 @@ struct boss_lord_rhyolith : public BossAI
                 case EVENT_HEATED_VOLCANO:
                     Talk(SAY_HEATED_VOLCANO);
                     DoCastAOE(SPELL_HEATED_VOLCANO, CastSpellExtraArgs().AddSpellMod(SPELLVALUE_MAX_TARGETS, 1));
-                    events.Repeat(25s);
+                    // Hotfix (2011-08-16): Volcanos are now activated less frequently on normal difficulty.
+                    events.Repeat(IsHeroic() ? 25s + 500ms : 40s);
                     break;
                 case EVENT_BALANCE_FEET_HEALTH:
                 {
@@ -589,6 +601,9 @@ struct boss_lord_rhyolith : public BossAI
                     events.Repeat(10s);
                     break;
                 case EVENT_THERMAL_VENT:
+                    ++_elementalWaves;
+                    if (IsSparkWave())
+                        Talk(SAY_SPARK_OF_RHYOLITH);
                     DoCastAOE(SPELL_SUMMON_ROCK_ELEMENTALS);
                     events.Repeat(23s);
                     break;
@@ -605,6 +620,8 @@ struct boss_lord_rhyolith : public BossAI
                     events.Repeat(6s);
                     break;
                 case EVENT_SUPERHEATED:
+                    if (!me->HasAura(SPELL_SUPERHEATED))
+                        Talk(SAY_ANNOUNCE_SUPERHEATED);
                     DoCastSelf(SPELL_SUPERHEATED);
                     events.Repeat(10s);
                     break;
@@ -627,17 +644,19 @@ struct boss_lord_rhyolith : public BossAI
                                     // Volcano has been heated, the Obsidian Armor is being weakened
                                     if (summon->GetEntry() == NPC_VOLCANO_HEATED)
                                     {
+                                        // Hotfix (2011-08-16): 16 instead of 10 stacks are now removed on normal difficulty.
+                                        int32 const lostArmor = IsHeroic() ? 10 : 16;
                                         Talk(SAY_ANNOUNCE_ARMOR_WEAKENED);
                                         Talk(SAY_ARMOR_WEAKENED);
                                         if (Aura* armorAura = me->GetAura(SPELL_OBSIDIAN_ARMOR, me->GetGUID()))
-                                            armorAura->ModStackAmount(-16);
+                                            armorAura->ModStackAmount(-lostArmor);
 
                                         for (uint32 type : { DATA_LEFT_FOOT, DATA_RIGHT_FOOT })
                                         {
                                             if (Creature* foot = instance->GetCreature(type))
                                             {
                                                 if (Aura* armorAura = foot->GetAura(SPELL_OBSIDIAN_ARMOR))
-                                                    armorAura->ModStackAmount(-16);
+                                                    armorAura->ModStackAmount(-lostArmor);
 
                                                 if (CreatureAI* ai = foot->AI())
                                                     ai->DoAction(ACTION_RECALCULATE_DAMAGE_REDUCTION_MOD);
@@ -700,6 +719,9 @@ struct boss_lord_rhyolith : public BossAI
         DoMeleeAttackIfReady();
     }
 private:
+    // The waves are always coming in the order fragments, spark, fragments
+    bool IsSparkWave() const { return _elementalWaves % 3 == 2; }
+
     void CleanupEncounter()
     {
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
@@ -716,6 +738,7 @@ private:
 
     uint8 _currentBalance;
     uint8 _transformationCount;
+    uint8 _elementalWaves;
     bool _hasBrokenFirstVolcano;
     bool _achievementFailed;
     bool _hasBurningFeet; // used instead of HasAura(SPELL_BURNING_FEET) to increase performance
@@ -1240,6 +1263,10 @@ class spell_rhyolith_magma_flow : public AuraScript
             return;
         }
 
+        // Hotfix (2011-08-16): The lines are now 30 instead of 40 yards long on normal difficulty.
+        if (aurEff->GetTickNumber() > 30 && !target->GetMap()->IsHeroic())
+            return;
+
         for (uint8 i = 0; i < _lineCount; ++i)
         {
             float angle = _angleOffset * i;
@@ -1374,7 +1401,9 @@ class spell_rhyolith_summon_rock_elementals : public SpellScript
         if (targets.empty())
             return;
 
-        _summonSpellId = RAND(GetSpellInfo()->Effects[EFFECT_0].BasePoints, GetSpellInfo()->Effects[EFFECT_1].BasePoints);
+        Creature* caster = GetCaster()->ToCreature();
+        bool const isSparkWave = caster && caster->IsAIEnabled() && caster->AI()->GetData(DATA_IS_SPARK_WAVE);
+        _summonSpellId = GetSpellInfo()->Effects[isSparkWave ? EFFECT_1 : EFFECT_0].BasePoints;
 
         uint8 elementalTargetCount = _summonSpellId == SPELL_SUMMON_FRAGMENT_OF_RHYOLITH ? 5 : 1;
         for (uint8 i = 0; i < elementalTargetCount; ++i)

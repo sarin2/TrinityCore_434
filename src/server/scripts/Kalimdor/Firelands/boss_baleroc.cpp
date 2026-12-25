@@ -187,6 +187,7 @@ class boss_baleroc : public CreatureScript
                     events.ScheduleEvent(EVENT_COUNTDOWN, 26 * IN_MILLISECONDS);
                 events.ScheduleEvent(EVENT_BLADE, 30.5 * AsUnderlyingType(IN_MILLISECONDS));
                 events.ScheduleEvent(EVENT_BERSERK, 6 * MINUTE*IN_MILLISECONDS);
+                _firstBlade = true;
 
                 //Reset our achievement list. We do this here and not in reset, as the debuff may have been spread after the boss has reset.
                 _sharedThePain.clear();
@@ -277,19 +278,20 @@ class boss_baleroc : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_BLADE:
-                            switch (urand(1, 2))
+                            // The first blade of the encounter is always the Inferno Blade
+                            if (_firstBlade || roll_chance_i(50))
                             {
-                                case 1:
-                                    DoCast(SPELL_INFERNO_BLADE);
-                                    Talk(EMOTE_INFERNO_BLADE);
-                                    Talk(ABILITY_INFERNO_BLADE);
-                                    break;
-                                case 2:
-                                    DoCast(SPELL_DECIMATION_BLADE);
-                                    Talk(EMOTE_DECIMATION_BLADE);
-                                    Talk(ABILITY_DECIMATION_BLADE);
-                                    break;
+                                DoCast(SPELL_INFERNO_BLADE);
+                                Talk(EMOTE_INFERNO_BLADE);
+                                Talk(ABILITY_INFERNO_BLADE);
                             }
+                            else
+                            {
+                                DoCast(SPELL_DECIMATION_BLADE);
+                                Talk(EMOTE_DECIMATION_BLADE);
+                                Talk(ABILITY_DECIMATION_BLADE);
+                            }
+                            _firstBlade = false;
                             events.ScheduleEvent(EVENT_BLADE, 47 * IN_MILLISECONDS);
                             break;
                         case EVENT_RESTORE_WEAPONS:
@@ -360,6 +362,7 @@ class boss_baleroc : public CreatureScript
 
             private:
                 std::unordered_map<ObjectGuid, uint32> _sharedThePain;
+                bool _firstBlade = true;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

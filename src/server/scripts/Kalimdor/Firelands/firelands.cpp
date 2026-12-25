@@ -19,12 +19,33 @@
 #include "InstanceScript.h"
 #include "Map.h"
 #include "Player.h"
+#include "ScriptedCreature.h"
 #include "ScriptMgr.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 
 namespace Firelands
 {
+enum TrashSpells
+{
+    // Lava Spawn
+    SPELL_LAVA_SPAWN_FIREBALL   = 99576,
+    SPELL_SPLIT_FRONT           = 101049,
+    SPELL_SPLIT_BACK            = 101050
+};
+
+enum TrashEvents
+{
+    EVENT_LAVA_SPAWN_FIREBALL   = 1
+};
+
+enum TrashMisc
+{
+    // Lava Spawns double each time they are killed without a stun, no more of them split when this many are alive
+    MAX_LAVA_SPAWNS             = 30
+};
+
 class at_fl_ragnaros_spawn : public OnlyOnceAreaTriggerScript
 {
 public:
@@ -38,6 +59,88 @@ public:
 
         return true;
     }
+};
+
+// 53622 - Lava Spawn (Kar the Everburning)
+struct npc_firelands_lava_spawn : public ScriptedAI
+{
+    npc_firelands_lava_spawn(Creature* creature) : ScriptedAI(creature), _diesStunned(false) { }
+
+    void IsSummonedBy(Unit* /*summoner*/) override
+    {
+        // The spawns stay until they are out of combat for the duration of their summon spell
+        if (TempSummon* summon = me->ToTempSummon())
+            summon->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT);
+
+        DoZoneInCombat();
+    }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _diesStunned = false;
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_LAVA_SPAWN_FIREBALL, 1s);
+    }
+
+    // The stun is already gone when JustDied is called
+    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+    {
+        if (damage >= me->GetHealth())
+            _diesStunned = me->HasUnitState(UNIT_STATE_STUNNED);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        // Only a stunned spawn does not split when it is killed
+        if (_diesStunned)
+            return;
+
+        std::list<Creature*> spawns;
+        GetCreatureListWithEntryInGrid(spawns, me, me->GetEntry(), 100.0f);
+        if (std::count_if(spawns.begin(), spawns.end(), [](Creature const* spawn) { return spawn->IsAlive(); }) >= MAX_LAVA_SPAWNS)
+            return;
+
+        DoCastSelf(SPELL_SPLIT_FRONT, true);
+        DoCastSelf(SPELL_SPLIT_BACK, true);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_LAVA_SPAWN_FIREBALL:
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.f, true))
+                        DoCast(target, SPELL_LAVA_SPAWN_FIREBALL);
+                    _events.Repeat(3s);
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    EventMap _events;
+    bool _diesStunned;
 };
 
 // 99555 - Summon Lava Jets (Molten Lord)
@@ -61,5 +164,6 @@ void AddSC_firelands()
 {
     using namespace Firelands;
     new at_fl_ragnaros_spawn();
+    RegisterFirelandsCreatureAI(npc_firelands_lava_spawn);
     RegisterSpellScript(spell_firelands_summon_lava_jets);
 }

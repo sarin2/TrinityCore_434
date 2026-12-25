@@ -86,6 +86,7 @@ enum Events
     // Beth'tilac
     EVENT_CLIMB_WEB                     = 1,
     EVENT_REACH_WEB,
+    EVENT_DESCEND,
     EVENT_REACH_GROUND,
     EVENT_EMBER_FLARE,
     EVENT_METEOR_BURN,
@@ -126,6 +127,7 @@ enum Phases
 enum MovePoints
 {
     POINT_WEB                           = 1,
+    POINT_DESCEND,
     POINT_GROUND,
     POINT_HANG
 };
@@ -133,6 +135,7 @@ enum MovePoints
 enum MiscData
 {
     MAX_SMOLDERING_DEVASTATIONS         = 3,
+    MAX_SPINNER_WAVES                   = 3,
 
     // Beth'tilac loses all of her fire energy within this many seconds
     ENERGY_DURATION                     = 82,
@@ -144,6 +147,7 @@ enum MiscData
 static constexpr float const WebMinHeight = 100.0f;
 static constexpr float const SpinnerHangHeight = 88.0f;
 static constexpr float const GroundHeight = 74.2f;
+static constexpr float const DescendSpeed = 9.0f;
 
 Position const WebPosition      = { 58.0f, 382.0f, 110.4f, 1.93f };
 Position const GroundPosition   = { 58.17f, 397.62f, 74.19f, 1.93f };
@@ -298,7 +302,8 @@ struct boss_bethtilac : public BossAI
             me->AttackStop();
             me->SetReactState(REACT_PASSIVE);
             me->GetMotionMaster()->Clear();
-            me->GetMotionMaster()->MovePoint(POINT_GROUND, GroundPosition);
+            me->GetMotionMaster()->MovePoint(POINT_DESCEND, GroundPosition.GetPositionX(), GroundPosition.GetPositionY(), WebPosition.GetPositionZ(), false);
+            events.ScheduleEvent(EVENT_DESCEND, 4s);
             events.ScheduleEvent(EVENT_BERSERK, 5min);
         }
     }
@@ -327,12 +332,16 @@ struct boss_bethtilac : public BossAI
                 if (IsHeroic())
                     events.ScheduleEvent(EVENT_SUMMON_BROODLING, 20s, 0, PHASE_CINDERWEB);
                 break;
+            case EVENT_DESCEND:
+                me->GetMotionMaster()->Clear();
+                me->GetMotionMaster()->MovePoint(POINT_GROUND, GroundPosition, false, DescendSpeed);
+                break;
             case EVENT_REACH_GROUND:
                 _moving = false;
                 events.ScheduleEvent(EVENT_FRENZY, 5s, 0, PHASE_FRENZY);
                 events.ScheduleEvent(EVENT_EMBER_FLARE, 6s);
                 events.ScheduleEvent(EVENT_CONSUME, 5s);
-                events.ScheduleEvent(EVENT_WIDOWS_KISS, 12s, 0, PHASE_FRENZY);
+                events.ScheduleEvent(EVENT_WIDOWS_KISS, 36s, 0, PHASE_FRENZY);
                 break;
             case EVENT_EMBER_FLARE:
                 DoCastAOE(events.IsInPhase(PHASE_FRENZY) ? SPELL_EMBER_FLARE_GROUND : SPELL_EMBER_FLARE_WEB);
@@ -368,9 +377,11 @@ struct boss_bethtilac : public BossAI
                     events.Repeat(1s);
                 break;
             case EVENT_SUMMON_SPINNERS:
+                if (!_spinnerWaves)
+                    Talk(SAY_ANNOUNCE_SPINNERS);
                 SummonSpinners();
-                if (++_spinnerWaves < 2)
-                    events.Repeat(20s);
+                if (++_spinnerWaves < MAX_SPINNER_WAVES)
+                    events.Repeat(_spinnerWaves > 1 ? 11s : _smolderingDevastations ? 14s : 12s);
                 break;
             case EVENT_SUMMON_SPIDERLINGS:
             {
@@ -417,8 +428,6 @@ struct boss_bethtilac : public BossAI
 private:
     void SummonSpinners()
     {
-        Talk(SAY_ANNOUNCE_SPINNERS);
-
         std::vector<Position> positions(SpinnerPositions.begin(), SpinnerPositions.end());
         Trinity::Containers::RandomResize(positions, RAID_MODE<uint32>(2, 4, 2, 4));
         for (Position const& position : positions)
@@ -587,7 +596,7 @@ struct npc_bethtilac_cinderweb_drone : public ScriptedAI
         _events.ScheduleEvent(EVENT_CONSUME, 5s);
         _events.ScheduleEvent(EVENT_DRAIN_ENERGY, 1s);
         if (IsHeroic())
-            _events.ScheduleEvent(EVENT_FIXATE, 15s, 20s);
+            _events.ScheduleEvent(EVENT_FIXATE, 13s, 16s);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override { }
@@ -638,7 +647,7 @@ struct npc_bethtilac_cinderweb_drone : public ScriptedAI
                     break;
                 case EVENT_FIXATE:
                     DoCastAOE(SPELL_FIXATE_DRONE, true);
-                    _events.Repeat(20s, 25s);
+                    _events.Repeat(40s);
                     break;
                 case EVENT_DRAIN_ENERGY:
                     me->SetPower(POWER_MANA, me->GetMaxPower(POWER_MANA) - int32(me->GetMaxPower(POWER_MANA) * ++_elapsedSeconds / DRONE_ENERGY_DURATION));

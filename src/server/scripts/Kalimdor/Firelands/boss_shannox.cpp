@@ -44,7 +44,9 @@ enum Texts
     SAY_RAGEFACE_DEATH      = 6,
     SAY_SLAY                = 7,
     SAY_DEATH               = 8,
-    SAY_HUNT                = 9
+    SAY_HUNT                = 9,
+    EMOTE_HUNTING_HORN_1    = 10, // used by the instance script
+    EMOTE_HUNTING_HORN_2    = 11  // used by the instance script
 };
 
 enum Spells
@@ -106,6 +108,7 @@ enum Events
     EVENT_REVIVE,
 
     // Rageface
+    EVENT_CHANGE_TARGET,
     EVENT_RAGE,
     EVENT_FACE_RAGE
 };
@@ -175,10 +178,10 @@ struct boss_shannox : public BossAI
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
         summons.DoZoneInCombat();
 
-        events.ScheduleEvent(EVENT_ARCING_SLASH, 8s, 12s);
+        events.ScheduleEvent(EVENT_ARCING_SLASH, 4s, 8s);
+        events.ScheduleEvent(EVENT_THROW_CRYSTAL_PRISON_TRAP, 8s + 500ms);
         events.ScheduleEvent(EVENT_THROW_IMMOLATION_TRAP, 13s);
         events.ScheduleEvent(EVENT_HURL_SPEAR, 20s);
-        events.ScheduleEvent(EVENT_THROW_CRYSTAL_PRISON_TRAP, 25s);
         events.ScheduleEvent(EVENT_CHECK_HOUNDS, 1s);
         events.ScheduleEvent(EVENT_BERSERK, 10min);
     }
@@ -308,7 +311,10 @@ struct boss_shannox : public BossAI
         {
             case SPELL_HURL_SPEAR:
                 if (reason == SPELL_FINISHED_SUCCESSFUL_CAST)
+                {
                     SetEquipmentSlots(false, EQUIP_UNEQUIP);
+                    Talk(SAY_HURL_SPEAR);
+                }
                 else if (reason == SPELL_FINISHED_CANCELED && !_hasSpear)
                     TakeSpear();
                 break;
@@ -330,7 +336,7 @@ struct boss_shannox : public BossAI
                 if (_hasSpear)
                 {
                     DoCastVictim(SPELL_ARCING_SLASH);
-                    events.Repeat(8s, 12s);
+                    events.Repeat(11s, 13s + 500ms);
                 }
                 else
                     events.Repeat(1s);
@@ -343,7 +349,7 @@ struct boss_shannox : public BossAI
             case EVENT_THROW_CRYSTAL_PRISON_TRAP:
                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
                     DoCast(target, SPELL_THROW_CRYSTAL_PRISON_TRAP);
-                events.Repeat(25s);
+                events.Repeat(25s + 500ms, 28s);
                 break;
             case EVENT_HURL_SPEAR:
                 if (_hasSpear)
@@ -399,7 +405,7 @@ struct boss_shannox : public BossAI
     }
 
 private:
-    // Shannox and his hounds are walking in circles on the plateau in front of Sulfuron Keep.
+    // Shannox and his hounds are walking in circles on the road around the Molten Fields.
     // The hunt has to be continued at the closest point of the path after leaving combat.
     void StartHunt()
     {
@@ -410,7 +416,7 @@ private:
         if (!path || path->Nodes.empty())
             return;
 
-        // Do not walk through the rocks at the border of the plateau if there is a free way to another point
+        // Do not walk through the rocks at the border of the road if there is a free way to another point
         auto getDistance = [this](WaypointNode const& node)
         {
             return std::make_pair(!me->IsWithinLOS(node.X, node.Y, node.Z + 2.0f), me->GetExactDist2dSq(node.X, node.Y));
@@ -457,7 +463,6 @@ private:
         if (Creature* spear = ObjectAccessor::GetCreature(*me, _spearGUID))
         {
             _hasSpear = false;
-            Talk(SAY_HURL_SPEAR);
             DoCast(spear, SPELL_HURL_SPEAR);
         }
     }
@@ -573,7 +578,7 @@ struct npc_shannox_riplimb : public npc_shannox_hound
 
     void ScheduleEvents() override
     {
-        events.ScheduleEvent(EVENT_LIMB_RIP, 10s);
+        events.ScheduleEvent(EVENT_LIMB_RIP, 5s + 500ms, 9s);
     }
 
     void DoAction(int32 action) override
@@ -631,7 +636,7 @@ struct npc_shannox_riplimb : public npc_shannox_hound
                 case EVENT_LIMB_RIP:
                     if (_fetchState == FetchState::None)
                         DoCastVictim(SPELL_LIMB_RIP);
-                    events.Repeat(10s);
+                    events.Repeat(8s + 500ms, 9s + 700ms);
                     break;
                 case EVENT_FETCH_SPEAR:
                     UpdateFetchState();
@@ -747,16 +752,23 @@ struct npc_shannox_rageface : public npc_shannox_hound
 
     void ScheduleEvents() override
     {
-        events.ScheduleEvent(EVENT_RAGE, 1s);
+        events.ScheduleEvent(EVENT_CHANGE_TARGET, 1s);
         events.ScheduleEvent(EVENT_FACE_RAGE, 15s);
     }
 
     // A single strong attack knocks Rageface off his victim
-    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+    void DamageTaken(Unit* attacker, uint32& damage) override
     {
+        if (_stopFaceRage)
+            return;
+
         AuraEffect const* vulnerability = me->GetAuraEffect(sSpellMgr->GetSpellIdForDifficulty(SPELL_FACE_RAGE_VULNERABILITY, me), EFFECT_1);
         if (vulnerability && int32(damage) >= vulnerability->GetAmount())
+        {
             _stopFaceRage = true;
+            if (Player* player = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr)
+                _rescuerGUID = player->GetGUID();
+        }
     }
 
     void MovementInform(uint32 type, uint32 id) override
@@ -765,14 +777,13 @@ struct npc_shannox_rageface : public npc_shannox_hound
             return;
 
         Player* target = ObjectAccessor::GetPlayer(*me, _faceRageTargetGUID);
-        _faceRageTargetGUID.Clear();
         if (!target || !target->IsAlive() || me->HasUnitState(UNIT_STATE_STUNNED))
             return;
 
-        // Keep biting the victim after the rage has ended
-        DoCast(target, SPELL_RAGE, true);
+        // Rageface hunts the player who has knocked him off his victim
+        _rescuerGUID.Clear();
         DoCast(target, SPELL_FACE_RAGE);
-        events.RescheduleEvent(EVENT_RAGE, 15s);
+        events.RescheduleEvent(EVENT_RAGE, 1s);
     }
 
     void UpdateAI(uint32 diff) override
@@ -795,16 +806,27 @@ struct npc_shannox_rageface : public npc_shannox_hound
         {
             switch (eventId)
             {
-                case EVENT_RAGE:
+                case EVENT_CHANGE_TARGET:
+                    // Rageface cannot be controlled by a tank, he runs from player to player
                     if (Unit* target = SelectVictimPlayer())
                     {
-                        if (Unit* previousTarget = ObjectAccessor::GetUnit(*me, _rageTargetGUID))
-                            previousTarget->RemoveAurasDueToSpell(SPELL_RAGE, me->GetGUID());
-                        DoCast(target, SPELL_RAGE, true);
-                        _rageTargetGUID = target->GetGUID();
+                        ResetThreatList();
+                        AddThreat(target, 1000000.0f);
                     }
                     events.Repeat(15s);
                     break;
+                case EVENT_RAGE:
+                {
+                    Unit* target = ObjectAccessor::GetPlayer(*me, _rescuerGUID);
+                    if (!target || !target->IsAlive() || !me->IsValidAttackTarget(target))
+                        target = SelectVictimPlayer(_faceRageTargetGUID);
+                    if (target)
+                    {
+                        DoCast(target, SPELL_RAGE, true);
+                        events.RescheduleEvent(EVENT_CHANGE_TARGET, 15s);
+                    }
+                    break;
+                }
                 case EVENT_FACE_RAGE:
                     if (Unit* target = SelectVictimPlayer())
                     {
@@ -828,16 +850,16 @@ struct npc_shannox_rageface : public npc_shannox_hound
     }
 
 private:
-    Unit* SelectVictimPlayer()
+    Unit* SelectVictimPlayer(ObjectGuid const& excludedGUID = ObjectGuid::Empty)
     {
-        return SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit const* target)
+        return SelectTarget(SELECT_TARGET_RANDOM, 0, [this, &excludedGUID](Unit const* target)
         {
-            return target->IsPlayer() && me->IsWithinDist(target, 60.0f) && !target->HasAura(SPELL_CRYSTAL_PRISON_TRAP_EFFECT);
+            return target->IsPlayer() && target->GetGUID() != excludedGUID && me->IsWithinDist(target, 60.0f) && !target->HasAura(SPELL_CRYSTAL_PRISON_TRAP_EFFECT);
         });
     }
 
-    ObjectGuid _rageTargetGUID;
     ObjectGuid _faceRageTargetGUID;
+    ObjectGuid _rescuerGUID;
     bool _stopFaceRage;
 };
 
