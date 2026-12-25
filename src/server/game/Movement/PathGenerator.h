@@ -134,6 +134,7 @@ class TC_GAME_API PathGenerator
         bool HaveTile(G3D::Vector3 const& p) const;
 
         void BuildPolyPath(G3D::Vector3 const& startPos, G3D::Vector3 const& endPos);
+        bool IsOnGameObjectFloor(G3D::Vector3 const& point) const;
         void BuildPointPath(float const* startPoint, float const* endPoint);
         void BuildShortcut();
         void AddGroundPointsToShortcut();

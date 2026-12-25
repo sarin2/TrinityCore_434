@@ -1307,6 +1307,11 @@ bool SpellInfo::NeedsExplicitUnitTarget() const
     return (GetExplicitTargetMask() & TARGET_FLAG_UNIT_MASK) != 0;
 }
 
+bool SpellInfo::NeedsExplicitEnemyTarget() const
+{
+    return (GetExplicitTargetMask() & TARGET_FLAG_UNIT_MASK) == TARGET_FLAG_UNIT_ENEMY;
+}
+
 bool SpellInfo::NeedsToBeTriggeredByCaster(SpellInfo const* triggeringSpell) const
 {
     if (NeedsExplicitUnitTarget())
@@ -1855,7 +1860,7 @@ SpellCastResult SpellInfo::CheckLocation(uint32 map_id, uint32 zone_id, uint32 a
             if (!mapEntry)
                 return SPELL_FAILED_INCORRECT_AREA;
 
-            return zone_id == AREA_WINTERGRASP || (mapEntry->IsBattleground() && player && player->InBattleground()) ? SPELL_CAST_OK : SPELL_FAILED_REQUIRES_AREA;
+            return zone_id == AREA_WINTERGRASP || zone_id == 5095 /*Tol Barad*/ || (mapEntry->IsBattleground() && player && player->InBattleground()) ? SPELL_CAST_OK : SPELL_FAILED_REQUIRES_AREA;
         }
         case 44521:                                         // Preparation
         {
@@ -2274,8 +2279,8 @@ uint32 SpellInfo::GetDispelMask() const
 
 uint32 SpellInfo::GetDispelMask(DispelType type)
 {
-    // If dispel all
-    if (type == DISPEL_ALL)
+    // If dispel all (some spells use -1)
+    if (type == DISPEL_ALL || int32(type) == -1)
         return DISPEL_ALL_MASK;
     else
         return uint32(1 << type);
@@ -3661,6 +3666,10 @@ int32 SpellInfo::CalcPowerCost(WorldObject const* caster, SpellSchoolMask school
     // gameobject casts don't use power
     Unit const* unitCaster = caster->ToUnit();
     if (!unitCaster)
+        return 0;
+
+    // Creatures that do not have the power a spell asks for (e.g. mana for a warrior) can cast it for free
+    if (unitCaster->IsCreature() && !unitCaster->IsControlledByPlayer() && PowerType < MAX_POWERS && !unitCaster->GetMaxPower(static_cast<::PowerType>(PowerType)))
         return 0;
 
     // Spell drain all exist power on cast (Only paladin lay of Hands)

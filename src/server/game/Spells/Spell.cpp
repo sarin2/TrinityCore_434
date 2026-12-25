@@ -589,7 +589,9 @@ m_caster((info->HasAttribute(SPELL_ATTR6_ORIGINATE_FROM_CONTROLLER) && caster->G
     switch (m_spellInfo->DmgClass)
     {
         case SPELL_DAMAGE_CLASS_MELEE:
-            if (m_spellInfo->HasAttribute(SPELL_ATTR3_REQUIRES_OFF_HAND_WEAPON))
+            // creature versions of Mutilate need both weapons but only have one effect, these use the main hand damage
+            if (m_spellInfo->HasAttribute(SPELL_ATTR3_REQUIRES_OFF_HAND_WEAPON)
+                && (m_caster->GetTypeId() == TYPEID_PLAYER || !m_spellInfo->HasAttribute(SPELL_ATTR3_REQUIRES_MAIN_HAND_WEAPON)))
                 m_attackType = OFF_ATTACK;
             else
                 m_attackType = BASE_ATTACK;
@@ -1148,7 +1150,7 @@ void Spell::SelectImplicitChannelTargets(SpellEffIndex effIndex, SpellImplicitTa
     }
 }
 
-void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, [[maybe_unused]] SpellTargetIndex targetIndex, uint32 effMask)
+void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, SpellTargetIndex targetIndex, uint32 effMask)
 {
     if (targetType.GetReferenceType() != TARGET_REFERENCE_TYPE_CASTER)
     {
@@ -1176,6 +1178,10 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
             ASSERT(false && "Spell::SelectImplicitNearbyTargets: received not implemented selection check type");
             break;
     }
+
+    // "self only" spells use the radius of the effect instead
+    if (range <= 0.0f)
+        range = m_spellInfo->Effects[effIndex].CalcRadius(m_caster, targetIndex, this);
 
     ConditionContainer* condList = m_spellInfo->Effects[effIndex].ImplicitTargetConditions;
 
@@ -1323,6 +1329,12 @@ void Spell::SelectImplicitConeTargets(SpellEffIndex effIndex, SpellImplicitTarge
     // Workaround for some spells that don't have RadiusEntry set in dbc (but SpellRange instead)
     if (G3D::fuzzyEq(radius, 0.f))
         radius = m_spellInfo->GetMaxRange(m_spellInfo->IsPositiveEffect(effIndex), m_caster, this);
+
+    // Melee attacks of huge creatures have to reach the victim that is standing in front of them
+    if (m_spellInfo->DmgClass == SPELL_DAMAGE_CLASS_MELEE)
+        if (Creature const* creatureCaster = m_caster->ToCreature())
+            if (Unit const* victim = creatureCaster->GetVictim())
+                radius = std::max(radius, creatureCaster->GetMeleeRange(victim));
 
     radius *= m_spellValue->RadiusMod;
 
@@ -5181,7 +5193,7 @@ void Spell::SendChannelStart(uint32 duration)
     m_caster->SetUInt32Value(UNIT_CHANNEL_SPELL, m_spellInfo->Id);
 
     if (Creature* creatureCaster = m_caster->ToCreature())
-        if (!creatureCaster->HasSpellFocus(this))
+        if (!creatureCaster->HasSpellFocus(this) && !m_spellInfo->HasAttribute(SPELL_ATTR5_ALLOW_ACTIONS_DURING_CHANNEL))
             creatureCaster->SetSpellFocus(this, nullptr);
 
     WorldPackets::Spells::ChannelStart packet;
@@ -6596,6 +6608,10 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1 /*= nullptr*/, uint
             }
             case SPELL_AURA_RANGED_ATTACK_POWER_ATTACKER_BONUS:
             {
+                // area versions do not have an explicit target
+                if (!m_spellInfo->NeedsExplicitUnitTarget())
+                    break;
+
                 if (!m_targets.GetUnitTarget())
                     return SPELL_FAILED_BAD_IMPLICIT_TARGETS;
 
@@ -7081,10 +7097,17 @@ SpellCastResult Spell::CheckRange(bool strict) const
     minRange *= minRange;
     maxRange *= maxRange;
 
+    // Spells without a range of their own ("self only") do not limit the distance to a target that was chosen by the triggering spell, aura or script.
+    // The implicit destination of such a spell (i.e. a cone towards the victim) is no range restriction for creatures either.
+    bool const hasNoRange = m_spellInfo->RangeEntry && !(m_spellInfo->RangeEntry->Flags & (SPELL_RANGE_MELEE | SPELL_RANGE_RANGED))
+        && m_spellInfo->GetMaxRange(false) <= 0.0f && m_spellInfo->GetMaxRange(true) <= 0.0f;
+    bool const ignoreMaxUnitRange = hasNoRange && IsTriggered();
+    bool const ignoreMaxDestRange = hasNoRange && (IsTriggered() || m_caster->IsCreature());
+
     Unit* target = m_targets.GetUnitTarget();
     if (target && target != m_caster)
     {
-        if (m_caster->GetExactDistSq(target) > maxRange)
+        if (!ignoreMaxUnitRange && m_caster->GetExactDistSq(target) > maxRange)
             return SPELL_FAILED_OUT_OF_RANGE;
 
         if (minRange > 0.0f && m_caster->GetExactDistSq(target) < minRange && !target->HasFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_ATTACKER_IGNORES_MINIMUM_RANGES))
@@ -7103,7 +7126,7 @@ SpellCastResult Spell::CheckRange(bool strict) const
 
     if (m_targets.HasDst() && !m_targets.HasTraj())
     {
-        if (m_caster->GetExactDistSq(m_targets.GetDstPos()) > maxRange)
+        if (!ignoreMaxDestRange && m_caster->GetExactDistSq(m_targets.GetDstPos()) > maxRange)
             return SPELL_FAILED_OUT_OF_RANGE;
         if (minRange > 0.0f && m_caster->GetExactDistSq(m_targets.GetDstPos()) < minRange)
             return SPELL_FAILED_TOO_CLOSE;
@@ -7311,7 +7334,10 @@ SpellCastResult Spell::CheckItems(uint32* param1 /*= nullptr*/, uint32* param2 /
         if (m_CastItem && m_CastItem->GetTemplate()->GetFlags() & ITEM_FLAG_NO_REAGENT_COST)
             return false;
 
-        if (!(_triggeredCastFlags & TRIGGERED_IGNORE_REAGENT_COST) || (player && !player->CanNoReagentCast(m_spellInfo)))
+        if (_triggeredCastFlags & TRIGGERED_IGNORE_REAGENT_COST)
+            return false;
+
+        if (!player || player->CanNoReagentCast(m_spellInfo))
             return false;
 
         return true;
@@ -7372,6 +7398,9 @@ SpellCastResult Spell::CheckItems(uint32* param1 /*= nullptr*/, uint32* param2 /
             {
                 // m_targets.GetUnitTarget() means explicit cast, otherwise we dont check for possible equip error
                 Player* playerTarget = m_targets.GetUnitTarget() ? m_targets.GetUnitTarget()->ToPlayer() : player;
+                // the explicit target can also be a creature while the caster receives the item (i.e. filling a phial at a corpse)
+                if (!playerTarget && (m_spellInfo->Effects[i].TargetA.GetTarget() == TARGET_UNIT_CASTER || m_spellInfo->Effects[i].TargetB.GetTarget() == TARGET_UNIT_CASTER))
+                    playerTarget = player;
                 if (!playerTarget)
                     return SPELL_FAILED_BAD_TARGETS;
 
@@ -8985,7 +9014,9 @@ bool WorldObjectSpellAreaTargetCheck::operator()(WorldObject* target)
     else if (target->ToUnit())
     {
         float hitboxSum = (_caster->IsUnit() && _spellInfo->HasAttribute(SPELL_ATTR5_TREAT_AS_AREA_EFFECT) && _spellInfo->SpellFamilyName != SPELLFAMILY_GENERIC) ? target->ToUnit()->GetMeleeRange(_caster->ToUnit()) : 0.f;
-        bool isInsideCylinder = target->IsWithinDist2d(_position, _range + hitboxSum) && std::abs(target->GetPositionZ() - _position->GetPositionZ()) <= (_range + hitboxSum);
+        float range = _range + hitboxSum;
+        // a radius of 0 still includes the unit in the center
+        bool isInsideCylinder = target->GetExactDist2dSq(_position) <= range * range && std::abs(target->GetPositionZ() - _position->GetPositionZ()) <= range;
         if (!isInsideCylinder)
             return false;
     }

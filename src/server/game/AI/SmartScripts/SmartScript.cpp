@@ -2597,8 +2597,13 @@ void SmartScript::GetTargets(ObjectVector& targets, SmartScriptHolder const& e, 
             break;
         case SMART_TARGET_VICTIM:
             if (me)
+            {
                 if (Unit* victim = me->GetVictim())
                     targets.push_back(victim);
+                else if (scriptTrigger && (e.GetEventType() == SMART_EVENT_AGGRO // the victim is set after this event
+                    || (e.GetEventType() == SMART_EVENT_LINK && me->IsEngaged() && me->IsValidAttackTarget(scriptTrigger)))) // rows linked to it
+                    targets.push_back(scriptTrigger);
+            }
             break;
         case SMART_TARGET_HOSTILE_SECOND_AGGRO:
             if (me)
@@ -3250,6 +3255,10 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
         }
         case SMART_EVENT_MOVEMENTINFORM:
         {
+            // the id of a chase is the guid counter of its target and must not be mistaken for a point id
+            if (var0 == CHASE_MOTION_TYPE && e.event.movementInform.type != CHASE_MOTION_TYPE)
+                return;
+
             if ((e.event.movementInform.type && var0 != e.event.movementInform.type) || (e.event.movementInform.id && var1 != e.event.movementInform.id))
                 return;
             ProcessAction(e, unit, var0, var1);
@@ -3893,11 +3902,17 @@ Unit* SmartScript::DoFindClosestFriendlyInRange(float range, bool playerOnly)
     if (!me)
         return nullptr;
 
-    Unit* unit = nullptr;
+    std::list<Unit*> units;
     Trinity::AnyFriendlyUnitInObjectRangeCheck u_check(me, me, range, playerOnly);
-    Trinity::UnitLastSearcher<Trinity::AnyFriendlyUnitInObjectRangeCheck> searcher(me, unit, u_check);
-    Cell::VisitGridObjects(me, searcher, range);
-    return unit;
+    Trinity::UnitListSearcher<Trinity::AnyFriendlyUnitInObjectRangeCheck> searcher(me, units, u_check);
+    Cell::VisitAllObjects(me, searcher, range);
+    units.remove(me);
+
+    auto closest = std::min_element(units.begin(), units.end(), [this](Unit const* a, Unit const* b)
+    {
+        return me->GetExactDistSq(a) < me->GetExactDistSq(b);
+    });
+    return closest != units.end() ? *closest : nullptr;
 }
 
 void SmartScript::SetScript9(SmartScriptHolder& e, uint32 entry)

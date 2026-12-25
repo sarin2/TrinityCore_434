@@ -490,6 +490,7 @@ class TC_GAME_API SpellInfo
         bool IsAffectingArea() const;
         bool IsTargetingArea() const;
         bool NeedsExplicitUnitTarget() const;
+        bool NeedsExplicitEnemyTarget() const; // only an enemy unit is a valid explicit target
         bool NeedsToBeTriggeredByCaster(SpellInfo const* triggeringSpell) const;
         bool IsSelfCast() const;
 

@@ -3625,6 +3625,12 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->DurationEntry = sSpellDurationStore.LookupEntry(28); // 5 seconds, wrong DBC data?
     });
 
+    // Sentinel Blast (Auriaya) - any hit on her would end the channel before the first tick
+    ApplySpellFix({ 64389, 64678 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->ChannelInterruptFlags &= ~(SpellAuraInterruptFlags::Damage | SpellAuraInterruptFlags::DamageChannelDuration | SpellAuraInterruptFlags::NonPeriodicDamage);
+    });
+
     // Summon Swarming Guardian (Auriaya)
     ApplySpellFix({ 64397 }, [](SpellInfo* spellInfo)
     {
@@ -5248,7 +5254,7 @@ void SpellMgr::LoadSpellInfoCorrections()
     ApplySpellFix({ 77760 }, [](SpellInfo* spellInfo)
     {
         spellInfo->Effects[EFFECT_0].TargetA = SpellImplicitTargetInfo(TARGET_UNIT_TARGET_ENEMY);
-        spellInfo->Effects[EFFECT_0].TargetA = SpellImplicitTargetInfo(0);
+        spellInfo->Effects[EFFECT_0].TargetB = SpellImplicitTargetInfo(0);
     });
 
     // Growth Catalyst
@@ -5571,6 +5577,16 @@ void SpellMgr::LoadSpellInfoCorrections()
     {
         // Heals for a part of the Holy Shock heal which has already been modified by the caster
         spellInfo->AttributesEx3 |= SPELL_ATTR3_IGNORE_CASTER_MODIFIERS;
+    });
+
+    ApplySpellFix({
+        28864, // Summon Corpse Scarabs (10)
+        29105, // Summon Corpse Scarabs (5)
+        43275  // Summon Baby Riven Widows
+    }, [](SpellInfo* spellInfo)
+    {
+        // The radius of 100 yards would spread them over the whole area, they belong to the corpse or cocoon (5 yards are an estimate)
+        spellInfo->Effects[EFFECT_0].TargetARadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_5_YARDS);
     });
 
     for (uint32 i = 0; i < GetSpellInfoStoreSize(); ++i)

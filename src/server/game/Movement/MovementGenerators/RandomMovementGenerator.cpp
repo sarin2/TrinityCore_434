@@ -66,7 +66,9 @@ void RandomMovementGenerator<Creature>::DoInitialize(Creature* owner)
     _reference = owner->GetPosition();
     owner->StopMoving();
 
-    _wanderDistance = std::max<float>(owner->GetWanderDistance(), 0.1f);
+    // Only fall back to the wander distance of the creature when no distance has been requested
+    if (_wanderDistance <= 0.0f)
+        _wanderDistance = std::max<float>(owner->GetWanderDistance(), 0.1f);
 
     // Retail seems to let a creature walk 2 up to 10 splines before triggering a pause
     _wanderSteps = urand(2, 10);

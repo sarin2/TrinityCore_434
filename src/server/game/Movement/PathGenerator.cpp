@@ -171,6 +171,13 @@ dtPolyRef PathGenerator::GetPolyByLocation(float const* point, float* distance) 
     return INVALID_POLYREF;
 }
 
+bool PathGenerator::IsOnGameObjectFloor(G3D::Vector3 const& point) const
+{
+    float const searchOffset = 2.0f;
+    float floor = _source->GetMap()->GetGameObjectFloor(_source->GetPhaseShift(), point.x, point.y, point.z + searchOffset, 2.0f * searchOffset);
+    return std::abs(floor - point.z) <= searchOffset;
+}
+
 void PathGenerator::BuildPolyPath(G3D::Vector3 const& startPos, G3D::Vector3 const& endPos)
 {
     // *** getting start/end poly logic ***
@@ -209,7 +216,13 @@ void PathGenerator::BuildPolyPath(G3D::Vector3 const& startPos, G3D::Vector3 con
             }
         }
 
-        if (path || waterPath)
+        // Both points are on a floor made of a gameobject (i.e. the platform of the Lich King), which is not part of the navigation mesh
+        bool objectFloorPath = false;
+        if (!path && !waterPath && !_useRaycast && startPoly == INVALID_POLYREF && endPoly == INVALID_POLYREF && _source->IsUnit())
+            objectFloorPath = IsOnGameObjectFloor(startPos) && IsOnGameObjectFloor(endPos)
+                && _source->GetMap()->isInLineOfSight(_source->GetPhaseShift(), startPos.x, startPos.y, startPos.z + 2.0f, endPos.x, endPos.y, endPos.z + 2.0f, LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+
+        if (path || waterPath || objectFloorPath)
         {
             _type = PathType(PATHFIND_NORMAL | PATHFIND_NOT_USING_PATH);
             return;

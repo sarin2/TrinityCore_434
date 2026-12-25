@@ -934,6 +934,15 @@ void Creature::UpdateAttackPowerAndDamage(bool ranged)
 
 void Creature::CalculateMinMaxDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, float& minDamage, float& maxDamage) const
 {
+    // creatures without an off-hand weapon can still use off-hand abilities, these deal half of the main hand damage
+    if (attType == OFF_ATTACK && !haveOffhandWeapon())
+    {
+        CalculateMinMaxDamage(BASE_ATTACK, normalized, addTotalPct, minDamage, maxDamage);
+        minDamage *= 0.5f;
+        maxDamage *= 0.5f;
+        return;
+    }
+
     float variance = 1.0f;
     UnitMods unitMod;
     switch (attType)
@@ -951,13 +960,6 @@ void Creature::CalculateMinMaxDamage(WeaponAttackType attType, bool normalized, 
             variance = GetCreatureTemplate()->RangeVariance;
             unitMod = UNIT_MOD_DAMAGE_RANGED;
             break;
-    }
-
-    if (attType == OFF_ATTACK && !haveOffhandWeapon())
-    {
-        minDamage = 0.0f;
-        maxDamage = 0.0f;
-        return;
     }
 
     float weaponMinDamage = GetWeaponDamageRange(attType, MINDAMAGE);

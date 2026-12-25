@@ -639,6 +639,10 @@ bool Creature::UpdateEntry(uint32 entry, CreatureData const* data /*= nullptr*/,
         for (uint8 i = POWER_MANA; i < MAX_POWERS; ++i)
             UpdateMaxPower(PowerType(i));
 
+        // The size of the mana pool is only known from here on. Summoned creatures would start without any mana otherwise
+        if (GetCreateMana())
+            SetFullPower(POWER_MANA);
+
         UpdateAllResistances();
     }
 
@@ -1457,16 +1461,6 @@ void Creature::UpdateLevelDependantStats()
     SetStatPctModifier(UnitMods(UNIT_MOD_POWER_START + AsUnderlyingType(powerType)), BASE_PCT, cInfo->ModMana * cInfo->ModManaExtra);
     RegisterPowerTypes();
     SetPowerType(powerType);
-
-    switch (getClass())
-    {
-        case UNIT_CLASS_PALADIN:
-        case UNIT_CLASS_MAGE:
-            SetFullPower(POWER_MANA);
-            break;
-        default: // We don't set max power here, 0 makes power bar hidden
-            break;
-    }
 
     SetBaseCombatStats(stats);
 }

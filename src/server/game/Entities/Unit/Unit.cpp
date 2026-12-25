@@ -6312,7 +6312,7 @@ int32 Unit::SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, int3
     // Done fixed damage bonus auras
     int32 DoneAdvertisedBenefit = SpellBaseDamageBonusDone(spellProto->GetSchoolMask(), true);
     // modify spell power by victim's SPELL_AURA_MOD_DAMAGE_TAKEN auras (eg Amplify/Dampen Magic)
-    DoneAdvertisedBenefit += GetTotalAuraModifier(SPELL_AURA_MOD_DAMAGE_TAKEN, [spellProto](AuraEffect const* aurEff)
+    DoneAdvertisedBenefit += victim->GetTotalAuraModifier(SPELL_AURA_MOD_DAMAGE_TAKEN, [spellProto](AuraEffect const* aurEff)
     {
         if (spellProto->HasAttribute(SPELL_ATTR10_IGNORE_POSITIVE_DAMAGE_TAKEN_MODS) && aurEff->GetAmount() > 0)
             return false;
@@ -10151,8 +10151,9 @@ void Unit::SendComboPoints()
     PackedGuid const comboTarget(m_comboTarget);
 
     WorldPacket data;
+    // Null when the player is charmed by a creature
     Player* movingMe = GetCharmerOrSelfPlayer();
-    if (movingMe != this)
+    if (movingMe && movingMe != this)
     {
         data.Initialize(SMSG_PET_UPDATE_COMBO_POINTS, movingMe->GetPackGUID().size() + comboTarget.size() + 1);
         data << movingMe->GetPackGUID();

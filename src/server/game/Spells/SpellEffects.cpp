@@ -599,7 +599,10 @@ void Spell::EffectTriggerMissileSpell(SpellEffIndex effIndex)
         if (spellInfo->GetExplicitTargetMask() & TARGET_FLAG_DEST_LOCATION)
             targets.SetDst(m_targets);
 
-        if (Unit* unit = m_caster->ToUnit())
+        Unit* enemyTarget = m_targets.GetUnitTarget();
+        if (enemyTarget && enemyTarget != m_caster && spellInfo->NeedsExplicitEnemyTarget())
+            targets.SetUnitTarget(enemyTarget); // the caster would never be a valid target
+        else if (Unit* unit = m_caster->ToUnit())
             targets.SetUnitTarget(unit);
         else if (GameObject* go = m_caster->ToGameObject())
             targets.SetGOTarget(go);
@@ -889,7 +892,11 @@ void Spell::EffectTeleportUnits(SpellEffIndex effIndex)
 
     if (player)
     {
-        TeleportToOptions options = GetTeleportOptions(m_caster, unitTarget, m_destTargets[effIndex]);
+        // destinations taken from a unit or a position have no map id, use the resolved one
+        SpellDestination dest = m_destTargets[effIndex];
+        dest._position.m_mapId = targetDest.GetMapId();
+
+        TeleportToOptions options = GetTeleportOptions(m_caster, unitTarget, dest);
 
         player->TeleportTo(targetDest, options);
     }
@@ -1515,7 +1522,11 @@ void Spell::EffectPersistentAA(SpellEffIndex effIndex)
     for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
     {
         if (m_spellInfo->Effects[i].Effect == SPELL_EFFECT_PERSISTENT_AREA_AURA)
-            radius = std::max(radius, m_spellInfo->Effects[i].CalcRadius(unitCaster));
+        {
+            // the second radius belongs to the second target, some spells have a meaningless one without it
+            bool const useTargetB = !m_spellInfo->Effects[i].HasRadius(SpellTargetIndex::TargetA) && m_spellInfo->Effects[i].TargetB.GetTarget() != 0;
+            radius = std::max(radius, m_spellInfo->Effects[i].CalcRadius(unitCaster, useTargetB ? SpellTargetIndex::TargetB : SpellTargetIndex::TargetA));
+        }
     }
 
     DynamicObject* dynObj = new DynamicObject(false);
@@ -1539,7 +1550,11 @@ void Spell::EffectPersistentAA(SpellEffIndex effIndex)
         return;
 
     ASSERT(_dynObjAura->GetDynobjOwner());
-    _dynObjAura->_ApplyEffectForTargets(effIndex);
+
+    // Targets that are already inside have to receive every area effect of the spell, not only the last one
+    for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+        if (m_spellInfo->Effects[i].Effect == SPELL_EFFECT_PERSISTENT_AREA_AURA)
+            _dynObjAura->_ApplyEffectForTargets(i);
 }
 
 
@@ -2054,7 +2069,7 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
             dest = caster->GetRandomPoint(*destTarget, radius);
         }
 
-        if (TempSummon* summon = caster->GetMap()->SummonCreature(entry, *destTarget, extraArgs))
+        if (TempSummon* summon = caster->GetMap()->SummonCreature(entry, dest, extraArgs))
         {
             ExecuteLogEffectSummonObject(effIndex, summon);
 

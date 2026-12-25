@@ -186,8 +186,9 @@ SpellCastResult UnitAI::DoCast(uint32 spellId)
 
                     return targetSelectorInner(candidate);
                 };
-                if (!spellInfo->HasAuraInterruptFlag(SpellAuraInterruptFlags::NOT_VICTIM) && targetSelector(me->GetVictim()))
-                    target = me->GetVictim();
+                Unit* victim = me->GetVictim();
+                if (victim && !spellInfo->HasAuraInterruptFlag(SpellAuraInterruptFlags::NOT_VICTIM) && targetSelector(victim))
+                    target = victim;
                 else
                     target = SelectTarget(SELECT_TARGET_RANDOM, 0, targetSelector);
             }

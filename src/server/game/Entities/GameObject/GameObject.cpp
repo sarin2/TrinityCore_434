@@ -2680,8 +2680,8 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, WorldOb
 
             uint32 modelId = m_goInfo->displayId;
             if (DestructibleModelDataEntry const* modelData = sDestructibleModelDataStore.LookupEntry(m_goInfo->building.destructibleData))
-                if (modelData->State0WMO)
-                    modelId = modelData->State0WMO;
+                if (modelData->State1WMO)
+                    modelId = modelData->State1WMO;
             SetDisplayId(modelId);
 
             if (setHealth)
@@ -2693,6 +2693,7 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, WorldOb
                     maxHealth = 1;
                 SetGoAnimProgress(m_goValue.Building.Health * 255 / maxHealth);
             }
+            EnableCollision(true);
             break;
         }
         case GO_DESTRUCTIBLE_DESTROYED:
@@ -2710,8 +2711,8 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, WorldOb
 
             uint32 modelId = m_goInfo->displayId;
             if (DestructibleModelDataEntry const* modelData = sDestructibleModelDataStore.LookupEntry(m_goInfo->building.destructibleData))
-                if (modelData->State1WMO)
-                    modelId = modelData->State1WMO;
+                if (modelData->State2WMO)
+                    modelId = modelData->State2WMO;
             SetDisplayId(modelId);
 
             if (setHealth)
@@ -2730,8 +2731,8 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, WorldOb
 
             uint32 modelId = m_goInfo->displayId;
             if (DestructibleModelDataEntry const* modelData = sDestructibleModelDataStore.LookupEntry(m_goInfo->building.destructibleData))
-                if (modelData->State2WMO)
-                    modelId = modelData->State2WMO;
+                if (modelData->State3WMO)
+                    modelId = modelData->State3WMO;
             SetDisplayId(modelId);
 
             // restores to full health

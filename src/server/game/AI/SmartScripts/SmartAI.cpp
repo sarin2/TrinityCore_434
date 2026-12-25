@@ -594,8 +594,14 @@ void SmartAI::JustAppeared()
     if (me->isDead())
         return;
 
+    // Action lists started while being summoned still need their invoker (the summoner) after the first reset
+    ObjectGuid invoker = me->IsSummon() ? GetScript()->mLastInvoker : ObjectGuid::Empty;
+
     GetScript()->ProcessEventsFor(SMART_EVENT_RESPAWN);
     GetScript()->OnReset();
+
+    if (!invoker.IsEmpty())
+        GetScript()->mLastInvoker = invoker;
 }
 
 void SmartAI::JustReachedHome()

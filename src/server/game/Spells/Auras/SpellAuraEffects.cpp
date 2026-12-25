@@ -5637,7 +5637,18 @@ void AuraEffect::HandlePeriodicTriggerSpellAuraTick(Unit* target, Unit* caster) 
     {
         if (Unit* triggerCaster = triggeredSpellInfo->NeedsToBeTriggeredByCaster(m_spellInfo) ? caster : target)
         {
-            triggerCaster->CastSpell(target, triggerSpellId, CastSpellExtraArgsInit {
+            // Creature auras on the caster itself whose triggered spell can only hit an enemy use the channel target or the current victim
+            Unit* triggerTarget = target;
+            if (target == caster && caster->IsCreature() && triggeredSpellInfo->NeedsExplicitEnemyTarget())
+            {
+                Unit* enemy = ObjectAccessor::GetUnit(*caster, caster->GetChannelObjectGuid());
+                if (!enemy || enemy == caster)
+                    enemy = caster->GetVictim();
+                if (enemy)
+                    triggerTarget = enemy;
+            }
+
+            triggerCaster->CastSpell(triggerTarget, triggerSpellId, CastSpellExtraArgsInit {
                 .TriggerFlags = TRIGGERED_FULL_MASK & ~(TRIGGERED_IGNORE_POWER_COST | TRIGGERED_IGNORE_REAGENT_COST),
                 .TriggeringAura = this
             });

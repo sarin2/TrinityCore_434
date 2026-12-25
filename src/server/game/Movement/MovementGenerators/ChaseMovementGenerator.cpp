@@ -58,7 +58,7 @@ enum ChasePositionCheckOptions : uint8
 
 inline void DoMovementInform(Unit* owner, Unit const* target)
 {
-    if (owner->IsCreature())
+    if (!owner->IsCreature())
         return;
 
     if (CreatureAI* AI = owner->ToCreature()->AI())
@@ -178,7 +178,13 @@ bool ChaseMovementGenerator::Update(Unit* owner, uint32 diff)
 
         if (result == CHASE_POSITION_CHECK_RESULT_VALID)
         {
+            // StopMoving clears the state
+            bool const wasChasing = owner->HasUnitState(UNIT_STATE_CHASE_MOVE);
             owner->StopMoving();
+
+            // the target came into range before the end of the spline
+            if (wasChasing)
+                DoMovementInform(owner, target);
             return true;
         }
 

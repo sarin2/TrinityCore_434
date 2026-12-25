@@ -958,7 +958,7 @@ namespace Trinity
                 if (!i_funit->IsFriendlyTo(u))
                     return false;
 
-                if (i_playerOnly || u->GetTypeId() != TYPEID_PLAYER)
+                if (i_playerOnly && u->GetTypeId() != TYPEID_PLAYER)
                     return false;
 
                 return !i_noPlayerTarget || u->GetTypeId() != TYPEID_PLAYER;
