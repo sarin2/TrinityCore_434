@@ -40,8 +40,8 @@ enum Spells
     // Rhino Spirit
     SPELL_STAMPEDE_SPIRIT                   = 55221,
     SPELL_STAMPEDE_SPIRIT_2                 = 55219,
-    SPELL_STAMPEDE_SPIRIT_CHARGE            = 59823
-
+    SPELL_STAMPEDE_SPIRIT_CHARGE            = 55220,
+    SPELL_STAMPEDE_SPIRIT_CHARGE_H          = 59823
 };
 
 enum Yells
@@ -105,7 +105,7 @@ class boss_gal_darah : public CreatureScript
                     summon->CastSpell(summon, SPELL_STAMPEDE_SPIRIT, true);
                     summon->CastSpell(summon, SPELL_STAMPEDE_SPIRIT_2, true);
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                        summon->CastSpell(target, SPELL_STAMPEDE_SPIRIT_CHARGE);
+                        summon->CastSpell(target, DUNGEON_MODE(SPELL_STAMPEDE_SPIRIT_CHARGE, SPELL_STAMPEDE_SPIRIT_CHARGE_H));
                 }
             }
 
@@ -197,12 +197,20 @@ class boss_gal_darah : public CreatureScript
                         events.Repeat(Seconds(8));
                         break;
                     case EVENT_STAMPEDE:
+                        if (DoCastAOE(SPELL_STAMPEDE) != SPELL_CAST_OK) // global cooldown of the previous ability
+                        {
+                            events.Repeat(Seconds(1));
+                            break;
+                        }
                         Talk(SAY_SUMMON_RHINO);
-                        DoCastAOE(SPELL_STAMPEDE);
                         events.Repeat(Seconds(15));
                         break;
                     case EVENT_WHIRLING_SLASH:
-                        DoCastVictim(SPELL_WHIRLING_SLASH);
+                        if (DoCastVictim(SPELL_WHIRLING_SLASH) != SPELL_CAST_OK)
+                        {
+                            events.Repeat(Seconds(1));
+                            break;
+                        }
                         if (++_phaseCounter >= 2)
                             events.ScheduleEvent(EVENT_TRANSFORM, 5 * IN_MILLISECONDS);
                         events.Repeat(Seconds(21));
@@ -282,7 +290,7 @@ class spell_gal_darah_impaling_charge : public SpellScriptLoader
         }
 };
 
-// 59823 - Stampede (Rhino Spirit Charge)
+// 55220, 59823 - Stampede (Rhino Spirit Charge)
 class spell_gal_darah_stampede_charge : public SpellScriptLoader
 {
 public:

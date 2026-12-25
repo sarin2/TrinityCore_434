@@ -236,7 +236,10 @@ class spell_heigan_eruption : public SpellScriptLoader
         {
             void HandleScript(SpellEffIndex /*eff*/)
             {
-                Unit* caster = GetCaster();
+                // the fissures in the floor are the casters
+                WorldObject* caster = GetCaster();
+                if (!caster)
+                    caster = GetGObjCaster();
                 if (!caster || !GetHitPlayer())
                     return;
 

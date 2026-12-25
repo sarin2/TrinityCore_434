@@ -100,13 +100,13 @@ class boss_gatewatcher_gyrokill : public CreatureScript
                             events.ScheduleEvent(EVENT_STREAM_OF_MACHINE_FLUID, urand(13000, 17000));
                             break;
                         case EVENT_SAW_BLADE:
-                            DoCast(me, SPELL_SAW_BLADE);
+                            DoCastVictim(DUNGEON_MODE(SPELL_SAW_BLADE, H_SPELL_SAW_BLADE));
                             Talk(SAY_SAW_BLADEs);
                             events.ScheduleEvent(EVENT_SAW_BLADE, urand(20000, 30000));
                             break;
                         case EVENT_SHADOW_POWER:
                             DoCast(me, SPELL_SHADOW_POWER);
-                            events.ScheduleEvent(EVENT_SAW_BLADE, urand(25000, 35000));
+                            events.ScheduleEvent(EVENT_SHADOW_POWER, urand(25000, 35000));
                             break;
                         default:
                             break;

@@ -291,11 +291,36 @@ class boss_harbinger_skyriss_illusion : public CreatureScript
 
             void Reset() override
             {
+                _mindRendTimer = 3000;
                 me->SetImmuneToPC(false);
                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
             }
 
             void JustEngagedWith(Unit* /*who*/) override { }
+
+            void UpdateAI(uint32 diff) override
+            {
+                if (!UpdateVictim())
+                    return;
+
+                if (_mindRendTimer <= diff)
+                {
+                    Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1);
+                    if (!target)
+                        target = me->GetVictim();
+
+                    // the timer is an estimate, it is the one of the boss himself
+                    DoCast(target, DUNGEON_MODE(SPELL_MIND_REND_IMAGE, H_SPELL_MIND_REND_IMAGE));
+                    _mindRendTimer = 8000;
+                }
+                else
+                    _mindRendTimer -= diff;
+
+                DoMeleeAttackIfReady();
+            }
+
+        private:
+            uint32 _mindRendTimer = 3000;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

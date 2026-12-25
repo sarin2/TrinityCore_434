@@ -99,7 +99,6 @@ struct npc_bwd_lord_victor_nefarius : public NullCreatureAI
                 case EVENT_MOCKING_SHADOWS:
                     Talk(SAY_PHASE_2);
                     DoCastSelf(SPELL_MOCKING_SHADOWS);
-                    me->AddAura(SPELL_MOCKING_SHADOWS, me); // Tempfix until player only attribute spells accept creatures as original caster
                     break;
                 case EVENT_TALK_CHIMAERON_DIED:
                     Talk(SAY_CHIMAERON_LOST);
@@ -125,6 +124,14 @@ struct npc_bwd_lord_victor_nefarius : public NullCreatureAI
                     break;
             }
         }
+    }
+
+    void OnSpellCastFinished(SpellInfo const* spell, SpellFinishReason reason) override
+    {
+        // Tempfix until player only attribute spells accept creatures as original caster
+        // The aura has to be added after the cast, the finished cast would remove it again
+        if (spell->Id == SPELL_MOCKING_SHADOWS && reason == SPELL_FINISHED_SUCCESSFUL_CAST)
+            me->AddAura(SPELL_MOCKING_SHADOWS, me);
     }
 
     void SetData(uint32 type, uint32 data) override

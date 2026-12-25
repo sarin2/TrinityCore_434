@@ -31,7 +31,8 @@ enum Spells
 {
     SPELL_WRATH                 = 21807,
     SPELL_ENTANGLINGROOTS       = 12747,
-    SPELL_CORRUPT_FORCES        = 21968
+    SPELL_CORRUPT_FORCES        = 21968,
+    SPELL_TWISTED_TRANQUILITY   = 21793
 };
 
 class celebras_the_cursed : public CreatureScript
@@ -56,11 +57,13 @@ public:
             WrathTimer = 8000;
             EntanglingRootsTimer = 2000;
             CorruptForcesTimer = 30000;
+            TwistedTranquilityTimer = 12000;
         }
 
         uint32 WrathTimer;
         uint32 EntanglingRootsTimer;
         uint32 CorruptForcesTimer;
+        uint32 TwistedTranquilityTimer;
 
         void Reset() override
         {
@@ -104,6 +107,14 @@ public:
                 CorruptForcesTimer = 20000;
             }
             else CorruptForcesTimer -= diff;
+
+            //TwistedTranquility
+            if (TwistedTranquilityTimer <= diff)
+            {
+                DoCast(me, SPELL_TWISTED_TRANQUILITY);
+                TwistedTranquilityTimer = 40000;
+            }
+            else TwistedTranquilityTimer -= diff;
 
             DoMeleeAttackIfReady();
         }

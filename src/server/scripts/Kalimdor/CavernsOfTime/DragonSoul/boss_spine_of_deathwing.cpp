@@ -349,6 +349,9 @@ struct boss_spine_of_deathwing : public BossAI
                 summon->DespawnOrUnsummon(3s);
                 TearPlate();
                 break;
+            case NPC_HIDEOUS_AMALGAMATION:
+                instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, summon);
+                break;
             default:
                 break;
         }
@@ -994,7 +997,8 @@ struct npc_spine_hideous_amalgamation : public ScriptedAI
     {
         if (IsHeroic())
             DoCastAOE(SPELL_DEGRADATION, true);
-        me->DespawnOrUnsummon(5s);
+        // Degradation flies with 5 yards per second and is lost when its caster disappears
+        me->DespawnOrUnsummon(IsHeroic() ? 15s : 5s);
     }
 
     void UpdateAI(uint32 diff) override

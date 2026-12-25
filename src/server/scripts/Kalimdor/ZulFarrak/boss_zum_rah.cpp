@@ -73,6 +73,7 @@ public:
         {
             me->SetFaction(FACTION_FRIENDLY); // areatrigger sets faction to enemy
             Initialize();
+            events.Reset();
         }
 
         void JustEngagedWith(Unit* /*who*/) override
@@ -99,6 +100,9 @@ public:
 
             events.Update(diff);
 
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+
             while (uint32 eventId = events.ExecuteEvent())
             {
                 switch (eventId)
@@ -121,6 +125,9 @@ public:
                     default:
                         break;
                 }
+
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
             }
 
             if (!_ward80 && HealthBelowPct(80))

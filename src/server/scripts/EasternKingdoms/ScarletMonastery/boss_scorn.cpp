@@ -25,7 +25,7 @@ enum Spells
 {
     SPELL_LICHSLAP                  = 28873,
     SPELL_FROSTBOLT_VOLLEY          = 8398,
-    SPELL_MINDFLAY                  = 17313,
+    SPELL_MINDFLAY                  = 16568,
     SPELL_FROSTNOVA                 = 15531
 };
 

@@ -927,19 +927,8 @@ class boss_icehowl : public CreatureScript
                 {
                     case 0:
                         if (_stage != 0)
-                        {
-                            if (me->GetDistance2d(ToCCommonLoc[1].GetPositionX(), ToCCommonLoc[1].GetPositionY()) < 6.0f)
-                                // Middle of the room
-                                _stage = 1;
-                            else
-                            {
-                                // Landed from Hop backwards (start trample)
-                                if (ObjectAccessor::GetPlayer(*me, _trampleTargetGUID))
-                                    _stage = 4;
-                                else
-                                    _stage = 6;
-                            }
-                        }
+                            // Middle of the room
+                            _stage = 1;
                         break;
                     case 1: // Finish trample
                         _movementFinish = true;
@@ -950,6 +939,12 @@ class boss_icehowl : public CreatureScript
                         me->SetImmuneToPC(false);
                         me->SetReactState(REACT_AGGRESSIVE);
                         DoZoneInCombat();
+                        break;
+                    case 3: // Landed from Hop backwards (start trample)
+                        if (ObjectAccessor::GetPlayer(*me, _trampleTargetGUID))
+                            _stage = 4;
+                        else
+                            _stage = 6;
                         break;
                     default:
                         break;
@@ -977,14 +972,9 @@ class boss_icehowl : public CreatureScript
 
             void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
             {
+                // Frothing Rage follows at the end of the charge
                 if (spell->Id == SPELL_TRAMPLE && target->GetTypeId() == TYPEID_PLAYER)
-                {
-                    if (!_trampleCast)
-                    {
-                        DoCast(me, SPELL_FROTHING_RAGE, true);
-                        _trampleCast = true;
-                    }
-                }
+                    _trampleCast = true;
             }
 
             void UpdateAI(uint32 diff) override
@@ -1075,7 +1065,7 @@ class boss_icehowl : public CreatureScript
                                         _trampleTargetY = target->GetPositionY();
                                         _trampleTargetZ = target->GetPositionZ();
                                         // 2: Hop Backwards
-                                        me->GetMotionMaster()->MoveJump(2*me->GetPositionX() - _trampleTargetX, 2*me->GetPositionY() - _trampleTargetY, me->GetPositionZ(), me->GetOrientation(), 30.0f, 20.0f, 0);
+                                        me->GetMotionMaster()->MoveJump(2*me->GetPositionX() - _trampleTargetX, 2*me->GetPositionY() - _trampleTargetY, me->GetPositionZ(), me->GetOrientation(), 30.0f, 20.0f, 3);
                                         _stage = 7; //Invalid (Do nothing more than move)
                                     }
                                     else
@@ -1095,33 +1085,40 @@ class boss_icehowl : public CreatureScript
                         me->AttackStop();
                         if (Player* target = ObjectAccessor::GetPlayer(*me, _trampleTargetGUID))
                             Talk(EMOTE_TRAMPLE_START, target);
+                        // a rooted creature does not charge
+                        me->SetControlled(false, UNIT_STATE_ROOT);
                         me->GetMotionMaster()->MoveCharge(_trampleTargetX, _trampleTargetY, _trampleTargetZ, 42, 1);
                         me->SetTarget(ObjectGuid::Empty);
+                        events.ScheduleEvent(EVENT_TRAMPLE, 100);
                         _stage = 5;
                         break;
                     case 5:
                         if (_movementFinish)
                         {
-                            DoCastAOE(SPELL_TRAMPLE);
+                            // triggered, must not wait for the cooldown of a trample on the way
+                            DoCastAOE(SPELL_TRAMPLE, true);
                             _movementFinish = false;
                             _stage = 6;
                             return;
                         }
                         if (events.ExecuteEvent() == EVENT_TRAMPLE)
                         {
+                            // the trample has a radius of 12 yards, circles on the way and at the end must not overlap
+                            uint32 nextCheck = 100;
                             Map::PlayerList const& lPlayers = me->GetMap()->GetPlayers();
                             for (Map::PlayerList::const_iterator itr = lPlayers.begin(); itr != lPlayers.end(); ++itr)
                             {
                                 if (Unit* player = itr->GetSource())
                                 {
-                                    if (player->IsAlive() && player->IsWithinDistInMap(me, 6.0f))
+                                    if (player->IsAlive() && player->IsWithinDistInMap(me, 12.0f) && me->GetExactDist2d(_trampleTargetX, _trampleTargetY) > 24.0f)
                                     {
-                                        DoCastAOE(SPELL_TRAMPLE);
-                                        events.ScheduleEvent(EVENT_TRAMPLE, 4*IN_MILLISECONDS);
+                                        DoCastAOE(SPELL_TRAMPLE, true);
+                                        nextCheck = 600;
                                         break;
                                     }
                                 }
                             }
+                            events.ScheduleEvent(EVENT_TRAMPLE, nextCheck);
                         }
                         break;
                     case 6:
@@ -1143,7 +1140,11 @@ class boss_icehowl : public CreatureScript
                         me->GetMotionMaster()->Clear();
                         me->GetMotionMaster()->MoveChase(me->GetVictim());
                         AttackStart(me->GetVictim());
+                        // events that ran out during the trample are lost, so all are started again
+                        events.Reset();
                         events.ScheduleEvent(EVENT_MASSIVE_CRASH, 40*IN_MILLISECONDS);
+                        events.ScheduleEvent(EVENT_FEROCIOUS_BUTT, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS));
+                        events.ScheduleEvent(EVENT_WHIRL, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS));
                         events.ScheduleEvent(EVENT_ARCTIC_BREATH, urand(15*IN_MILLISECONDS, 25*IN_MILLISECONDS));
                         _stage = 0;
                         break;

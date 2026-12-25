@@ -122,6 +122,7 @@ enum WarlockSpells
     SPELL_WARLOCK_SEARING_PAIN                      = 5676,
     SPELL_WARLOCK_SEED_OF_CORRUPTION                = 27243,
     SPELL_WARLOCK_SEED_OF_CORRUPTION_TRIGGERED      = 87385,
+    SPELL_WARLOCK_SEED_OF_CORRUPTION_GENERIC        = 32865,
     SPELL_WARLOCK_SEED_OF_CORRUPTION_VISUAL         = 37826,
     SPELL_WARLOCK_SIPHON_LIFE_HEAL                  = 63106,
     SPELL_WARLOCK_SHADOW_WARD                       = 6229,
@@ -905,6 +906,55 @@ class spell_warl_seed_of_corruption : public AuraScript
     }
 private:
     bool _affectedBySoulburn = false;
+    uint32 _takenDamage = 0;
+};
+
+// 32863, 36123, 38252, 39367, 44141, 70388 - Seed of Corruption (versions of creatures)
+class spell_warl_seed_of_corruption_generic : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+            {
+                SPELL_WARLOCK_SEED_OF_CORRUPTION_GENERIC,
+                SPELL_WARLOCK_SEED_OF_CORRUPTION_TRIGGERED
+            });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        DamageInfo* damageInfo = eventInfo.GetDamageInfo();
+        return damageInfo && damageInfo->GetDamage();
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        _takenDamage += eventInfo.GetDamageInfo()->GetDamage();
+        if (_takenDamage < uint32(aurEff->GetAmount()))
+            return;
+
+        // Remove the seed first, the target is hit by its own explosion
+        Unit* caster = GetCaster();
+        Unit* target = GetTarget();
+        Remove();
+
+        if (!caster)
+            return;
+
+        // The client data holds only a placeholder for the damage of the explosion. The damage of 87385 is an estimate.
+        int32 damage = sSpellMgr->AssertSpellInfo(SPELL_WARLOCK_SEED_OF_CORRUPTION_TRIGGERED)->Effects[EFFECT_0].CalcValue(caster);
+        caster->CastSpell(target, SPELL_WARLOCK_SEED_OF_CORRUPTION_GENERIC, CastSpellExtraArgs(true).AddSpellBP0(damage));
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_warl_seed_of_corruption_generic::CheckProc);
+        OnEffectProc.Register(&spell_warl_seed_of_corruption_generic::HandleProc, EFFECT_1, SPELL_AURA_DUMMY);
+    }
+
+private:
     uint32 _takenDamage = 0;
 };
 
@@ -2185,6 +2235,7 @@ void AddSC_warlock_spell_scripts()
     RegisterSpellScript(spell_warl_pandemic_script);
     RegisterSpellScript(spell_warl_seduction);
     RegisterSpellScript(spell_warl_seed_of_corruption);
+    RegisterSpellScript(spell_warl_seed_of_corruption_generic);
     RegisterSpellScript(spell_warl_seed_of_corruption_aoe);
     RegisterSpellScript(spell_warl_shadow_trance_proc);
     RegisterSpellScript(spell_warl_shadow_ward);

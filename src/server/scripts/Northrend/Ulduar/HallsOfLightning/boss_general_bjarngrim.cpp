@@ -274,7 +274,7 @@ struct boss_general_bjarngrim : public BossAI
                     break;
                 case EVENT_CHECK_STANCE_COOLDOWN:
                     // General Bjarngrim uses a category cooldown to handle the stance switching, so we do as well.
-                    if (!me->GetSpellHistory()->GetRemainingCooldown(sSpellMgr->AssertSpellInfo(SPELL_STANCE_COOLDOWN)))
+                    if (!me->GetSpellHistory()->HasCooldown(SPELL_STANCE_COOLDOWN))
                         DoAction(ACTION_SWITCH_STANCE);
                     events.Repeat(1s);
                     break;

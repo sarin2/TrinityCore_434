@@ -23,6 +23,7 @@ SDCategory: Tempest Keep, The Eye
 EndScriptData */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "InstanceScript.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
@@ -459,22 +460,27 @@ class npc_solarium_priest : public CreatureScript
 
                 if (healTimer <= diff)
                 {
-                    Unit* target = nullptr;
-                    switch (urand(0, 1))
-                    {
-                        case 0:
-                            target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_ASTROMANCER));
-                            break;
-                        case 1:
-                            target = me;
-                            break;
-                    }
+                    // Great Heal cannot be cast on oneself: heal the other priest or Solarian, whoever is wounded
+                    std::vector<Creature*> targets;
+                    if (Creature* solarian = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_HIGH_ASTROMANCER_SOLARIAN)))
+                        targets.push_back(solarian);
 
-                    if (target)
+                    std::vector<Creature*> priests;
+                    GetCreatureListWithEntryInGrid(priests, me, me->GetEntry(), 100.0f);
+                    targets.insert(targets.end(), priests.begin(), priests.end());
+
+                    Trinity::Containers::EraseIf(targets, [this](Creature* target)
                     {
-                        DoCast(target, SPELL_SOLARIUM_GREAT_HEAL);
+                        return target == me || !target->IsAlive() || target->IsFullHealth() || !target->IsVisible() || !me->IsWithinDistInMap(target, 100.0f);
+                    });
+
+                    if (!targets.empty())
+                    {
+                        DoCast(Trinity::Containers::SelectRandomContainerElement(targets), SPELL_SOLARIUM_GREAT_HEAL);
                         healTimer = 9000;
                     }
+                    else
+                        healTimer = 2000;
                 }
                 else
                     healTimer -= diff;

@@ -753,6 +753,37 @@ struct go_hoo_the_makers_lift_controller : public GameObjectAI
     }
 };
 
+enum SpatialAnomaly
+{
+    SPELL_ARCANE_BURST = 74888
+};
+
+// 74880 - Arcane Energy
+class spell_hoo_arcane_energy : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ARCANE_BURST });
+    }
+
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        PreventDefaultAction();
+
+        Unit* target = GetTarget();
+        if (target->GetPower(POWER_ENERGY) < target->GetMaxPower(POWER_ENERGY) || target->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        target->CastSpell(target, SPELL_ARCANE_BURST);
+        target->SetPower(POWER_ENERGY, 0);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_hoo_arcane_energy::HandlePeriodic, EFFECT_1, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
 class spell_hoo_flame_ring_visual : public SpellScript
 {
     void FilterTargets(std::list<WorldObject*>& targets)
@@ -929,6 +960,7 @@ void AddSC_halls_of_origination()
     RegisterHallsOfOriginationCreatureAI(npc_hoo_whirling_winds);
     RegisterHallsOfOriginationCreatureAI(npc_hoo_aqua_bubble);
     RegisterGameObjectAI(go_hoo_the_makers_lift_controller);
+    RegisterSpellScript(spell_hoo_arcane_energy);
     RegisterSpellScript(spell_hoo_flame_ring_visual);
     RegisterSpellScript(spell_hoo_disperse);
     RegisterSpellScript(spell_hoo_submerge);

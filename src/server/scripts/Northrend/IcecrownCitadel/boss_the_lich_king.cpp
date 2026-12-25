@@ -404,7 +404,7 @@ class FrozenThroneResetWorker
             switch (go->GetEntry())
             {
                 case GO_ARTHAS_PLATFORM:
-                    go->SetDestructibleState(GO_DESTRUCTIBLE_REBUILDING);
+                    SetArthasPlatformState(go, GO_DESTRUCTIBLE_REBUILDING);
                     break;
                 case GO_DOODAD_ICECROWN_THRONEFROSTYWIND01:
                     go->SetGoState(GO_STATE_ACTIVE);
@@ -1058,6 +1058,8 @@ class boss_the_lich_king : public CreatureScript
                                     Creature* spawner = triggers.front();
                                     spawner->setActive(true);
                                     spawner->SetFarVisible(true);
+                                    // the trigger is immune to players by default, its bombs would never be aimed at anybody
+                                    spawner->SetImmuneToPC(false);
                                     spawner->CastSpell(spawner, SPELL_SUMMON_SPIRIT_BOMB_1, true);  // summons bombs randomly
                                     spawner->CastSpell(spawner, SPELL_SUMMON_SPIRIT_BOMB_2, true);  // summons bombs on players
                                     spawner->m_Events.AddEvent(new TriggerWickedSpirit(spawner), spawner->m_Events.CalculateTime(3000));
@@ -1643,16 +1645,21 @@ class npc_strangulate_vehicle : public CreatureScript
                 if (action != ACTION_TELEPORT_BACK)
                     return;
 
+                Creature* lichKing = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_THE_LICH_KING));
                 if (TempSummon* summ = me->ToTempSummon())
                 {
                     if (Unit* summoner = summ->GetSummoner())
                     {
                         DoCast(summoner, SPELL_HARVEST_SOUL_TELEPORT_BACK);
                         summoner->RemoveAurasDueToSpell(SPELL_HARVEST_SOUL_DAMAGE_AURA);
+                        // The teleport ends the combat of the player. In heroic mode this happens to everybody
+                        // at the same time and the Lich King would reset
+                        if (lichKing && lichKing->IsEngaged() && summoner->IsAlive() && !summoner->IsInCombatWith(lichKing))
+                            lichKing->EngageWithTarget(summoner);
                     }
                 }
 
-                if (Creature* lichKing = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_THE_LICH_KING)))
+                if (lichKing)
                     lichKing->AI()->SummonedCreatureDespawn(me);
                 me->DespawnOrUnsummon();
             }
@@ -2755,8 +2762,11 @@ class spell_the_lich_king_vile_spirit_damage_target_search : public SpellScriptL
                 if (targets.empty())
                     return;
 
-                // this spell has SPELL_AURA_BLOCK_SPELL_FAMILY so every next cast of this
-                // searcher spell will be blocked
+                // Spirit Burst has SPELL_AURA_BLOCK_SPELL_FAMILY to stop the searcher, but triggered casts
+                // ignore that aura: without this check every spirit exploded six times
+                if (GetCaster()->HasAuraType(SPELL_AURA_BLOCK_SPELL_FAMILY))
+                    return;
+
                 if (TempSummon* summon = GetCaster()->ToTempSummon())
                     if (Unit* summoner = summon->GetSummoner())
                         summoner->GetAI()->SetData(DATA_VILE, 1);

@@ -23,6 +23,7 @@ SDCategory: Tempest Keep, The Eye
 EndScriptData */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "MotionMaster.h"
@@ -148,7 +149,7 @@ enum Spells
     SPELL_GRAVITY_LAPSE_TELE_CASTER_BACK_RIGHT3 = 35990,
 
     // Thaladred the Darkener spells
-    SPELL_PSYCHIC_BLOW                          = 10689,
+    SPELL_PSYCHIC_BLOW                          = 36966,
     SPELL_SILENCE                               = 30225,
     SPELL_REND                                  = 36965,
     // Lord Sanguinar spells
@@ -162,7 +163,10 @@ enum Spells
     SPELL_BOMB                                  = 37036,
     SPELL_REMOTE_TOY                            = 37027,
     //Nether Vapor spell
-    SPELL_NETHER_VAPOR                          = 35859,
+    SPELL_SUMMON_NETHER_VAPOR_FRONT             = 35861,
+    SPELL_SUMMON_NETHER_VAPOR_LEFT              = 35862,
+    SPELL_SUMMON_NETHER_VAPOR_RIGHT             = 35863,
+    SPELL_SUMMON_NETHER_VAPOR_BACK              = 35864,
     //Phoenix spell
     SPELL_BURN                                  = 36720,
     SPELL_EMBER_BLAST                           = 34341,
@@ -172,7 +176,8 @@ enum Spells
 enum Creatures
 {
     NPC_PHOENIX                             = 21362,
-    NPC_PHOENIX_EGG                         = 21364
+    NPC_PHOENIX_EGG                         = 21364,
+    NPC_NETHER_VAPOR                        = 21002
 };
 
 enum Models
@@ -645,8 +650,14 @@ class boss_kaelthas : public CreatureScript
 
             void JustSummoned(Creature* summoned) override
             {
+                // The clouds stay as long as Gravity Lapse lasts
+                if (summoned->GetEntry() == NPC_NETHER_VAPOR)
+                {
+                    summons.Summon(summoned);
+                    summoned->DespawnOrUnsummon(30000);
+                }
                 // if not phoenix, then it's one of the 7 weapons
-                if (summoned->GetEntry() != NPC_PHOENIX)
+                else if (summoned->GetEntry() != NPC_PHOENIX)
                 {
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
                         summoned->AI()->AttackStart(target);
@@ -771,7 +782,8 @@ class boss_kaelthas : public CreatureScript
                         case EVENT_GRAVITY_LAPSE:
                             Talk(SAY_GRAVITY_LAPSE);
                             DoCastAOE(SPELL_GRAVITY_LAPSE);
-                            DoCast(me, SPELL_NETHER_VAPOR);
+                            // Triggered, he is still casting Gravity Lapse
+                            DoCast(me, SPELL_SUMMON_NETHER_VAPOR, true);
                             events.DelayEvents(24000, EVENT_GROUP_COMBAT);
                             events.ScheduleEvent(EVENT_NETHER_BEAM, 3000, EVENT_GROUP_SPECIAL, PHASE_COMBAT);
                             events.ScheduleEvent(EVENT_SHOCK_BARRIER, 1000, EVENT_GROUP_SPECIAL, PHASE_COMBAT);
@@ -1489,6 +1501,49 @@ class spell_kael_gravity_lapse : public SpellScriptLoader
             return new spell_kael_gravity_lapse_SpellScript();
         }
 };
+
+// 35865 - Summon Nether Vapor
+class spell_kael_summon_nether_vapor : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+        {
+            SPELL_SUMMON_NETHER_VAPOR_FRONT,
+            SPELL_SUMMON_NETHER_VAPOR_LEFT,
+            SPELL_SUMMON_NETHER_VAPOR_RIGHT,
+            SPELL_SUMMON_NETHER_VAPOR_BACK
+        });
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        for (uint32 spellId : { SPELL_SUMMON_NETHER_VAPOR_FRONT, SPELL_SUMMON_NETHER_VAPOR_LEFT, SPELL_SUMMON_NETHER_VAPOR_RIGHT, SPELL_SUMMON_NETHER_VAPOR_BACK })
+            GetCaster()->CastSpell(GetCaster(), spellId, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_kael_summon_nether_vapor::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 36797 - Mind Control
+class spell_kael_mind_control : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        // Up to three players, never the one he is fighting. The spell has no limit of its own and took the whole raid.
+        Unit* victim = GetCaster()->GetVictim();
+        targets.remove_if([victim](WorldObject* target) { return target == victim || target->GetTypeId() != TYPEID_PLAYER; });
+        Trinity::Containers::RandomResize(targets, 3);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_kael_mind_control::FilterTargets, EFFECT_ALL, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+};
 }
 
 void AddSC_boss_kaelthas()
@@ -1504,4 +1559,6 @@ void AddSC_boss_kaelthas()
     new npc_phoenix_tk();
     new npc_phoenix_egg_tk();
     new spell_kael_gravity_lapse();
+    RegisterSpellScript(spell_kael_summon_nether_vapor);
+    RegisterSpellScript(spell_kael_mind_control);
 }

@@ -239,9 +239,17 @@ class spell_walden_toxic_coagulent : public AuraScript
         }
     }
 
+    // Moving or jumping removes the applications one by one
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        if (GetTarget()->isMoving())
+            ModStackAmount(-1);
+    }
+
     void Register() override
     {
         AfterEffectApply.Register(&spell_walden_toxic_coagulent::AfterApply, EFFECT_1, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        OnEffectPeriodic.Register(&spell_walden_toxic_coagulent::HandlePeriodic, EFFECT_1, SPELL_AURA_PERIODIC_DAMAGE);
     }
 };
 

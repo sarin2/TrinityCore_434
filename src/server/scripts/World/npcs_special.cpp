@@ -2625,8 +2625,12 @@ class npc_train_wrecker : public CreatureScript
                 }
             }
 
-            void MovementInform(uint32 /*type*/, uint32 id) override
+            void MovementInform(uint32 type, uint32 id) override
             {
+                // The id of a finished chase is the guid of its target, not a point
+                if (type == CHASE_MOTION_TYPE)
+                    return;
+
                 if (id == MOVEID_CHASE)
                     _nextAction = EVENT_DO_JUMP;
                 else if (id == MOVEID_JUMP)
@@ -2722,7 +2726,11 @@ public:
             _scheduler
                 .Schedule(Seconds(1), [this](TaskContext /*context*/)
                 {
-                    if (Aura* ownerTired = me->GetOwner()->GetAura(SPELL_TIRED_PLAYER))
+                    Unit* owner = me->GetOwner();
+                    if (!owner)
+                        return;
+
+                    if (Aura* ownerTired = owner->GetAura(SPELL_TIRED_PLAYER))
                         if (Aura* squireTired = me->AddAura(IsArgentSquire() ? SPELL_AURA_TIRED_S : SPELL_AURA_TIRED_G, me))
                             squireTired->SetDuration(ownerTired->GetDuration());
                 })

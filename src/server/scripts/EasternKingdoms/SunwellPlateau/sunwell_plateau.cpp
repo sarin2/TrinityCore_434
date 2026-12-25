@@ -27,7 +27,9 @@ npc_captain_selana
 EndContentData */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "ScriptedCreature.h"
+#include "SpellScript.h"
 #include "sunwell_plateau.h"
 
 namespace SunwellPlateau
@@ -63,9 +65,76 @@ enum LiadrinnSpeeches
 #define CS_GOSSIP2 "What went wrong?"
 #define CS_GOSSIP3 "Why did they stop?"
 #define CS_GOSSIP4 "Your insight is appreciated."
+
+enum SunwellTrashSpells
+{
+    // Sunblade Arch Mage
+    SPELL_BLINK_TELEPORT        = 46571
+};
+
+uint32 const CataclysmBreathSpells[] =
+{
+    46293, // Corrosive Poison
+    46294, // Fevered Fatigue
+    46295, // Hex
+    46296, // Necrotic Poison
+    46297, // Piercing Shadow
+    46298, // Shrink
+    46299, // Wavering Will
+    46300  // Withered Touch
+};
+
+// 46573 - Blink
+class spell_sunblade_arch_mage_blink : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_BLINK_TELEPORT });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        if (!targets.empty())
+            Trinity::Containers::RandomResize(targets, 1);
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_BLINK_TELEPORT, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_sunblade_arch_mage_blink::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget.Register(&spell_sunblade_arch_mage_blink::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 46292 - Cataclysm Breath
+class spell_cataclysm_hound_cataclysm_breath : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(CataclysmBreathSpells);
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        // The number of the effects is an estimate
+        for (uint8 i = 0; i < 4; ++i)
+            GetCaster()->CastSpell(GetHitUnit(), Trinity::Containers::SelectRandomContainerElement(CataclysmBreathSpells), true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_cataclysm_hound_cataclysm_breath::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
 }
 
 void AddSC_sunwell_plateau()
 {
     using namespace SunwellPlateau;
+    RegisterSpellScript(spell_sunblade_arch_mage_blink);
+    RegisterSpellScript(spell_cataclysm_hound_cataclysm_breath);
 }

@@ -855,6 +855,12 @@ class spell_putricide_gaseous_bloat : public SpellScriptLoader
                 }
             }
 
+            // only the gas cloud expunges the gas, not the melee hits of the professor
+            bool CheckProc(ProcEventInfo& eventInfo)
+            {
+                return eventInfo.GetActor() && eventInfo.GetActor()->GetGUID() == GetCasterGUID();
+            }
+
             void HandleProc(ProcEventInfo& eventInfo)
             {
                 uint32 stack = GetStackAmount();
@@ -871,6 +877,7 @@ class spell_putricide_gaseous_bloat : public SpellScriptLoader
             void Register() override
             {
                 OnEffectPeriodic.Register(&spell_putricide_gaseous_bloat_AuraScript::HandleExtraEffect, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+                DoCheckProc.Register(&spell_putricide_gaseous_bloat_AuraScript::CheckProc);
                 OnProc.Register(&spell_putricide_gaseous_bloat_AuraScript::HandleProc);
             }
         };
@@ -926,6 +933,10 @@ class spell_putricide_ooze_channel : public SpellScriptLoader
             {
                 GetCaster()->ClearUnitState(UNIT_STATE_CASTING);
                 GetCaster()->GetThreatManager().ResetAllThreat();
+                // the ooze moves while it channels, the spell focus would keep it in place
+                GetCaster()->ToCreature()->ReleaseSpellFocus(nullptr, false);
+                // summoned passive, a passive creature loses its victim on the next update
+                GetCaster()->ToCreature()->SetReactState(REACT_AGGRESSIVE);
                 GetCaster()->ToCreature()->AI()->AttackStart(GetHitUnit());
                 GetCaster()->GetThreatManager().AddThreat(GetHitUnit(), 500000000.0f, nullptr, true, true);    // value seen in sniff
             }

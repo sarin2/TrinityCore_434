@@ -258,8 +258,11 @@ class boss_tyrannus : public CreatureScript
                             events.ScheduleEvent(EVENT_OVERLORD_BRAND, urand(11000, 12000));
                             break;
                         case EVENT_FORCEFUL_SMASH:
-                            DoCastVictim(SPELL_FORCEFUL_SMASH);
-                            events.ScheduleEvent(EVENT_UNHOLY_POWER, 1000);
+                            // may still be on the cooldown that Tyrannus' abilities share
+                            if (DoCastVictim(SPELL_FORCEFUL_SMASH) == SPELL_CAST_OK)
+                                events.ScheduleEvent(EVENT_UNHOLY_POWER, 1000);
+                            else
+                                events.ScheduleEvent(EVENT_FORCEFUL_SMASH, 1000);
                             break;
                         case EVENT_UNHOLY_POWER:
                             Talk(SAY_DARK_MIGHT_1);

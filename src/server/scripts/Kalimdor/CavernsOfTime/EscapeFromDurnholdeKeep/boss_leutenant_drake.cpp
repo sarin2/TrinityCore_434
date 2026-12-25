@@ -125,7 +125,7 @@ public:
             Whirlwind_Timer = 20000;
             Fear_Timer = 30000;
             MortalStrike_Timer = 45000;
-            ExplodingShout_Timer = 25000;
+            Hamstring_Timer = 10000;
         }
 
         bool CanPatrol;
@@ -134,7 +134,7 @@ public:
         uint32 Whirlwind_Timer;
         uint32 Fear_Timer;
         uint32 MortalStrike_Timer;
-        uint32 ExplodingShout_Timer;
+        uint32 Hamstring_Timer;
 
         void Reset() override
         {
@@ -191,6 +191,14 @@ public:
                 DoCastVictim(SPELL_MORTAL_STRIKE);
                 MortalStrike_Timer = 20000 + rand32() % 10000;
             } else MortalStrike_Timer -= diff;
+
+            //Hamstring
+            if (Hamstring_Timer <= diff)
+            {
+                // The interval is an estimate
+                DoCastVictim(SPELL_HAMSTRING);
+                Hamstring_Timer = 12000 + rand32() % 6000;
+            } else Hamstring_Timer -= diff;
 
             DoMeleeAttackIfReady();
         }

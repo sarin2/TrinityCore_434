@@ -24,6 +24,7 @@
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
@@ -84,6 +85,7 @@ enum Spells
     SPELL_NECROTIC_STRIKE             = 70659,
     SPELL_SHADOW_CLEAVE               = 70670,
     SPELL_VAMPIRIC_MIGHT              = 70674,
+    SPELL_VAMPIRIC_MIGHT_HEAL         = 70677,
     SPELL_FANATIC_S_DETERMINATION     = 71235,
     SPELL_DARK_MARTYRDOM_FANATIC      = 71236,
     SPELL_DARK_MARTYRDOM_FANATIC_25N  = 72495,
@@ -885,6 +887,42 @@ class spell_deathwhisper_summon_spirits : public SpellScriptLoader
             return new spell_deathwhisper_summon_spirits_SpellScript();
         }
 };
+
+// 70674 - Vampiric Might
+class spell_cultist_vampiric_might : public SpellScriptLoader
+{
+    public:
+        spell_cultist_vampiric_might() : SpellScriptLoader("spell_cultist_vampiric_might") { }
+
+        class spell_cultist_vampiric_might_AuraScript : public AuraScript
+        {
+            bool Validate(SpellInfo const* /*spellInfo*/) override
+            {
+                return ValidateSpellInfo({ SPELL_VAMPIRIC_MIGHT_HEAL });
+            }
+
+            void OnProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+            {
+                PreventDefaultAction();
+                DamageInfo* damageInfo = eventInfo.GetDamageInfo();
+                if (!damageInfo || !damageInfo->GetDamage())
+                    return;
+
+                int32 heal = CalculatePct(static_cast<int32>(damageInfo->GetDamage()), aurEff->GetAmount());
+                GetTarget()->CastSpell(GetTarget(), SPELL_VAMPIRIC_MIGHT_HEAL, CastSpellExtraArgs(aurEff).AddSpellBP0(heal));
+            }
+
+            void Register() override
+            {
+                OnEffectProc.Register(&spell_cultist_vampiric_might_AuraScript::OnProc, EFFECT_1, SPELL_AURA_DUMMY);
+            }
+        };
+
+        AuraScript* GetAuraScript() const override
+        {
+            return new spell_cultist_vampiric_might_AuraScript();
+        }
+};
 }
 
 void AddSC_boss_lady_deathwhisper()
@@ -898,5 +936,6 @@ void AddSC_boss_lady_deathwhisper()
     new spell_deathwhisper_mana_barrier();
     new spell_deathwhisper_dominated_mind();
     new spell_deathwhisper_summon_spirits();
+    new spell_cultist_vampiric_might();
     new at_lady_deathwhisper_entrance();
 }

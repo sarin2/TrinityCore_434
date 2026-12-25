@@ -63,6 +63,8 @@ class boss_krystallus : public CreatureScript
             void Reset() override
             {
                 _Reset();
+                // Stone lasts 30 s, nobody would shatter it any more
+                instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_STONED);
             }
 
             void JustEngagedWith(Unit* who) override
@@ -129,6 +131,7 @@ class boss_krystallus : public CreatureScript
             {
                 Talk(SAY_DEATH);
                 _JustDied();
+                instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_STONED);
             }
 
             void KilledUnit(Unit* victim) override
@@ -142,6 +145,27 @@ class boss_krystallus : public CreatureScript
         {
             return GetHallsOfStoneAI<boss_krystallusAI>(creature);
         }
+};
+
+// 50836 - Petrifying Grip
+class spell_krystallus_petrifying_grip : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_STONED });
+    }
+
+    // Each application slows by 20%, the fifth one turns the target into stone
+    void HandleApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetStackAmount() >= 5)
+            GetTarget()->CastSpell(GetTarget(), SPELL_STONED, aurEff);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply.Register(&spell_krystallus_petrifying_grip::HandleApply, EFFECT_0, SPELL_AURA_MOD_DECREASE_SPEED, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+    }
 };
 
 class spell_krystallus_shatter : public SpellScriptLoader
@@ -211,6 +235,7 @@ void AddSC_boss_krystallus()
     using namespace HallsOfStone;
     using namespace HallsOfStone::Krystallus;
     new boss_krystallus();
+    RegisterSpellScript(spell_krystallus_petrifying_grip);
     new spell_krystallus_shatter();
     new spell_krystallus_shatter_effect();
 }

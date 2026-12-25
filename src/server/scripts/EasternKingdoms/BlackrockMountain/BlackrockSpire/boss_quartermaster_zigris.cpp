@@ -32,7 +32,9 @@ enum Spells
 enum Events
 {
     EVENT_SHOOT                     = 1,
-    EVENT_STUN_BOMB                 = 2
+    EVENT_STUN_BOMB                 = 2,
+    EVENT_HOOKED_NET                = 3,
+    EVENT_HEALING_POTION            = 4
 };
 
 class quartermaster_zigris : public CreatureScript
@@ -54,6 +56,8 @@ public:
             BossAI::JustEngagedWith(who);
             events.ScheduleEvent(EVENT_SHOOT,      1000);
             events.ScheduleEvent(EVENT_STUN_BOMB, 16000);
+            events.ScheduleEvent(EVENT_HOOKED_NET, 10000);
+            events.ScheduleEvent(EVENT_HEALING_POTION, 1000);
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -82,6 +86,17 @@ public:
                     case EVENT_STUN_BOMB:
                         DoCastVictim(SPELL_STUNBOMB);
                         events.ScheduleEvent(EVENT_STUN_BOMB, 14000);
+                        break;
+                    case EVENT_HOOKED_NET:
+                        DoCastAOE(SPELL_HOOKEDNET);
+                        events.ScheduleEvent(EVENT_HOOKED_NET, 20000);
+                        break;
+                    case EVENT_HEALING_POTION:
+                        // Drinks a single potion
+                        if (HealthBelowPct(50))
+                            DoCastSelf(SPELL_HEALING_POTION);
+                        else
+                            events.ScheduleEvent(EVENT_HEALING_POTION, 1000);
                         break;
                 }
 

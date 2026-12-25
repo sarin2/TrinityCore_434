@@ -30,9 +30,12 @@ EndContentData */
 
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
+#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "shattered_halls.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
 
 namespace ShatteredHalls::Nethekurse
 {
@@ -50,7 +53,8 @@ enum Says
 enum Spells
 {
     SPELL_DEATH_COIL           = 30500, // 30741 heroic
-    SPELL_DARK_SPIN            = 30502, // core bug spell attack caster :D
+    SPELL_DARK_SPIN            = 30502,
+    SPELL_DARK_SPIN_SHADOWBOLT = 30505,
     SPELL_SHADOW_FISSURE       = 30496, // Summon the ShadowFissure NPC
     SPELL_SHADOW_CLEAVE        = 30495,
     H_SPELL_SHADOW_SLAM        = 35953,
@@ -252,7 +256,8 @@ class boss_grand_warlock_nethekurse : public CreatureScript
 
                     if (Cleave_Timer <= diff)
                     {
-                        DoCastVictim(SPELL_SHADOW_CLEAVE);
+                        // Triggered: it is a next swing ability, but he does not swing during the channel of Dark Spin
+                        DoCastVictim(SPELL_SHADOW_CLEAVE, true);
                         Cleave_Timer = 6000 + rand32() % 2500;
                     }
                     else
@@ -279,7 +284,15 @@ class boss_grand_warlock_nethekurse : public CreatureScript
                         DeathCoil_Timer -= diff;
 
                     if (!HealthAbovePct(20))
+                    {
                         Phase = true;
+
+                        // Any movement breaks the channel of Dark Spin
+                        me->GetMotionMaster()->Clear();
+                        me->GetMotionMaster()->MoveIdle();
+                        me->StopMoving();
+                        return;
+                    }
 
                     DoMeleeAttackIfReady();
                 }
@@ -398,6 +411,33 @@ class npc_lesser_shadow_fissure : public CreatureScript
             return GetShatteredHallsAI<npc_lesser_shadow_fissureAI>(creature);
         }
 };
+
+// 30502 - Dark Spin
+class spell_nethekurse_dark_spin : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DARK_SPIN_SHADOWBOLT });
+    }
+
+    // The shadow bolts need an enemy, by default they would be fired at the caster
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        PreventDefaultAction();
+
+        Creature* nethekurse = GetTarget()->ToCreature();
+        if (!nethekurse || !nethekurse->IsAIEnabled())
+            return;
+
+        if (Unit* target = nethekurse->AI()->SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
+            nethekurse->CastSpell(target, SPELL_DARK_SPIN_SHADOWBOLT, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_nethekurse_dark_spin::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
 }
 
 void AddSC_boss_grand_warlock_nethekurse()
@@ -407,4 +447,5 @@ void AddSC_boss_grand_warlock_nethekurse()
     new boss_grand_warlock_nethekurse();
     new npc_fel_orc_convert();
     new npc_lesser_shadow_fissure();
+    RegisterSpellScript(spell_nethekurse_dark_spin);
 }

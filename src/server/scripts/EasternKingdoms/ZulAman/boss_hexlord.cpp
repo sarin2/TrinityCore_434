@@ -173,7 +173,7 @@ struct StolenAbilitySet
 
 StolenAbilitySet const StolenAbilities[] =
 {
-    { CLASS_WARRIOR,      { { SPELL_MORTAL_STRIKE,    AbilityTarget::Victim,       6s  }, { SPELL_SPELL_REFLECTION,  AbilityTarget::Self,         12s }, { SPELL_HEROIC_LEAP,         AbilityTarget::RandomPlayer, 14s } } },
+    { CLASS_WARRIOR,      { { SPELL_MORTAL_STRIKE,    AbilityTarget::Victim,       6s  }, { SPELL_SPELL_REFLECTION,  AbilityTarget::Self,         12s }, { SPELL_HEROIC_LEAP,         AbilityTarget::RandomPlayer, 45s } } },
     { CLASS_PALADIN,      { { SPELL_CONSECRATION,     AbilityTarget::Self,         12s }, { SPELL_AVENGING_WRATH,    AbilityTarget::Self,         30s }, { SPELL_HOLY_LIGHT,          AbilityTarget::Self,         10s } } },
     { CLASS_HUNTER,       { { SPELL_EXPLOSIVE_TRAP,   AbilityTarget::Self,         12s }, { SPELL_FREEZING_TRAP,     AbilityTarget::Self,         14s }, { SPELL_SNAKE_TRAP,          AbilityTarget::Self,         16s } } },
     { CLASS_ROGUE,        { { SPELL_WOUND_POISON,     AbilityTarget::Victim,       3s  }, { SPELL_SLICE_AND_DICE,    AbilityTarget::Self,         30s }, { SPELL_SMOKE_BOMB,          AbilityTarget::RandomPlayer, 14s } } },
@@ -346,23 +346,25 @@ private:
             return;
 
         StolenAbility const& ability = _stolenAbilities->Abilities[eventId - EVENT_STOLEN_ABILITY_1];
+        SpellCastResult result = SPELL_CAST_OK;
         switch (ability.Target)
         {
             case AbilityTarget::Self:
-                DoCastSelf(ability.SpellId);
+                result = DoCastSelf(ability.SpellId);
                 break;
             case AbilityTarget::Victim:
-                DoCastVictim(ability.SpellId);
+                result = DoCastVictim(ability.SpellId);
                 break;
             case AbilityTarget::RandomPlayer:
                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.f, true))
-                    DoCast(target, ability.SpellId);
+                    result = DoCast(target, ability.SpellId);
                 break;
             default:
                 break;
         }
 
-        events.ScheduleEvent(eventId, ability.Cooldown, EVENT_GROUP_STOLEN_ABILITIES);
+        // Some abilities share a cooldown, Avenging Wrath was always refused after Consecration
+        events.ScheduleEvent(eventId, result == SPELL_FAILED_NOT_READY ? 1s : ability.Cooldown, EVENT_GROUP_STOLEN_ABILITIES);
     }
 
     StolenAbilitySet const* _stolenAbilities;

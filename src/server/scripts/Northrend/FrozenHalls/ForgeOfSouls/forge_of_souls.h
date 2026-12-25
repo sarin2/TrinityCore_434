@@ -42,6 +42,7 @@ enum FOSCreatures
     NPC_BRONJAHM                    = 36497,
     NPC_DEVOURER                    = 36502,
     NPC_CORRUPTED_SOUL_FRAGMENT     = 36535,
+    NPC_UNLEASHED_SOUL              = 36595,
 
     NPC_SYLVANAS_PART1              = 37596,
     NPC_SYLVANAS_PART2              = 38161,

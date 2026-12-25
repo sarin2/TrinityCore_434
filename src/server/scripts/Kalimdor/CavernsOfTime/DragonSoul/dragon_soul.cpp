@@ -28,6 +28,7 @@
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptMgr.h"
+#include "SpellScript.h"
 
 namespace DragonSoul
 {
@@ -274,6 +275,22 @@ struct npc_dragon_soul_lord_afrasastrasz : public ScriptedAI
     }
 };
 }
+
+// 107791 - Flood
+class spell_dragon_soul_flood : public SpellScript
+{
+    // The spell is aimed at the target of its own channel, which does not exist before the channel has been started
+    void SetTarget(WorldObject*& target)
+    {
+        if (!target)
+            target = GetCaster()->GetVictim();
+    }
+
+    void Register() override
+    {
+        OnObjectTargetSelect.Register(&spell_dragon_soul_flood::SetTarget, EFFECT_0, TARGET_UNIT_CHANNEL_TARGET);
+    }
+};
 }
 
 void AddSC_dragon_soul()
@@ -283,4 +300,5 @@ void AddSC_dragon_soul()
     RegisterDragonSoulCreatureAI(npc_dragon_soul_travel);
     RegisterDragonSoulCreatureAI(npc_dragon_soul_tyrygosa);
     RegisterDragonSoulCreatureAI(npc_dragon_soul_lord_afrasastrasz);
+    RegisterSpellScript(spell_dragon_soul_flood);
 }

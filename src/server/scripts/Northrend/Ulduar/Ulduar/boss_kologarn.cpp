@@ -46,6 +46,8 @@ enum Spells
     SPELL_PETRIFY_BREATH                = 62030,
     SPELL_STONE_GRIP                    = 62166,
     SPELL_STONE_GRIP_CANCEL             = 65594,
+    SPELL_STONE_GRIP_VEHICLE_10         = 62056,
+    SPELL_STONE_GRIP_VEHICLE_25         = 63985,
     SPELL_SUMMON_RUBBLE                 = 63633,
     SPELL_FALLING_RUBBLE                = 63821,
     SPELL_ARM_ENTER_VEHICLE             = 65343,
@@ -448,20 +450,15 @@ class spell_ulduar_cancel_stone_grip : public SpellScriptLoader
         {
             void HandleScript(SpellEffIndex /*effIndex*/)
             {
-                Unit* target = GetHitUnit();
-                if (!target || !target->GetVehicle())
+                Player* target = GetHitPlayer();
+                if (!target)
                     return;
 
-                switch (target->GetMap()->GetDifficulty())
+                // The vehicle aura that holds the player is on the arm, its removal lets go of him
+                if (Unit* arm = target->GetVehicleBase())
                 {
-                    case RAID_DIFFICULTY_10MAN_NORMAL:
-                        target->RemoveAura(GetSpellInfo()->Effects[EFFECT_0].CalcValue());
-                        break;
-                    case RAID_DIFFICULTY_25MAN_NORMAL:
-                        target->RemoveAura(GetSpellInfo()->Effects[EFFECT_1].CalcValue());
-                        break;
-                    default:
-                        break;
+                    arm->RemoveAurasDueToSpell(SPELL_STONE_GRIP_VEHICLE_10, target->GetGUID());
+                    arm->RemoveAurasDueToSpell(SPELL_STONE_GRIP_VEHICLE_25, target->GetGUID());
                 }
             }
 
@@ -530,9 +527,7 @@ class spell_ulduar_stone_grip_absorb : public SpellScriptLoader
                 if (!GetOwner()->ToCreature())
                     return;
 
-                uint32 rubbleStalkerEntry = (GetOwner()->GetMap()->GetDifficulty() == DUNGEON_DIFFICULTY_NORMAL ? 33809 : 33942);
-                Creature* rubbleStalker = GetOwner()->FindNearestCreature(rubbleStalkerEntry, 200.0f, true);
-                if (rubbleStalker)
+                if (Creature* rubbleStalker = GetOwner()->FindNearestCreature(NPC_RUBBLE_STALKER, 200.0f, true))
                     rubbleStalker->CastSpell(rubbleStalker, SPELL_STONE_GRIP_CANCEL, true);
             }
 
@@ -638,8 +633,8 @@ class spell_kologarn_summon_focused_eyebeam : public SpellScriptLoader
 
             void Register() override
             {
-                OnEffectHitTarget.Register(&spell_kologarn_summon_focused_eyebeam_SpellScript::HandleForceCast, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
-                OnEffectHitTarget.Register(&spell_kologarn_summon_focused_eyebeam_SpellScript::HandleForceCast, EFFECT_1, SPELL_EFFECT_FORCE_CAST);
+                OnEffectLaunchTarget.Register(&spell_kologarn_summon_focused_eyebeam_SpellScript::HandleForceCast, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
+                OnEffectLaunchTarget.Register(&spell_kologarn_summon_focused_eyebeam_SpellScript::HandleForceCast, EFFECT_1, SPELL_EFFECT_FORCE_CAST);
             }
         };
 

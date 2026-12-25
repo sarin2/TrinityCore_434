@@ -41,7 +41,7 @@ enum Spells
 
     // Adds
     SPELL_HEAL                  = 19775,
-    SPELL_SHADOWWORDPAIN        = 19776,
+    SPELL_SHADOWWORDPAIN        = 23952, // 19776 only deals 4 damage per tick
     SPELL_IMMOLATE              = 20294,
 };
 
@@ -94,7 +94,7 @@ class boss_sulfuron : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_DARK_STRIKE:
-                            DoCast(me, SPELL_DARK_STRIKE);
+                            DoCastVictim(SPELL_DARK_STRIKE);
                             events.ScheduleEvent(EVENT_DARK_STRIKE, urand(15000, 18000));
                             break;
                         case EVENT_DEMORALIZING_SHOUT:
@@ -165,6 +165,7 @@ class npc_flamewaker_priest : public CreatureScript
                 events.ScheduleEvent(EVENT_HEAL, urand(15000, 30000));
                 events.ScheduleEvent(EVENT_SHADOW_WORD_PAIN, 2000);
                 events.ScheduleEvent(EVENT_IMMOLATE, 8000);
+                events.ScheduleEvent(EVENT_DARK_STRIKE, 10000); // timers of Sulfuron, estimate
             }
 
             void UpdateAI(uint32 diff) override
@@ -195,6 +196,10 @@ class npc_flamewaker_priest : public CreatureScript
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true, true, -SPELL_IMMOLATE))
                                 DoCast(target, SPELL_IMMOLATE);
                             events.ScheduleEvent(EVENT_IMMOLATE, urand(15000, 25000));
+                            break;
+                        case EVENT_DARK_STRIKE:
+                            DoCastVictim(SPELL_DARK_STRIKE);
+                            events.ScheduleEvent(EVENT_DARK_STRIKE, urand(15000, 18000));
                             break;
                         default:
                             break;

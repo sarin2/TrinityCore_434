@@ -17,6 +17,7 @@
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SpellHistory.h"
 #include "SpellScript.h"
 #include "vault_of_archavon.h"
 
@@ -32,6 +33,7 @@ enum Spells
 {
     // Spells Archavon
     SPELL_ROCK_SHARDS           = 58678,
+    SPELL_ROCK_SHARDS_TRIGGER   = 58941,
     SPELL_ROCK_SHARDS_VISUAL_L  = 58689,
     SPELL_ROCK_SHARDS_VISUAL_R  = 58692,
     SPELL_ROCK_SHARDS_DAMAGE_L  = 58695,
@@ -101,6 +103,13 @@ class boss_archavon : public CreatureScript
 
                 while (uint32 eventId = events.ExecuteEvent())
                 {
+                    // these spells share a cooldown category, wait for it instead of losing the cast
+                    if ((eventId == EVENT_ROCK_SHARDS || eventId == EVENT_STOMP) && me->GetSpellHistory()->HasCooldown(SPELL_STOMP))
+                    {
+                        events.ScheduleEvent(eventId, 1000);
+                        continue;
+                    }
+
                     switch (eventId)
                     {
                         case EVENT_ROCK_SHARDS:
@@ -220,6 +229,28 @@ class npc_archavon_warder : public CreatureScript
         }
 };
 
+// 58678 - Rock Shards
+class spell_archavon_rock_shards_channel : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ROCK_SHARDS_TRIGGER });
+    }
+
+    // The shards fly to the channel target, so they have to be cast by the channeler. By default the target casts the triggered spell.
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        PreventDefaultAction();
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(caster, SPELL_ROCK_SHARDS_TRIGGER, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_archavon_rock_shards_channel::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
 // 58941 - Rock Shards
 class spell_archavon_rock_shards : public SpellScriptLoader
 {
@@ -272,5 +303,6 @@ void AddSC_boss_archavon()
     using namespace VaultOfArchavon::Archavon;
     new boss_archavon();
     new npc_archavon_warder();
+    RegisterSpellScript(spell_archavon_rock_shards_channel);
     new spell_archavon_rock_shards();
 }

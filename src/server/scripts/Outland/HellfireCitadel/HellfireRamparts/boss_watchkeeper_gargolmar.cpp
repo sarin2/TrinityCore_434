@@ -42,14 +42,16 @@ enum Spells
 {
     SPELL_MORTAL_WOUND     = 30641,
     SPELL_SURGE            = 34645,
-    SPELL_RETALIATION      = 22857
+    SPELL_RETALIATION      = 22857,
+    SPELL_OVERPOWER        = 32154
 };
 
 enum Events
 {
     EVENT_MORTAL_WOUND     = 1,
     EVENT_SURGE            = 2,
-    EVENT_RETALIATION      = 3
+    EVENT_RETALIATION      = 3,
+    EVENT_OVERPOWER        = 4
 };
 
 class boss_watchkeeper_gargolmar : public CreatureScript
@@ -83,6 +85,7 @@ class boss_watchkeeper_gargolmar : public CreatureScript
                 Talk(SAY_AGGRO);
                 events.ScheduleEvent(EVENT_MORTAL_WOUND, 5000);
                 events.ScheduleEvent(EVENT_SURGE, 4000);
+                events.ScheduleEvent(EVENT_OVERPOWER, urand(7000, 12000));
             }
 
             void MoveInLineOfSight(Unit* who) override
@@ -137,6 +140,11 @@ class boss_watchkeeper_gargolmar : public CreatureScript
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
                                 DoCast(target, SPELL_SURGE);
                             events.ScheduleEvent(EVENT_SURGE, urand (5000, 13000));
+                            break;
+                        case EVENT_OVERPOWER:
+                            // The interval is an estimate
+                            DoCastVictim(SPELL_OVERPOWER);
+                            events.ScheduleEvent(EVENT_OVERPOWER, urand(9000, 15000));
                             break;
                         case EVENT_RETALIATION:
                             DoCast(me, SPELL_RETALIATION);

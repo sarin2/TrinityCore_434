@@ -259,7 +259,8 @@ class boss_urom : public CreatureScript
                         arcaneExplosionTimer -= diff;
                 }
 
-                if (!me->IsNonMeleeSpellCast(false, true, true))
+                // no bombs between the teleport and the explosion: a bomb in progress made the cast of the explosion fail
+                if (!canCast && !me->IsNonMeleeSpellCast(false, true, true))
                 {
                     if (frostBombTimer <= diff)
                     {

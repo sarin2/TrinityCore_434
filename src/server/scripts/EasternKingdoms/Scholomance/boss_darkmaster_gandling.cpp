@@ -24,6 +24,7 @@ Category: Scholomance
 
 #include "ScriptMgr.h"
 #include "GameObject.h"
+#include "GameObjectAI.h"
 #include "InstanceScript.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
@@ -56,6 +57,8 @@ enum Events
     EVENT_SHADOW_PORTAL         = 4
 };
 
+uint32 const RoomGates[] = { GO_GATE_POLKELT, GO_GATE_THEOLEN, GO_GATE_MALICIA, GO_GATE_ILLUCIA, GO_GATE_BAROV, GO_GATE_RAVENIAN };
+
 class boss_darkmaster_gandling : public CreatureScript
 {
     public: boss_darkmaster_gandling() : CreatureScript("boss_darkmaster_gandling") { }
@@ -64,9 +67,18 @@ class boss_darkmaster_gandling : public CreatureScript
         {
             boss_darkmaster_gandlingAI(Creature* creature) : BossAI(creature, DATA_DARKMASTERGANDLING) { }
 
+            // Nobody may stay locked up in one of the rooms when the fight is over
+            void OpenRoomGates()
+            {
+                for (uint32 entry : RoomGates)
+                    if (GameObject* gate = ObjectAccessor::GetGameObject(*me, instance->GetGuidData(entry)))
+                        gate->SetGoState(GO_STATE_ACTIVE);
+            }
+
             void Reset() override
             {
                 _Reset();
+                OpenRoomGates();
                 if (GameObject* gate = ObjectAccessor::GetGameObject(*me, instance->GetGuidData(GO_GATE_GANDLING)))
                     gate->SetGoState(GO_STATE_ACTIVE);
             }
@@ -74,6 +86,7 @@ class boss_darkmaster_gandling : public CreatureScript
             void JustDied(Unit* /*killer*/) override
             {
                 _JustDied();
+                OpenRoomGates();
                 if (GameObject* gate = ObjectAccessor::GetGameObject(*me, instance->GetGuidData(GO_GATE_GANDLING)))
                     gate->SetGoState(GO_STATE_ACTIVE);
             }
@@ -197,7 +210,7 @@ class spell_shadow_portal : public SpellScriptLoader
                     switch (urand(0, 5))
                     {
                         case ROOM_HALL_OF_SECRETS:
-                            if (GameObject* go = ObjectAccessor::GetGameObject(*caster, _instance->GetGuidData(GO_GATE_RAVENIAN)))
+                            if (GameObject* go = ObjectAccessor::GetGameObject(*caster, _instance->GetGuidData(GO_GATE_POLKELT)))
                                 if (go->GetGoState() == GO_STATE_ACTIVE)
                                     spellId = SPELL_SHADOW_PORTAL_HALLOFSECRETS;
                             break;
@@ -222,14 +235,18 @@ class spell_shadow_portal : public SpellScriptLoader
                                     spellId = SPELL_SHADOW_PORTAL_BAROVFAMILYVAULT;
                             break;
                         case ROOM_VAULT_OF_THE_RAVENIAN:
-                            if (GameObject* go = ObjectAccessor::GetGameObject(*caster, _instance->GetGuidData(GO_GATE_POLKELT)))
+                            if (GameObject* go = ObjectAccessor::GetGameObject(*caster, _instance->GetGuidData(GO_GATE_RAVENIAN)))
                                 if (go->GetGoState() == GO_STATE_ACTIVE)
                                     spellId = SPELL_SHADOW_PORTAL_VAULTOFTHERAVENIAN;
                             break;
                     }
 
                     if (spellId)
-                        GetHitUnit()->CastSpell(GetHitUnit(), spellId);
+                    {
+                        caster->CastSpell(GetHitUnit(), spellId, true); // needs an enemy target, players cannot cast it on themselves
+                        // Gandling forgets the player he sent away, otherwise he would chase him to the closed gate
+                        caster->GetThreatManager().ResetThreat(GetHitUnit());
+                    }
                 }
             }
 
@@ -250,10 +267,10 @@ class spell_shadow_portal : public SpellScriptLoader
 // Script for Shadow Portal spells 17863, 17939, 17943, 17944, 17946, 17948
 Position const SummonPos[18] =
 {
-    // Hall of Secrects
-
-
-
+    // Hall of Secrets (estimate)
+    { 250.3870f, -0.470486f, 84.92424f, 0.0f },
+    { 246.7480f, 3.519860f, 84.92424f, 0.0f },
+    { 245.0090f, -2.318360f, 84.92424f, 0.0f },
     // The Hall of the damned
     { 177.9624f, -68.23893f, 84.95197f, 3.228859f },
     { 183.7705f, -61.43489f, 84.92424f, 5.148721f },
@@ -270,10 +287,10 @@ Position const SummonPos[18] =
     { 181.8245f, -42.58117f, 75.4812f, 4.660029f },
     { 177.7456f, -42.74745f, 75.4812f, 4.886922f },
     { 185.6157f, -42.91200f, 75.4812f, 4.45059f },
-    // Vault of the Ravenian
-
-
-
+    // Vault of the Ravenian (estimate)
+    { 112.0000f, -1.105035f, 75.4812f, 3.141593f },
+    { 118.0079f, 6.430664f, 75.4812f, 3.141593f },
+    { 120.0276f, -7.496636f, 75.4812f, 3.141593f }
 };
 
 enum Creatures
@@ -308,7 +325,10 @@ class spell_shadow_portal_rooms : public SpellScriptLoader
             {
                 // If only one player in threat list fail spell
 
-                Unit* caster = GetCaster();
+                // The guardians belong to the teleported player, not to the summons of Gandling
+                Unit* caster = GetExplTargetUnit();
+                if (!caster)
+                    return;
 
                 int8 pos_to_summon = 0;
                 int8 phase_to_set = 0;
@@ -317,34 +337,34 @@ class spell_shadow_portal_rooms : public SpellScriptLoader
                 switch (GetSpellInfo()->Effects[effIndex].MiscValue)
                 {
                     case SPELL_EVENT_HALLOFSECRETS:
-                        pos_to_summon = 0; // Not yet spawned
-                        phase_to_set = 1;
-                        gate_to_close = GO_GATE_RAVENIAN;
+                        pos_to_summon = 0;
+                        phase_to_set = 6;
+                        gate_to_close = GO_GATE_POLKELT;
                         break;
                     case SPELL_EVENT_HALLOFTHEDAMNED:
-                        pos_to_summon = 0;
+                        pos_to_summon = 3;
                         phase_to_set = 2;
                         gate_to_close = GO_GATE_THEOLEN;
                         break;
                     case SPELL_EVENT_THECOVEN:
-                        pos_to_summon = 3;
+                        pos_to_summon = 6;
                         phase_to_set = 3;
                         gate_to_close = GO_GATE_MALICIA;
                         break;
                     case SPELL_EVENT_THESHADOWVAULT:
-                        pos_to_summon = 6;
+                        pos_to_summon = 9;
                         phase_to_set = 4;
                         gate_to_close = GO_GATE_ILLUCIA;
                         break;
                     case SPELL_EVENT_BAROVFAMILYVAULT:
-                        pos_to_summon = 9;
+                        pos_to_summon = 12;
                         phase_to_set = 5;
                         gate_to_close = GO_GATE_BAROV;
                         break;
                     case SPELL_EVENT_VAULTOFTHERAVENIAN:
-                        pos_to_summon = 0; // Not yet spawned
-                        phase_to_set = 6;
-                        gate_to_close = GO_GATE_POLKELT;
+                        pos_to_summon = 15;
+                        phase_to_set = 1;
+                        gate_to_close = GO_GATE_RAVENIAN;
                         break;
                     default:
                         break;
@@ -362,7 +382,10 @@ class spell_shadow_portal_rooms : public SpellScriptLoader
                     }
 
                     if (GameObject* gate = ObjectAccessor::GetGameObject(*caster, _instance->GetGuidData(gate_to_close)))
+                    {
                         gate->SetGoState(GO_STATE_READY);
+                        gate->AI()->SetData(0, 2); // forget the guardians of an earlier attempt, the gate opens after three deaths
+                    }
                 }
             }
 

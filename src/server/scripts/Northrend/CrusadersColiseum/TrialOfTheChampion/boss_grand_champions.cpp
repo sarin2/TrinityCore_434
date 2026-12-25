@@ -19,7 +19,9 @@
 #include "InstanceScript.h"
 #include "MotionMaster.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
 #include "SpellInfo.h"
+#include "SpellScript.h"
 #include "trial_of_the_champion.h"
 
 namespace TrialOfTheChampion::GrandChampions
@@ -58,7 +60,12 @@ enum Spells
     // Lana Stouthammer and Deathstalker Visceri
     SPELL_EVISCERATE                = 67709,
     SPELL_FAN_OF_KNIVES             = 67706,
-    SPELL_POISON_BOTTLE             = 67701
+    SPELL_POISON_BOTTLE             = 67701,
+
+    // Spell scripts
+    SPELL_LIGHTNING_ARROWS_BUFF     = 66085,
+    SPELL_HEX_OF_MENDING_HEAL       = 67535,
+    SPELL_EARTH_SHIELD_HEAL         = 67537
 };
 
 enum Events
@@ -83,6 +90,7 @@ enum Lances
 
 uint8 constexpr MAX_DEFEND_STACKS = 3;
 uint8 constexpr MAX_ABILITIES = 4;
+uint32 constexpr DISENGAGE_COOLDOWN = 15 * IN_MILLISECONDS;
 
 enum class AbilityTarget : uint8
 {
@@ -130,7 +138,7 @@ ChampionAbility const HunterAbilities[MAX_ABILITIES] =
 {
     { SPELL_SHOOT,              AbilityTarget::Victim,          2s,  4s  },
     { SPELL_LIGHTNING_ARROWS,   AbilityTarget::Self,            7s,  15s },
-    { SPELL_MULTI_SHOT,         AbilityTarget::RandomPlayer,    12s, 15s },
+    { SPELL_MULTI_SHOT,         AbilityTarget::DistantPlayer,   12s, 15s }, // minimum range
     { 0,                        AbilityTarget::None,            0s,  0s  }
 };
 
@@ -291,7 +299,7 @@ struct npc_toc5_lesser_champion : public MountedChampionAI
 
 struct boss_toc5_grand_champion : public MountedChampionAI
 {
-    boss_toc5_grand_champion(Creature* creature) : MountedChampionAI(creature), _abilities(GetAbilities(creature->GetEntry())), _fighting(false), _defeated(false) { }
+    boss_toc5_grand_champion(Creature* creature) : MountedChampionAI(creature), _abilities(GetAbilities(creature->GetEntry())), _nextDisengage(0), _fighting(false), _defeated(false) { }
 
     void JustAppeared() override
     {
@@ -321,6 +329,7 @@ struct boss_toc5_grand_champion : public MountedChampionAI
                 break;
             case ACTION_START_FIGHT:
                 _fighting = true;
+                _nextDisengage = 0;
                 EngagePlayers(me);
                 for (uint8 i = 0; i < MAX_ABILITIES; ++i)
                     if (_abilities[i].SpellId)
@@ -463,19 +472,94 @@ private:
                 break;
         }
 
-        // Hunters keep their distance to players in melee range
-        if (ability.SpellId == SPELL_SHOOT && target && me->IsWithinMeleeRange(target))
+        // Hunters leap away from players in melee range, the shot follows after the landing
+        if (ability.SpellId == SPELL_SHOOT && target && me->IsWithinMeleeRange(target) && _events.GetTimer() >= _nextDisengage)
+        {
+            _nextDisengage = _events.GetTimer() + DISENGAGE_COOLDOWN;
             DoCast(target, SPELL_DISENGAGE, true);
+            _events.ScheduleEvent(eventId, 1s);
+            return;
+        }
 
-        if (target)
-            DoCast(target, ability.SpellId);
-
-        _events.ScheduleEvent(eventId, ability.Cooldown);
+        // without a target in range or because of a shared cooldown: try again soon
+        bool const success = target && DoCast(target, ability.SpellId) == SPELL_CAST_OK;
+        _events.ScheduleEvent(eventId, success ? ability.Cooldown : 1s);
     }
 
     ChampionAbility const* _abilities;
+    uint32 _nextDisengage;
     bool _fighting;
     bool _defeated;
+};
+
+// 66083 - Lightning Arrows
+class spell_toc5_lightning_arrows : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_LIGHTNING_ARROWS_BUFF });
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        // the arrows are charged when the channel is finished
+        if (GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::Expired))
+            GetTarget()->CastSpell(GetTarget(), SPELL_LIGHTNING_ARROWS_BUFF, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove.Register(&spell_toc5_lightning_arrows::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 67530 - Earth Shield
+class spell_toc5_earth_shield : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_EARTH_SHIELD_HEAL });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+        GetTarget()->CastSpell(GetTarget(), SPELL_EARTH_SHIELD_HEAL, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectProc.Register(&spell_toc5_earth_shield::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 67534 - Hex of Mending
+class spell_toc5_hex_of_mending : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HEX_OF_MENDING_HEAL });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        HealInfo* healInfo = eventInfo.GetHealInfo();
+        return healInfo && healInfo->GetHeal();
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        // the client data has no amount: the enemies around receive as much as the hexed player
+        GetTarget()->CastSpell(nullptr, SPELL_HEX_OF_MENDING_HEAL, CastSpellExtraArgs(aurEff).AddSpellBP0(eventInfo.GetHealInfo()->GetHeal()));
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_toc5_hex_of_mending::CheckProc);
+        OnEffectProc.Register(&spell_toc5_hex_of_mending::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
 };
 }
 
@@ -485,4 +569,7 @@ void AddSC_boss_grand_champions()
     using namespace TrialOfTheChampion::GrandChampions;
     RegisterTrialOfTheChampionCreatureAI(npc_toc5_lesser_champion);
     RegisterTrialOfTheChampionCreatureAI(boss_toc5_grand_champion);
+    RegisterSpellScript(spell_toc5_lightning_arrows);
+    RegisterSpellScript(spell_toc5_earth_shield);
+    RegisterSpellScript(spell_toc5_hex_of_mending);
 }

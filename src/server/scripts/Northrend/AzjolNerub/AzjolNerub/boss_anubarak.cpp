@@ -522,8 +522,12 @@ class npc_anubarak_anub_ar_assassin : public CreatureScript
                 DoMeleeAttackIfReady();
             }
 
-            void MovementInform(uint32 /*type*/, uint32 id) override
+            void MovementInform(uint32 type, uint32 id) override
             {
+                // The id of a finished chase is the guid of its target, not a point
+                if (type == CHASE_MOTION_TYPE)
+                    return;
+
                 if (id == EVENT_JUMP)
                 {
                     me->RemoveAurasDueToSpell(SPELL_ASSASSIN_VISUAL);

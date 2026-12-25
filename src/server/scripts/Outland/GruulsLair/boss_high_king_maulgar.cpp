@@ -155,15 +155,14 @@ public:
             //Whirlwind_Timer
             if (Whirlwind_Timer <= diff)
             {
-                 DoCastVictim(SPELL_WHIRLWIND);
-                 Whirlwind_Timer = 55000;
+                 // shares its category cooldown with Arcing Smash, which is cast at the same time
+                 Whirlwind_Timer = DoCastVictim(SPELL_WHIRLWIND) == SPELL_CAST_OK ? 55000 : 1000;
             } else Whirlwind_Timer -= diff;
 
             //MightyBlow_Timer
             if (MightyBlow_Timer <= diff)
             {
-                DoCastVictim(SPELL_MIGHTY_BLOW);
-                MightyBlow_Timer = 30000 + rand32() % 10000;
+                MightyBlow_Timer = DoCastVictim(SPELL_MIGHTY_BLOW) == SPELL_CAST_OK ? 30000 + rand32() % 10000 : 1000;
             } else MightyBlow_Timer -= diff;
 
             //Entering Phase 2
@@ -172,7 +171,7 @@ public:
                 Phase2 = true;
                 Talk(SAY_ENRAGE);
 
-                DoCast(me, SPELL_DUAL_WIELD, true);
+                DoCastSelf(SPELL_FLURRY, true);
                 me->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID, 0);
                 me->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID+1, 0);
             }
@@ -193,8 +192,8 @@ public:
                 //Intimidating Roar
                 if (Roar_Timer <= diff)
                 {
-                    DoCast(me, SPELL_ROAR);
-                    Roar_Timer = 40000 + (rand32() % 10000);
+                    // the charge target can still be out of range
+                    Roar_Timer = DoCastVictim(SPELL_ROAR) == SPELL_CAST_OK ? 40000 + (rand32() % 10000) : 1000;
                 } else Roar_Timer -= diff;
             }
 
@@ -549,7 +548,7 @@ public:
             {
                 me->InterruptNonMeleeSpells(false);
                 DoCastVictim(SPELL_SPELLSHIELD);
-                SpellShield_Timer = 30000;
+                SpellShield_Timer = 31000; // the spell has a cooldown of 30 seconds
             } else SpellShield_Timer -= diff;
 
             //BlastWave_Timer

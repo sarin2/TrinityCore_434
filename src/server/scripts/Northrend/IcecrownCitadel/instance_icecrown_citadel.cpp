@@ -49,6 +49,22 @@ enum TimedEvents
     EVENT_RESPAWN_GUNSHIP       = 4
 };
 
+enum ArthasPlatformDisplayIds
+{
+    // DestructibleModelData 67
+    DISPLAY_ARTHAS_PLATFORM_SHATTERED   = 9257,
+    DISPLAY_ARTHAS_PLATFORM_REBUILT     = 9258
+};
+
+void SetArthasPlatformState(GameObject* platform, GameObjectDestructibleState state)
+{
+    platform->SetDestructibleState(state);
+    // SetDestructibleState leaves the new model without collision. Everything on the platform lost
+    // its ground: Val'kyrs were summoned 800 yards below and the Lich King fell in the second transition
+    platform->SetDisplayId(state == GO_DESTRUCTIBLE_DAMAGED ? DISPLAY_ARTHAS_PLATFORM_SHATTERED : DISPLAY_ARTHAS_PLATFORM_REBUILT);
+    platform->EnableCollision(true);
+}
+
 BossBoundaryData const boundaries =
 {
     { DATA_LORD_MARROWGAR,        new CircleBoundary(Position(-428.0f,2211.0f), 95.0) },
@@ -1185,7 +1201,7 @@ class instance_icecrown_citadel : public InstanceMapScript
                         case EVENT_QUAKE_SHATTER:
                         {
                             if (GameObject* platform = instance->GetGameObject(ArthasPlatformGUID))
-                                platform->SetDestructibleState(GO_DESTRUCTIBLE_DAMAGED);
+                                SetArthasPlatformState(platform, GO_DESTRUCTIBLE_DAMAGED);
                             if (GameObject* edge = instance->GetGameObject(FrozenThroneEdgeGUID))
                                 edge->SetGoState(GO_STATE_ACTIVE);
                             if (GameObject* wind = instance->GetGameObject(FrozenThroneWindGUID))
@@ -1198,7 +1214,7 @@ class instance_icecrown_citadel : public InstanceMapScript
                         }
                         case EVENT_REBUILD_PLATFORM:
                             if (GameObject* platform = instance->GetGameObject(ArthasPlatformGUID))
-                                platform->SetDestructibleState(GO_DESTRUCTIBLE_REBUILDING);
+                                SetArthasPlatformState(platform, GO_DESTRUCTIBLE_REBUILDING);
                             if (GameObject* edge = instance->GetGameObject(FrozenThroneEdgeGUID))
                                 edge->SetGoState(GO_STATE_READY);
                             if (GameObject* wind = instance->GetGameObject(FrozenThroneWindGUID))
@@ -1248,7 +1264,7 @@ class instance_icecrown_citadel : public InstanceMapScript
                     case EVENT_SECOND_REMORSELESS_WINTER:
                         if (GameObject* platform = instance->GetGameObject(ArthasPlatformGUID))
                         {
-                            platform->SetDestructibleState(GO_DESTRUCTIBLE_DESTROYED);
+                            SetArthasPlatformState(platform, GO_DESTRUCTIBLE_DESTROYED);
                             Events.ScheduleEvent(EVENT_REBUILD_PLATFORM, 1500);
                         }
                         break;

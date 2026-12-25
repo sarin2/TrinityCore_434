@@ -717,8 +717,12 @@ struct npc_chogall_portal final : public ScriptedAI
 {
     npc_chogall_portal(Creature* creature) : ScriptedAI(creature) { }
 
-    void IsSummonedBy(Unit* /*summoner*/) override
+    void IsSummonedBy(Unit* summoner) override
     {
+        // There is no floor beside the throne, a portal that is opened there ends up far below the hall and its elemental cannot reach Cho'gall
+        if (summoner && me->GetPositionZ() < summoner->GetPositionZ() - 50.0f)
+            me->NearTeleportTo(summoner->GetPosition());
+
         _events.ScheduleEvent(EVENT_SUMMON_ELEMENTAL, 6s + 100ms);
     }
 

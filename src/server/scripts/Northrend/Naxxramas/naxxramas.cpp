@@ -16,12 +16,14 @@
  */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "InstanceScript.h"
 #include "MotionMaster.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "ScriptedCreature.h"
 #include "PassiveAI.h"
+#include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "naxxramas.h"
 
@@ -128,10 +130,42 @@ private:
         slime->GetMotionMaster()->LaunchMoveSpline(std::move(init));
     }
 };
+
+enum NecroKnightSpells
+{
+    SPELL_BLINK_TELEPORT = 28401
+};
+
+// 28391 - Blink
+class spell_naxx_necro_knight_blink : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_BLINK_TELEPORT });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        if (!targets.empty())
+            Trinity::Containers::RandomResize(targets, 1);
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_BLINK_TELEPORT, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_naxx_necro_knight_blink::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget.Register(&spell_naxx_necro_knight_blink::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
 }
 
 void AddSC_naxxramas()
 {
     using namespace Naxxramas;
     RegisterNaxxramasCreatureAI(npc_frogger_trigger_naxx);
+    RegisterSpellScript(spell_naxx_necro_knight_blink);
 }

@@ -27,6 +27,7 @@
 #include "Containers.h"
 #include "CreatureAIImpl.h"
 #include "DBCStores.h"
+#include "DynamicObject.h"
 #include "GameTime.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
@@ -646,7 +647,9 @@ enum BreakShieldSpells
 
     SPELL_BREAK_SHIELD_TRIGGER_FACTION_MOUNTS    = 62575, // Also on ToC5 mounts
     SPELL_BREAK_SHIELD_TRIGGER_CAMPAING_WARHORSE = 64595,
-    SPELL_BREAK_SHIELD_TRIGGER_UNK               = 66480
+    SPELL_BREAK_SHIELD_TRIGGER_UNK               = 66480,
+
+    SPELL_SUNDERING_THRUST                       = 63825  // Cast by NPCs on players, only drops a defend layer
 };
 
 class spell_gen_break_shield: public SpellScriptLoader
@@ -675,6 +678,9 @@ class spell_gen_break_shield: public SpellScriptLoader
                             case SPELL_BREAK_SHIELD_TRIGGER_FACTION_MOUNTS:
                                 spellId = SPELL_BREAK_SHIELD_DAMAGE_2K;
                                 break;
+                            case SPELL_SUNDERING_THRUST:
+                                RemoveDefendLayer(target);
+                                return;
                             default:
                                 return;
                         }
@@ -686,28 +692,31 @@ class spell_gen_break_shield: public SpellScriptLoader
                         break;
                     }
                     case EFFECT_1: // On damaging spells, for removing a defend layer
-                    {
-                        Unit::AuraApplicationMap const& auras = target->GetAppliedAuras();
-                        for (Unit::AuraApplicationMap::const_iterator itr = auras.begin(); itr != auras.end(); ++itr)
-                        {
-                            if (Aura* aura = itr->second->GetBase())
-                            {
-                                SpellInfo const* auraInfo = aura->GetSpellInfo();
-                                if (auraInfo && auraInfo->SpellIconID == 2007 && aura->HasEffectType(SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN))
-                                {
-                                    aura->ModStackAmount(-1, AuraRemoveFlags::ByEnemySpell);
-                                    // Remove dummys from rider (Necessary for updating visual shields)
-                                    if (Unit* rider = target->GetCharmer())
-                                        if (Aura* defend = rider->GetAura(aura->GetId()))
-                                            defend->ModStackAmount(-1, AuraRemoveFlags::ByEnemySpell);
-                                    break;
-                                }
-                            }
-                        }
+                        RemoveDefendLayer(target);
                         break;
-                    }
                     default:
                         break;
+                }
+            }
+
+            void RemoveDefendLayer(Unit* target)
+            {
+                Unit::AuraApplicationMap const& auras = target->GetAppliedAuras();
+                for (Unit::AuraApplicationMap::const_iterator itr = auras.begin(); itr != auras.end(); ++itr)
+                {
+                    if (Aura* aura = itr->second->GetBase())
+                    {
+                        SpellInfo const* auraInfo = aura->GetSpellInfo();
+                        if (auraInfo && auraInfo->SpellIconID == 2007 && aura->HasEffectType(SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN))
+                        {
+                            aura->ModStackAmount(-1, AuraRemoveFlags::ByEnemySpell);
+                            // Remove dummys from rider (Necessary for updating visual shields)
+                            if (Unit* rider = target->GetCharmer())
+                                if (Aura* defend = rider->GetAura(aura->GetId()))
+                                    defend->ModStackAmount(-1, AuraRemoveFlags::ByEnemySpell);
+                            break;
+                        }
+                    }
                 }
             }
 
@@ -3562,8 +3571,10 @@ class spell_gen_eject_all_passengers : public SpellScript
 
 enum EjectPassenger
 {
-    SPELL_GEN_EJECT_PASSENGER_1 = 77946,
-    SPELL_GEN_EJECT_PASSENGER_3 = 95204
+    SPELL_GEN_EJECT_PASSENGER_1             = 77946,
+    SPELL_GEN_EJECT_PASSENGER_1_NORTHREND   = 60603,
+    SPELL_GEN_EJECT_PASSENGER_3             = 95204,
+    SPELL_GEN_EJECT_PASSENGER_3_NORTHREND   = 52205
 };
 
 class spell_gen_eject_passenger : public SpellScript
@@ -3575,7 +3586,9 @@ class spell_gen_eject_passenger : public SpellScript
             switch (spellInfo->Id)
             {
                 case SPELL_GEN_EJECT_PASSENGER_1:
+                case SPELL_GEN_EJECT_PASSENGER_1_NORTHREND:
                 case SPELL_GEN_EJECT_PASSENGER_3:
+                case SPELL_GEN_EJECT_PASSENGER_3_NORTHREND:
                     return ValidateSpellInfo({ spellInfo->Id });
                 default:
                     return false;
@@ -3593,9 +3606,11 @@ class spell_gen_eject_passenger : public SpellScript
             switch (GetSpellInfo()->Id)
             {
                 case SPELL_GEN_EJECT_PASSENGER_1:
+                case SPELL_GEN_EJECT_PASSENGER_1_NORTHREND:
                     seatId = 0;
                     break;
                 case SPELL_GEN_EJECT_PASSENGER_3:
+                case SPELL_GEN_EJECT_PASSENGER_3_NORTHREND:
                     seatId = 2;
                     break;
                 default:
@@ -3669,6 +3684,22 @@ class spell_gen_gm_freeze : public AuraScript
     {
         OnEffectApply.Register(&spell_gen_gm_freeze::OnApply, EFFECT_0, SPELL_AURA_MOD_STUN, AURA_EFFECT_HANDLE_REAL);
         OnEffectRemove.Register(&spell_gen_gm_freeze::OnRemove, EFFECT_0, SPELL_AURA_MOD_STUN, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 79899 - Chains of Ice
+class spell_gen_chains_of_ice : public AuraScript
+{
+    void RestoreSpeed(AuraEffect const* aurEff)
+    {
+        PreventDefaultAction();
+        if (AuraEffect* slow = GetEffect(EFFECT_0))
+            slow->ChangeAmount(std::min(slow->GetAmount() + aurEff->GetAmount(), 0));
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_gen_chains_of_ice::RestoreSpeed, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
     }
 };
 
@@ -4035,7 +4066,7 @@ class spell_gen_pony_mount_check : public AuraScript
         Unit* caster = GetCaster();
         if (!caster)
             return;
-        Player* owner = caster->GetOwner()->ToPlayer();
+        Player* owner = Object::ToPlayer(caster->GetOwner());
         if (!owner || !owner->HasAchieved(ACHIEV_PONY_UP))
             return;
 
@@ -5344,6 +5375,91 @@ class spell_gen_arcane_torrent_racial : public SpellScript
         OnEffectHitTarget.Register(&spell_gen_arcane_torrent_racial::HandleCreatureInterrupt, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
     }
 };
+
+// 80174 - Felblood
+// 81224 - Silithid Toxin
+class spell_gen_repeated_exposure : public AuraScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ spellInfo->ExcludeTargetAuraSpell });
+    }
+
+    // Repeated exposure changes the target (Fel Blood Infusion, Plague Resistance). That it takes the full number of stacks is an estimate.
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        if (GetStackAmount() < GetSpellInfo()->StackAmount)
+            return;
+
+        GetTarget()->CastSpell(GetTarget(), GetSpellInfo()->ExcludeTargetAuraSpell, true);
+        Remove();
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_gen_repeated_exposure::HandlePeriodic, EFFECT_2, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
+// 75025 - Rush of Flame
+class spell_gen_rush_of_flame : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ uint32(spellInfo->Effects[EFFECT_1].CalcValue()) });
+    }
+
+    // Leaves burning ground behind along the way of the charge, the caster has to be at the starting point for this
+    void HandleFireTrail(SpellEffIndex effIndex)
+    {
+        Unit* caster = GetCaster();
+        SpellEffectInfo const& trail = GetSpellInfo()->Effects[EFFECT_1];
+        float const step = GetSpellInfo()->Effects[effIndex].CalcRadius(caster) / std::max(trail.MiscValue, 1);
+        for (int32 i = 1; i <= trail.MiscValue; ++i)
+        {
+            Position const pos = caster->GetFirstCollisionPosition(step * i, 0.0f);
+            caster->CastSpell(pos, trail.CalcValue(caster), true);
+
+            // The charge ends at an obstacle
+            if (caster->GetExactDist2d(pos) < step * i - 1.0f)
+                break;
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectLaunch.Register(&spell_gen_rush_of_flame::HandleFireTrail, EFFECT_0, SPELL_EFFECT_CHARGE_DEST);
+    }
+};
+
+enum RuptureLine
+{
+    SPELL_RUPTURE_LINE_ERUPTION     = 89933
+};
+
+// 89932 - Rupture Line
+// 90078 - Rupture Line
+class spell_gen_rupture_line : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_RUPTURE_LINE_ERUPTION });
+    }
+
+    // Lets the ground erupt in a line towards the target, the effect value is the length of the line
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        float const angle = caster->GetRelativeAngle(GetHitUnit());
+        for (int32 distance = 3; distance <= GetEffectValue(); distance += 4)
+            caster->CastSpell(caster->GetFirstCollisionPosition(float(distance), angle), SPELL_RUPTURE_LINE_ERUPTION, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_gen_rupture_line::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
 }
 
 void AddSC_generic_spell_scripts()
@@ -5459,6 +5575,7 @@ void AddSC_generic_spell_scripts()
     RegisterSpellScript(spell_gen_whisper_gulch_yogg_saron_whisper);
     RegisterSpellScript(spell_gen_eject_all_passengers);
     RegisterSpellScript(spell_gen_eject_passenger);
+    RegisterSpellScript(spell_gen_chains_of_ice);
     RegisterSpellScript(spell_gen_gm_freeze);
     RegisterSpellScript(spell_gen_stand);
     RegisterSpellScript(spell_gen_mixology_bonus);
@@ -5495,4 +5612,7 @@ void AddSC_generic_spell_scripts()
     RegisterSpellScript(spell_gen_vehicle_control_link);
     RegisterSpellScript(spell_gen_polymorph_cast_visual);
     RegisterSpellScript(spell_gen_prevent_emotes);
+    RegisterSpellScript(spell_gen_repeated_exposure);
+    RegisterSpellScript(spell_gen_rush_of_flame);
+    RegisterSpellScript(spell_gen_rupture_line);
 }

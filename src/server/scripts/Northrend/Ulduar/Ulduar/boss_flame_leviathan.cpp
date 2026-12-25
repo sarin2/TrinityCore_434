@@ -37,6 +37,7 @@
 #include "Spell.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 #include "ulduar.h"
 #include "Vehicle.h"
 
@@ -99,6 +100,8 @@ enum Creatures
     NPC_MIMIRON_TARGET_BEACON      = 33369,
     NPC_HODIR_TARGET_BEACON        = 33108,
     NPC_FREYA_TARGET_BEACON        = 33366,
+    NPC_WRITHING_LASHER            = 33387,
+    NPC_WARD_OF_LIFE               = 34275,
     NPC_ULDUAR_GAUNTLET_GENERATOR  = 33571, // Trigger tied to towers
 };
 
@@ -330,6 +333,16 @@ class boss_flame_leviathan : public CreatureScript
                 // Set DynFlags 12
                 // Set NPCFlags 0
                 Talk(SAY_DEATH);
+            }
+
+            void JustSummoned(Creature* summon) override
+            {
+                // Mimiron's Inferno follows its path with the escort AI, which stands still in combat
+                if (summon->GetEntry() == NPC_MIMIRON_BEACON)
+                    summons.Summon(summon);
+                // Freya's guardians take care of themselves, they must not use up the limit for the mechanolifts
+                else if (summon->GetEntry() != NPC_WRITHING_LASHER && summon->GetEntry() != NPC_WARD_OF_LIFE)
+                    BossAI::JustSummoned(summon);
             }
 
             void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
@@ -567,8 +580,12 @@ class boss_flame_leviathan : public CreatureScript
                 }
             }
 
-            void MovementInform(uint32 /*type*/, uint32 id) override
+            void MovementInform(uint32 type, uint32 id) override
             {
+                // The id of a finished chase is the guid of its target, not a point
+                if (type == CHASE_MOTION_TYPE)
+                    return;
+
                 if (id != ACTION_MOVE_TO_CENTER_POSITION)
                     return;
                 me->SetReactState(REACT_AGGRESSIVE);
@@ -978,7 +995,7 @@ class npc_thorims_hammer : public CreatureScript
             void MoveInLineOfSight(Unit* who) override
 
             {
-                if (who->GetTypeId() == TYPEID_PLAYER && who->IsVehicle() && me->IsInRange(who, 0, 10, false))
+                if (who->IsVehicle() && who->IsControlledByPlayer() && me->IsInRange(who, 0, 10, false))
                 {
                     if (Creature* trigger = DoSummonFlyer(NPC_THORIM_TARGET_BEACON, me, 20, 0, 1000, TEMPSUMMON_TIMED_DESPAWN))
                         trigger->CastSpell(who, SPELL_THORIM_S_HAMMER, true);
@@ -1079,7 +1096,7 @@ class npc_hodirs_fury : public CreatureScript
             void MoveInLineOfSight(Unit* who) override
 
             {
-                if (who->GetTypeId() == TYPEID_PLAYER && who->IsVehicle() && me->IsInRange(who, 0, 5, false))
+                if (who->IsVehicle() && who->IsControlledByPlayer() && me->IsInRange(who, 0, 5, false))
                 {
                     if (Creature* trigger = DoSummonFlyer(NPC_HODIR_TARGET_BEACON, me, 20, 0, 1000, TEMPSUMMON_TIMED_DESPAWN))
                         trigger->CastSpell(who, SPELL_HODIR_S_FURY, true);
@@ -1130,8 +1147,7 @@ class npc_freyas_ward : public CreatureScript
             {
                 if (summonTimer <= diff)
                 {
-                    DoCast(SPELL_FREYA_S_WARD_EFFECT_1);
-                    DoCast(SPELL_FREYA_S_WARD_EFFECT_2);
+                    DoCast(SPELL_FREYA_S_WARD_EFFECT_2); // summons the Writhing Lashers as well, see spell_freyas_ward
                     summonTimer = 20000;
                 }
                 else
@@ -1160,6 +1176,7 @@ class npc_freya_ward_summon : public CreatureScript
             npc_freya_ward_summonAI(Creature* creature) : ScriptedAI(creature)
             {
                 Initialize();
+                instance = creature->GetInstanceScript();
                 creature->GetMotionMaster()->MoveRandom(100);
             }
 
@@ -1168,6 +1185,7 @@ class npc_freya_ward_summon : public CreatureScript
                 lashTimer = 5000;
             }
 
+            InstanceScript* instance;
             uint32 lashTimer;
 
             void Reset() override
@@ -1175,18 +1193,32 @@ class npc_freya_ward_summon : public CreatureScript
                 Initialize();
             }
 
+            void IsSummonedBy(Unit* /*summoner*/) override
+            {
+                // The duration of the summon spells (3 and 10 seconds) must not remove them while they fight
+                if (TempSummon* summon = me->ToTempSummon())
+                    summon->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT);
+                DoZoneInCombat();
+            }
+
             void UpdateAI(uint32 diff) override
             {
+                if (instance->GetBossState(DATA_FLAME_LEVIATHAN) != IN_PROGRESS)
+                {
+                    me->DespawnOrUnsummon();
+                    return;
+                }
+
                 if (!UpdateVictim())
                     return;
 
-                if (lashTimer <= diff)
+                if (lashTimer > diff)
+                    lashTimer -= diff;
+                else if (me->IsWithinMeleeRange(me->GetVictim()))
                 {
-                    DoCast(SPELL_LASH);
+                    DoCastVictim(SPELL_LASH);
                     lashTimer = 20000;
                 }
-                else
-                    lashTimer -= diff;
 
                 DoMeleeAttackIfReady();
             }
@@ -1722,6 +1754,32 @@ class spell_vehicle_throw_passenger : public SpellScriptLoader
             return new spell_vehicle_throw_passenger_SpellScript();
         }
 };
+
+// 62907 - Freya's Ward
+class spell_freyas_ward : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_FREYA_S_WARD_EFFECT_1 });
+    }
+
+    // Three to five Writhing Lashers come with every Ward of Life, the exact number per raid size is an estimate
+    void SummonLashers(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        WorldLocation const* dest = GetHitDest();
+        if (!caster || !dest)
+            return;
+
+        for (uint8 i = 0; i < (caster->GetMap()->Is25ManRaid() ? 5 : 3); ++i)
+            caster->CastSpell(*dest, SPELL_FREYA_S_WARD_EFFECT_1, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHit.Register(&spell_freyas_ward::SummonLashers, EFFECT_1, SPELL_EFFECT_DUMMY);
+    }
+};
 }
 
 void AddSC_boss_flame_leviathan()
@@ -1757,4 +1815,5 @@ void AddSC_boss_flame_leviathan()
     new spell_systems_shutdown();
     new spell_pursue();
     new spell_vehicle_throw_passenger();
+    RegisterSpellScript(spell_freyas_ward);
 }

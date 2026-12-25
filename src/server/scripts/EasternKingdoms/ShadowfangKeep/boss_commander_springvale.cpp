@@ -276,6 +276,7 @@ public:
         {
             if (Creature* tormentedOfficer = me->FindNearestCreature(NPC_TORMENTED_OFFICER, 20.0f))
                 tormentedOfficer->AI()->AttackStart(who);
+            _events.Reset();
             _events.ScheduleEvent(EVENT_MORTAL_STRIKE, Seconds(11));
             _events.ScheduleEvent(EVENT_SCREAMS_OF_THE_PAST, Seconds(14));
             _events.ScheduleEvent(EVENT_UNHOLY_EMPOWERMENT, Seconds(28), Seconds(30));
@@ -283,6 +284,9 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
+            if (!UpdateVictim())
+                return;
+
             _events.Update(diff);
 
             while (uint32 eventId = _events.ExecuteEvent())
@@ -331,6 +335,7 @@ public:
             if (Creature* wailingGuardsman = me->FindNearestCreature(NPC_WAILING_GUARDSMAN, 20.0f))
                 wailingGuardsman->AI()->AttackStart(who);
             _shielded = false;
+            _events.Reset();
             _events.ScheduleEvent(EVENT_UNHOLY_EMPOWERMENT, Seconds(28), Seconds(30));
             _events.ScheduleEvent(EVENT_FORSAKEN_ABILITY, Seconds(17));
         }
@@ -346,6 +351,9 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
+            if (!UpdateVictim())
+                return;
+
             _events.Update(diff);
 
             while (uint32 eventId = _events.ExecuteEvent())
@@ -353,8 +361,7 @@ public:
                 switch (eventId)
                 {
                     case EVENT_FORSAKEN_ABILITY:
-                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 50.0f, true))
-                            DoCast(target, SPELL_FORSAKEN_ABILITY);
+                        DoCastVictim(SPELL_FORSAKEN_ABILITY);
                         break;
                     case EVENT_UNHOLY_EMPOWERMENT:
                         if (Creature* springvale = _instance->GetCreature(DATA_COMMANDER_SPRINGVALE))
@@ -401,7 +408,7 @@ class spell_sfk_forsaken_ability : public SpellScriptLoader
             {
                 if (Unit* owner = GetOwner()->ToUnit())
                 {
-                    switch (RAND(0, 4))
+                    switch (urand(0, 4))
                     {
                         case 0: // Damage
                             owner->CastSpell(owner, SPELL_FORSAKEN_ABILITY_DAMAGE, true);

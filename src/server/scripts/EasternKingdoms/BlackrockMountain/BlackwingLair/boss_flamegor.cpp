@@ -30,14 +30,16 @@ enum Spells
 {
     SPELL_SHADOWFLAME        = 22539,
     SPELL_WINGBUFFET         = 23339,
-    SPELL_FRENZY             = 23342  //This spell periodically triggers fire nova
+    SPELL_FRENZY             = 23342, //This spell periodically triggers fire nova
+    SPELL_THRASH             = 3391
 };
 
 enum Events
 {
     EVENT_SHADOWFLAME       = 1,
     EVENT_WINGBUFFET        = 2,
-    EVENT_FRENZY            = 3
+    EVENT_FRENZY            = 3,
+    EVENT_THRASH            = 4
 };
 
 class boss_flamegor : public CreatureScript
@@ -56,6 +58,7 @@ public:
             events.ScheduleEvent(EVENT_SHADOWFLAME, urand(10000, 20000));
             events.ScheduleEvent(EVENT_WINGBUFFET, 30000);
             events.ScheduleEvent(EVENT_FRENZY, 10000);
+            events.ScheduleEvent(EVENT_THRASH, urand(2000, 3200));
         }
 
         void UpdateAI(uint32 diff) override
@@ -72,6 +75,10 @@ public:
             {
                 switch (eventId)
                 {
+                    case EVENT_THRASH:
+                        DoCast(me, SPELL_THRASH);
+                        events.ScheduleEvent(EVENT_THRASH, urand(9000, 9100));
+                        break;
                     case EVENT_SHADOWFLAME:
                         DoCastVictim(SPELL_SHADOWFLAME);
                         events.ScheduleEvent(EVENT_SHADOWFLAME, urand(10000, 20000));

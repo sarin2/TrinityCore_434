@@ -229,7 +229,7 @@ class npc_corrupted_soul_fragment : public CreatureScript
 
         struct npc_corrupted_soul_fragmentAI : public ScriptedAI
         {
-            npc_corrupted_soul_fragmentAI(Creature* creature) : ScriptedAI(creature)
+            npc_corrupted_soul_fragmentAI(Creature* creature) : ScriptedAI(creature), checkTimer(1000)
             {
                 instance = me->GetInstanceScript();
             }
@@ -240,20 +240,28 @@ class npc_corrupted_soul_fragment : public CreatureScript
                     bronjahm->AI()->JustSummoned(me);
             }
 
-            void MovementInform(uint32 type, uint32 id) override
+            void UpdateAI(uint32 diff) override
             {
-                if (type != FOLLOW_MOTION_TYPE)
+                if (checkTimer > diff)
+                {
+                    checkTimer -= diff;
                     return;
+                }
+                checkTimer = 500;
 
-                if (instance->GetGuidData(DATA_BRONJAHM).GetCounter() != id)
+                // the arrival at a target that stands still is not reported by the follow movement, so the distance is checked instead
+                Creature* bronjahm = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_BRONJAHM));
+                if (!bronjahm || !bronjahm->IsAlive() || me->GetExactDist2d(bronjahm) > bronjahm->GetCombatReach() + 1.0f)
                     return;
 
                 me->CastSpell(nullptr, SPELL_CONSUME_SOUL, true);
                 me->DespawnOrUnsummon();
+                checkTimer = 10000;
             }
 
         private:
             InstanceScript* instance;
+            uint32 checkTimer;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

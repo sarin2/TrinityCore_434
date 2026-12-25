@@ -274,6 +274,9 @@ class spell_romogg_chains_of_woe_teleport_dest : public SpellScript
         pos.m_positionY += sin(angle) * dist;
         pos.m_positionZ = caster->GetMap()->GetHeight(caster->GetPhaseShift(), pos.m_positionX, pos.m_positionY, caster->GetPositionZ() + 5.0f, true);
         dest.Relocate(pos);
+
+        // Without a map id the teleport counts as a map change: all players leave the combat and the boss evades
+        dest._position.m_mapId = caster->GetMapId();
     }
 
     void Register() override

@@ -22,20 +22,16 @@ namespace BlackrockDepths::MoiraBronzebeard
 {
 enum Spells
 {
-    SPELL_HEAL                                             = 10917,
-    SPELL_RENEW                                            = 10929,
-    SPELL_SHIELD                                           = 10901,
-    SPELL_MINDBLAST                                        = 10947,
-    SPELL_SHADOWWORDPAIN                                   = 10894,
-    SPELL_SMITE                                            = 10934
+    SPELL_HEAL                                             = 15586,
+    SPELL_RENEW                                            = 8362,
+    SPELL_MINDBLAST                                        = 15587
 };
 
 enum Events
 {
     EVENT_MINDBLAST                                        = 1,
-    EVENT_SHADOW_WORD_PAIN                                 = 2,
-    EVENT_SMITE                                            = 3,
-    EVENT_HEAL                                             = 4  // not used atm
+    EVENT_RENEW                                            = 2,
+    EVENT_HEAL                                             = 3
 };
 
 class boss_moira_bronzebeard : public CreatureScript
@@ -54,10 +50,10 @@ class boss_moira_bronzebeard : public CreatureScript
 
             void JustEngagedWith(Unit* /*who*/) override
             {
-                //_events.ScheduleEvent(EVENT_HEAL, 12000); // not used atm // These times are probably wrong
-                _events.ScheduleEvent(EVENT_MINDBLAST, 16000);
-                _events.ScheduleEvent(EVENT_SHADOW_WORD_PAIN, 2000);
-                _events.ScheduleEvent(EVENT_SMITE, 8000);
+                // These times are probably wrong
+                _events.ScheduleEvent(EVENT_HEAL, 12000);
+                _events.ScheduleEvent(EVENT_MINDBLAST, 2000);
+                _events.ScheduleEvent(EVENT_RENEW, 8000);
             }
 
             void UpdateAI(uint32 diff) override
@@ -67,6 +63,9 @@ class boss_moira_bronzebeard : public CreatureScript
 
                 _events.Update(diff);
 
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
+
                 while (uint32 eventId = _events.ExecuteEvent())
                 {
                     switch (eventId)
@@ -75,18 +74,25 @@ class boss_moira_bronzebeard : public CreatureScript
                             DoCastVictim(SPELL_MINDBLAST);
                             _events.ScheduleEvent(EVENT_MINDBLAST, 14000);
                             break;
-                        case EVENT_SHADOW_WORD_PAIN:
-                            DoCastVictim(SPELL_SHADOWWORDPAIN);
-                            _events.ScheduleEvent(EVENT_SHADOW_WORD_PAIN, 18000);
+                        case EVENT_RENEW:
+                            if (Unit* target = DoSelectLowestHpFriendly(40.0f, 1))
+                                DoCast(target, SPELL_RENEW);
+                            _events.ScheduleEvent(EVENT_RENEW, 18000);
                             break;
-                        case EVENT_SMITE:
-                            DoCastVictim(SPELL_SMITE);
-                            _events.ScheduleEvent(EVENT_SMITE, 10000);
+                        case EVENT_HEAL:
+                            if (Unit* target = DoSelectLowestHpFriendly(40.0f, 1))
+                                DoCast(target, SPELL_HEAL);
+                            _events.ScheduleEvent(EVENT_HEAL, 12000);
                             break;
                         default:
                             break;
                     }
+
+                    if (me->HasUnitState(UNIT_STATE_CASTING))
+                        return;
                 }
+
+                DoMeleeAttackIfReady();
             }
 
         private:

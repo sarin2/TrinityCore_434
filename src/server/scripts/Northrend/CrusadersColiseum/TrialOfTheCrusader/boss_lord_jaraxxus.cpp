@@ -20,6 +20,7 @@
 #include "InstanceScript.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
@@ -157,6 +158,13 @@ class boss_jaraxxus : public CreatureScript
 
                 while (uint32 eventId = events.ExecuteEvent())
                 {
+                    // these spells share a cooldown category, wait for it instead of losing the cast
+                    if ((eventId == EVENT_FEL_LIGHTNING || eventId == EVENT_INCINERATE_FLESH || eventId == EVENT_LEGION_FLAME) && me->GetSpellHistory()->HasCooldown(SPELL_FEL_LIGHTING))
+                    {
+                        events.ScheduleEvent(eventId, 1000);
+                        continue;
+                    }
+
                     switch (eventId)
                     {
                         case EVENT_FEL_FIREBALL:

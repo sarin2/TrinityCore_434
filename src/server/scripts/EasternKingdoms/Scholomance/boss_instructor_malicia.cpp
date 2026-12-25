@@ -31,10 +31,10 @@ namespace Scholomance::InstructorMalicia
 enum Spells
 {
     SPELL_CALLOFGRAVES          = 17831,
-    SPELL_CORRUPTION            = 11672,
-    SPELL_FLASHHEAL             = 10917,
-    SPELL_RENEW                 = 10929,
-    SPELL_HEALINGTOUCH          = 9889
+    SPELL_CORRUPTION            = 172,
+    SPELL_FLASHHEAL             = 17843,
+    SPELL_RENEW                 = 8362,
+    SPELL_HEALINGTOUCH          = 23381
 };
 
 enum Events

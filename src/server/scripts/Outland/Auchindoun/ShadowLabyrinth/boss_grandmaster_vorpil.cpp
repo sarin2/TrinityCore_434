@@ -146,7 +146,6 @@ class boss_grandmaster_vorpil : public CreatureScript
                 if (IsHeroic())
                     events.ScheduleEvent(EVENT_BANISH, 17000);
                 events.ScheduleEvent(EVENT_DRAW_SHADOWS, 45000);
-                events.ScheduleEvent(EVENT_SUMMON_TRAVELER, 90000);
 
                 Talk(SAY_AGGRO);
                 SummonPortals();
@@ -197,16 +196,14 @@ class boss_grandmaster_vorpil : public CreatureScript
                                 me->SetPosition(VorpilPosition);
                                 DoCast(me, SPELL_DRAW_SHADOWS, true);
                                 DoCast(me, SPELL_RAIN_OF_FIRE);
-                                events.ScheduleEvent(EVENT_SHADOWBOLT_VOLLEY, 6000);
+                                events.RescheduleEvent(EVENT_SHADOWBOLT_VOLLEY, 6000);
                                 events.ScheduleEvent(EVENT_DRAW_SHADOWS, 30000);
                                 break;
                             }
                         case EVENT_SUMMON_TRAVELER:
                             spawnVoidTraveler();
-                            events.ScheduleEvent(EVENT_SUMMON_TRAVELER, 10000);
-                            // enrage at 20%
-                            if (HealthBelowPct(20))
-                                events.ScheduleEvent(EVENT_SUMMON_TRAVELER, 5000);
+                            // Travelers arrive twice as fast below 20%
+                            events.ScheduleEvent(EVENT_SUMMON_TRAVELER, HealthBelowPct(20) ? 5000 : 10000);
                             break;
                     }
 
@@ -256,6 +253,10 @@ class npc_voidtraveler : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
+                // The AI of a corpse is still updated while it is engaged
+                if (!me->IsAlive())
+                    return;
+
                 if (_moveTimer <= diff)
                 {
                     Creature* Vorpil = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_GRANDMASTER_VORPIL));

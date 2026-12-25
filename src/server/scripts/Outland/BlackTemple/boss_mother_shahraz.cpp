@@ -300,7 +300,8 @@ class spell_mother_shahraz_random_periodic : public AuraScript
     void OnPeriodic(AuraEffect const* /*aurEffect*/)
     {
         PreventDefaultAction();
-        GetUnitOwner()->CastSpell(GetUnitOwner(), RandomBeam[urand(0, 3)], true);
+        if (Unit* target = GetUnitOwner()->GetAI()->SelectTarget(SELECT_TARGET_RANDOM, 0))
+            GetUnitOwner()->CastSpell(target, RandomBeam[urand(0, 3)], true);
     }
 
     void Register() override

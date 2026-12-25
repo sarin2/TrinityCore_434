@@ -29,6 +29,7 @@
 #include "PhasingHandler.h"
 #include "Player.h"
 #include "Spell.h"
+#include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
@@ -551,6 +552,172 @@ class spell_uldum_rescue_survivor : public SpellScript
         OnEffectHitTarget.Register(&spell_uldum_rescue_survivor::HandleDummyEffect, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };
+
+enum FuryOfTheSands
+{
+    SPELL_FURY_OF_THE_SANDS_SUMMON  = 93574
+};
+
+// 93576 - Fury of the Sands (Akma'hat)
+class spell_uldum_fury_of_the_sands_summon : public SpellScript
+{
+    static constexpr uint8 RockCount = 10; // estimate
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_FURY_OF_THE_SANDS_SUMMON });
+    }
+
+    void HandleScriptEffect(SpellEffIndex /*effIndex*/)
+    {
+        // Each cast summons one rock at a random position around the caster
+        for (uint8 i = 0; i < RockCount; ++i)
+            GetHitUnit()->CastSpell(GetHitUnit(), SPELL_FURY_OF_THE_SANDS_SUMMON, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_uldum_fury_of_the_sands_summon::HandleScriptEffect, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+enum SweepingAttack
+{
+    SPELL_SWEEPING_ATTACK_DAMAGE    = 88102,
+    SPELL_SWEEPING_ATTACK_DUST      = 88105,
+
+    NPC_TEMPLE_OF_ULDUM_SENSOR      = 47048
+};
+
+// The arc that is hit by one tick, relative to the orientation at the end of the cast
+struct SweepingAttackSlice
+{
+    float Orientation;
+    float Begin;
+    float End;
+
+    bool Contains(WorldObject const* caster, WorldObject const* target) const
+    {
+        float angle = Position::NormalizeOrientation(caster->GetAngle(target) - Orientation);
+        if (angle > float(M_PI))
+            angle -= 2.0f * float(M_PI);
+
+        return angle >= Begin && angle < End;
+    }
+};
+
+// 87680 - Sweeping Attack (Obsidian Colossus)
+class spell_uldum_sweeping_attack : public AuraScript
+{
+    static constexpr float SweepArc = float(M_PI) / 2.0f;
+    static constexpr float SweepRange = 60.0f;
+    static constexpr uint8 SweepTicks = 10;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SWEEPING_ATTACK_DAMAGE, SPELL_SWEEPING_ATTACK_DUST });
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        _orientation = GetTarget()->GetOrientation();
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        uint32 tick = aurEff->GetTickNumber();
+        if (!tick || tick > SweepTicks)
+            return;
+
+        float const width = SweepArc / SweepTicks;
+        SweepingAttackSlice slice{ _orientation, SweepArc / 2.0f - width * tick, SweepArc / 2.0f - width * (tick - 1) };
+
+        Unit* target = GetTarget();
+        std::vector<Creature*> sensors;
+        target->GetCreatureListWithEntryInGrid(sensors, NPC_TEMPLE_OF_ULDUM_SENSOR, SweepRange);
+        for (Creature* sensor : sensors)
+            if (slice.Contains(target, sensor))
+                target->CastSpell(sensor->GetPosition(), SPELL_SWEEPING_ATTACK_DUST, true);
+
+        target->CastSpell(target, SPELL_SWEEPING_ATTACK_DAMAGE, CastSpellExtraArgs(aurEff).SetCustomArg(slice));
+    }
+
+    void Register() override
+    {
+        AfterEffectApply.Register(&spell_uldum_sweeping_attack::HandleApply, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        OnEffectPeriodic.Register(&spell_uldum_sweeping_attack::HandlePeriodic, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
+    }
+
+private:
+    float _orientation = 0.0f;
+};
+
+// 88102 - Sweeping Attack
+class spell_uldum_sweeping_attack_damage : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        SweepingAttackSlice const* slice = std::any_cast<SweepingAttackSlice>(&GetSpell()->m_customArg);
+        if (!slice)
+            return;
+
+        targets.remove_if([&](WorldObject* target) { return !slice->Contains(GetCaster(), target); });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_uldum_sweeping_attack_damage::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
+    }
+};
+
+enum DustDevil
+{
+    SPELL_DEVOUR_RIDE               = 89839
+};
+
+// 89838 - Devour (Dust Devil)
+class spell_uldum_devour : public SpellScript
+{
+    // The ride takes 5 seconds, afterwards the victim has the same time to get away (estimate)
+    static constexpr Seconds CatchInterval = 10s;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DEVOUR_RIDE });
+    }
+
+    bool Load() override
+    {
+        return GetCaster()->IsVehicle();
+    }
+
+    static bool CanBeCaught(Unit const* target)
+    {
+        return target && !target->GetVehicle() && !target->GetSpellHistory()->HasCooldown(SPELL_DEVOUR_RIDE);
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([](WorldObject const* target) { return !CanBeCaught(target->ToUnit()); });
+    }
+
+    void HandleScriptEffect(SpellEffIndex /*effIndex*/)
+    {
+        Unit* target = GetHitUnit();
+        if (!CanBeCaught(target) || !GetCaster()->GetVehicleKit()->GetAvailableSeatCount())
+            return;
+
+        // Without a seat number the next free seat is used
+        target->CastSpell(GetCaster(), SPELL_DEVOUR_RIDE, CastSpellExtraArgs(true).AddSpellBP0(0));
+        target->GetSpellHistory()->AddCooldown(SPELL_DEVOUR_RIDE, 0, CatchInterval);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_uldum_devour::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget.Register(&spell_uldum_devour::HandleScriptEffect, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
 }
 
 void AddSC_uldum()
@@ -569,4 +736,8 @@ void AddSC_uldum()
     RegisterSpellScript(spell_summon_schnottz);
     RegisterSpellScript(spell_uldum_draining_venom);
     RegisterSpellScript(spell_uldum_rescue_survivor);
+    RegisterSpellScript(spell_uldum_fury_of_the_sands_summon);
+    RegisterSpellScript(spell_uldum_sweeping_attack);
+    RegisterSpellScript(spell_uldum_sweeping_attack_damage);
+    RegisterSpellScript(spell_uldum_devour);
 }

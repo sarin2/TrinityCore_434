@@ -25,8 +25,10 @@ EndScriptData */
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
 #include "magisters_terrace.h"
+#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
+#include "SpellScript.h"
 #include "TemporarySummon.h"
 
 namespace MagistersTerrace::PriestessDelrissa
@@ -472,6 +474,7 @@ enum RogueSpells
     SPELL_GOUGE             = 12540,
     SPELL_KICK              = 27613,
     SPELL_VANISH            = 44290,
+    SPELL_STEALTH           = 30991,
     SPELL_BACKSTAB          = 15657,
     SPELL_EVISCERATE        = 27611
 };
@@ -509,8 +512,6 @@ public:
         void Reset() override
         {
             Initialize();
-            me->SetVisible(true);
-
             boss_priestess_lackey_commonAI::Reset();
         }
 
@@ -523,18 +524,24 @@ public:
 
             if (Vanish_Timer <= diff)
             {
-                DoCast(me, SPELL_VANISH);
+                // The spell has a cooldown of its own, without this check she would stop fighting without vanishing
+                if (DoCast(me, SPELL_VANISH) == SPELL_CAST_OK)
+                {
+                    Unit* unit = SelectTarget(SELECT_TARGET_RANDOM, 0);
 
-                Unit* unit = SelectTarget(SELECT_TARGET_RANDOM, 0);
+                    ResetThreatList();
 
-                ResetThreatList();
+                    if (unit)
+                    {
+                        AddThreat(unit, 1000.0f);
+                        // Backstab needs a position behind the target
+                        me->GetMotionMaster()->MoveChase(unit, 0.0f, ChaseAngle(float(M_PI)));
+                    }
 
-                if (unit)
-                    AddThreat(unit, 1000.0f);
-
-                InVanish = true;
+                    InVanish = true;
+                    Wait_Timer = 10000;
+                }
                 Vanish_Timer = 30000;
-                Wait_Timer = 10000;
             } else Vanish_Timer -= diff;
 
             if (InVanish)
@@ -543,9 +550,15 @@ public:
                 {
                     DoCastVictim(SPELL_BACKSTAB, true);
                     DoCastVictim(SPELL_KIDNEY_SHOT, true);
-                    me->SetVisible(true);       // ...? Hacklike
+                    me->RemoveAurasDueToSpell(SPELL_STEALTH);
+                    DoStartMovement(me->GetVictim());
                     InVanish = false;
-                } else Wait_Timer -= diff;
+                }
+                else
+                {
+                    Wait_Timer -= diff;
+                    return;                     // Gouge, Kick and Eviscerate would end the stealth
+                }
             }
 
             if (Gouge_Timer <= diff)
@@ -566,14 +579,34 @@ public:
                 Eviscerate_Timer = 4000;
             } else Eviscerate_Timer -= diff;
 
-            if (!InVanish)
-                DoMeleeAttackIfReady();
+            DoMeleeAttackIfReady();
         }
     };
 
     CreatureAI* GetAI(Creature* creature) const override
     {
         return GetMagistersTerraceAI<boss_kagani_nightstrikeAI>(creature);
+    }
+};
+
+// 44290 - Vanish
+class spell_kagani_vanish : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_STEALTH });
+    }
+
+    // The original trigger spell 26888 does not exist in the client data anymore
+    void HandleTriggerSpell(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+        GetCaster()->CastSpell(GetCaster(), SPELL_STEALTH, true);
+    }
+
+    void Register() override
+    {
+        OnEffectLaunchTarget.Register(&spell_kagani_vanish::HandleTriggerSpell, EFFECT_0, SPELL_EFFECT_TRIGGER_SPELL);
     }
 };
 
@@ -625,7 +658,8 @@ public:
 
         void JustEngagedWith(Unit* /*who*/) override
         {
-            DoCast(me, SPELL_SUMMON_IMP);
+            // Triggered: the spell cannot be cast in combat
+            DoCast(me, SPELL_SUMMON_IMP, true);
         }
 
         void UpdateAI(uint32 diff) override
@@ -1337,6 +1371,7 @@ void AddSC_boss_priestess_delrissa()
     using namespace MagistersTerrace::PriestessDelrissa;
     new boss_priestess_delrissa();
     new boss_kagani_nightstrike();
+    RegisterSpellScript(spell_kagani_vanish);
     new boss_ellris_duskhallow();
     new boss_eramas_brightblaze();
     new boss_yazzai();

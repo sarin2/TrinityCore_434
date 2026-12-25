@@ -18,13 +18,15 @@
 /* ScriptData
 SDName: Boss_Magmadar
 SD%Complete: 75
-SDComment: Conflag on ground nyi
+SDComment: Timers need to be confirmed
 SDCategory: Molten Core
 EndScriptData */
 
 #include "ObjectMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SpellInfo.h"
+#include "SpellScript.h"
 #include "molten_core.h"
 
 namespace MoltenCore::Magmadar
@@ -39,7 +41,10 @@ enum Spells
     SPELL_FRENZY        = 19451,
     SPELL_MAGMA_SPIT    = 19449,
     SPELL_PANIC         = 19408,
-    SPELL_LAVA_BOMB     = 19428,
+    SPELL_LAVA_BOMB     = 19411,    // leaves the fire (177704, 19428) under the target for 30 seconds
+    SPELL_LAVA_BOMB_2   = 20474,    // same for 60 seconds
+    SPELL_LAVA_BOMB_FIRE   = 20494,
+    SPELL_LAVA_BOMB_2_FIRE = 20495,
 };
 
 enum Events
@@ -98,8 +103,8 @@ class boss_magmadar : public CreatureScript
                             events.ScheduleEvent(EVENT_PANIC, 35000);
                             break;
                         case EVENT_LAVA_BOMB:
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true, true, -SPELL_LAVA_BOMB))
-                                DoCast(target, SPELL_LAVA_BOMB);
+                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
+                                DoCast(target, target->GetPowerType() == POWER_MANA ? SPELL_LAVA_BOMB_2 : SPELL_LAVA_BOMB);
                             events.ScheduleEvent(EVENT_LAVA_BOMB, 12000);
                             break;
                         default:
@@ -119,6 +124,25 @@ class boss_magmadar : public CreatureScript
             return new boss_magmadarAI(creature);
         }
 };
+
+// 19411, 20474 - Lava Bomb
+class spell_magmadar_lava_bomb : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_LAVA_BOMB_FIRE, SPELL_LAVA_BOMB_2_FIRE });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->CastSpell(GetHitUnit(), GetSpellInfo()->Id == SPELL_LAVA_BOMB ? SPELL_LAVA_BOMB_FIRE : SPELL_LAVA_BOMB_2_FIRE, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_magmadar_lava_bomb::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
 }
 
 void AddSC_boss_magmadar()
@@ -126,4 +150,5 @@ void AddSC_boss_magmadar()
     using namespace MoltenCore;
     using namespace MoltenCore::Magmadar;
     new boss_magmadar();
+    RegisterSpellScript(spell_magmadar_lava_bomb);
 }

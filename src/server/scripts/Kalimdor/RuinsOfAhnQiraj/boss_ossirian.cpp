@@ -164,7 +164,10 @@ class boss_ossirian : public CreatureScript
                 {
                     Position Point = me->GetRandomPoint(RoomCenter, RoomRadius);
                     if (Creature* Tornado = map->SummonCreature(NPC_SAND_VORTEX, Point))
+                    {
+                        summons.Summon(Tornado);
                         Tornado->CastSpell(Tornado, SPELL_SAND_STORM, true);
+                    }
                 }
 
                 SpawnNextCrystal();
@@ -201,6 +204,7 @@ class boss_ossirian : public CreatureScript
 
                 if (Creature* Trigger = me->GetMap()->SummonCreature(NPC_OSSIRIAN_TRIGGER, CrystalCoordinates[CrystalIterator]))
                 {
+                    summons.Summon(Trigger);
                     TriggerGUID = Trigger->GetGUID();
                     if (GameObject* Crystal = Trigger->SummonGameObject(GO_OSSIRIAN_CRYSTAL, CrystalCoordinates[CrystalIterator], QuaternionData(), uint32(-1)))
                     {

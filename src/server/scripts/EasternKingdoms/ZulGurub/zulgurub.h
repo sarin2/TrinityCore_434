@@ -73,6 +73,7 @@ enum ZGCreatureIds
 
     // Cache of Madness
     NPC_HAZZARAH                    = 52271,
+    NPC_NIGHTMARE_ILLUSION          = 52284,
     NPC_RENATAKI                    = 52269,
     NPC_WUSHOOLAY                   = 52286,
     NPC_GRILEK                      = 52258,

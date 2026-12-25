@@ -144,7 +144,7 @@ struct boss_lord_godfrey : public BossAI
         switch (summon->GetEntry())
         {
             case NPC_BLOODTHIRSTY_GHOUL:
-                if (killer->GetEntry() == BOSS_LORD_GODFREY && IsHeroic())
+                if (killer && killer->GetEntry() == BOSS_LORD_GODFREY && IsHeroic())
                 {
                     DoCastAOE(SPELL_BULLET_TIME_CREDIT, true);
                     _killedGhoulCounter++;

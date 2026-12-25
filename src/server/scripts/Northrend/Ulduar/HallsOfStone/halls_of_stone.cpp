@@ -16,12 +16,14 @@
  */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "halls_of_stone.h"
 #include "InstanceScript.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedEscortAI.h"
 #include "ScriptedGossip.h"
+#include "SpellScript.h"
 #include "TemporarySummon.h"
 
 namespace HallsOfStone
@@ -184,28 +186,21 @@ public:
 
         void UpdateFacesList()
         {
-            /*GetCreatureListWithEntryInGrid(lKaddrakGUIDList, me, CREATURE_KADDRAK, 50.0f);
-            if (!lKaddrakGUIDList.empty())
-            {
-                uint32 uiPositionCounter = 0;
-                for (std::list<Creature*>::const_iterator itr = lKaddrakGUIDList.begin(); itr != lKaddrakGUIDList.end(); ++itr)
-                {
-                    if ((*itr)->IsAlive())
-                    {
-                        if (uiPositionCounter == 0)
-                        {
-                            (*itr)->GetMap()->CreatureRelocation((*itr), 927.265f, 333.200f, 218.780f, (*itr)->GetOrientation());
-                            (*itr)->SendMonsterMove(927.265f, 333.200f, 218.780f, 0, (*itr)->GetMovementFlags(), 1);
-                        }
-                        else
-                        {
-                            (*itr)->GetMap()->CreatureRelocation((*itr), 921.745f, 328.076f, 218.780f, (*itr)->GetOrientation());
-                            (*itr)->SendMonsterMove(921.745f, 328.076f, 218.780f, 0, (*itr)->GetMovementFlags(), 1);
-                        }
-                    }
-                    ++uiPositionCounter;
-                }
-            }*/
+            KaddrakGUIDList.clear();
+
+            std::vector<Creature*> eyes;
+            me->GetCreatureListWithEntryInGrid(eyes, NPC_KADDRAK, 100.0f);
+            for (Creature* eye : eyes)
+                KaddrakGUIDList.push_back(eye->GetGUID());
+        }
+
+        // The controller never fights, so it has no threat list to take a target from
+        Player* SelectRandomPlayer() const
+        {
+            std::vector<Player*> players;
+            me->GetPlayerListInGrid(players, 100.0f);
+            Trinity::Containers::EraseIf(players, [](Player const* player) { return !player->IsAlive() || player->IsGameMaster(); });
+            return players.empty() ? nullptr : Trinity::Containers::SelectRandomContainerElement(players);
         }
 
         void UpdateAI(uint32 diff) override
@@ -214,7 +209,7 @@ public:
             {
                 if (uiKaddrakEncounterTimer <= diff)
                 {
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true))
+                    if (Player* target = SelectRandomPlayer())
                         if (!KaddrakGUIDList.empty())
                             for (GuidList::const_iterator itr = KaddrakGUIDList.begin(); itr != KaddrakGUIDList.end(); ++itr)
                             {
@@ -231,13 +226,13 @@ public:
             {
                 if (uiMarnakEncounterTimer <= diff)
                 {
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true))
+                    if (Player* target = SelectRandomPlayer())
                     {
                         if (Creature* summon = me->SummonCreature(NPC_DARK_MATTER_TARGET, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), 0.0f, TEMPSUMMON_TIMED_DESPAWN, 1000))
                         {
                             summon->SetDisplayId(11686);
                             summon->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-                            summon->CastSpell(target, SPELL_DARK_MATTER, true);
+                            summon->CastSpell(summon, SPELL_DARK_MATTER, true);
                         }
                     }
                     uiMarnakEncounterTimer = urand(30000, 31000);
@@ -247,13 +242,14 @@ public:
             {
                 if (uiAbedneumEncounterTimer <= diff)
                 {
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true))
+                    if (Player* target = SelectRandomPlayer())
                     {
-                        if (Creature* summon = me->SummonCreature(NPC_SEARING_GAZE_TARGET, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), 0.0f, TEMPSUMMON_TIMED_DESPAWN, 1000))
+                        // Lasts as long as the client's summoning spell (51147)
+                        if (Creature* summon = me->SummonCreature(NPC_SEARING_GAZE_TARGET, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), 0.0f, TEMPSUMMON_TIMED_DESPAWN, 30000))
                         {
                             summon->SetDisplayId(11686);
                             summon->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-                            summon->CastSpell(target, SPELL_SEARING_GAZE, true);
+                            summon->CastSpell(summon, SPELL_SEARING_GAZE, true);
                         }
                     }
                     uiAbedneumEncounterTimer = urand(30000, 31000);
@@ -718,6 +714,20 @@ public:
     }
 };
 
+// 50988, 59870 - Glare of the Tribunal
+class spell_hos_glare_of_the_tribunal : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Trinity::Containers::RandomResize(targets, 1);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_hos_glare_of_the_tribunal::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+};
+
 class achievement_brann_spankin_new : public AchievementCriteriaScript
 {
     public:
@@ -742,5 +752,6 @@ void AddSC_halls_of_stone()
     using namespace HallsOfStone;
     new npc_brann_hos();
     new npc_tribuna_controller();
+    RegisterSpellScript(spell_hos_glare_of_the_tribunal);
     new achievement_brann_spankin_new();
 }

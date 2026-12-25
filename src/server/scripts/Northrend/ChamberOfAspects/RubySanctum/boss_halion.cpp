@@ -928,6 +928,9 @@ class npc_orb_carrier : public CreatureScript
                     if (Creature* rotationFocus = _instance->GetCreature(DATA_ORB_ROTATION_FOCUS))
                         me->CastSpell(rotationFocus, SPELL_TRACK_ROTATION, false);
 
+                // The channel only turns the carrier. Move the orbs along, the cutter hits whoever stands between them.
+                me->GetVehicleKit()->RelocatePassengers();
+
                 scheduler.Update(diff);
             }
 
@@ -1870,7 +1873,8 @@ class spell_halion_blazing_aura : public SpellScriptLoader
 
             void Register() override
             {
-                OnEffectHitTarget.Register(&spell_halion_blazing_aura_SpellScript::HandleScript, EFFECT_1, SPELL_EFFECT_FORCE_CAST);
+                // force cast effects are executed at launch
+                OnEffectLaunchTarget.Register(&spell_halion_blazing_aura_SpellScript::HandleScript, EFFECT_1, SPELL_EFFECT_FORCE_CAST);
             }
         };
 

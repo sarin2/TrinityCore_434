@@ -22,6 +22,9 @@
 #include "InstanceScript.h"
 #include "Map.h"
 #include "molten_core.h"
+#include "SpellAuraEffects.h"
+#include "SpellInfo.h"
+#include "SpellScript.h"
 #include "TemporarySummon.h"
 
 namespace MoltenCore
@@ -171,10 +174,33 @@ class instance_molten_core : public InstanceMapScript
             return new instance_molten_core_InstanceMapScript(map);
         }
 };
+
+// 19636 - Fire Blossom
+class spell_mc_fire_blossom : public AuraScript
+{
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        // the aura is on the Firewalker, its missiles are meant for his enemies
+        PreventDefaultAction();
+
+        Creature* target = GetTarget()->ToCreature();
+        if (!target || !target->IsAIEnabled())
+            return;
+
+        if (Unit* victim = target->AI()->SelectTarget(SELECT_TARGET_RANDOM, 0, 40.0f, true))
+            target->CastSpell(victim, GetSpellInfo()->Effects[aurEff->GetEffIndex()].TriggerSpell, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_mc_fire_blossom::HandlePeriodic, EFFECT_1, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
 }
 
 void AddSC_instance_molten_core()
 {
     using namespace MoltenCore;
     new instance_molten_core();
+    RegisterSpellScript(spell_mc_fire_blossom);
 }

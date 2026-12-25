@@ -1676,9 +1676,6 @@ struct npc_maiev : public ScriptedAI
 
     void UpdateAI(uint32 diff) override
     {
-        if (!UpdateVictim() && !_events.IsInPhase(PHASE_INTRO))
-            return;
-
         if (!_events.IsInPhase(PHASE_OUTRO) && !UpdateVictim())
             return;
 
@@ -2292,8 +2289,9 @@ class spell_illidan_cage_teleport : public SpellScript
 {
     void SetDest(SpellDestination& dest)
     {
-        Position offset = { 0.0f, 0.0f, GetCaster()->GetPositionZ(), 0.0f };
-        dest.RelocateOffset(offset);
+        Position pos = dest._position;
+        pos.m_positionZ = GetCaster()->GetPositionZ();
+        dest.Relocate(pos);
     }
 
     void Register() override

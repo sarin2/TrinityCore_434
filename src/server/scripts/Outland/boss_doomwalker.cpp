@@ -17,6 +17,8 @@
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
 
 namespace Doomwalker
 {
@@ -103,6 +105,9 @@ class boss_doomwalker : public CreatureScript
                 if (who && who->GetTypeId() == TYPEID_PLAYER && me->IsValidAttackTarget(who))
                     if (who->HasAura(SPELL_MARK_DEATH))
                         who->CastSpell(who, SPELL_AURA_DEATH, 1);
+
+                // Attack whoever comes near, the override must not hide the default behaviour
+                ScriptedAI::MoveInLineOfSight(who);
             }
 
             void UpdateAI(uint32 diff) override
@@ -126,6 +131,8 @@ class boss_doomwalker : public CreatureScript
                                 _events.ScheduleEvent(EVENT_ENRAGE, 6000);
                                 _inEnrage = true;
                             }
+                            else
+                                _events.ScheduleEvent(EVENT_ENRAGE, 1000);
                             break;
                         case EVENT_OVERRUN:
                             Talk(SAY_OVERRUN);
@@ -133,9 +140,6 @@ class boss_doomwalker : public CreatureScript
                             _events.ScheduleEvent(EVENT_OVERRUN, urand(25000, 40000));
                             break;
                         case EVENT_QUAKE:
-                            if (urand(0, 1))
-                                return;
-
                             Talk(SAY_EARTHQUAKE);
 
                             //remove enrage before casting earthquake because enrage + earthquake = 16000dmg over 8sec and all dead

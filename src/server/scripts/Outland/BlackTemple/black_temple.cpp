@@ -36,13 +36,23 @@ enum Spells
     SPELL_ANGER                 = 41986,
 
     // Illidari Nightlord
-    SPELL_SHADOW_INFERNO_DAMAGE = 39646
+    SPELL_SHADOW_INFERNO_DAMAGE = 39646,
+
+    // Coilskar Harpooner
+    SPELL_FIXATE_HARPOONER      = 40085,
+
+    // Illidari Heartseeker
+    SPELL_CHEST_PAINS           = 41356,
+
+    // Sister of Pain & Sister of Pleasure
+    SPELL_SHARED_BONDS          = 41363
 };
 
 enum Creatures
 {
     NPC_BLOOD_MAGE               = 22945,
-    NPC_DEATHSHAPER              = 22882
+    NPC_DEATHSHAPER              = 22882,
+    NPC_SHADOWMOON_FALLEN        = 23371
 };
 
 enum Events
@@ -270,6 +280,173 @@ class spell_illidari_nightlord_shadow_inferno : public AuraScript
         OnEffectPeriodic.Register(&spell_illidari_nightlord_shadow_inferno::OnPeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
     }
 };
+
+/* 39649 - Summon Shadowfiends
+   41072 - Bloodbolt */
+class spell_black_temple_trigger_effect_value : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ uint32(spellInfo->Effects[EFFECT_0].CalcValue()) });
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), uint32(GetEffectValue()), true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_black_temple_trigger_effect_value::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 40081 - Free Friend
+class spell_coilskar_general_free_friend : public SpellScript
+{
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->RemoveAurasWithMechanic(IMMUNE_TO_MOVEMENT_IMPAIRMENT_AND_LOSS_CONTROL_MASK);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_coilskar_general_free_friend::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 40084 - Harpooner's Mark
+class spell_coilskar_harpooner_mark : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_FIXATE_HARPOONER });
+    }
+
+    void OnPeriodic(AuraEffect const* /*aurEff*/)
+    {
+        // Taunts a nearby Dragon Turtle
+        GetTarget()->CastSpell(nullptr, SPELL_FIXATE_HARPOONER, true);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_coilskar_harpooner_mark::OnPeriodic, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
+// 40892 - Fixate
+class spell_dragonmaw_wyrmcaller_fixate : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ uint32(spellInfo->Effects[EFFECT_2].CalcValue()) });
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->CastSpell(GetCaster(), uint32(GetEffectValue()), true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_dragonmaw_wyrmcaller_fixate::HandleScript, EFFECT_2, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 41071 - Raise Dead
+class spell_shadowmoon_deathshaper_raise_dead : public SpellScript
+{
+    // Only one skeleton can be raised per corpse. The skeletons themselves leave no usable corpse
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        std::list<Creature*> skeletons;
+        GetCaster()->GetCreatureListWithEntryInGrid(skeletons, NPC_SHADOWMOON_FALLEN, 2 * GetSpellInfo()->Effects[EFFECT_0].CalcRadius());
+
+        targets.remove_if([&skeletons](WorldObject const* target)
+        {
+            if (target->GetEntry() == NPC_SHADOWMOON_FALLEN)
+                return true;
+
+            return std::any_of(skeletons.begin(), skeletons.end(), [target](Creature const* skeleton)
+            {
+                return skeleton->GetHomePosition().GetExactDist2d(target) < 1.0f;
+            });
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_shadowmoon_deathshaper_raise_dead::FilterTargets, EFFECT_ALL, TARGET_UNIT_SRC_AREA_ENTRY);
+    }
+};
+
+// 41170 - Curse of the Bleakheart
+class spell_illidari_heartseeker_curse_of_the_bleakheart : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_CHEST_PAINS });
+    }
+
+    void CalcPeriodic(AuraEffect const* /*aurEff*/, bool& isPeriodic, int32& amplitude)
+    {
+        isPeriodic = true;
+        amplitude = 5 * IN_MILLISECONDS;
+    }
+
+    void OnPeriodic(AuraEffect const* /*aurEff*/)
+    {
+        if (roll_chance_i(20))
+            GetTarget()->CastSpell(GetTarget(), SPELL_CHEST_PAINS, true);
+    }
+
+    void Register() override
+    {
+        DoEffectCalcPeriodic.Register(&spell_illidari_heartseeker_curse_of_the_bleakheart::CalcPeriodic, EFFECT_0, SPELL_AURA_DUMMY);
+        OnEffectPeriodic.Register(&spell_illidari_heartseeker_curse_of_the_bleakheart::OnPeriodic, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 41171 - Skeleton Shot
+class spell_illidari_heartseeker_skeleton_shot : public AuraScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ uint32(spellInfo->Effects[EFFECT_2].CalcValue()) });
+    }
+
+    void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::ByDeath))
+            GetTarget()->CastSpell(GetTarget(), uint32(GetSpellInfo()->Effects[EFFECT_2].CalcValue()), true);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove.Register(&spell_illidari_heartseeker_skeleton_shot::OnRemove, EFFECT_1, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 41362 - Shared Bonds
+class spell_sister_of_pain_shared_bonds : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SHARED_BONDS });
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        // The aura is an endless channel. As a real cast it would keep the sisters from using any other ability
+        GetCaster()->AddAura(SPELL_SHARED_BONDS, GetHitUnit());
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_sister_of_pain_shared_bonds::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
 }
 
 void AddSC_black_temple()
@@ -279,4 +456,12 @@ void AddSC_black_temple()
     RegisterBlackTempleCreatureAI(npc_angered_soul_fragment);
     RegisterSpellScript(spell_soul_fragment_anger);
     RegisterSpellScript(spell_illidari_nightlord_shadow_inferno);
+    RegisterSpellScript(spell_black_temple_trigger_effect_value);
+    RegisterSpellScript(spell_coilskar_general_free_friend);
+    RegisterSpellScript(spell_coilskar_harpooner_mark);
+    RegisterSpellScript(spell_dragonmaw_wyrmcaller_fixate);
+    RegisterSpellScript(spell_shadowmoon_deathshaper_raise_dead);
+    RegisterSpellScript(spell_illidari_heartseeker_curse_of_the_bleakheart);
+    RegisterSpellScript(spell_illidari_heartseeker_skeleton_shot);
+    RegisterSpellScript(spell_sister_of_pain_shared_bonds);
 }

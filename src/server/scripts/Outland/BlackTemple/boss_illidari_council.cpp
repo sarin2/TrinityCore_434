@@ -304,7 +304,7 @@ private:
 
 struct boss_gathios_the_shatterer : public IllidariCouncilBossAI
 {
-    boss_gathios_the_shatterer(Creature* creature) : IllidariCouncilBossAI(creature, DATA_GATHIOS_THE_SHATTERER) { }
+    boss_gathios_the_shatterer(Creature* creature) : IllidariCouncilBossAI(creature, DATA_GATHIOS_THE_SHATTERER), _useDevotionAura(false) { }
 
     void ScheduleEvents() override
     {
@@ -321,23 +321,16 @@ struct boss_gathios_the_shatterer : public IllidariCouncilBossAI
         switch (eventId)
         {
             case EVENT_BLESS:
-            {
-                std::list<Unit*> TargetList;
-                Trinity::AnyFriendlyUnitInObjectRangeCheck checker(me, me, 100.0f);
-                Trinity::UnitListSearcher<Trinity::AnyFriendlyUnitInObjectRangeCheck> searcher(me, TargetList, checker);
-                Cell::VisitAllObjects(me, searcher, 100.0f);
-
-                if (!TargetList.empty())
-                {
-                    Unit* target = Trinity::Containers::SelectRandomContainerElement(TargetList);
+                // Gathios cannot bless himself
+                if (Creature* target = instance->GetCreature(GetRandomBossExcept(DATA_GATHIOS_THE_SHATTERER)))
                     DoCast(target, RAND(SPELL_BLESS_PROTECTION, SPELL_BLESS_SPELL_WARDING));
-                }
                 events.Repeat(Seconds(30), Seconds(45));
                 break;
-            }
             case EVENT_AURA:
-                DoCastSelf(RAND(SPELL_CHROMATIC_AURA, SPELL_DEVOTION_AURA));
-                events.Repeat(Seconds(30));
+                // Each aura has a cooldown of 60 seconds and both share one of 30 seconds
+                DoCastSelf(_useDevotionAura ? SPELL_DEVOTION_AURA : SPELL_CHROMATIC_AURA);
+                _useDevotionAura = !_useDevotionAura;
+                events.Repeat(Seconds(31));
                 break;
             case EVENT_HAMMER_OF_JUSTICE:
                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, HammerTargetSelector(me)))
@@ -345,7 +338,8 @@ struct boss_gathios_the_shatterer : public IllidariCouncilBossAI
                 events.Repeat(Seconds(20));
                 break;
             case EVENT_JUDGEMENT:
-                DoCastVictim(SPELL_JUDGEMENT);
+                // The aura state for judgements is only set by the seals of players
+                DoCastVictim(SPELL_JUDGEMENT, TRIGGERED_IGNORE_CASTER_AURASTATE);
                 events.Repeat(Seconds(15));
                 break;
             case EVENT_CONSECRATION:
@@ -356,6 +350,9 @@ struct boss_gathios_the_shatterer : public IllidariCouncilBossAI
                 break;
         }
     }
+
+private:
+    bool _useDevotionAura;
 };
 
 struct boss_high_nethermancer_zerevor : public IllidariCouncilBossAI
@@ -387,14 +384,23 @@ struct boss_high_nethermancer_zerevor : public IllidariCouncilBossAI
         switch (eventId)
         {
             case EVENT_FLAMESTRIKE:
+                // Flamestrike, Blizzard and Arcane Explosion share a category cooldown of 3 seconds
                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                    DoCast(target, SPELL_FLAMESTRIKE);
+                    if (DoCast(target, SPELL_FLAMESTRIKE) == SPELL_FAILED_NOT_READY)
+                    {
+                        events.Repeat(Seconds(1));
+                        break;
+                    }
                 Talk(SAY_COUNCIL_SPECIAL);
                 events.Repeat(Seconds(40));
                 break;
             case EVENT_BLIZZARD:
                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                    DoCast(target, SPELL_BLIZZARD);
+                    if (DoCast(target, SPELL_BLIZZARD) == SPELL_FAILED_NOT_READY)
+                    {
+                        events.Repeat(Seconds(1));
+                        break;
+                    }
                 events.Repeat(Seconds(15), Seconds(40));
                 break;
             case EVENT_ARCANE_EXPLOSION_CHECK:

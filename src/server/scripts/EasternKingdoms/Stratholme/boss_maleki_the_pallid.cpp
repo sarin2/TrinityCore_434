@@ -67,6 +67,7 @@ public:
             _events.ScheduleEvent(EVENT_FROSTBOLT,  1 * IN_MILLISECONDS);
             _events.ScheduleEvent(EVENT_ICETOMB,   16 * IN_MILLISECONDS);
             _events.ScheduleEvent(EVENT_DRAINLIFE, 31 * IN_MILLISECONDS);
+            _events.ScheduleEvent(EVENT_DRAIN_MANA, 22 * IN_MILLISECONDS);
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -103,6 +104,11 @@ public:
                         if (rand32() % 55)
                             DoCastVictim(SPELL_DRAINLIFE);
                         _events.ScheduleEvent(EVENT_DRAINLIFE, 31 * IN_MILLISECONDS);
+                        break;
+                    case EVENT_DRAIN_MANA:
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, PowerUsersSelector(me, POWER_MANA, 20.0f, true)))
+                            DoCast(target, SPELL_DRAIN_MANA);
+                        _events.ScheduleEvent(EVENT_DRAIN_MANA, 31 * IN_MILLISECONDS);
                         break;
                     default:
                         break;

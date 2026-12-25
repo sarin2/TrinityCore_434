@@ -40,6 +40,7 @@ enum NagaDistiller
 
     SPELL_SPELL_REFLECTION      = 31534,
     SPELL_IMPALE                = 39061,
+    SPELL_HEAD_CRACK            = 16172,
     SPELL_WARLORDS_RAGE         = 37081,
     SPELL_WARLORDS_RAGE_NAGA    = 31543,
 
@@ -121,6 +122,7 @@ public:
         {
             Reflection_Timer = 10000;
             Impale_Timer = 7000 + rand32() % 7000;
+            HeadCrack_Timer = 10000 + rand32() % 5000;
             Rage_Timer = 45000;
             CanRage = false;
         }
@@ -129,6 +131,7 @@ public:
 
         uint32 Reflection_Timer;
         uint32 Impale_Timer;
+        uint32 HeadCrack_Timer;
         uint32 Rage_Timer;
         bool CanRage;
 
@@ -182,6 +185,10 @@ public:
                 Rage_Timer = 3000 + rand32() % 15000;
             } else Rage_Timer -= diff;
 
+            // The other spells would fail during the cast of Warlord's Rage and be lost until their next turn
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+
             //Reflection_Timer
             if (Reflection_Timer <= diff)
             {
@@ -192,11 +199,20 @@ public:
             //Impale_Timer
             if (Impale_Timer <= diff)
             {
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                // The thrown weapon has a minimum range: targets next to him would always fail with 'too close'
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit* unit) { return unit->GetTypeId() == TYPEID_PLAYER && me->GetExactDist(unit) >= 5.0f + me->GetMeleeRange(unit) && me->IsWithinCombatRange(unit, 30.0f); }))
                     DoCast(target, SPELL_IMPALE);
 
                 Impale_Timer = 7500 + rand32() % 5000;
             } else Impale_Timer -= diff;
+
+            //HeadCrack_Timer
+            if (HeadCrack_Timer <= diff)
+            {
+                // The effect lasts 15 seconds, the interval is an estimate
+                DoCastVictim(SPELL_HEAD_CRACK);
+                HeadCrack_Timer = 15000 + rand32() % 5000;
+            } else HeadCrack_Timer -= diff;
 
             DoMeleeAttackIfReady();
         }

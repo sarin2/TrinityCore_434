@@ -474,6 +474,24 @@ class spell_corborus_crystal_barrage : public AuraScript
         OnEffectRemove.Register(&spell_corborus_crystal_barrage::OnRemove, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
     }
 };
+
+// 82190 - Summon Beetle
+class spell_corborus_summon_beetle : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        if (targets.empty())
+            return;
+
+        // The Rock Borers emerge at the location of one random player
+        Trinity::Containers::RandomResize(targets, 1);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_corborus_summon_beetle::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+};
 }
 
 void AddSC_boss_corborus()
@@ -485,4 +503,5 @@ void AddSC_boss_corborus()
     new npc_crystal_shard();
     RegisterSpellScript(spell_corborus_crystal_barrage_targeting);
     RegisterSpellScript(spell_corborus_crystal_barrage);
+    RegisterSpellScript(spell_corborus_summon_beetle);
 }

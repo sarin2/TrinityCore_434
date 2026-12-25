@@ -420,7 +420,8 @@ class spell_volkhan_cool_down : public AuraScript
         if (target->GetHealthPct() > 1.f)
         {
             // This damage part feels weird but there is no trace of spells in sniffs that could do such thing otherwise.
-            Unit::DealDamage(target, target, CalculatePct(target->GetMaxHealth(), target->GetMap()->IsHeroic() ? 1 : 2));
+            // The last point of health has to remain, a golem that dies here never turns into a brittle one
+            Unit::DealDamage(target, target, std::min<uint32>(CalculatePct(target->GetMaxHealth(), target->GetMap()->IsHeroic() ? 1 : 2), target->GetHealth() - 1));
             int32 bp = 0 - static_cast<int32>(100.f - target->GetHealthPct());
             target->CastSpell(nullptr, SPELL_COOL_DOWN_SLOW, CastSpellExtraArgs().AddSpellBP0(bp));
         }

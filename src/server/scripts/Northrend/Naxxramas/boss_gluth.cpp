@@ -263,8 +263,12 @@ public:
             DoMeleeAttackIfReady();
         }
 
-        void MovementInform(uint32 /*type*/, uint32 id) override
+        void MovementInform(uint32 type, uint32 id) override
         {
+            // The id of a finished chase is the guid of its target, not a point
+            if (type == CHASE_MOTION_TYPE)
+                return;
+
             if (id == 1){
                 me->GetMotionMaster()->MoveIdle();
                 events.ScheduleEvent(EVENT_KILL_ZOMBIE_SINGLE, Seconds(1));

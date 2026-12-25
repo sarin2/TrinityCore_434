@@ -304,6 +304,74 @@ class spell_combined_toxins : public AuraScript
         DoCheckEffectProc.Register(&spell_combined_toxins::CheckProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_DAMAGE);
     }
 };
+
+enum AhnkahetTrashSpells
+{
+    SPELL_TRIPLE_SLASH_DAMAGE       = 56645,
+    SPELL_SHADOW_SICKLE_DAMAGE      = 56701,
+    SPELL_SHADOW_SICKLE_DAMAGE_HC   = 59104,
+    SPELL_SHADOW_SICKLE_HC          = 59103
+};
+
+// 56643 - Triple Slash
+class spell_ahnkahet_triple_slash : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_TRIPLE_SLASH_DAMAGE });
+    }
+
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        // the aura is on the attacker himself, the slashes have to go to his victim
+        PreventDefaultAction();
+        if (Unit* victim = GetTarget()->GetVictim())
+            GetTarget()->CastSpell(victim, SPELL_TRIPLE_SLASH_DAMAGE, true);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_ahnkahet_triple_slash::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
+// 56702, 59103 - Shadow Sickle
+class spell_ahnkahet_shadow_sickle : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SHADOW_SICKLE_DAMAGE, SPELL_SHADOW_SICKLE_DAMAGE_HC });
+    }
+
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        // the client data names no spell to trigger: a blade for a random enemy
+        PreventDefaultAction();
+        if (Creature* caster = GetTarget()->ToCreature())
+            if (Unit* target = caster->AI()->SelectTarget(SELECT_TARGET_RANDOM, 0, 40.0f, true))
+                caster->CastSpell(target, GetId() == SPELL_SHADOW_SICKLE_HC ? SPELL_SHADOW_SICKLE_DAMAGE_HC : SPELL_SHADOW_SICKLE_DAMAGE, true);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_ahnkahet_shadow_sickle::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
+// 56698, 59102 - Shadow Blast
+class spell_ahnkahet_shadow_blast : public SpellScript
+{
+    void HandleDamage(SpellEffIndex /*effIndex*/)
+    {
+        // percent of the maximum health
+        SetEffectValue(static_cast<int32>(GetHitUnit()->CountPctFromMaxHealth(GetEffectValue())));
+    }
+
+    void Register() override
+    {
+        OnEffectLaunchTarget.Register(&spell_ahnkahet_shadow_blast::HandleDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
 }
 
 void AddSC_instance_ahnkahet()
@@ -311,4 +379,7 @@ void AddSC_instance_ahnkahet()
     using namespace Ankahet;
     new instance_ahnkahet();
     RegisterSpellScript(spell_combined_toxins);
+    RegisterSpellScript(spell_ahnkahet_triple_slash);
+    RegisterSpellScript(spell_ahnkahet_shadow_sickle);
+    RegisterSpellScript(spell_ahnkahet_shadow_blast);
 }

@@ -28,6 +28,7 @@ npc_image_of_medivh
 EndContentData */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "InstanceScript.h"
 #include "karazhan.h"
 #include "Log.h"
@@ -37,6 +38,8 @@ EndContentData */
 #include "Player.h"
 #include "ScriptedEscortAI.h"
 #include "ScriptedGossip.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
 #include "TemporarySummon.h"
 
 namespace Karazhan
@@ -54,7 +57,13 @@ enum Spells
     SPELL_FIRE_BALL             = 30967,
     SPELL_UBER_FIREBALL         = 30971,
     SPELL_CONFLAGRATION_BLAST   = 30977,
-    SPELL_MANA_SHIELD           = 31635
+    SPELL_MANA_SHIELD           = 31635,
+
+    // Arcane Anomaly
+    SPELL_BLINK_TELEPORT        = 29884,
+
+    // Skeletal Waiter
+    SPELL_RATTLED               = 32437
 };
 
 enum Creatures
@@ -626,6 +635,60 @@ public:
         return GetKarazhanAI<npc_image_of_medivhAI>(creature);
     }
 };
+
+// 29883 - Blink
+class spell_karazhan_blink : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_BLINK_TELEPORT });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        if (!targets.empty())
+            Trinity::Containers::RandomResize(targets, 1);
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_BLINK_TELEPORT, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_karazhan_blink::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget.Register(&spell_karazhan_blink::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 32441 - Brittle Bones
+class spell_karazhan_brittle_bones : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_RATTLED });
+    }
+
+    // The interval and the chance are estimates
+    void CalcPeriodic(AuraEffect const* /*aurEff*/, bool& isPeriodic, int32& amplitude)
+    {
+        isPeriodic = true;
+        amplitude = 5 * IN_MILLISECONDS;
+    }
+
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        if (roll_chance_i(35))
+            GetTarget()->CastSpell(GetTarget(), SPELL_RATTLED, true);
+    }
+
+    void Register() override
+    {
+        DoEffectCalcPeriodic.Register(&spell_karazhan_brittle_bones::CalcPeriodic, EFFECT_0, SPELL_AURA_DUMMY);
+        OnEffectPeriodic.Register(&spell_karazhan_brittle_bones::HandlePeriodic, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
 }
 
 void AddSC_karazhan()
@@ -633,4 +696,6 @@ void AddSC_karazhan()
     using namespace Karazhan;
     new npc_barnes();
     new npc_image_of_medivh();
+    RegisterSpellScript(spell_karazhan_blink);
+    RegisterSpellScript(spell_karazhan_brittle_bones);
 }

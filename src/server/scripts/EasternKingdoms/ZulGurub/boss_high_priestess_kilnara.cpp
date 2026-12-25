@@ -221,7 +221,12 @@ struct boss_high_priestess_kilnara : public BossAI
                 case EVENT_TEARS_OF_BLOOD:
                     me->StopMoving();
                     me->MakeInterruptable(true);
-                    DoCastSelf(SPELL_TEARS_OF_BLOOD);
+                    // Shares a category cooldown with Wave of Agony
+                    if (DoCastSelf(SPELL_TEARS_OF_BLOOD) == SPELL_FAILED_NOT_READY)
+                    {
+                        events.Repeat(1s);
+                        break;
+                    }
                     events.Repeat(21s, 24s);
                     break;
                 case EVENT_LASH_OF_ANGUISH:
@@ -230,7 +235,12 @@ struct boss_high_priestess_kilnara : public BossAI
                     events.Repeat(22s, 23s);
                     break;
                 case EVENT_WAVE_OF_AGONY:
-                    DoCastAOE(SPELL_WAVE_OF_AGONY_TARGETING);
+                    // Shares a category cooldown with Tears of Blood
+                    if (DoCastAOE(SPELL_WAVE_OF_AGONY_TARGETING) == SPELL_FAILED_NOT_READY)
+                    {
+                        events.Repeat(1s);
+                        break;
+                    }
                     events.DelayEvents(5s);
                     events.Repeat(42s + 500ms);
                     break;

@@ -489,8 +489,12 @@ public:
             Initialize();
         }
 
-        void MovementInform(uint32, uint32 id) override
+        void MovementInform(uint32 type, uint32 id) override
         {
+            // The id of a finished chase is the guid of its target, not a point
+            if (type == CHASE_MOTION_TYPE)
+                return;
+
             if (id == 1)
                 me->DespawnOrUnsummon(_despawnTimer);
         }

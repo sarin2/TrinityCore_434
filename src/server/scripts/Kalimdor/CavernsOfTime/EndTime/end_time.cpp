@@ -348,6 +348,30 @@ struct go_end_time_fragment_of_jainas_staff : public GameObjectAI
 private:
     InstanceScript* _instance;
 };
+
+enum UndyingFlameSpells
+{
+    SPELL_SCORCH = 102057
+};
+
+// 102056 - Scorch (Undying Flame)
+class spell_end_time_scorch : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SCORCH });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_SCORCH, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_end_time_scorch::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
 }
 
 void AddSC_end_time()
@@ -357,4 +381,5 @@ void AddSC_end_time()
     RegisterEndTimeCreatureAI(npc_end_time_nozdormu_guide);
     RegisterGameObjectAI(go_end_time_time_transit_device);
     RegisterGameObjectAI(go_end_time_fragment_of_jainas_staff);
+    RegisterSpellScript(spell_end_time_scorch);
 }

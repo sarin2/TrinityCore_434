@@ -448,10 +448,13 @@ struct boss_magmaw : public BossAI
                 case EVENT_MAGMA_PROJECTILE:
                     if (_magmaProjectileCount < 4)
                     {
-                        if (me->GetVictim() && me->GetVictim()->IsWithinMeleeRange(me))
-                            DoCastAOE(SPELL_MAGMA_SPIT_TARGETING);
-                        else
-                            DoCastAOE(SPELL_MAGMA_SPIT_MOLTEN_TANTRUM);
+                        bool const isVictimInMeleeRange = me->GetVictim() && me->GetVictim()->IsWithinMeleeRange(me);
+                        // Pillar of Flame blocks the shared category cooldown for as long as this event waits: try again instead of losing the cast
+                        if (DoCastAOE(isVictimInMeleeRange ? SPELL_MAGMA_SPIT_TARGETING : SPELL_MAGMA_SPIT_MOLTEN_TANTRUM) == SPELL_FAILED_NOT_READY)
+                        {
+                            events.Repeat(500ms);
+                            break;
+                        }
 
                         _magmaProjectileCount++;
                         events.Repeat(6s);
@@ -465,7 +468,12 @@ struct boss_magmaw : public BossAI
                     }
                     break;
                 case EVENT_LAVA_SPEW:
-                    DoCastAOE(SPELL_LAVA_SPEW);
+                    // Magma Spit shares its category cooldown: try again instead of losing the cast
+                    if (DoCastAOE(SPELL_LAVA_SPEW) == SPELL_FAILED_NOT_READY)
+                    {
+                        events.Repeat(500ms);
+                        break;
+                    }
                     events.RescheduleEvent(EVENT_MAGMA_PROJECTILE, 6s, 0, PHASE_COMBAT);
                     events.Repeat(24s);
                     break;

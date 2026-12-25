@@ -445,7 +445,7 @@ struct npc_asaad_unstable_grounding_field : public NullCreatureAI
             {
                 case EVENT_MOVE_TO_NEXT_CORNER:
                     me->InterruptNonMeleeSpells(true);
-                    DoCast(StormRuneBeamSpellsGroundingField[_stormTargetIndex]);
+                    DoCastAOE(StormRuneBeamSpellsGroundingField[_stormTargetIndex], TRIGGERED_IGNORE_SET_FACING); // A spell focus would stop the movement
                     if (Creature* stormTarget = ObjectAccessor::GetCreature(*me, _stormTargetGUIDs[(_stormTargetIndex + 1) % MaxStormTargetTrianglePoints]))
                     {
                         _stormTargetPositions[_stormTargetIndex] = stormTarget->GetPosition();

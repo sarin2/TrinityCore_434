@@ -286,6 +286,115 @@ class spell_grim_batol_engulfing_flames : public SpellScript
         OnEffectHitTarget.Register(&spell_grim_batol_engulfing_flames::HandleEffect, EFFECT_1, SPELL_EFFECT_DUMMY);
     }
 };
+
+enum TrashSpells
+{
+    SPELL_DIZZY                     = 76415,
+    SPELL_WINDWALK_DAMAGE           = 76523,
+    SPELL_CONJURE_VISAGE_MISSILE    = 76627,
+    SPELL_SHADOW_WEAVE              = 90678
+};
+
+// 76411, 90665 - Meat Grinder
+class spell_grim_batol_meat_grinder : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DIZZY });
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::Expired))
+            GetTarget()->CastSpell(GetTarget(), SPELL_DIZZY, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove.Register(&spell_grim_batol_meat_grinder::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 76557 - Windwalk
+class spell_grim_batol_windwalk : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WINDWALK_DAMAGE });
+    }
+
+    // The windwalker rushes from one enemy to the next while the aura lasts
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        ObjectGuid targetGuid = GetHitUnit()->GetGUID();
+        caster->m_Events.AddEventAtOffset([caster, targetGuid]()
+        {
+            if (!caster->IsAlive())
+                return;
+
+            if (Unit* target = ObjectAccessor::GetUnit(*caster, targetGuid))
+                caster->CastSpell(target, SPELL_WINDWALK_DAMAGE, true);
+        }, Milliseconds(400 * _targetCount++));
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_grim_batol_windwalk::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+
+private:
+    uint32 _targetCount = 0;
+};
+
+// 76626, 90695 - Conjure Twisted Visage
+class spell_grim_batol_conjure_twisted_visage : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_CONJURE_VISAGE_MISSILE });
+    }
+
+    // The effect is a party area aura without radius, which is never applied to its owner, so the visages are summoned from here
+    void SummonVisages()
+    {
+        Unit* caster = GetCaster();
+        uint32 spellId = GetSpellInfo()->Id;
+        for (uint32 i = 1; i <= 8; ++i)
+        {
+            caster->m_Events.AddEventAtOffset([caster, spellId]()
+            {
+                Spell const* channel = caster->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+                if (channel && channel->GetSpellInfo()->Id == spellId && !caster->HasAura(spellId))
+                    caster->CastSpell(caster, SPELL_CONJURE_VISAGE_MISSILE, true);
+            }, Milliseconds(500 * i - 100));
+        }
+    }
+
+    void Register() override
+    {
+        AfterCast.Register(&spell_grim_batol_conjure_twisted_visage::SummonVisages);
+    }
+};
+
+// 90673 - Shadow Weave
+class spell_grim_batol_shadow_weave : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SHADOW_WEAVE });
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetCaster(), SPELL_SHADOW_WEAVE, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_grim_batol_shadow_weave::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
 }
 
 void AddSC_grim_batol()
@@ -294,4 +403,8 @@ void AddSC_grim_batol()
     RegisterGrimBatolCreatureAI(npc_grim_batol_twilight_beguiler);
     RegisterGrimBatolCreatureAI(npc_grim_batol_battered_red_drake);
     RegisterSpellScript(spell_grim_batol_engulfing_flames);
+    RegisterSpellScript(spell_grim_batol_meat_grinder);
+    RegisterSpellScript(spell_grim_batol_windwalk);
+    RegisterSpellScript(spell_grim_batol_conjure_twisted_visage);
+    RegisterSpellScript(spell_grim_batol_shadow_weave);
 }

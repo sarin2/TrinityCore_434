@@ -19,6 +19,9 @@
 #include "AreaBoundary.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
+#include "SpellAuraEffects.h"
+#include "SpellInfo.h"
+#include "SpellScript.h"
 #include "utgarde_pinnacle.h"
 
 namespace UtgardePinnacle
@@ -109,10 +112,81 @@ class instance_utgarde_pinnacle : public InstanceMapScript
             return new instance_utgarde_pinnacle_InstanceMapScript(map);
         }
 };
+
+enum TrashSpells
+{
+    SPELL_BEASTS_MARK           = 48876,
+    SPELL_BEASTS_MARK_DAMAGE    = 48877,
+    SPELL_BEASTS_MARK_DAMAGE_H  = 59233
+};
+
+// 48876, 59237 - Beast's Mark
+class spell_up_beasts_mark : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_BEASTS_MARK_DAMAGE, SPELL_BEASTS_MARK_DAMAGE_H });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        if (SpellInfo const* spellInfo = eventInfo.GetSpellInfo())
+            if (spellInfo->Id == SPELL_BEASTS_MARK_DAMAGE || spellInfo->Id == SPELL_BEASTS_MARK_DAMAGE_H)
+                return false;
+
+        Unit* attacker = eventInfo.GetActor();
+        return attacker && attacker->GetCreatureType() == CREATURE_TYPE_BEAST;
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        eventInfo.GetActor()->CastSpell(GetTarget(), GetId() == SPELL_BEASTS_MARK ? SPELL_BEASTS_MARK_DAMAGE : SPELL_BEASTS_MARK_DAMAGE_H, aurEff);
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_up_beasts_mark::CheckProc);
+        OnEffectProc.Register(&spell_up_beasts_mark::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
+// 49026 - Fixate
+class spell_up_fixate : public SpellScript
+{
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->CastSpell(GetCaster(), uint32(GetEffectValue()), true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_up_fixate::HandleScript, EFFECT_2, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 49121, 61548 - Blade Talons
+class spell_up_blade_talons : public AuraScript
+{
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        // The triggered debuff has a range of 0 yards and can never be cast on the victim
+        PreventDefaultAction();
+        GetTarget()->AddAura(GetSpellInfo()->Effects[aurEff->GetEffIndex()].TriggerSpell, eventInfo.GetProcTarget());
+    }
+
+    void Register() override
+    {
+        OnEffectProc.Register(&spell_up_blade_talons::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
 }
 
 void AddSC_instance_utgarde_pinnacle()
 {
     using namespace UtgardePinnacle;
     new instance_utgarde_pinnacle();
+    RegisterSpellScript(spell_up_beasts_mark);
+    RegisterSpellScript(spell_up_fixate);
+    RegisterSpellScript(spell_up_blade_talons);
 }

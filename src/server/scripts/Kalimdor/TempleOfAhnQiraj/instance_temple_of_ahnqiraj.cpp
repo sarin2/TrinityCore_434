@@ -16,8 +16,12 @@
  */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "Creature.h"
+#include "CreatureAI.h"
 #include "InstanceScript.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
 #include "temple_of_ahnqiraj.h"
 
 #include <array>
@@ -128,10 +132,82 @@ class instance_temple_of_ahnqiraj : public InstanceMapScript
             return new instance_temple_of_ahnqiraj_InstanceMapScript(map);
         }
 };
+
+enum Spells
+{
+    SPELL_ITCH_HIVEZARA         = 25185,
+    SPELL_HIVEZARA_CATALYST     = 25187,
+    SPELL_VEKNISS_CATALYST      = 26078
+};
+
+enum Creatures
+{
+    NPC_VEKNISS_DRONE           = 15300
+};
+
+// 25185, 26077 - Itch
+class spell_ahnqiraj_itch : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HIVEZARA_CATALYST, SPELL_VEKNISS_CATALYST });
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (!GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::Expired))
+            return;
+
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(GetTarget(), GetId() == SPELL_ITCH_HIVEZARA ? SPELL_HIVEZARA_CATALYST : SPELL_VEKNISS_CATALYST, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove.Register(&spell_ahnqiraj_itch::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 25153 - Aggro Drones
+class spell_temple_of_ahnqiraj_aggro_drones : public SpellScript
+{
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Creature* drone = GetHitCreature();
+        Unit* victim = GetCaster()->GetVictim();
+        if (drone && victim && drone->GetEntry() == NPC_VEKNISS_DRONE && drone->IsAIEnabled() && !drone->IsInCombat())
+            drone->AI()->AttackStart(victim);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_temple_of_ahnqiraj_aggro_drones::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 26552 - Nullify
+class spell_temple_of_ahnqiraj_nullify : public SpellScript
+{
+    void HandleHit(SpellEffIndex /*effIndex*/)
+    {
+        // the stun and the immunity come from the spell data, the health loss does not
+        if (GetHitUnit()->IsAlive())
+            GetHitUnit()->SetHealth(1);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_temple_of_ahnqiraj_nullify::HandleHit, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
+    }
+};
+
 }
 
 void AddSC_instance_temple_of_ahnqiraj()
 {
     using namespace TempleOfAhnqiraj;
     new instance_temple_of_ahnqiraj();
+    RegisterSpellScript(spell_ahnqiraj_itch);
+    RegisterSpellScript(spell_temple_of_ahnqiraj_aggro_drones);
+    RegisterSpellScript(spell_temple_of_ahnqiraj_nullify);
 }

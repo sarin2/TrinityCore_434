@@ -87,6 +87,7 @@ public:
             bOpFerokFail = false;
             bOnGround = false;
             bCanDown = false;
+            bAscended = false;
             volunteerWork = true;
         }
 
@@ -102,6 +103,7 @@ public:
         bool bOnGround;
         bool bOpFerokFail;
         bool bCanDown;
+        bool bAscended;
         bool volunteerWork;
         bool bFirstTime;
 
@@ -318,10 +320,17 @@ public:
                     uiThunderTimer = urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS);
                 } else uiThunderTimer -= diff;
 
-                if (uiOpFerTimer <= diff)
-                    MoveUp();
-                else
-                    uiOpFerTimer -= diff;
+                // only once during the encounter since patch 3.3.2
+                if (!bAscended)
+                {
+                    if (uiOpFerTimer <= diff)
+                    {
+                        bAscended = true;
+                        MoveUp();
+                    }
+                    else
+                        uiOpFerTimer -= diff;
+                }
 
                 DoMeleeAttackIfReady();
             }

@@ -20,6 +20,8 @@
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
 
 namespace ForgeOfSouls
 {
@@ -277,6 +279,54 @@ public:
         return GetForgeOfSoulsAI<npc_jaina_fosAI>(creature);
     }
 };
+
+enum TrashSpells
+{
+    SPELL_LETHARGY                  = 69133,
+    SPELL_SHIELD_OF_BONES_SHATTER   = 69642
+};
+
+// 69131 - Soul Sickness
+class spell_forge_of_souls_soul_sickness : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_LETHARGY });
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        // a target that was not dispelled is stunned
+        if (GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::Expired))
+            GetTarget()->CastSpell(GetTarget(), SPELL_LETHARGY, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove.Register(&spell_forge_of_souls_soul_sickness::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 69069, 70207 - Shield of Bones
+class spell_forge_of_souls_shield_of_bones : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SHIELD_OF_BONES_SHATTER });
+    }
+
+    void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        // the bones only shatter when the shield is used up
+        if (GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::ByEnemySpell) && aurEff->GetAmount() <= 0)
+            GetTarget()->CastSpell(GetTarget(), SPELL_SHIELD_OF_BONES_SHATTER, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove.Register(&spell_forge_of_souls_shield_of_bones::HandleRemove, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB, AURA_EFFECT_HANDLE_REAL);
+    }
+};
 }
 
 void AddSC_forge_of_souls()
@@ -284,4 +334,6 @@ void AddSC_forge_of_souls()
     using namespace ForgeOfSouls;
     new npc_sylvanas_fos();
     new npc_jaina_fos();
+    RegisterSpellScript(spell_forge_of_souls_soul_sickness);
+    RegisterSpellScript(spell_forge_of_souls_shield_of_bones);
 }

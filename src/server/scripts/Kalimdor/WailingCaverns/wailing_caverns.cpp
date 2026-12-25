@@ -65,7 +65,7 @@ enum Enums
     NPC_TEXT_NARALEX_SLEEPS_AGAIN = 698,
     NPC_TEXT_FANGLORDS_ARE_DEAD   = 699,
 
-    SPELL_MARK_OF_THE_WILD_RANK_2 = 5232,
+    SPELL_MARK_OF_THE_WILD        = 79060,
     SPELL_SERPENTINE_CLEANSING    = 6270,
     SPELL_NARALEXS_AWAKENING      = 6271,
     SPELL_FLIGHT_FORM             = 33943
@@ -113,7 +113,7 @@ public:
 
         bool GossipHello(Player* player) override
         {
-            me->CastSpell(player, SPELL_MARK_OF_THE_WILD_RANK_2, true);
+            me->CastSpell(player, SPELL_MARK_OF_THE_WILD, true);
             if ((instance->GetBossState(DATA_LORD_COBRAHN) == DONE) && (instance->GetBossState(DATA_LORD_PYTHAS) == DONE) &&
                 (instance->GetBossState(DATA_LADY_ANACONDRA) == DONE) && (instance->GetBossState(DATA_LORD_SERPENTIS) == DONE))
             {

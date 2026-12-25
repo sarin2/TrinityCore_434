@@ -1805,19 +1805,23 @@ class npc_tortured_rifleman : public CreatureScript
                         _events.ScheduleEvent(EVENT_SHOOT, 2000);
                         break;
                     case EVENT_CURSED_ARROW:
-                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.0f, true))
-                            DoCast(target, SPELL_CURSED_ARROW);
-                        _events.ScheduleEvent(EVENT_CURSED_ARROW, 10000);
+                    {
+                        // the shots share cooldowns, a shot that comes too early is tried again
+                        Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.0f, true);
+                        bool const success = target && DoCast(target, SPELL_CURSED_ARROW) == SPELL_CAST_OK;
+                        _events.ScheduleEvent(EVENT_CURSED_ARROW, success ? 10000 : 1000);
                         break;
+                    }
                     case EVENT_FROST_TRAP:
-                        DoCast(me, SPELL_FROST_TRAP);
-                        _events.ScheduleEvent(EVENT_FROST_TRAP, 30000);
+                        _events.ScheduleEvent(EVENT_FROST_TRAP, DoCast(me, SPELL_FROST_TRAP) == SPELL_CAST_OK ? 30000 : 1000);
                         break;
                     case EVENT_ICE_SHOT:
-                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.0f, true))
-                            DoCast(target, SPELL_ICE_SHOT);
-                        _events.ScheduleEvent(EVENT_ICE_SHOT, 15000);
+                    {
+                        Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.0f, true);
+                        bool const success = target && DoCast(target, SPELL_ICE_SHOT) == SPELL_CAST_OK;
+                        _events.ScheduleEvent(EVENT_ICE_SHOT, success ? 15000 : 1000);
                         break;
+                    }
                     default:
                         break;
                 }
@@ -1904,10 +1908,13 @@ class npc_frostsworn_general : public CreatureScript
                     switch (event)
                     {
                         case EVENT_SHIELD:
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45.0f, true))
-                                DoCast(target, SPELL_SHIELD_THROWN);
-                            _events.ScheduleEvent(EVENT_SHIELD, urand(8000, 12000));
+                        {
+                            // the shield has a minimum range
+                            Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit* target) { return target->IsPlayer() && me->IsInRange(target, 5.0f, 45.0f); });
+                            bool const success = target && DoCast(target, SPELL_SHIELD_THROWN) == SPELL_CAST_OK;
+                            _events.ScheduleEvent(EVENT_SHIELD, success ? urand(8000, 12000) : 1000);
                             break;
+                        }
                         case EVENT_SPIKE:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45.0f, true))
                                 DoCast(target, SPELL_SPIKE);
@@ -1933,6 +1940,8 @@ class npc_frostsworn_general : public CreatureScript
                     if (Creature* reflection = me->SummonCreature(NPC_REFLECTION, *target, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 3000))
                     {
                         reflection->SetImmuneToPC(false);
+                        // the faction of the template is friendly to players: they stood idle and vanished after three seconds
+                        reflection->SetFaction(me->GetFaction());
                         target->CastSpell(reflection, SPELL_CLONE, true);
                         target->CastSpell(reflection, SPELL_GHOST_VISUAL, true);
                         reflection->AI()->AttackStart(target);
@@ -2398,6 +2407,7 @@ enum QuelDelarSword
 {
     SPELL_WHIRLWIND_VISUAL         = 70300,
     SPELL_HEROIC_STRIKE            = 29426,
+    SPELL_MORTAL_STRIKE            = 16856,
     SPELL_WHIRLWIND                = 67716,
     SPELL_BLADESTORM               = 67541,
 
@@ -2412,6 +2422,7 @@ enum QuelDelarSword
     EVENT_QUEL_DELAR_BLADESTORM    = 6,
     EVENT_QUEL_DELAR_HEROIC_STRIKE = 7,
     EVENT_QUEL_DELAR_WHIRLWIND     = 8,
+    EVENT_QUEL_DELAR_MORTAL_STRIKE = 9,
 
     SAY_QUEL_DELAR_SWORD           = 0
 };
@@ -2481,8 +2492,12 @@ class npc_uther_quel_delar : public CreatureScript
                 }
             }
 
-            void MovementInform(uint32 /*type*/, uint32 pointId) override
+            void MovementInform(uint32 type, uint32 pointId) override
             {
+                // The id of a finished chase is the guid of its target, not a point
+                if (type == CHASE_MOTION_TYPE)
+                    return;
+
                 switch (pointId)
                 {
                     case 1:
@@ -2606,6 +2621,7 @@ class npc_quel_delar_sword : public CreatureScript
                 _events.ScheduleEvent(EVENT_QUEL_DELAR_HEROIC_STRIKE, 4000);
                 _events.ScheduleEvent(EVENT_QUEL_DELAR_BLADESTORM, 6000);
                 _events.ScheduleEvent(EVENT_QUEL_DELAR_WHIRLWIND, 6000);
+                _events.ScheduleEvent(EVENT_QUEL_DELAR_MORTAL_STRIKE, 5000);
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -2686,6 +2702,10 @@ class npc_quel_delar_sword : public CreatureScript
                             case EVENT_QUEL_DELAR_HEROIC_STRIKE:
                                 DoCastVictim(SPELL_HEROIC_STRIKE);
                                 _events.ScheduleEvent(EVENT_QUEL_DELAR_HEROIC_STRIKE, 6000);
+                                break;
+                            case EVENT_QUEL_DELAR_MORTAL_STRIKE:
+                                // timer: estimate, about twice the duration of the wound
+                                _events.ScheduleEvent(EVENT_QUEL_DELAR_MORTAL_STRIKE, DoCastVictim(SPELL_MORTAL_STRIKE) == SPELL_CAST_OK ? 10000 : 1000);
                                 break;
                             case EVENT_QUEL_DELAR_WHIRLWIND:
                                 DoCastAOE(SPELL_WHIRLWIND);
@@ -2856,7 +2876,7 @@ class spell_hor_quel_delars_will : public SpellScript
 
     void Register() override
     {
-        OnEffectHitTarget.Register(&spell_hor_quel_delars_will::HandleReagent, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
+        OnEffectLaunchTarget.Register(&spell_hor_quel_delars_will::HandleReagent, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
     }
 };
 }

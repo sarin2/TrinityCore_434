@@ -377,7 +377,7 @@ struct npc_ozumat_neptulon : public ScriptedAI
         _summons.DespawnAll();
         _instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
         _instance->SetBossState(DATA_OZUMAT, FAIL);
-        DoCastAOE(SPELL_CLEAR_TIDAL_SURGE);
+        DoCastAOE(SPELL_CLEAR_TIDAL_SURGE, true);
         me->DespawnOrUnsummon(0, 30s);
     }
 

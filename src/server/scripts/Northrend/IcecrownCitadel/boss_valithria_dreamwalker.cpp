@@ -874,17 +874,14 @@ class npc_suppresser : public CreatureScript
             {
                 if (Creature* valithria = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_VALITHRIA_DREAMWALKER)))
                 {
+                    // spawns passive (static flag), it would stay at the door
+                    me->SetReactState(REACT_AGGRESSIVE);
                     me->EngageWithTarget(valithria);
                     me->GetThreatManager().FixateTarget(valithria);
+                    _events.ScheduleEvent(EVENT_SUPPRESSION, 500ms);
                 }
                 else
                     me->DespawnOrUnsummon();
-            }
-
-            void MovementInform(uint32 type, uint32 /*id*/) override
-            {
-                if (type == CHASE_MOTION_TYPE)
-                    _events.RescheduleEvent(EVENT_SUPPRESSION, 1);
             }
 
             void UpdateAI(uint32 diff) override
@@ -902,6 +899,12 @@ class npc_suppresser : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_SUPPRESSION:
+                            // The end of a chase is not reported reliably, so check the distance here
+                            if (!me->IsWithinMeleeRange(me->GetVictim()))
+                            {
+                                _events.Repeat(500ms);
+                                break;
+                            }
                             DoCastAOE(SPELL_SUPPRESSION);
                             _events.Repeat(5s);
                             break;
@@ -1220,7 +1223,8 @@ class spell_dreamwalker_summoner : public SpellScriptLoader
             void Register() override
             {
                 OnObjectAreaTargetSelect.Register(&spell_dreamwalker_summoner_SpellScript::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
-                OnEffectHitTarget.Register(&spell_dreamwalker_summoner_SpellScript::HandleForceCast, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
+                // Force cast is executed at launch, a hit hook could not prevent it and every add was summoned twice
+                OnEffectLaunchTarget.Register(&spell_dreamwalker_summoner_SpellScript::HandleForceCast, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
             }
         };
 
@@ -1306,7 +1310,7 @@ class spell_dreamwalker_summon_suppresser_effect : public SpellScriptLoader
 
             void Register() override
             {
-                OnEffectHitTarget.Register(&spell_dreamwalker_summon_suppresser_effect_SpellScript::HandleForceCast, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
+                OnEffectLaunchTarget.Register(&spell_dreamwalker_summon_suppresser_effect_SpellScript::HandleForceCast, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
             }
         };
 
@@ -1431,7 +1435,7 @@ class spell_dreamwalker_twisted_nightmares : public SpellScriptLoader
 
             void Register() override
             {
-                OnEffectHitTarget.Register(&spell_dreamwalker_twisted_nightmares_SpellScript::HandleScript, EFFECT_2, SPELL_EFFECT_FORCE_CAST);
+                OnEffectLaunchTarget.Register(&spell_dreamwalker_twisted_nightmares_SpellScript::HandleScript, EFFECT_2, SPELL_EFFECT_FORCE_CAST);
             }
         };
 

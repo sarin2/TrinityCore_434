@@ -197,17 +197,13 @@ public:
             Talk(SAY_KILL);
         }
 
-        void SpellHit(WorldObject* /*pCaster*/, SpellInfo const* Spell) override
+        void OnSpellCastFinished(SpellInfo const* spell, SpellFinishReason reason) override
         {
-            if (Spell->Id == SPELL_BREATH_EAST_TO_WEST ||
-                Spell->Id == SPELL_BREATH_WEST_TO_EAST ||
-                Spell->Id == SPELL_BREATH_SE_TO_NW ||
-                Spell->Id == SPELL_BREATH_NW_TO_SE ||
-                Spell->Id == SPELL_BREATH_SW_TO_NE ||
-                Spell->Id == SPELL_BREATH_NE_TO_SW)
+            // the deep breath does not hit herself, start to fly across the room when it is cast
+            if (reason == SPELL_FINISHED_SUCCESSFUL_CAST && Phase == PHASE_BREATH && PointData && spell->Id == PointData->SpellId)
             {
-                PointData = GetMoveData();
                 MovePoint = PointData->LocIdEnd;
+                IsMoving = true;
 
                 me->SetSpeedRate(MOVE_FLIGHT, 1.5f);
                 me->GetMotionMaster()->MovePoint(8, MiddleRoomLocation);

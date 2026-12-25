@@ -21,6 +21,7 @@
 #include "Creature.h"
 #include "CreatureAI.h"
 #include "InstanceScript.h"
+#include "SpellScript.h"
 
 namespace AzjolNerub
 {
@@ -133,10 +134,26 @@ class instance_azjol_nerub : public InstanceMapScript
             return new instance_azjol_nerub_InstanceScript(map);
         }
 };
+
+// 54314, 59354 - Drain Power
+class spell_anub_ar_prime_guard_drain_power : public SpellScript
+{
+    // Every weakened enemy strengthens the caster
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->CastSpell(GetCaster(), GetSpellInfo()->Id == 54314 ? 54315 : 59355, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_anub_ar_prime_guard_drain_power::HandleScript, EFFECT_2, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
 }
 
 void AddSC_instance_azjol_nerub()
 {
     using namespace AzjolNerub;
     new instance_azjol_nerub();
+    RegisterSpellScript(spell_anub_ar_prime_guard_drain_power);
 }

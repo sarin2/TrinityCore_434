@@ -571,6 +571,13 @@ struct npc_gothik_minion_baseAI : public ScriptedAI
     public:
         npc_gothik_minion_baseAI(Creature* creature, uint32 deathNotify=0) : ScriptedAI(creature), _deathNotify(deathNotify), _gateIsOpen(false) { }
 
+        void Reset() override
+        {
+            // Shroud of Death (addon aura of the spectral minions) is only a visual here, it must not hide them from living players
+            me->m_serverSideVisibility.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_ALIVE);
+            me->m_serverSideVisibilityDetect.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_ALIVE);
+        }
+
         void JustDied(Unit* /*killer*/) override
         {
             if (_deathNotify)

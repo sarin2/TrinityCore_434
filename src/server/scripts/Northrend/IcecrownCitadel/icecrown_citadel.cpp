@@ -26,6 +26,7 @@
 #include "PassiveAI.h"
 #include "ScriptedEscortAI.h"
 #include "SmartAI.h"
+#include "SpellAuraEffects.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "VehicleDefines.h"
@@ -778,12 +779,7 @@ class boss_sister_svalna : public CreatureScript
                             Unit::Kill(me, target->ToUnit());
                         break;
                     case SPELL_IMPALING_SPEAR:
-                        if (TempSummon* summon = target->SummonCreature(NPC_IMPALING_SPEAR, *target))
-                        {
-                            Talk(EMOTE_SVALNA_IMPALE, target);
-                            summon->CastSpell(target, VEHICLE_SPELL_RIDE_HARDCODED, { SPELLVALUE_BASE_POINT0, 1 });
-                            summon->SetFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_HIDE_BODY | UNIT_FLAG2_INTERACT_WHILE_HOSTILE);
-                        }
+                        Talk(EMOTE_SVALNA_IMPALE, target);
                         break;
                     default:
                         break;
@@ -1307,7 +1303,8 @@ class npc_captain_arnath : public CreatureScript
                         case EVENT_ARNATH_PW_SHIELD:
                         {
                             std::list<Creature*> targets = DoFindFriendlyMissingBuff(40.0f, SPELL_POWER_WORD_SHIELD);
-                            DoCast(Trinity::Containers::SelectRandomContainerElement(targets), SPELL_POWER_WORD_SHIELD);
+                            if (!targets.empty())
+                                DoCast(Trinity::Containers::SelectRandomContainerElement(targets), SPELL_POWER_WORD_SHIELD);
                             Events.ScheduleEvent(EVENT_ARNATH_PW_SHIELD, urand(15000, 20000));
                             break;
                         }
@@ -1821,6 +1818,37 @@ class spell_svalna_revive_champion : public SpellScriptLoader
         }
 };
 
+// 71443 - Impaling Spear
+class spell_svalna_impaling_spear : public SpellScriptLoader
+{
+    public:
+        spell_svalna_impaling_spear() : SpellScriptLoader("spell_svalna_impaling_spear") { }
+
+        class spell_svalna_impaling_spear_AuraScript : public AuraScript
+        {
+            // the target is a vehicle only after this effect was applied, too early in SpellHitTarget
+            void AfterApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+            {
+                Unit* target = GetTarget();
+                if (TempSummon* summon = target->SummonCreature(NPC_IMPALING_SPEAR, *target))
+                {
+                    summon->CastSpell(target, VEHICLE_SPELL_RIDE_HARDCODED, { SPELLVALUE_BASE_POINT0, 1 });
+                    summon->SetFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_HIDE_BODY | UNIT_FLAG2_INTERACT_WHILE_HOSTILE);
+                }
+            }
+
+            void Register() override
+            {
+                AfterEffectApply.Register(&spell_svalna_impaling_spear_AuraScript::AfterApply, EFFECT_0, SPELL_AURA_SET_VEHICLE_ID, AURA_EFFECT_HANDLE_REAL);
+            }
+        };
+
+        AuraScript* GetAuraScript() const override
+        {
+            return new spell_svalna_impaling_spear_AuraScript();
+        }
+};
+
 class spell_svalna_remove_spear : public SpellScriptLoader
 {
     public:
@@ -1831,7 +1859,12 @@ class spell_svalna_remove_spear : public SpellScriptLoader
             void HandleScript(SpellEffIndex effIndex)
             {
                 PreventHitDefaultEffect(effIndex);
-                if (Creature* target = GetHitCreature())
+                Creature* target = GetHitCreature();
+                // the spear click casts this spell on the clicking player, he could not receive the item otherwise
+                if (!target)
+                    target = GetCaster()->FindNearestCreature(NPC_IMPALING_SPEAR, 10.0f);
+
+                if (target)
                 {
                     if (Unit* vehicle = target->GetVehicleBase())
                         vehicle->RemoveAurasDueToSpell(SPELL_IMPALING_SPEAR);
@@ -1874,6 +1907,38 @@ class spell_icc_soul_missile : public SpellScriptLoader
         SpellScript* GetSpellScript() const override
         {
             return new spell_icc_soul_missile_SpellScript();
+        }
+};
+
+// 69483 - Dark Reckoning (Deathspeaker High Priest), drains the target and everybody near it when it runs out
+class spell_icc_dark_reckoning : public SpellScriptLoader
+{
+    public:
+        spell_icc_dark_reckoning() : SpellScriptLoader("spell_icc_dark_reckoning") { }
+
+        class spell_icc_dark_reckoning_AuraScript : public AuraScript
+        {
+            bool Validate(SpellInfo const* spellInfo) override
+            {
+                return ValidateSpellInfo({ spellInfo->Effects[EFFECT_0].TriggerSpell });
+            }
+
+            void OnPeriodic(AuraEffect const* aurEff)
+            {
+                PreventDefaultAction();
+                if (Unit* caster = GetCaster())
+                    caster->CastSpell(GetTarget(), GetSpellInfo()->Effects[EFFECT_0].TriggerSpell, CastSpellExtraArgs(aurEff).AddSpellBP0(aurEff->GetAmount()));
+            }
+
+            void Register() override
+            {
+                OnEffectPeriodic.Register(&spell_icc_dark_reckoning_AuraScript::OnPeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+            }
+        };
+
+        AuraScript* GetAuraScript() const override
+        {
+            return new spell_icc_dark_reckoning_AuraScript();
         }
 };
 
@@ -1999,8 +2064,10 @@ void AddSC_icecrown_citadel()
     new spell_icc_sprit_alarm();
     new spell_trigger_spell_from_caster("spell_svalna_caress_of_death", SPELL_IMPALING_SPEAR_KILL);
     new spell_svalna_revive_champion();
+    new spell_svalna_impaling_spear();
     new spell_svalna_remove_spear();
     new spell_icc_soul_missile();
+    new spell_icc_dark_reckoning();
     new at_icc_saurfang_portal();
     new at_icc_shutdown_traps();
     new at_icc_start_frostwing_gauntlet();

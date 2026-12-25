@@ -1609,8 +1609,12 @@ struct npc_lost_isles_flying_bomber : public PlayerVehicleAI
         });
     }
 
-    void MovementInform(uint32 /*type*/, uint32 pointId) override
+    void MovementInform(uint32 type, uint32 pointId) override
     {
+        // The id of a finished chase is the guid of its target, not a point
+        if (type == CHASE_MOTION_TYPE)
+            return;
+
         if (pointId != POINT_LOOKOUT)
             return;
 

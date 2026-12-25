@@ -226,7 +226,7 @@ public:
                                     if (!creature->IsAlive())
                                         creature->Respawn();
 
-                                    creature->AI()->SetData(1, 1);
+                                    creature->AI()->SetData(1, 2);
                                 }
                             me->AddAura(SPELL_ENCAGED_EMBERSEER, me);
                             instance->SetBossState(DATA_PYROGAURD_EMBERSEER, NOT_STARTED);
@@ -426,7 +426,8 @@ public:
                         _events.ScheduleEvent(EVENT_STRIKE, urand(14000, 23000));
                         break;
                     case EVENT_ENCAGE:
-                        DoCast(SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true), EVENT_ENCAGE, true);
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 30.0f, true))
+                            DoCast(target, SPELL_ENCAGE, true);
                         _events.ScheduleEvent(EVENT_ENCAGE, urand(6000, 12000));
                         break;
                     default:

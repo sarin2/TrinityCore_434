@@ -133,9 +133,13 @@ class boss_elder_nadox : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_PLAGUE:
-                            DoCast(SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true), SPELL_BROOD_PLAGUE, true);
-                            events.ScheduleEvent(EVENT_PLAGUE, 15 * IN_MILLISECONDS);
+                        {
+                            // melee range only, somebody who stands farther away cannot be hit
+                            Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 5.0f, true);
+                            bool const hit = target && DoCast(target, SPELL_BROOD_PLAGUE, true) == SPELL_CAST_OK;
+                            events.ScheduleEvent(EVENT_PLAGUE, (hit ? 15 : 1) * IN_MILLISECONDS);
                             break;
+                        }
                         case EVENT_RAGE:
                             DoCast(H_SPELL_BROOD_RAGE);
                             events.ScheduleEvent(EVENT_RAGE, urand(10 * IN_MILLISECONDS, 50 * IN_MILLISECONDS));

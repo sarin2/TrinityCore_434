@@ -165,6 +165,8 @@ struct boss_mannoroth : public BossAI
                 events.CancelEvent(EVENT_SUMMON_DEVASTATOR);
                 events.CancelEvent(EVENT_SUMMON_DEBILITATOR);
                 events.CancelEvent(EVENT_FEL_DRAIN);
+                // Nether Portal starts a category cooldown of 10 minutes, Fel Firestorm is only used during the first phase
+                events.CancelEvent(EVENT_FEL_FIRESTORM);
                 events.ScheduleEvent(EVENT_NETHER_PORTAL, 4s);
                 break;
             case ACTION_BLADE_EMBEDDED:

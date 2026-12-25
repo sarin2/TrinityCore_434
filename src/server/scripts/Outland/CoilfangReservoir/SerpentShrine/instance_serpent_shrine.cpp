@@ -23,11 +23,15 @@ SDCategory: Coilfang Resevoir, Serpent Shrine Cavern
 EndScriptData */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "InstanceScript.h"
 #include "Log.h"
 #include "Map.h"
+#include "SpellAuraEffects.h"
+#include "SpellAuras.h"
+#include "SpellScript.h"
 #include "Player.h"
 #include "serpent_shrine.h"
 #include "TemporarySummon.h"
@@ -455,6 +459,125 @@ class instance_serpent_shrine : public InstanceMapScript
             return new instance_serpentshrine_cavern_InstanceMapScript(map);
         }
 };
+
+enum SerpentshrineTrashSpells
+{
+    SPELL_NETHER_MAGE_BLINK_TELEPORT    = 38643,
+    SPELL_SUMMON_RANCID_MUSHROOM        = 38651,
+    SPELL_RAMPANT_INFECTION             = 39042
+};
+
+// How much stronger the infection gets each time it moves on, and when it burns out (estimates)
+static constexpr int32 InfectionDamageIncrease = 500;
+static constexpr int32 InfectionDamageLimit = 10000;
+
+// 38642 - Blink
+class spell_serpentshrine_blink : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_NETHER_MAGE_BLINK_TELEPORT });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Trinity::Containers::RandomResize(targets, 1);
+    }
+
+    // The enemy moves the caster to his own position
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->CastSpell(GetCaster(), SPELL_NETHER_MAGE_BLINK_TELEPORT, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_serpentshrine_blink::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget.Register(&spell_serpentshrine_blink::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 38650 - Rancid Mushroom
+class spell_serpentshrine_rancid_mushroom : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SUMMON_RANCID_MUSHROOM });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Trinity::Containers::RandomResize(targets, 1);
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->CastSpell(GetHitUnit(), SPELL_SUMMON_RANCID_MUSHROOM, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_serpentshrine_rancid_mushroom::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget.Register(&spell_serpentshrine_rancid_mushroom::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 39042 - Rampant Infection
+class spell_serpentshrine_rampant_infection : public SpellScript
+{
+    // It moves on to one single player close to the infected one
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        if (_target)
+        {
+            targets.clear();
+            targets.push_back(_target);
+            return;
+        }
+
+        targets.remove(GetCaster());
+        targets.remove_if([](WorldObject* target) { return !target->IsPlayer(); });
+        Trinity::Containers::RandomResize(targets, 1);
+        if (!targets.empty())
+            _target = targets.front();
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_serpentshrine_rampant_infection::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ALLY);
+        OnObjectAreaTargetSelect.Register(&spell_serpentshrine_rampant_infection::FilterTargets, EFFECT_1, TARGET_UNIT_SRC_AREA_ALLY);
+    }
+
+    WorldObject* _target = nullptr;
+};
+
+// 39032 - Initial Infection
+// 39042 - Rampant Infection
+class spell_serpentshrine_infection_aura : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_RAMPANT_INFECTION });
+    }
+
+    // An infection that was not removed in time jumps to the next player and hurts more
+    void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        if (!GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::Expired))
+            return;
+
+        int32 damage = aurEff->GetAmount() + InfectionDamageIncrease;
+        if (damage > InfectionDamageLimit)
+            return;
+
+        GetTarget()->CastSpell(GetTarget(), SPELL_RAMPANT_INFECTION, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellBP0(damage).AddSpellMod(SPELLVALUE_BASE_POINT1, damage));
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove.Register(&spell_serpentshrine_infection_aura::HandleRemove, EFFECT_1, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
 }
 
 void AddSC_instance_serpentshrine_cavern()
@@ -462,4 +585,8 @@ void AddSC_instance_serpentshrine_cavern()
     using namespace SerpentShrine;
     new instance_serpent_shrine();
     new go_bridge_console();
+    RegisterSpellScript(spell_serpentshrine_blink);
+    RegisterSpellScript(spell_serpentshrine_rancid_mushroom);
+    RegisterSpellScript(spell_serpentshrine_rampant_infection);
+    RegisterSpellScript(spell_serpentshrine_infection_aura);
 }

@@ -37,6 +37,7 @@ enum Sartura
     SPELL_WHIRLWIND     = 26083,
     SPELL_ENRAGE        = 28747,            //Not sure if right ID.
     SPELL_ENRAGEHARD    = 28798,
+    SPELL_SUNDERING_CLEAVE = 25174,
 
     //Guard Spell
     SPELL_WHIRLWINDADD  = 26038,
@@ -68,6 +69,7 @@ public:
             AggroReset_Timer = urand(45000, 55000);
             AggroResetEnd_Timer = 5000;
             EnrageHard_Timer = 10 * 60000;
+            SunderingCleave_Timer = urand(3000, 5000);
 
             WhirlWind = false;
             AggroReset = false;
@@ -81,6 +83,7 @@ public:
         uint32 AggroReset_Timer;
         uint32 AggroResetEnd_Timer;
         uint32 EnrageHard_Timer;
+        uint32 SunderingCleave_Timer;
 
         bool Enraged;
         bool EnragedHard;
@@ -166,6 +169,12 @@ public:
                         AggroReset_Timer = urand(35000, 45000);
                     } else AggroResetEnd_Timer -= diff;
                 }
+
+                if (SunderingCleave_Timer <= diff)
+                {
+                    DoCastVictim(SPELL_SUNDERING_CLEAVE);
+                    SunderingCleave_Timer = urand(9000, 12000);
+                } else SunderingCleave_Timer -= diff;
 
                 //If she is 20% enrage
                 if (!Enraged)

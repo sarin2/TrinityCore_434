@@ -666,6 +666,7 @@ class boss_voice_of_yogg_saron : public CreatureScript
                         break;
                     case NPC_IMMORTAL_GUARDIAN:
                         summon->CastSpell(summon, SPELL_SIMPLE_TELEPORT, true);
+                        summon->SetReactState(REACT_AGGRESSIVE); // passive by its static flags
                         break;
                 }
 
@@ -760,6 +761,13 @@ class boss_sara : public CreatureScript
             {
                 if (victim->GetTypeId() == TYPEID_PLAYER && !me->IsInEvadeMode())
                     Talk(SAY_SARA_KILL);
+            }
+
+            // the only enemy is the Voice of Yogg-Saron, which cannot be a threat target
+            void JustEnteredCombat(Unit* who) override
+            {
+                if (!IsEngaged())
+                    EngagementStart(who);
             }
 
             void JustEngagedWith(Unit* /*who*/) override
@@ -1611,6 +1619,13 @@ class npc_yogg_saron_keeper : public CreatureScript
                 }
             }
 
+            // the only enemy is the Voice of Yogg-Saron, which cannot be a threat target
+            void JustEnteredCombat(Unit* who) override
+            {
+                if (!IsEngaged())
+                    EngagementStart(who);
+            }
+
             void JustEngagedWith(Unit* /*who*/) override
             {
                 switch (me->GetEntry())
@@ -2106,11 +2121,14 @@ class spell_yogg_saron_brain_link : public SpellScriptLoader    // 63802
             {
                 targets.remove_if(Trinity::UnitAuraCheck(true, SPELL_ILLUSION_ROOM));
 
-                if (targets.size() != 2)
+                if (targets.size() < 2)
                 {
                     targets.clear();
                     return;
                 }
+
+                // SPELLVALUE_MAX_TARGETS is applied after this filter
+                Trinity::Containers::RandomResize(targets, 2);
 
                 if (SaraAI* ai = CAST_AI(SaraAI, GetCaster()->GetAI()))
                     ai->SetLinkBetween(targets.front()->GetGUID(), targets.back()->GetGUID());
@@ -2442,6 +2460,32 @@ class spell_yogg_saron_diminsh_power : public SpellScriptLoader     // 64148
         AuraScript* GetAuraScript() const override
         {
             return new spell_yogg_saron_diminsh_power_AuraScript();
+        }
+};
+
+// the triggered cone has no range of its own, cast at the victim it is always out of range
+class spell_yogg_saron_crush : public SpellScriptLoader     // 64146
+{
+    public:
+        spell_yogg_saron_crush() : SpellScriptLoader("spell_yogg_saron_crush") { }
+
+        class spell_yogg_saron_crush_AuraScript : public AuraScript
+        {
+            void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+            {
+                PreventDefaultAction();
+                GetTarget()->CastSpell((Unit*)nullptr, GetSpellInfo()->Effects[EFFECT_0].TriggerSpell, aurEff);
+            }
+
+            void Register() override
+            {
+                OnEffectProc.Register(&spell_yogg_saron_crush_AuraScript::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+            }
+        };
+
+        AuraScript* GetAuraScript() const override
+        {
+            return new spell_yogg_saron_crush_AuraScript();
         }
 };
 
@@ -3119,6 +3163,7 @@ void AddSC_boss_yogg_saron()
     new spell_yogg_saron_lunge();
     new spell_yogg_saron_squeeze();
     new spell_yogg_saron_diminsh_power();
+    new spell_yogg_saron_crush();
     new spell_yogg_saron_empowered();
     new spell_yogg_saron_match_health();
     new spell_yogg_saron_shattered_illusion();

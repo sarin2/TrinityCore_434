@@ -420,6 +420,7 @@ struct boss_lord_rhyolith : public BossAI
             // Despawn all summons except for volcanos that have been turned into craters
             summons.DespawnEntry(NPC_FRAGMENT_OF_RHYOLITH);
             summons.DespawnEntry(NPC_SPARK_OF_RHYOLITH);
+            summons.DespawnEntry(NPC_LIQUID_OBSIDIAN);
             summons.DespawnEntry(NPC_VOLCANO);
             summons.DespawnEntry(NPC_VOLCANO_HEATED);
             summons.DespawnEntry(NPC_PILLAR);
@@ -1274,6 +1275,38 @@ private:
     std::vector<float> _frequencyForLines;
 };
 
+class spell_rhyolith_fuse : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spell*/) override
+    {
+        return ValidateSpellInfo({ SPELL_OBSIDIAN_ARMOR });
+    }
+
+    void HandleScriptEffect(SpellEffIndex /*effIndex*/)
+    {
+        InstanceScript* instance = GetHitUnit()->GetInstanceScript();
+        if (!instance)
+            return;
+
+        // The armor of Lord Rhyolith and both of his feet regains one charge
+        for (uint32 type : { DATA_LORD_RHYOLITH, DATA_LEFT_FOOT, DATA_RIGHT_FOOT })
+        {
+            if (Creature* creature = instance->GetCreature(type))
+            {
+                creature->CastSpell(creature, SPELL_OBSIDIAN_ARMOR, true);
+                if (type != DATA_LORD_RHYOLITH)
+                    if (CreatureAI* ai = creature->AI())
+                        ai->DoAction(ACTION_RECALCULATE_DAMAGE_REDUCTION_MOD);
+            }
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_rhyolith_fuse::HandleScriptEffect, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
 class spell_rhyolith_immolation : public AuraScript
 {
     bool Validate(SpellInfo const* /*spell*/) override
@@ -1391,6 +1424,7 @@ void AddSC_boss_lord_rhyolith()
     RegisterSpellScript(spell_rhyolith_lava_strike);
     RegisterSpellScript(spell_rhyolith_lava_line);
     RegisterSpellScript(spell_rhyolith_magma_flow);
+    RegisterSpellScript(spell_rhyolith_fuse);
     RegisterSpellScript(spell_rhyolith_immolation);
     RegisterSpellScript(spell_rhyolith_meltdown);
     RegisterSpellScript(spell_rhyolith_summon_rock_elementals);

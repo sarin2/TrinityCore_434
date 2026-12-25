@@ -137,15 +137,17 @@ class boss_zuramat : public CreatureScript
 
                 scheduler.Schedule(Seconds(9), [this](TaskContext task)
                 {
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 60.0f, true))
-                        DoCast(target, SPELL_VOID_SHIFT);
-                    task.Repeat(Seconds(15));
+                    // shares a cooldown with Shroud of Darkness
+                    Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 60.0f, true);
+                    task.Repeat(!target || DoCast(target, SPELL_VOID_SHIFT) == SPELL_CAST_OK ? Seconds(15) : Seconds(1));
                 });
 
                 scheduler.Schedule(Seconds(18), Seconds(20), [this](TaskContext task)
                 {
-                    DoCast(me, SPELL_SHROUD_OF_DARKNESS);
-                    task.Repeat(Seconds(18), Seconds(20));
+                    if (DoCast(me, SPELL_SHROUD_OF_DARKNESS) == SPELL_CAST_OK)
+                        task.Repeat(Seconds(18), Seconds(20));
+                    else
+                        task.Repeat(Seconds(1));
                 });
             }
 

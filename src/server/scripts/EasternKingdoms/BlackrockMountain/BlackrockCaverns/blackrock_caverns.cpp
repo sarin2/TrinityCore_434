@@ -211,6 +211,20 @@ private:
     bool _combatPhase;
 };
 
+// 76336 - Flame Strike
+class spell_brc_call_flames : public SpellScript
+{
+    void HandleDummyEffect(SpellEffIndex effIndex)
+    {
+        GetCaster()->CastSpell(GetHitUnit()->GetPosition(), GetSpellInfo()->Effects[effIndex].BasePoints, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_brc_call_flames::HandleDummyEffect, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 /*#####
 # npc_twilight_torturer
 #####*/
@@ -284,11 +298,12 @@ struct npc_twilight_torturer : public ScriptedAI
             switch (eventId)
             {
                 case EVENT_RED_HOT_POKER:
-                    DoCast(me, SPELL_RED_HOT_POKER);
+                    DoCastVictim(SPELL_RED_HOT_POKER);
                     _events.ScheduleEvent(EVENT_RED_HOT_POKER, 16000, 20000);
                     break;
                 case EVENT_SHACKLES:
-                    DoCast(me, SPELL_SHACKLES);
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.0f, true))
+                        DoCast(target, SPELL_SHACKLES);
                     _events.ScheduleEvent(EVENT_SHACKLES, 12000, 15000);
                     break;
                 case EVENT_WILD_BEATDOWN:
@@ -374,17 +389,23 @@ struct npc_twilight_sadist : public ScriptedAI
         {
             switch (eventId)
             {
-                case EVENT_RED_HOT_POKER:
-                    DoCast(me, SPELL_RED_HOT_POKER);
-                    _events.ScheduleEvent(EVENT_RED_HOT_POKER, 16000, 20000);
+                case EVENT_INFLICT_PAIN_TS:
+                    DoCastVictim(SPELL_INFLICT_PAIN_1);
+                    _events.ScheduleEvent(EVENT_INFLICT_PAIN_TS, 25000);
                     break;
-                case EVENT_SHACKLES:
-                    DoCast(me, SPELL_SHACKLES);
-                    _events.ScheduleEvent(EVENT_SHACKLES, 12000, 15000);
+                case EVENT_HEAT_SEEKER_BLADE:
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit* unit) { return me->IsInRange(unit, 5.0f, 15.0f); }))
+                        DoCast(target, SPELL_HEAT_SEEKER_BLADE);
+                    _events.ScheduleEvent(EVENT_HEAT_SEEKER_BLADE, 12000);
                     break;
-                case EVENT_WILD_BEATDOWN:
-                    DoCast(me, SPELL_WILD_BEATDOWN);
-                    _events.ScheduleEvent(EVENT_WILD_BEATDOWN, 12000, 15000);
+                case EVENT_SHORT_THROW:
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit* unit) { return me->IsInRange(unit, 5.0f, 10.0f); }))
+                        DoCast(target, SPELL_SHORT_THROW);
+                    _events.ScheduleEvent(EVENT_SHORT_THROW, 16000);
+                    break;
+                case EVENT_SINISTER_STRIKE:
+                    DoCastVictim(SPELL_SINISTER_STRIKE);
+                    _events.ScheduleEvent(EVENT_SINISTER_STRIKE, 12000);
                     break;
                 default:
                     break;
@@ -440,11 +461,11 @@ struct npc_mad_prisoner : public ScriptedAI
             switch (eventId)
             {
                 case EVENT_HEAD_CRACK:
-                    DoCast(me, SPELL_HEAD_CRACK);
+                    DoCastVictim(SPELL_HEAD_CRACK);
                     _events.ScheduleEvent(EVENT_HEAD_CRACK, 16000, 20000);
                     break;
                 case EVENT_INFECTED_WOUND:
-                    DoCast(me, SPELL_INFECTED_WOUND);
+                    DoCastVictim(SPELL_INFECTED_WOUND);
                     _events.ScheduleEvent(EVENT_INFECTED_WOUND, 12000, 15000);
                     break;
                 case EVENT_ENRAGE:
@@ -500,11 +521,11 @@ struct npc_crazed_mage : public ScriptedAI
             switch (eventId)
             {
                 case EVENT_HEAD_CRACK2:
-                    DoCast(me, SPELL_HEAD_CRACK);
+                    DoCastVictim(SPELL_HEAD_CRACK);
                     _events.ScheduleEvent(EVENT_HEAD_CRACK2, 16000, 20000);
                     break;
                 case EVENT_INFECTED_WOUND2:
-                    DoCast(me, SPELL_INFECTED_WOUND);
+                    DoCastVictim(SPELL_INFECTED_WOUND);
                     _events.ScheduleEvent(EVENT_INFECTED_WOUND2, 12000, 15000);
                     break;
                 case EVENT_ENRAGE2:
@@ -882,6 +903,7 @@ void AddSC_blackrock_caverns()
     RegisterBlackrockCavernsCreatureAI(npc_mad_prisoner);
     RegisterBlackrockCavernsCreatureAI(npc_crazed_mage);
     RegisterBlackrockCavernsCreatureAI(npc_raz_the_crazed);
+    RegisterSpellScript(spell_brc_call_flames);
     RegisterSpellScript(spell_brc_furious_swipe_dummy);
     RegisterSpellScript(spell_brc_furious_swipe);
     RegisterSpellScript(spell_brc_aggro_nearby_targets);

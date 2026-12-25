@@ -85,29 +85,26 @@ class boss_cyanigosa : public CreatureScript
 
             void ScheduleTasks() override
             {
+                // the abilities share a cooldown, one that comes too early is tried again a second later
                 scheduler.Schedule(Seconds(10), [this](TaskContext task)
                 {
-                    DoCastAOE(SPELL_ARCANE_VACUUM);
-                    task.Repeat();
+                    task.Repeat(DoCastAOE(SPELL_ARCANE_VACUUM) == SPELL_CAST_OK ? Seconds(10) : Seconds(1));
                 });
 
                 scheduler.Schedule(Seconds(15), [this](TaskContext task)
                 {
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45.0f, true))
-                        DoCast(target, SPELL_BLIZZARD);
-                    task.Repeat();
+                    Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45.0f, true);
+                    task.Repeat(!target || DoCast(target, SPELL_BLIZZARD) == SPELL_CAST_OK ? Seconds(15) : Seconds(1));
                 });
 
                 scheduler.Schedule(Seconds(20), [this](TaskContext task)
                 {
-                    DoCastVictim(SPELL_TAIL_SWEEP);
-                    task.Repeat();
+                    task.Repeat(DoCastVictim(SPELL_TAIL_SWEEP) == SPELL_CAST_OK ? Seconds(20) : Seconds(1));
                 });
 
                 scheduler.Schedule(Seconds(25), [this](TaskContext task)
                 {
-                    DoCastVictim(SPELL_UNCONTROLLABLE_ENERGY);
-                    task.Repeat();
+                    task.Repeat(DoCastVictim(SPELL_UNCONTROLLABLE_ENERGY) == SPELL_CAST_OK ? Seconds(25) : Seconds(1));
                 });
 
                 if (IsHeroic())

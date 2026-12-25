@@ -24,6 +24,7 @@
 #include "obsidian_sanctum.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "SpellScript.h"
 #include "TemporarySummon.h"
 
 namespace ObsidianSanctum
@@ -355,7 +356,8 @@ struct dummy_dragonAI : public ScriptedAI
         }
 
         Talk(SAY_DEATH);
-        me->RemoveAurasDueToSpell(spellId);
+        // area auras for enemies are owned by the dragons, but not applied to them
+        me->RemoveOwnedAura(spellId);
 
         instance->DoRemoveAurasDueToSpellOnPlayers(spellId);
 
@@ -367,7 +369,7 @@ struct dummy_dragonAI : public ScriptedAI
         if (Unit* sartharion = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_SARTHARION)))
             if (sartharion->IsAlive())
             {
-                sartharion->RemoveAurasDueToSpell(spellId);
+                sartharion->RemoveOwnedAura(spellId);
                 DoCast(sartharion, SPELL_TWILIGHT_REVENGE, true);
             }
     }
@@ -1036,6 +1038,25 @@ public:
     }
 };
 
+// 57948, 58853 - Twilight Torment
+class spell_obsidian_sanctum_twilight_torment : public SpellScript
+{
+    // The triggered aura already hits every enemy. Triggering it once per target gave each player a stack for every raid member.
+    void HandleTrigger(SpellEffIndex effIndex)
+    {
+        if (_triggered)
+            PreventHitDefaultEffect(effIndex);
+        _triggered = true;
+    }
+
+    void Register() override
+    {
+        OnEffectLaunchTarget.Register(&spell_obsidian_sanctum_twilight_torment::HandleTrigger, EFFECT_1, SPELL_EFFECT_TRIGGER_SPELL);
+    }
+
+    bool _triggered = false;
+};
+
 class achievement_twilight_assist : public AchievementCriteriaScript
 {
     public:
@@ -1082,6 +1103,7 @@ void AddSC_obsidian_sanctum()
     new npc_flame_tsunami();
     new npc_twilight_fissure();
     new npc_twilight_whelp();
+    RegisterSpellScript(spell_obsidian_sanctum_twilight_torment);
     new achievement_twilight_assist();
     new achievement_twilight_duo();
     new achievement_twilight_zone();

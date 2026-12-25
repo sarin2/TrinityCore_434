@@ -22,9 +22,11 @@
 #include "ScriptMgr.h"
 #include "gundrak.h"
 #include "InstanceScript.h"
+#include "Containers.h"
 #include "MotionMaster.h"
 #include "ScriptedCreature.h"
 #include "SpellInfo.h"
+#include "SpellScript.h"
 
 namespace Gundrak::DrakkariColossus
 {
@@ -40,10 +42,12 @@ enum Spells
     SPELL_EMERGE                                  = 54850,
     SPELL_ELEMENTAL_SPAWN_EFFECT                  = 54888,
     SPELL_MOJO_VOLLEY                             = 54849,
+    SPELL_MOJO_VOLLEY_H                           = 59453,
     SPELL_SURGE_VISUAL                            = 54827,
     SPELL_MERGE                                   = 54878,
     SPELL_MIGHTY_BLOW                             = 54719,
     SPELL_SURGE                                   = 54801,
+    SPELL_MOJO_DRENCH                             = 54819,
     SPELL_FREEZE_ANIM                             = 16245,
     SPELL_MOJO_PUDDLE                             = 55627,
     SPELL_MOJO_WAVE                               = 55626,
@@ -259,7 +263,7 @@ class boss_drakkari_elemental : public CreatureScript
                 events.Reset();
                 events.ScheduleEvent(EVENT_SURGE, urand(5000, 15000));
 
-                me->AddAura(SPELL_MOJO_VOLLEY, me);
+                me->AddAura(DUNGEON_MODE(SPELL_MOJO_VOLLEY, SPELL_MOJO_VOLLEY_H), me);
             }
 
             void JustDied(Unit* killer) override
@@ -481,6 +485,40 @@ public:
         return GetGundrakAI<npc_living_mojoAI>(creature);
     }
 };
+
+// 54801 - Surge
+class spell_drakkari_elemental_surge : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MOJO_DRENCH });
+    }
+
+    // The wave hits everybody in the line of the charge
+    void HandleAfterCast()
+    {
+        GetCaster()->CastSpell(nullptr, SPELL_MOJO_DRENCH, true);
+    }
+
+    void Register() override
+    {
+        AfterCast.Register(&spell_drakkari_elemental_surge::HandleAfterCast);
+    }
+};
+
+// 54847, 59452 - Mojo Volley
+class spell_drakkari_elemental_mojo_volley : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Trinity::Containers::RandomResize(targets, 2);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_drakkari_elemental_mojo_volley::FilterTargets, EFFECT_ALL, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+};
 }
 
 void AddSC_boss_drakkari_colossus()
@@ -490,4 +528,6 @@ void AddSC_boss_drakkari_colossus()
     new boss_drakkari_colossus();
     new boss_drakkari_elemental();
     new npc_living_mojo();
+    RegisterSpellScript(spell_drakkari_elemental_surge);
+    RegisterSpellScript(spell_drakkari_elemental_mojo_volley);
 }

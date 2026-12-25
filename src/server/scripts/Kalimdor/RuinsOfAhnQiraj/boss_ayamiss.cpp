@@ -22,6 +22,9 @@
 #include "Player.h"
 #include "ruins_of_ahnqiraj.h"
 #include "ScriptedCreature.h"
+#include "SpellInfo.h"
+#include "SpellScript.h"
+#include "TemporarySummon.h"
 
 namespace RuinsOfAhnQiraj::Ayamiss
 {
@@ -91,6 +94,7 @@ class boss_ayamiss : public CreatureScript
             {
                 _phase = PHASE_AIR;
                 _enraged = false;
+                _swarmers.clear();
             }
 
             void Reset() override
@@ -102,6 +106,8 @@ class boss_ayamiss : public CreatureScript
 
             void JustSummoned(Creature* who) override
             {
+                summons.Summon(who);
+
                 switch (who->GetEntry())
                 {
                     case NPC_SWARMER:
@@ -127,7 +133,10 @@ class boss_ayamiss : public CreatureScript
                             me->AddUnitState(UNIT_STATE_ROOT);
                             break;
                         case POINT_GROUND:
-                            me->ClearUnitState(UNIT_STATE_ROOT);
+                            me->SetCanFly(false);
+                            me->SetDisableGravity(false);
+                            if (Unit* victim = me->GetVictim())
+                                me->GetMotionMaster()->MoveChase(victim);
                             break;
                     }
                 }
@@ -165,7 +174,7 @@ class boss_ayamiss : public CreatureScript
                 {
                     _phase = PHASE_GROUND;
                     SetCombatMovement(true);
-                    me->SetCanFly(false);
+                    me->ClearUnitState(UNIT_STATE_ROOT); // she can not land while she is rooted
                     if (me->GetVictim())
                     {
                         Position VictimPos = me->EnsureVictim()->GetPosition();
@@ -214,7 +223,10 @@ class boss_ayamiss : public CreatureScript
                             for (GuidList::iterator i = _swarmers.begin(); i != _swarmers.end(); ++i)
                                 if (Creature* swarmer = ObjectAccessor::GetCreature(*me, *i))
                                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM))
+                                    {
+                                        swarmer->SetReactState(REACT_AGGRESSIVE); // passive by their static flags
                                         swarmer->AI()->AttackStart(target);
+                                    }
 
                             _swarmers.clear();
                             events.ScheduleEvent(EVENT_SWARMER_ATTACK, 60000);
@@ -269,6 +281,14 @@ class npc_hive_zara_larva : public CreatureScript
                             DoCast(target, SPELL_FEED); // Omnomnom
             }
 
+            void JustSummoned(Creature* who) override
+            {
+                // the hornet belongs to Ayamiss, the larva dies while she feeds
+                if (TempSummon* summon = me->ToTempSummon())
+                    if (Creature* ayamiss = summon->GetSummonerCreatureBase())
+                        ayamiss->AI()->JustSummoned(who);
+            }
+
             void MoveInLineOfSight(Unit* who) override
 
             {
@@ -302,6 +322,32 @@ class npc_hive_zara_larva : public CreatureScript
             return GetAQ20AI<npc_hive_zara_larvaAI>(creature);
         }
 };
+
+// 25852 - Lash
+class spell_ayamiss_lash : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ spellInfo->Effects[EFFECT_1].TriggerSpell });
+    }
+
+    // The triggered spell only targets its caster, the victims have to cast it and not the boss
+    void PreventTrigger(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+    }
+
+    void HandleDisarm(SpellEffIndex effIndex)
+    {
+        GetHitUnit()->CastSpell(GetHitUnit(), GetSpellInfo()->Effects[effIndex].TriggerSpell, true);
+    }
+
+    void Register() override
+    {
+        OnEffectLaunch.Register(&spell_ayamiss_lash::PreventTrigger, EFFECT_1, SPELL_EFFECT_TRIGGER_SPELL);
+        OnEffectHitTarget.Register(&spell_ayamiss_lash::HandleDisarm, EFFECT_1, SPELL_EFFECT_TRIGGER_SPELL);
+    }
+};
 }
 
 void AddSC_boss_ayamiss()
@@ -310,4 +356,5 @@ void AddSC_boss_ayamiss()
     using namespace RuinsOfAhnQiraj::Ayamiss;
     new boss_ayamiss();
     new npc_hive_zara_larva();
+    RegisterSpellScript(spell_ayamiss_lash);
 }

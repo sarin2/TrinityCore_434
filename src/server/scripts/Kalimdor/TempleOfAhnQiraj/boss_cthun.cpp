@@ -122,6 +122,7 @@ enum Spells
 enum Actions
 {
     ACTION_FLESH_TENTACLE_KILLED                = 1,
+    ACTION_EYE_KILLED                           = 2,
 };
 
 enum Yells
@@ -151,6 +152,18 @@ const Position FleshTentaclePos[2] =
 //Kick out position
 const Position KickPos = { -8545.0f, 1984.0f, -96.0f, 0.0f};
 
+//The portals belong to the tentacles and stay behind when these despawn without dying
+void DespawnTentaclePortals(Creature* me)
+{
+    for (uint32 entry : { NPC_SMALL_PORTAL, NPC_GIANT_PORTAL })
+    {
+        std::vector<Creature*> portals;
+        me->GetCreatureListWithEntryInGrid(portals, entry, 200.0f);
+        for (Creature* portal : portals)
+            portal->DespawnOrUnsummon();
+    }
+}
+
 class boss_eye_of_cthun : public CreatureScript
 {
 public:
@@ -158,7 +171,7 @@ public:
 
     struct eye_of_cthunAI : public ScriptedAI
     {
-        eye_of_cthunAI(Creature* creature) : ScriptedAI(creature)
+        eye_of_cthunAI(Creature* creature) : ScriptedAI(creature), summons(creature)
         {
             Initialize();
             instance = creature->GetInstanceScript();
@@ -184,6 +197,7 @@ public:
         }
 
         InstanceScript* instance;
+        SummonList summons;
 
         //Global variables
         uint32 PhaseTimer;
@@ -202,6 +216,9 @@ public:
         void Reset() override
         {
             Initialize();
+
+            summons.DespawnAll();
+            DespawnTentaclePortals(me);
 
             //Reset flags
             me->RemoveAurasDueToSpell(SPELL_RED_COLORATION);
@@ -222,6 +239,16 @@ public:
         {
             DoZoneInCombat();
             instance->SetData(DATA_CTHUN_PHASE, PHASE_EYE_GREEN_BEAM);
+        }
+
+        void JustSummoned(Creature* summon) override
+        {
+            summons.Summon(summon);
+        }
+
+        void SummonedCreatureDespawn(Creature* summon) override
+        {
+            summons.Despawn(summon);
         }
 
         void SpawnEyeTentacle(float x, float y)
@@ -395,6 +422,8 @@ public:
                     if (pPortal)
                         pPortal->DespawnOrUnsummon();
 
+                    summons.DespawnAll();
+                    DespawnTentaclePortals(me);
                     me->DespawnOrUnsummon();
                     break;
             }
@@ -424,6 +453,9 @@ public:
 
                     //Death animation/respawning;
                     instance->SetData(DATA_CTHUN_PHASE, PHASE_CTHUN_TRANSITION);
+
+                    if (Creature* cthun = me->FindNearestCreature(BOSS_CTHUN, 20.0f))
+                        cthun->AI()->DoAction(ACTION_EYE_KILLED);
 
                     me->SetHealth(0);
                     damage = 0;
@@ -516,11 +548,13 @@ public:
 
             //Clear players in stomach and outside
             Stomach_Map.clear();
+            DespawnTentaclePortals(me);
 
             //Reset flags
             me->RemoveAurasDueToSpell(SPELL_TRANSFORM);
             me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
             me->SetVisible(false);
+            me->SetReactState(REACT_PASSIVE);
 
             instance->SetData(DATA_CTHUN_PHASE, PHASE_NOT_STARTED);
         }
@@ -550,7 +584,7 @@ public:
                 Unit* unit = ObjectAccessor::GetUnit(*me, i->first);
 
                 //Only units out of stomach
-                if (unit && i->second == false)
+                if (unit && unit->IsAlive() && i->second == false)
                     temp.push_back(unit);
 
                 ++i;
@@ -563,9 +597,24 @@ public:
 
             //Get random but only if we have more than one unit on threat list
             if (temp.size() > 1)
-                advance(j, rand32() % (temp.size() - 1));
+                advance(j, rand32() % temp.size());
 
             return (*j);
+        }
+
+        void KickOutOfStomach(Unit* unit)
+        {
+            DoTeleportPlayer(unit, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ() + 10, float(rand32() % 6));
+
+            //Remove the acid debuff
+            unit->RemoveAurasDueToSpell(SPELL_DIGESTIVE_ACID);
+
+            //Cast knockback on them, there is no line of sight before the client has finished the teleport
+            me->m_Events.AddEventAtOffset([cthun = me, guid = unit->GetGUID()]()
+            {
+                if (Unit* target = ObjectAccessor::GetUnit(*cthun, guid))
+                    cthun->CastSpell(target, SPELL_EXIT_STOMACH_KNOCKBACK, true);
+            }, 500ms);
         }
 
         void UpdateAI(uint32 diff) override
@@ -671,6 +720,10 @@ public:
 
                         DoCast(me, SPELL_PURPLE_COLORATION, true);
 
+                        //A player who is still being swallowed stays outside
+                        StomachEnterTarget.Clear();
+                        StomachEnterVisTimer = 0;
+
                         std::unordered_map<ObjectGuid, bool>::iterator i = Stomach_Map.begin();
 
                         //Kick all players out of stomach
@@ -682,15 +735,7 @@ public:
                             //Only move units in stomach
                             if (unit && i->second == true)
                             {
-                                //Teleport each player out
-                                DoTeleportPlayer(unit, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ() + 10, float(rand32() % 6));
-
-                                //Cast knockback on them
-                                DoCast(unit, SPELL_EXIT_STOMACH_KNOCKBACK, true);
-
-                                //Remove the acid debuff
-                                unit->RemoveAurasDueToSpell(SPELL_DIGESTIVE_ACID);
-
+                                KickOutOfStomach(unit);
                                 i->second = false;
                             }
                             ++i;
@@ -719,15 +764,7 @@ public:
                                 //Check if player should be kicked from stomach
                                 if (unit->IsWithinDist3d(&KickPos, 15.0f))
                                 {
-                                    //Teleport each player out
-                                    DoTeleportPlayer(unit, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ() + 10, float(rand32() % 6));
-
-                                    //Cast knockback on them
-                                    DoCast(unit, SPELL_EXIT_STOMACH_KNOCKBACK, true);
-
-                                    //Remove the acid debuff
-                                    unit->RemoveAurasDueToSpell(SPELL_DIGESTIVE_ACID);
-
+                                    KickOutOfStomach(unit);
                                     i->second = false;
                                 }
                             }
@@ -742,8 +779,6 @@ public:
                     {
                         if (Unit* target = SelectRandomNotStomach())
                         {
-                            //Set target in stomach
-                            Stomach_Map[target->GetGUID()] = true;
                             target->InterruptNonMeleeSpells(false);
                             target->CastSpell(target, SPELL_MOUTH_TENTACLE, me->GetGUID());
                             StomachEnterTarget = target->GetGUID();
@@ -762,6 +797,8 @@ public:
 
                             if (unit)
                             {
+                                //Set target in stomach
+                                Stomach_Map[unit->GetGUID()] = true;
                                 DoTeleportPlayer(unit, STOMACH_X, STOMACH_Y, STOMACH_Z, STOMACH_O);
                             }
 
@@ -834,6 +871,7 @@ public:
         void JustDied(Unit* /*killer*/) override
         {
             _JustDied();
+            DespawnTentaclePortals(me);
             instance->SetData(DATA_CTHUN_PHASE, PHASE_CTHUN_DONE);
         }
 
@@ -869,6 +907,11 @@ public:
             {
                 case ACTION_FLESH_TENTACLE_KILLED:
                     ++FleshTentaclesKilled;
+                    break;
+                case ACTION_EYE_KILLED:
+                    //The body does not join the fight by itself
+                    me->SetReactState(REACT_AGGRESSIVE);
+                    DoZoneInCombat();
                     break;
             }
         }

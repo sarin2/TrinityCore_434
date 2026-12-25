@@ -401,8 +401,11 @@ struct npc_eye_of_acherus : public ScriptedAI
         bool const charmed = me->IsCharmed();
         if (!charmed)
         {
-            me->GetCharmerOrOwner()->RemoveAurasDueToSpell(SPELL_THE_EYE_OF_ACHERUS);
-            me->GetCharmerOrOwner()->RemoveAurasDueToSpell(SPELL_EYE_OF_ACHERUS_FLIGHT_BOOST);
+            if (Unit* owner = me->GetCharmerOrOwner())
+            {
+                owner->RemoveAurasDueToSpell(SPELL_THE_EYE_OF_ACHERUS);
+                owner->RemoveAurasDueToSpell(SPELL_EYE_OF_ACHERUS_FLIGHT_BOOST);
+            }
         }
         else
         {

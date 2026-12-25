@@ -17,14 +17,17 @@
 
 /* ScriptData
 SDName: npc_anubisath_sentinel
-SD%Complete: 95
-SDComment: Shadow storm is not properly implemented in core it should only target ppl outside of melee range.
+SD%Complete: 100
+SDComment:
 SDCategory: Temple of Ahn'Qiraj
 EndScriptData */
 
 #include "ScriptMgr.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
+#include "SpellInfo.h"
+#include "SpellScript.h"
 #include "temple_of_ahnqiraj.h"
 
 namespace TempleOfAhnqiraj::AnubisathSentinel
@@ -260,6 +263,60 @@ public:
         return GetAQ40AI<aqsentinelAI>(creature);
     }
 };
+
+// 9347 - Mortal Strike
+// 21737 - Periodic Knock Away
+class spell_anubisath_sentinel_periodic_strike : public AuraScript
+{
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        // the triggered spell needs an enemy, not the owner of the aura
+        PreventDefaultAction();
+        if (Unit* victim = GetTarget()->GetVictim())
+            GetTarget()->CastSpell(victim, GetSpellInfo()->Effects[aurEff->GetEffIndex()].TriggerSpell, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_anubisath_sentinel_periodic_strike::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
+// 26626 - Mana Burn (Area)
+class spell_anubisath_sentinel_mana_burn_area : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MANAB });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        if (GetHitUnit()->GetPowerType() == POWER_MANA)
+            GetCaster()->CastSpell(GetHitUnit(), SPELL_MANAB, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_anubisath_sentinel_mana_burn_area::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 26546 - Shadow Storm
+class spell_anubisath_sentinel_shadow_storm : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        // hits enemies between 25 and 45 yards
+        Unit* caster = GetCaster();
+        targets.remove_if([caster](WorldObject* target) { return caster->IsWithinDist(target, 25.0f); });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_anubisath_sentinel_shadow_storm::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+};
 }
 
 void AddSC_npc_anubisath_sentinel()
@@ -267,4 +324,7 @@ void AddSC_npc_anubisath_sentinel()
     using namespace TempleOfAhnqiraj;
     using namespace TempleOfAhnqiraj::AnubisathSentinel;
     new npc_anubisath_sentinel();
+    RegisterSpellScript(spell_anubisath_sentinel_periodic_strike);
+    RegisterSpellScript(spell_anubisath_sentinel_mana_burn_area);
+    RegisterSpellScript(spell_anubisath_sentinel_shadow_storm);
 }

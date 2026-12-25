@@ -46,6 +46,7 @@ enum Spells
     SPELL_DOMINATION               = 35280,
     H_SPELL_ARCANE_EXPLOSION       = 15453,
     SPELL_FRENZY                   = 36992,
+    SPELL_DISGRUNTLED_ANGER        = 35289,
     SPELL_SUMMON_NETHER_WRAITH_1   = 35285, // Not scripted
     SPELL_SUMMON_NETHER_WRAITH_2   = 35286, // Not scripted
     SPELL_SUMMON_NETHER_WRAITH_3   = 35287, // Not scripted
@@ -60,7 +61,8 @@ enum Events
     EVENT_MANA_TAP                 = 2,
     EVENT_ARCANE_TORRENT           = 3,
     EVENT_DOMINATION               = 4,
-    EVENT_ARCANE_EXPLOSION         = 5
+    EVENT_ARCANE_EXPLOSION         = 5,
+    EVENT_DISGRUNTLED_ANGER        = 6
 };
 
 enum Creatures
@@ -85,6 +87,7 @@ class boss_pathaleon_the_calculator : public CreatureScript
                 events.ScheduleEvent(EVENT_ARCANE_TORRENT, urand(16000, 25000));
                 events.ScheduleEvent(EVENT_DOMINATION, urand(25000, 40000));
                 events.ScheduleEvent(EVENT_ARCANE_EXPLOSION, urand(8000, 13000));
+                events.ScheduleEvent(EVENT_DISGRUNTLED_ANGER, urand(50000, 60000));
                 Talk(SAY_AGGRO);
             }
 
@@ -146,6 +149,11 @@ class boss_pathaleon_the_calculator : public CreatureScript
                             Talk(SAY_DOMINATION);
                             DoCastVictim(SPELL_DOMINATION, true);
                             events.ScheduleEvent(EVENT_DOMINATION, urand(25000, 30000));
+                            break;
+                        case EVENT_DISGRUNTLED_ANGER:
+                            // Lasts 5 minutes, the time of the first cast is an estimate
+                            DoCast(me, SPELL_DISGRUNTLED_ANGER);
+                            events.ScheduleEvent(EVENT_DISGRUNTLED_ANGER, 300000);
                             break;
                         case EVENT_ARCANE_EXPLOSION: // Heroic only
                             DoCastVictim(H_SPELL_ARCANE_EXPLOSION, true);

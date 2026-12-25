@@ -91,6 +91,8 @@ class npc_pet_hunter_snake_trap : public CreatureScript
                 if (me->IsSummon() && !me->GetThreatManager().GetFixateTarget())
                 { // find new target
                     Unit* summoner = me->ToTempSummon()->GetSummoner();
+                    if (!summoner) // left the map or the game
+                        return;
 
                     std::vector<Unit*> targets;
                     for (std::pair<ObjectGuid const, PvPCombatReference*> const& pair : summoner->GetCombatManager().GetPvPCombatRefs())

@@ -171,8 +171,9 @@ class boss_prince_taldaram : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_BLOODTHIRST:
-                            DoCast(me, SPELL_BLOODTHIRST);
-                            events.ScheduleEvent(EVENT_BLOODTHIRST, 10000);
+                            // an attack on the enemy, the healing part finds Taldaram on its own;
+                            // the cooldown is as long as the interval, a cast that comes a moment too early is tried again
+                            events.ScheduleEvent(EVENT_BLOODTHIRST, DoCastVictim(SPELL_BLOODTHIRST) == SPELL_CAST_OK ? 10000 : 1000);
                             break;
                         case EVENT_CONJURE_FLAME_SPHERES:
                             // random target?

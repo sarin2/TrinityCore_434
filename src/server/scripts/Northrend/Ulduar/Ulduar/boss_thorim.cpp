@@ -1043,7 +1043,7 @@ struct npc_thorim_trashAI : public ScriptedAI
             uint32 const heal = GetTotalHeal(spellInfo, caster);
 
             Unit* target = nullptr;
-            MostHPMissingInRange checker(caster, range, heal);
+            MostHPMissingInRange checker(caster, range, heal, 0, spellInfo->HasAttribute(SPELL_ATTR1_EXCLUDE_CASTER));
             Trinity::UnitLastSearcher<MostHPMissingInRange> searcher(caster, target, checker);
             Cell::VisitGridObjects(caster, searcher, range);
 
@@ -1836,6 +1836,22 @@ class spell_thorim_arena_leap : public SpellScriptLoader
                 return GetCaster()->GetTypeId() == TYPEID_UNIT;
             }
 
+            void SaveDest(SpellDestination& dest)
+            {
+                _landing = dest._position;
+            }
+
+            // the default selection searches a path from the caster and stops at the edge of the balcony, outside of the arena
+            void SetDest(SpellDestination& dest)
+            {
+                float angle = frand(0.0f, float(2 * M_PI));
+                float dist = frand(0.0f, 3.0f);
+                Position pos = _landing;
+                pos.m_positionX += dist * std::cos(angle);
+                pos.m_positionY += dist * std::sin(angle);
+                dest.Relocate(pos);
+            }
+
             void HandleScript(SpellEffIndex /*effIndex*/)
             {
                 if (Position const* pos = GetHitDest())
@@ -1844,8 +1860,12 @@ class spell_thorim_arena_leap : public SpellScriptLoader
 
             void Register() override
             {
+                OnDestinationTargetSelect.Register(&spell_thorim_arena_leap_SpellScript::SaveDest, EFFECT_0, TARGET_DEST_NEARBY_ENTRY);
+                OnDestinationTargetSelect.Register(&spell_thorim_arena_leap_SpellScript::SetDest, EFFECT_0, TARGET_DEST_DEST_RADIUS);
                 OnEffectLaunch.Register(&spell_thorim_arena_leap_SpellScript::HandleScript, EFFECT_0, SPELL_EFFECT_JUMP_DEST);
             }
+
+            Position _landing;
         };
 
         SpellScript* GetSpellScript() const override
@@ -2012,7 +2032,7 @@ class spell_thorim_runic_smash : public SpellScriptLoader
 
             void Register() override
             {
-                OnEffectHitTarget.Register(&spell_thorim_runic_smash_SpellScript::HandleScript, EFFECT_0, SPELL_EFFECT_TRIGGER_SPELL);
+                OnEffectLaunchTarget.Register(&spell_thorim_runic_smash_SpellScript::HandleScript, EFFECT_0, SPELL_EFFECT_TRIGGER_SPELL);
             }
         };
 

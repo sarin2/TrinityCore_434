@@ -30,6 +30,7 @@
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "SpellAuraEffects.h"
+#include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
@@ -1416,14 +1417,20 @@ struct npc_fangs_lord_hiram_creed : public ScriptedAI
             switch (eventId)
             {
                 case EVENT_CONSUMING_DARKNESS:
+                    if (DelayOnCooldown(SPELL_CONSUMING_DARKNESS, eventId))
+                        break;
                     DoCastVictim(SPELL_CONSUMING_DARKNESS);
                     _events.Repeat(14s, 18s);
                     break;
                 case EVENT_BLACKHOWLS_WILL:
+                    if (DelayOnCooldown(SPELL_BLACKHOWLS_WILL, eventId))
+                        break;
                     DoCastVictim(SPELL_BLACKHOWLS_WILL);
                     _events.Repeat(16s, 20s);
                     break;
                 case EVENT_SHADOW_BREATH:
+                    if (DelayOnCooldown(SPELL_SHADOW_BREATH_SUMMON, eventId))
+                        break;
                     DoCastVictim(SPELL_SHADOW_BREATH_SUMMON);
                     _events.Repeat(18s, 22s);
                     break;
@@ -1459,6 +1466,16 @@ struct npc_fangs_lord_hiram_creed : public ScriptedAI
     }
 
 private:
+    // His abilities share a category cooldown of 5 seconds
+    bool DelayOnCooldown(uint32 spellId, uint32 eventId)
+    {
+        if (!me->GetSpellHistory()->HasCooldown(spellId))
+            return false;
+
+        _events.ScheduleEvent(eventId, 1s);
+        return true;
+    }
+
     EventMap _events;
     ObjectGuid _challengerGUID;
     ObjectGuid _breathGUID;
@@ -1850,6 +1867,28 @@ public:
     }
 };
 
+// 109196 - Consuming Darkness
+class spell_fangs_consuming_darkness : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ spellInfo->Effects[EFFECT_0].TriggerSpell });
+    }
+
+    // The zone needs an enemy as target, the default handling would only provide the caster
+    void HandleTrigger(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+        if (Unit* target = GetCaster()->GetVictim())
+            GetCaster()->CastSpell(target, GetSpellInfo()->Effects[effIndex].TriggerSpell, true);
+    }
+
+    void Register() override
+    {
+        OnEffectLaunch.Register(&spell_fangs_consuming_darkness::HandleTrigger, EFFECT_0, SPELL_EFFECT_TRIGGER_SPELL);
+    }
+};
+
 // 109939 - Item - Dragon Soul Legendary Daggers
 class spell_fangs_golad_and_tiriosh : public AuraScript
 {
@@ -1966,6 +2005,7 @@ void AddSC_legendary_fangs_of_the_father()
     RegisterSpellScript(spell_fangs_cutscene);
     RegisterSpellScript(spell_fangs_cutscene_summon);
     new item_fangs_charging_decoder_ring();
+    RegisterSpellScript(spell_fangs_consuming_darkness);
     RegisterSpellScript(spell_fangs_golad_and_tiriosh);
     RegisterSpellScript(spell_fangs_fury_of_the_destroyer);
     RegisterSpellScript(spell_fangs_tilted_blades);

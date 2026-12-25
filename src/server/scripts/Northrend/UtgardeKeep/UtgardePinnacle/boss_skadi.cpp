@@ -273,19 +273,16 @@ public:
                     scheduler
                         .Schedule(Seconds(8), [this](TaskContext crush)
                         {
-                            DoCastVictim(SPELL_CRUSH);
-                            crush.Repeat();
+                            crush.Repeat(DoCastVictim(SPELL_CRUSH) == SPELL_CAST_OK ? Seconds(8) : Seconds(1));
                         })
                         .Schedule(Seconds(11), [this](TaskContext poisonedSpear)
                         {
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM))
-                                DoCast(target, SPELL_POISONED_SPEAR);
-                            poisonedSpear.Repeat();
+                            Unit* target = SelectTarget(SELECT_TARGET_RANDOM);
+                            poisonedSpear.Repeat(target && DoCast(target, SPELL_POISONED_SPEAR) == SPELL_CAST_OK ? Seconds(11) : Seconds(1));
                         })
                         .Schedule(Seconds(23), [this](TaskContext whirlwind)
                         {
-                            DoCast(SPELL_WHIRLWIND);
-                            whirlwind.Repeat();
+                            whirlwind.Repeat(DoCast(SPELL_WHIRLWIND) == SPELL_CAST_OK ? Seconds(23) : Seconds(1));
                         });
                     break;
                 case ACTION_HARPOON_HIT:

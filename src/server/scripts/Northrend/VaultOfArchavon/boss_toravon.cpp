@@ -19,6 +19,7 @@
 #include "InstanceScript.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
+#include "SpellHistory.h"
 #include "vault_of_archavon.h"
 
 namespace VaultOfArchavon::Toravon
@@ -91,6 +92,13 @@ class boss_toravon : public CreatureScript
 
                 while (uint32 eventId = events.ExecuteEvent())
                 {
+                    // these spells share a cooldown category, wait for it instead of losing the cast
+                    if ((eventId == EVENT_WHITEOUT || eventId == EVENT_FREEZING_GROUND) && me->GetSpellHistory()->HasCooldown(SPELL_WHITEOUT))
+                    {
+                        events.ScheduleEvent(eventId, 1000);
+                        continue;
+                    }
+
                     switch (eventId)
                     {
                         case EVENT_FROZEN_ORB:
@@ -216,8 +224,12 @@ public:
             {
                 DoCast(me, SPELL_FROZEN_ORB_AURA, true);
                 DoCast(me, SPELL_FROZEN_ORB_DMG, true);
+                DoZoneInCombat();
                 done = true;
             }
+
+            // selects a victim to follow, the orb has no melee attack
+            UpdateVictim();
 
             if (killTimer <= diff)
             {

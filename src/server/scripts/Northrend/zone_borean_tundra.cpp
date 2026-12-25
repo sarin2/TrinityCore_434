@@ -1289,6 +1289,54 @@ public:
     }
 };
 
+// 50992 - Soul Blast
+class spell_soul_blast : public SpellScript
+{
+    void CalculateDamage(SpellEffIndex /*effIndex*/)
+    {
+        // The spell data only holds 1 damage, the tooltip states 20% of total health
+        SetHitDamage(GetHitUnit()->CountPctFromMaxHealth(20));
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_soul_blast::CalculateDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
+
+enum SoulDeflection
+{
+    SPELL_SOUL_DEFLECTION_DAMAGE    = 51011
+};
+
+// 51009 - Soul Deflection
+class spell_soul_deflection : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SOUL_DEFLECTION_DAMAGE });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        DamageInfo* damageInfo = eventInfo.GetDamageInfo();
+        return damageInfo && damageInfo->GetDamage() && damageInfo->GetVictim() == GetCaster();
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(GetTarget(), SPELL_SOUL_DEFLECTION_DAMAGE, CastSpellExtraArgs(aurEff).AddSpellBP0(eventInfo.GetDamageInfo()->GetDamage()));
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_soul_deflection::CheckProc);
+        OnEffectProc.Register(&spell_soul_deflection::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
 /*######
 ## npc_leryssa
 ######*/
@@ -2485,6 +2533,8 @@ void AddSC_borean_tundra()
     new npc_thassarian();
     new npc_image_lich_king();
     new npc_counselor_talbot();
+    RegisterSpellScript(spell_soul_blast);
+    RegisterSpellScript(spell_soul_deflection);
     new npc_leryssa();
     new npc_general_arlos();
     RegisterCreatureAI(npc_beryl_sorcerer);

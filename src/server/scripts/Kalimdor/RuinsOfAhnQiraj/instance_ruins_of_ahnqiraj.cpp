@@ -18,10 +18,20 @@
 #include "ScriptMgr.h"
 #include "Creature.h"
 #include "InstanceScript.h"
+#include "ScriptedCreature.h"
 #include "ruins_of_ahnqiraj.h"
 
 namespace RuinsOfAhnQiraj
 {
+enum HiveZaraStinger
+{
+    SPELL_HIVEZARA_CATALYST         = 25187,
+    SPELL_STINGER_CHARGE            = 25190,
+    SPELL_STINGER_CHARGE_CATALYST   = 25191,
+
+    EVENT_STINGER_CHARGE            = 1
+};
+
 class instance_ruins_of_ahnqiraj : public InstanceMapScript
 {
     public:
@@ -112,10 +122,58 @@ class instance_ruins_of_ahnqiraj : public InstanceMapScript
             return new instance_ruins_of_ahnqiraj_InstanceMapScript(map);
         }
 };
+
+struct npc_hivezara_stinger : public ScriptedAI
+{
+    npc_hivezara_stinger(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+    }
+
+    void JustEngagedWith(Unit* who) override
+    {
+        CastStingerCharge(who);
+        _events.ScheduleEvent(EVENT_STINGER_CHARGE, 5s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (_events.ExecuteEvent() == EVENT_STINGER_CHARGE)
+        {
+            // Players with the catalyst of a Hive'Zara Wasp are charged first
+            Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 20.0f, true, true, SPELL_HIVEZARA_CATALYST);
+            if (!target)
+                target = SelectTarget(SELECT_TARGET_RANDOM, 0, 20.0f, true);
+
+            if (target)
+                CastStingerCharge(target);
+
+            _events.Repeat(4500ms, 6500ms);
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    void CastStingerCharge(Unit* target)
+    {
+        DoCast(target, target->HasAura(SPELL_HIVEZARA_CATALYST) ? SPELL_STINGER_CHARGE_CATALYST : SPELL_STINGER_CHARGE, true);
+    }
+
+    EventMap _events;
+};
 }
 
 void AddSC_instance_ruins_of_ahnqiraj()
 {
     using namespace RuinsOfAhnQiraj;
     new instance_ruins_of_ahnqiraj();
+    RegisterCreatureAI(npc_hivezara_stinger);
 }

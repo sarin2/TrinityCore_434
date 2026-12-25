@@ -15,10 +15,6 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-/*
- * Comment: Missing AI for Twisted Visages
- */
-
 #include "ScriptMgr.h"
 #include "ahnkahet.h"
 #include "InstanceScript.h"
@@ -47,6 +43,40 @@ enum Spells
     SPELL_INSANITY_PHASING_3                      = 57510,
     SPELL_INSANITY_PHASING_4                      = 57511,
     SPELL_INSANITY_PHASING_5                      = 57512
+};
+
+enum VisageSpells
+{
+    SPELL_VISAGE_SHOOT                            = 57589,
+    SPELL_VISAGE_PLAGUE_STRIKE                    = 57599,
+    SPELL_VISAGE_FIREBALL                         = 57628,
+    SPELL_VISAGE_FROST_NOVA                       = 57629,
+    SPELL_VISAGE_DISENGAGE                        = 57635,
+    SPELL_VISAGE_SINISTER_STRIKE                  = 57640,
+    SPELL_VISAGE_EVISCERATE                       = 57641,
+    SPELL_VISAGE_SHADOW_BOLT                      = 57644,
+    SPELL_VISAGE_CORRUPTION                       = 57645,
+    SPELL_VISAGE_MOONFIRE                         = 57647,
+    SPELL_VISAGE_WRATH                            = 57648,
+    SPELL_VISAGE_NOURISH                          = 57765,
+    SPELL_VISAGE_FLASH_OF_LIGHT                   = 57766,
+    SPELL_VISAGE_RENEW                            = 57777,
+    SPELL_VISAGE_SHADOW_WORD_PAIN                 = 57778,
+    SPELL_VISAGE_MIND_FLAY                        = 57779,
+    SPELL_VISAGE_LIGHTNING_BOLT                   = 57781,
+    SPELL_VISAGE_EARTH_SHOCK                      = 57783,
+    SPELL_VISAGE_HEALING_WAVE                     = 57785,
+    SPELL_VISAGE_MORTAL_STRIKE                    = 57789,
+    SPELL_VISAGE_CONSECRATION                     = 57798,
+    SPELL_VISAGE_AVENGERS_SHIELD                  = 57799,
+    SPELL_VISAGE_SUNDER_ARMOR                     = 57807,
+    SPELL_VISAGE_FROSTBOLT                        = 57825,
+    SPELL_VISAGE_THUNDER_CLAP                     = 57832
+};
+
+enum VisageData
+{
+    DATA_VISAGE_CLASS                             = 1
 };
 
 enum Yells
@@ -152,6 +182,12 @@ public:
                         // phase the summon, it must not keep the phases inherited from the boss
                         PhasingHandler::ResetPhaseShift(summon);
                         PhasingHandler::AddPhase(summon, spellInfo->Effects[EFFECT_0].MiscValueB, true);
+                        // the visages attack at once and do not wait for the player to move
+                        if (Creature* visage = summon->ToCreature())
+                        {
+                            visage->AI()->SetData(DATA_VISAGE_CLASS, player->getClass());
+                            visage->AI()->AttackStart(target->ToUnit());
+                        }
                     }
                 }
                 ++insanityHandled;
@@ -300,6 +336,112 @@ public:
         return GetAhnKahetAI<boss_volazjAI>(creature);
     }
 };
+
+enum class VisageTarget : uint8
+{
+    Victim,
+    Self,
+    InjuredVisage
+};
+
+struct VisageAbility
+{
+    uint8 Class;
+    uint32 SpellId;
+    VisageTarget Target;
+    Seconds Cooldown;
+};
+
+// The client has a set of weak class spells for the copies. Which class uses which spell follows from the spell itself, the timers are estimates
+VisageAbility const VisageAbilities[] =
+{
+    { CLASS_WARRIOR,        SPELL_VISAGE_MORTAL_STRIKE,     VisageTarget::Victim,           8s  },
+    { CLASS_WARRIOR,        SPELL_VISAGE_SUNDER_ARMOR,      VisageTarget::Victim,           6s  },
+    { CLASS_WARRIOR,        SPELL_VISAGE_THUNDER_CLAP,      VisageTarget::Self,             12s },
+    { CLASS_PALADIN,        SPELL_VISAGE_CONSECRATION,      VisageTarget::Self,             12s },
+    { CLASS_PALADIN,        SPELL_VISAGE_AVENGERS_SHIELD,   VisageTarget::Victim,           15s },
+    { CLASS_PALADIN,        SPELL_VISAGE_FLASH_OF_LIGHT,    VisageTarget::InjuredVisage,    10s },
+    { CLASS_HUNTER,         SPELL_VISAGE_SHOOT,             VisageTarget::Victim,           3s  },
+    { CLASS_HUNTER,         SPELL_VISAGE_DISENGAGE,         VisageTarget::Victim,           15s },
+    { CLASS_ROGUE,          SPELL_VISAGE_SINISTER_STRIKE,   VisageTarget::Victim,           5s  },
+    { CLASS_ROGUE,          SPELL_VISAGE_EVISCERATE,        VisageTarget::Victim,           12s },
+    { CLASS_PRIEST,         SPELL_VISAGE_SHADOW_WORD_PAIN,  VisageTarget::Victim,           18s },
+    { CLASS_PRIEST,         SPELL_VISAGE_MIND_FLAY,         VisageTarget::Victim,           8s  },
+    { CLASS_PRIEST,         SPELL_VISAGE_RENEW,             VisageTarget::InjuredVisage,    15s },
+    { CLASS_DEATH_KNIGHT,   SPELL_VISAGE_PLAGUE_STRIKE,     VisageTarget::Victim,           8s  },
+    { CLASS_SHAMAN,         SPELL_VISAGE_LIGHTNING_BOLT,    VisageTarget::Victim,           6s  },
+    { CLASS_SHAMAN,         SPELL_VISAGE_EARTH_SHOCK,       VisageTarget::Victim,           10s },
+    { CLASS_SHAMAN,         SPELL_VISAGE_HEALING_WAVE,      VisageTarget::InjuredVisage,    12s },
+    { CLASS_MAGE,           SPELL_VISAGE_FIREBALL,          VisageTarget::Victim,           6s  },
+    { CLASS_MAGE,           SPELL_VISAGE_FROSTBOLT,         VisageTarget::Victim,           10s },
+    { CLASS_MAGE,           SPELL_VISAGE_FROST_NOVA,        VisageTarget::Self,             20s },
+    { CLASS_WARLOCK,        SPELL_VISAGE_SHADOW_BOLT,       VisageTarget::Victim,           6s  },
+    { CLASS_WARLOCK,        SPELL_VISAGE_CORRUPTION,        VisageTarget::Victim,           18s },
+    { CLASS_DRUID,          SPELL_VISAGE_WRATH,             VisageTarget::Victim,           5s  },
+    { CLASS_DRUID,          SPELL_VISAGE_MOONFIRE,          VisageTarget::Victim,           12s },
+    { CLASS_DRUID,          SPELL_VISAGE_NOURISH,           VisageTarget::InjuredVisage,    10s }
+};
+
+// 30625 - Twisted Visage
+struct npc_twisted_visage : public ScriptedAI
+{
+    npc_twisted_visage(Creature* creature) : ScriptedAI(creature) { }
+
+    void SetData(uint32 type, uint32 value) override
+    {
+        if (type != DATA_VISAGE_CLASS)
+            return;
+
+        _events.Reset();
+        for (uint32 i = 0; i < std::size(VisageAbilities); ++i)
+            if (VisageAbilities[i].Class == value)
+                _events.ScheduleEvent(i + 1, 1s, VisageAbilities[i].Cooldown);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            VisageAbility const& ability = VisageAbilities[eventId - 1];
+
+            Unit* target = nullptr;
+            switch (ability.Target)
+            {
+                case VisageTarget::Self:
+                    target = me;
+                    break;
+                case VisageTarget::Victim:
+                    target = me->GetVictim();
+                    break;
+                case VisageTarget::InjuredVisage:
+                    target = DoSelectBelowHpPctFriendlyWithEntry(NPC_TWISTED_VISAGE, 30.0f, 50, false);
+                    break;
+                default:
+                    break;
+            }
+
+            // the visages have no mana
+            bool const success = target && DoCast(target, ability.SpellId, TRIGGERED_IGNORE_POWER_COST) == SPELL_CAST_OK;
+            _events.ScheduleEvent(eventId, success ? ability.Cooldown : 1s);
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    EventMap _events;
+};
 }
 
 void AddSC_boss_volazj()
@@ -307,4 +449,5 @@ void AddSC_boss_volazj()
     using namespace Ankahet;
     using namespace Ankahet::HeraldVolazj;
     new boss_volazj();
+    RegisterCreatureAIWithFactory(npc_twisted_visage, GetAhnKahetAI);
 }

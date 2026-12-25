@@ -25,6 +25,7 @@
 #include "PlayerAI.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
+#include "SpellHistory.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 
@@ -263,16 +264,16 @@ public:
             {
                 SummonList::iterator it = summons.begin();
                 while (it != summons.end())
-                    if (Creature* cSummon = ObjectAccessor::GetCreature(*me, *it))
+                {
+                    Creature* cSummon = ObjectAccessor::GetCreature(*me, *it);
+                    if (cSummon && cSummon->IsAlive() && cSummon->GetEntry() == NPC_GUARDIAN)
                     {
-                        if (cSummon->IsAlive() && cSummon->GetEntry() == NPC_GUARDIAN)
-                        {
-                            cSummon->AI()->DoAction(ACTION_KELTHUZAD_DIED);
-                            it = summons.erase(it); // prevent them from being despawned by _JustDied
-                        }
-                        else
-                            ++it;
+                        cSummon->AI()->DoAction(ACTION_KELTHUZAD_DIED);
+                        it = summons.erase(it); // prevent them from being despawned by _JustDied
                     }
+                    else
+                        ++it;
+                }
 
                 _JustDied();
                 Talk(SAY_DEATH);
@@ -328,6 +329,14 @@ public:
 
                 while (uint32 eventId = events.ExecuteEvent())
                 {
+                    // these four share a category cooldown, wait for it instead of losing the cast
+                    if ((eventId == EVENT_FROSTBOLT_VOLLEY || eventId == EVENT_SHADOW_FISSURE || eventId == EVENT_FROST_BLAST || eventId == EVENT_CHAINS)
+                        && me->GetSpellHistory()->HasCooldown(SPELL_SHADOW_FISSURE))
+                    {
+                        events.Repeat(Seconds(1));
+                        continue;
+                    }
+
                     if (_frostboltCooldown <= 4 * IN_MILLISECONDS) // stop casting bolts for 4 seconds after doing another action
                         _frostboltCooldown = 4 * IN_MILLISECONDS;
                     switch (eventId)
@@ -661,8 +670,12 @@ struct npc_kelthuzad_minionAI : public ScriptedAI
             return 0;
         }
 
-        void MovementInform(uint32 /*type*/, uint32 id) override
+        void MovementInform(uint32 type, uint32 id) override
         {
+            // The id of a finished chase is the guid of its target, not a point
+            if (type == CHASE_MOTION_TYPE)
+                return;
+
             if (id == MOVEMENT_MINION_RANDOM)
                 _movementTimer = urandms(2, 10) + urandms(2, 10);
         }

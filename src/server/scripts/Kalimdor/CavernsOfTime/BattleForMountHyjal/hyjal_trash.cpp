@@ -1216,7 +1216,7 @@ public:
 
             if (FrostBreathTimer <= diff)
             {
-                if (!me->IsWithinDist(me->GetVictim(), 25))
+                if (me->IsWithinDist(me->GetVictim(), 25))
                 {
                     DoCastVictim(SPELL_FROST_BREATH);
                     me->StopMoving();

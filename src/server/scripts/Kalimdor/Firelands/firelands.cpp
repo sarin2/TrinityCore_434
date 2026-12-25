@@ -20,6 +20,8 @@
 #include "Map.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "SpellInfo.h"
+#include "SpellScript.h"
 
 namespace Firelands
 {
@@ -37,10 +39,27 @@ public:
         return true;
     }
 };
+
+// 99555 - Summon Lava Jets (Molten Lord)
+class spell_firelands_summon_lava_jets : public SpellScript
+{
+    void HandleDummyEffect(SpellEffIndex /*effIndex*/)
+    {
+        // The effect value is the spell that lets a lava jet erupt beneath the target
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(GetHitUnit(), static_cast<uint32>(GetEffectValue()), true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_firelands_summon_lava_jets::HandleDummyEffect, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
 }
 
 void AddSC_firelands()
 {
     using namespace Firelands;
     new at_fl_ragnaros_spawn();
+    RegisterSpellScript(spell_firelands_summon_lava_jets);
 }

@@ -20,6 +20,8 @@
 #include "Map.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
 
 namespace BlackwingLair::Chromaggus
 {
@@ -50,6 +52,7 @@ enum Spells
     SPELL_BROODAF_BLUE                                     = 23153,   //Blue affliction 23153
     SPELL_BROODAF_BLACK                                    = 23154,   //Black affliction 23154
     SPELL_BROODAF_RED                                      = 23155,   //Red affliction 23155 (23168 on death)
+    SPELL_BROODAF_RED_HEAL                                 = 23168,   //Heals Chromaggus
     SPELL_BROODAF_BRONZE                                   = 23170,   //Bronze Affliction  23170
     SPELL_BROODAF_GREEN                                    = 23169,   //Brood Affliction Green 23169
     SPELL_CHROMATIC_MUT_1                                  = 23174,   //Spell cast on player if they get all 5 debuffs
@@ -295,6 +298,26 @@ public:
         return GetBlackwingLairAI<boss_chromaggusAI>(creature);
     }
 };
+
+// 23155 - Brood Affliction: Red
+class spell_chromaggus_brood_affliction_red : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_BROODAF_RED_HEAL });
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::ByDeath))
+            GetTarget()->CastSpell(nullptr, SPELL_BROODAF_RED_HEAL, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove.Register(&spell_chromaggus_brood_affliction_red::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL);
+    }
+};
 }
 
 void AddSC_boss_chromaggus()
@@ -302,4 +325,5 @@ void AddSC_boss_chromaggus()
     using namespace BlackwingLair;
     using namespace BlackwingLair::Chromaggus;
     new boss_chromaggus();
+    RegisterSpellScript(spell_chromaggus_brood_affliction_red);
 }

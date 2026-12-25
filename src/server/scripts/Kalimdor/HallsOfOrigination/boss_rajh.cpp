@@ -189,7 +189,11 @@ struct boss_rajh : public BossAI
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
                     {
                         me->StopMoving();
-                        DoCast(target, SPELL_SOLAR_WINDS_DUMMY);
+                        if (DoCast(target, SPELL_SOLAR_WINDS_DUMMY) == SPELL_FAILED_NOT_READY)
+                        {
+                            events.Repeat(1s);
+                            break;
+                        }
                         events.Repeat(15s, 23s);
                         events.ScheduleEvent(EVENT_SUMMON_SOLAR_WINDS, 1s);
                     }
@@ -200,7 +204,12 @@ struct boss_rajh : public BossAI
                 case EVENT_SUMMON_SUN_ORB:
                     me->StopMoving();
                     me->MakeInterruptable(true);
-                    DoCastSelf(SPELL_SUMMON_SUN_ORB);
+                    // Shares a category cooldown with Sun Strike and Solar Winds
+                    if (DoCastSelf(SPELL_SUMMON_SUN_ORB) == SPELL_FAILED_NOT_READY)
+                    {
+                        events.Repeat(1s);
+                        break;
+                    }
                     if (_randomTimerCase == 0)
                         events.Repeat(35s, 36s);
                     else

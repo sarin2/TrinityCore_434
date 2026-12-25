@@ -16,12 +16,14 @@
  */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "InstanceScript.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
 #include "sunwell_plateau.h"
+#include "TemporarySummon.h"
 
 namespace SunwellPlateau::Muru
 {
@@ -54,6 +56,7 @@ enum Spells
     SPELL_ENTROPIUS_COSMETIC_SPAWN              = 46223,
     SPELL_DARKNESS_E                            = 46269,
     SPELL_NEGATIVE_ENERGY_PERIODIC_E            = 46284,
+    SPELL_NEGATIVE_ENERGY_E                     = 46285,
     SPELL_BLACKHOLE                             = 46282,
     SPELL_SUMMON_DARKFIEND_E                    = 46263,
 
@@ -159,8 +162,10 @@ public:
 
             scheduler.Schedule(Seconds(15), [this](TaskContext context)
             {
-                DoCastAOE(SPELL_DARKNESS_E, true);
-                DoCastAOE(SPELL_BLACKHOLE, true);
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
+                    DoCast(target, SPELL_DARKNESS_E, true);
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
+                    DoCast(target, SPELL_BLACKHOLE, true);
 
                 context.Repeat();
             });
@@ -175,7 +180,6 @@ public:
                     break;
                 case NPC_DARKNESS:
                     summon->SetReactState(REACT_PASSIVE);
-                    summon->CastSpell(summon, SPELL_BLACKHOLE);
                     summon->CastSpell(summon, SPELL_SUMMON_DARKFIEND_E, true);
                     break;
             }
@@ -314,6 +318,7 @@ public:
                 _entropiusGUID = summon->GetGUID();
                 if (_hasEnraged)
                     summon->CastSpell(summon, SPELL_ENRAGE, true);
+                DoZoneInCombat(summon);
                 return;
             }
             BossAI::JustSummoned(summon);
@@ -432,6 +437,16 @@ public:
 
         void IsSummonedBy(Unit* summoner) override
         {
+            // The fiends of the second phase are created by the Darkness, which has no threat list
+            if (summoner->GetEntry() == NPC_DARKNESS)
+                if (TempSummon* darkness = summoner->ToTempSummon())
+                    if (Unit* entropius = darkness->GetSummoner())
+                    {
+                        summoner = entropius;
+                        if (Creature* boss = entropius->ToCreature())
+                            boss->AI()->JustSummoned(me);
+                    }
+
             _summonerGUID = summoner->GetGUID();
         }
 
@@ -474,6 +489,12 @@ public:
                 muru->AI()->JustSummoned(me);
         }
 
+        void JustSummoned(Creature* summon) override
+        {
+            if (Creature* muru = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_MURU)))
+                muru->AI()->JustSummoned(summon);
+        }
+
         void JustEngagedWith(Unit* /*who*/) override
         {
             DoCast(me, SPELL_SHADOW_PULSE_PERIODIC, true);
@@ -494,6 +515,9 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
+            if (!UpdateVictim())
+                return;
+
             _scheduler.Update(diff, [this]
             {
                 DoMeleeAttackIfReady();
@@ -634,6 +658,33 @@ class spell_muru_darkness : SpellScriptLoader
         }
 };
 
+// 46289 - Negative Energy
+class spell_entropius_negative_energy : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_NEGATIVE_ENERGY_E });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        // The damage spell jumps to further targets by itself
+        if (targets.size() > 1)
+            Trinity::Containers::RandomResize(targets, 1);
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_NEGATIVE_ENERGY_E, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_entropius_negative_energy::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget.Register(&spell_entropius_negative_energy::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
 class spell_dark_fiend_skin : public SpellScriptLoader
 {
     public:
@@ -729,6 +780,7 @@ void AddSC_boss_muru()
     new npc_blackhole();
     new spell_summon_blood_elves_script();
     new spell_muru_darkness();
+    RegisterSpellScript(spell_entropius_negative_energy);
     new spell_dark_fiend_skin();
     new spell_transform_visual_missile_periodic();
     new spell_summon_blood_elves_periodic();

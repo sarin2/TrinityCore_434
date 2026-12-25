@@ -214,7 +214,14 @@ struct boss_erudax : public BossAI
             {
                 case EVENT_BINDING_SHADOWS:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 50.f, true))
-                        DoCast(target, SPELL_BINDING_SHADOWS);
+                    {
+                        // Shares a category cooldown of 6 seconds with Enfeebling Blow
+                        if (DoCast(target, SPELL_BINDING_SHADOWS) == SPELL_FAILED_NOT_READY)
+                        {
+                            events.Repeat(1s);
+                            break;
+                        }
+                    }
                     events.Repeat(23s);
                     break;
                 case EVENT_ENFEEBLING_BLOW:
@@ -222,7 +229,12 @@ struct boss_erudax : public BossAI
                     DoCastVictim(SPELL_ENFEEBLING_BLOW);
                     break;
                 case EVENT_SHADOW_GALE:
-                    DoCastSelf(SPELL_SHADOW_GALE_TRIGGER);
+                    // Refused for 6 seconds after Binding Shadows and Enfeebling Blow
+                    if (DoCastSelf(SPELL_SHADOW_GALE_TRIGGER) == SPELL_FAILED_NOT_READY)
+                    {
+                        events.Repeat(1s);
+                        break;
+                    }
                     events.ScheduleEvent(EVENT_SUMMON_FACELESS_CORRUPTOR, 18s);
                     events.RescheduleEvent(EVENT_BINDING_SHADOWS, 20s, 22s);
                     events.RescheduleEvent(EVENT_ENFEEBLING_BLOW, 21s);

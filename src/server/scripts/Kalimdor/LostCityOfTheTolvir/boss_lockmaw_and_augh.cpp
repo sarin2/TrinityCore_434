@@ -50,6 +50,7 @@ enum Spells
 
     // Frenzied Crocolisk
     SPELL_STEALTHED             = 84244,
+    SPELL_VILE_FANG             = 81677,
 
     // Augh (Combat Assistance)
     SPELL_PARALYTIC_BLOW_DART   = 84799,
@@ -75,6 +76,7 @@ enum Events
 
     // Frenzied Crocolisk
     EVENT_FIND_PLAYER_TARGET,
+    EVENT_VILE_FANG,
 
     // Augh (Assistance)
     EVENT_ROAR_EMOTE,
@@ -426,7 +428,12 @@ class npc_lockmaw_frenzied_crocolisk : public CreatureScript
                                 DoCastSelf(SPELL_STEALTHED);
                                 AddThreat(target, 50000000.0f);
                                 AttackStart(target);
+                                _events.ScheduleEvent(EVENT_VILE_FANG, Seconds(3), Seconds(5));
                             }
+                            break;
+                        case EVENT_VILE_FANG:
+                            DoCastVictim(SPELL_VILE_FANG);
+                            _events.Repeat(Seconds(6), Seconds(8));
                             break;
                         default:
                             break;
@@ -481,6 +488,10 @@ class npc_lockmaw_augh : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
+                // Follows the taunt during the whirlwind
+                if (!me->HasReactState(REACT_PASSIVE))
+                    UpdateVictim();
+
                 _events.Update(diff);
 
                 while (uint32 eventId = _events.ExecuteEvent())
@@ -498,6 +509,7 @@ class npc_lockmaw_augh : public CreatureScript
                             me->DespawnOrUnsummon(Seconds(3));
                             break;
                         case EVENT_WHIRLWIND:
+                            DoZoneInCombat();
                             DoCastAOE(SPELL_RANDOM_AGGRO_TAUNT, true);
                             DoCastSelf(SPELL_WHIRLWIND);
                             _events.ScheduleEvent(EVENT_RANDOM_AGGRO, Seconds(10));

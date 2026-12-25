@@ -24,6 +24,8 @@ EndScriptData */
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
 #include "the_underbog.h"
 
 namespace TheUnderbog::Hungarfen
@@ -175,6 +177,39 @@ public:
     };
 
 };
+
+enum UnderbogShambler
+{
+    SPELL_SNEEZE    = 31428
+};
+
+// 31427 - Allergies (Underbog Shambler)
+class spell_underbog_allergies : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SNEEZE });
+    }
+
+    // "Causes sneezing and periodically stuns". The client data has no interval, 10 to 30 seconds is an estimate.
+    void CalcPeriodic(AuraEffect const* /*aurEff*/, bool& isPeriodic, int32& amplitude)
+    {
+        isPeriodic = true;
+        amplitude = irand(10 * IN_MILLISECONDS, 30 * IN_MILLISECONDS);
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        PreventDefaultAction();
+        GetTarget()->CastSpell(GetTarget(), SPELL_SNEEZE, aurEff);
+    }
+
+    void Register() override
+    {
+        DoEffectCalcPeriodic.Register(&spell_underbog_allergies::CalcPeriodic, EFFECT_0, SPELL_AURA_DUMMY);
+        OnEffectPeriodic.Register(&spell_underbog_allergies::HandlePeriodic, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
 }
 
 void AddSC_boss_hungarfen()
@@ -183,4 +218,5 @@ void AddSC_boss_hungarfen()
     using namespace TheUnderbog::Hungarfen;
     new boss_hungarfen();
     new npc_underbog_mushroom();
+    RegisterSpellScript(spell_underbog_allergies);
 }

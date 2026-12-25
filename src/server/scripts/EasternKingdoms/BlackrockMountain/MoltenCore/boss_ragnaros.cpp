@@ -256,7 +256,6 @@ class boss_ragnaros : public CreatureScript
                                     me->InterruptNonMeleeSpells(false);
                                     //Root self
                                     //DoCast(me, 23973);
-                                    me->SetFaction(FACTION_FRIENDLY);
                                     me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                                     me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_SUBMERGED);
                                     me->HandleEmoteCommand(EMOTE_ONESHOT_SUBMERGE);
@@ -291,6 +290,9 @@ class boss_ragnaros : public CreatureScript
                                         //DoCast(me, SPELL_RAGSUBMERGE);
                                         _emergeTimer = 90000;
                                     }
+
+                                    // a friendly creature has no valid targets, so the sons have to be summoned before
+                                    me->SetFaction(FACTION_FRIENDLY);
                                 }
                                 events.ScheduleEvent(EVENT_SUBMERGE, 180000);
                                 break;

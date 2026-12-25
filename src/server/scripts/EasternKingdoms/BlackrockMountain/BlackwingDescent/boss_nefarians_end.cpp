@@ -1920,6 +1920,12 @@ class spell_nefarians_end_determine_farthest_portal_stalker : public AuraScript
         // This is very ugly and should be changed asap when we have a clean way to select all summoned units of a player
         std::list<Creature*> portalStalkers;
         Unit* summoner = target->GetSummoner();
+        if (!summoner)
+        {
+            target->DespawnOrUnsummon();
+            return;
+        }
+
         target->GetCreatureListWithEntryInGrid(portalStalkers, NPC_DOMINION_STALKER, 100.f);
 
         // Iterating through all stalkers of a player and select his furthest stalker

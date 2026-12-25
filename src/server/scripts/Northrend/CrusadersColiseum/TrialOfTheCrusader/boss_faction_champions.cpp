@@ -67,6 +67,7 @@ enum Spells
     SPELL_BLOODLUST                 = 65980,
     SPELL_HEX                       = 66054,
     SPELL_EARTH_SHIELD              = 66063,
+    SPELL_EARTH_SHIELD_HEAL         = 66064,
     SPELL_EARTH_SHOCK               = 65973,
     AURA_EXHAUSTION                 = 57723,
     AURA_SATED                      = 57724,
@@ -181,6 +182,12 @@ enum Spells
     SPELL_LAVA_LASH                 = 65974,
     SPELL_STORMSTRIKE               = 65970,
     SPELL_WINDFURY                  = 65976,
+    SPELL_GROUNDING_TOTEM           = 65989,
+    SPELL_WINDFURY_TOTEM            = 65990,
+    SPELL_STRENGTH_OF_EARTH_TOTEM   = 65991,
+    SPELL_TREMOR_TOTEM              = 65992,
+    SPELL_HEALING_STREAM_TOTEM      = 65995,
+    SPELL_SEARING_TOTEM             = 65997,
 
     // paladin dps
     SPELL_AVENGING_WRATH            = 66011,
@@ -907,7 +914,7 @@ class npc_toc_shaman : public CreatureScript
                             events.ScheduleEvent(EVENT_SPIRIT_CLEANSE, urand(15*IN_MILLISECONDS, 35*IN_MILLISECONDS));
                             return;
                         case EVENT_HEAL_BLOODLUST_HEROISM:
-                            if (me->GetFaction()) // alliance = 1
+                            if (me->GetEntry() == NPC_ALLIANCE_SHAMAN_RESTORATION)
                             {
                                 if (!me->HasAura(AURA_EXHAUSTION))
                                     DoCastAOE(SPELL_HEROISM);
@@ -1104,7 +1111,7 @@ class npc_toc_priest : public CreatureScript
                             events.ScheduleEvent(EVENT_FLASH_HEAL, urand(3*IN_MILLISECONDS, 5*IN_MILLISECONDS));
                             return;
                         case EVENT_HEAL_DISPEL:
-                            if (Unit* target = urand(0, 1) ? SelectTarget(SELECT_TARGET_RANDOM, 0, 30.0f, true) : DoSelectLowestHpFriendly(40.0f))
+                            if (Unit* target = DoSelectLowestHpFriendly(40.0f))
                                 DoCast(target, SPELL_DISPEL);
                             events.ScheduleEvent(EVENT_HEAL_DISPEL, urand(10*IN_MILLISECONDS, 20*IN_MILLISECONDS));
                             return;
@@ -1211,7 +1218,7 @@ class npc_toc_shadow_priest : public CreatureScript
                                 events.RescheduleEvent(EVENT_DISPERSION, 5*IN_MILLISECONDS);
                             return;
                         case EVENT_DPS_DISPEL:
-                            if (Unit* target = urand(0, 1) ? SelectTarget(SELECT_TARGET_RANDOM, 0, 30.0f, true) : DoSelectLowestHpFriendly(40.0f))
+                            if (Unit* target = DoSelectLowestHpFriendly(40.0f))
                                 DoCast(target, SPELL_DISPEL);
                             events.ScheduleEvent(EVENT_DPS_DISPEL, urand(10*IN_MILLISECONDS, 20*IN_MILLISECONDS));
                             return;
@@ -1932,7 +1939,6 @@ class npc_toc_enh_shaman : public CreatureScript
 
             void Initialize()
             {
-                _totemCount = 0;
                 _totemOldCenterX = me->GetPositionX();
                 _totemOldCenterY = me->GetPositionY();
             }
@@ -1957,27 +1963,23 @@ class npc_toc_enh_shaman : public CreatureScript
                 summons.Summon(summoned);
             }
 
-            void SummonedCreatureDespawn(Creature* /*pSummoned*/) override
+            bool IsMissingTotem() const
             {
-                --_totemCount;
+                for (uint8 slot = SUMMON_SLOT_TOTEM_FIRE; slot < MAX_TOTEM_SLOT; ++slot)
+                    if (me->m_SummonSlot[slot].IsEmpty())
+                        return true;
+                return false;
             }
 
-            void DeployTotem()
+            // a new totem replaces the old one of the same element
+            void DeployTotems()
             {
-                _totemCount = 4;
                 _totemOldCenterX = me->GetPositionX();
                 _totemOldCenterY = me->GetPositionY();
-                /*
-                -Windfury (16% melee haste)
-                -Grounding (redirects one harmful magic spell to the totem)
-
-                -Healing Stream (unable to find amount of healing in our logs)
-
-                -Tremor (prevents fear effects)
-                -Strength of Earth (155 strength and agil for the opposing team)
-
-                -Searing (average ~3500 damage on a random target every ~3.5 seconds)
-                */
+                DoCastSelf(SPELL_SEARING_TOTEM, true);
+                DoCastSelf(SPELL_HEALING_STREAM_TOTEM, true);
+                DoCastSelf(urand(0, 1) ? SPELL_TREMOR_TOTEM : SPELL_STRENGTH_OF_EARTH_TOTEM, true);
+                DoCastSelf(urand(0, 1) ? SPELL_WINDFURY_TOTEM : SPELL_GROUNDING_TOTEM, true);
             }
 
             void JustDied(Unit* killer) override
@@ -2015,7 +2017,7 @@ class npc_toc_enh_shaman : public CreatureScript
                             events.ScheduleEvent(EVENT_STORMSTRIKE, urand(8*IN_MILLISECONDS, 10*IN_MILLISECONDS));
                             return;
                         case EVENT_DPS_BLOODLUST_HEROISM:
-                            if (me->GetFaction()) //Am i alliance?
+                            if (me->GetEntry() == NPC_ALLIANCE_SHAMAN_ENHANCEMENT)
                             {
                                 if (!me->HasAura(AURA_EXHAUSTION))
                                     DoCastAOE(SPELL_HEROISM);
@@ -2028,9 +2030,14 @@ class npc_toc_enh_shaman : public CreatureScript
                             events.ScheduleEvent(EVENT_DPS_BLOODLUST_HEROISM, 5*MINUTE*IN_MILLISECONDS);
                             return;
                         case EVENT_DEPLOY_TOTEM:
-                            if (_totemCount < 4 || me->GetDistance2d(_totemOldCenterX, _totemOldCenterY) > 20.0f)
-                                DeployTotem();
-                            events.ScheduleEvent(EVENT_DEPLOY_TOTEM, 1*IN_MILLISECONDS);
+                            // destroyed totems are not replaced at once
+                            if (IsMissingTotem() || me->GetDistance2d(_totemOldCenterX, _totemOldCenterY) > 20.0f)
+                            {
+                                DeployTotems();
+                                events.ScheduleEvent(EVENT_DEPLOY_TOTEM, 20*IN_MILLISECONDS);
+                            }
+                            else
+                                events.ScheduleEvent(EVENT_DEPLOY_TOTEM, 1*IN_MILLISECONDS);
                             return;
                         case EVENT_WINDFURY:
                             DoCastVictim(SPELL_WINDFURY);
@@ -2042,7 +2049,6 @@ class npc_toc_enh_shaman : public CreatureScript
                 }
             }
             private:
-                uint8  _totemCount;
                 float  _totemOldCenterX, _totemOldCenterY;
         };
 
@@ -2395,6 +2401,57 @@ class spell_toc_heroism : public SpellScriptLoader
             return new spell_toc_heroism_SpellScript();
         }
 };
+
+// 66063 - Earth Shield
+class spell_toc_earth_shield : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_EARTH_SHIELD_HEAL });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+        GetTarget()->CastSpell(GetTarget(), SPELL_EARTH_SHIELD_HEAL, CastSpellExtraArgs(aurEff).SetOriginalCaster(GetCasterGUID()));
+    }
+
+    void Register() override
+    {
+        OnEffectProc.Register(&spell_toc_earth_shield::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
+// 65869 - Disengage
+class spell_toc_disengage : public SpellScript
+{
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        // same leap as the spell of the players (781)
+        GetCaster()->JumpTo(20.0f, 7.5f, false);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_toc_disengage::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 66020 - Chains of Ice
+class spell_toc_chains_of_ice : public AuraScript
+{
+    // the target recovers a part of its movement speed every second
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        if (AuraEffect* slow = GetEffect(EFFECT_0))
+            slow->ChangeAmount(std::min(slow->GetAmount() + aurEff->GetAmount(), 0));
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_toc_chains_of_ice::HandlePeriodic, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
 }
 
 void AddSC_boss_faction_champions()
@@ -2423,4 +2480,7 @@ void AddSC_boss_faction_champions()
     new spell_faction_champion_death_grip();
     new spell_toc_bloodlust();
     new spell_toc_heroism();
+    RegisterSpellScript(spell_toc_earth_shield);
+    RegisterSpellScript(spell_toc_disengage);
+    RegisterSpellScript(spell_toc_chains_of_ice);
 }

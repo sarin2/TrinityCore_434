@@ -17,6 +17,8 @@
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
 #include "blackrock_spire.h"
 
 namespace BlackrockSpire::MotherSmolderweb
@@ -26,6 +28,7 @@ enum Spells
     SPELL_CRYSTALIZE                = 16104,
     SPELL_MOTHERSMILK               = 16468,
     SPELL_SUMMON_SPIRE_SPIDERLING   = 16103,
+    SPELL_WEB_EXPLOSION             = 16469
 };
 
 enum Events
@@ -103,6 +106,35 @@ public:
     };
 
 };
+
+// 16468 - Mother's Milk
+class spell_mother_smolderweb_mothers_milk : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WEB_EXPLOSION });
+    }
+
+    void CalcPeriodic(AuraEffect const* /*aurEff*/, bool& isPeriodic, int32& amplitude)
+    {
+        // Interval and chance are estimates
+        isPeriodic = true;
+        amplitude = 5 * IN_MILLISECONDS;
+    }
+
+    void HandleDummyTick(AuraEffect const* /*aurEff*/)
+    {
+        // Immobilizes the infected target and its nearby allies
+        if (roll_chance_i(33))
+            GetTarget()->CastSpell(GetTarget(), SPELL_WEB_EXPLOSION, true);
+    }
+
+    void Register() override
+    {
+        DoEffectCalcPeriodic.Register(&spell_mother_smolderweb_mothers_milk::CalcPeriodic, EFFECT_0, SPELL_AURA_DUMMY);
+        OnEffectPeriodic.Register(&spell_mother_smolderweb_mothers_milk::HandleDummyTick, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
 }
 
 void AddSC_boss_mothersmolderweb()
@@ -110,4 +142,5 @@ void AddSC_boss_mothersmolderweb()
     using namespace BlackrockSpire;
     using namespace BlackrockSpire::MotherSmolderweb;
     new boss_mother_smolderweb();
+    RegisterSpellScript(spell_mother_smolderweb_mothers_milk);
 }

@@ -152,6 +152,7 @@ class boss_devourer_of_souls : public CreatureScript
             void Reset() override
             {
                 _Reset();
+                wailingSoulTick = 0;
                 me->SetControlled(false, UNIT_STATE_ROOT);
                 me->SetDisplayId(DISPLAY_ANGER);
                 me->SetReactState(REACT_AGGRESSIVE);
@@ -247,7 +248,8 @@ class boss_devourer_of_souls : public CreatureScript
 
                 events.Update(diff);
 
-                if (me->HasUnitState(UNIT_STATE_CASTING))
+                // the beam is a channel, the damage has to go on while it lasts
+                if (me->HasUnitState(UNIT_STATE_CASTING) && !wailingSoulTick)
                     return;
 
                 while (uint32 eventId = events.ExecuteEvent())
@@ -258,19 +260,28 @@ class boss_devourer_of_souls : public CreatureScript
                             DoCastVictim(SPELL_PHANTOM_BLAST);
                             events.ScheduleEvent(EVENT_PHANTOM_BLAST, 5000);
                             break;
+                        // Mirrored Soul, Well of Souls and Unleashed Souls share a cooldown, one that comes too early is tried again
                         case EVENT_MIRRORED_SOUL:
-                            DoCastAOE(SPELL_MIRRORED_SOUL_TARGET_SELECTOR);
+                            if (DoCastAOE(SPELL_MIRRORED_SOUL_TARGET_SELECTOR) != SPELL_CAST_OK)
+                            {
+                                events.ScheduleEvent(EVENT_MIRRORED_SOUL, 1000);
+                                break;
+                            }
                             Talk(EMOTE_MIRRORED_SOUL);
                             events.ScheduleEvent(EVENT_MIRRORED_SOUL, urand(15000, 30000));
                             break;
                         case EVENT_WELL_OF_SOULS:
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                                DoCast(target, SPELL_WELL_OF_SOULS);
-                            events.ScheduleEvent(EVENT_WELL_OF_SOULS, 20000);
+                        {
+                            Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0);
+                            events.ScheduleEvent(EVENT_WELL_OF_SOULS, target && DoCast(target, SPELL_WELL_OF_SOULS) == SPELL_CAST_OK ? 20000 : 1000);
                             break;
+                        }
                         case EVENT_UNLEASHED_SOULS:
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                                DoCast(target, SPELL_UNLEASHED_SOULS);
+                            if (DoCast(me, SPELL_UNLEASHED_SOULS) != SPELL_CAST_OK)
+                            {
+                                events.ScheduleEvent(EVENT_UNLEASHED_SOULS, 1000);
+                                break;
+                            }
                             me->SetDisplayId(DISPLAY_SORROW);
                             Talk(SAY_FACE_UNLEASH_SOUL);
                             Talk(EMOTE_UNLEASH_SOUL);
@@ -285,19 +296,6 @@ class boss_devourer_of_souls : public CreatureScript
                             me->SetDisplayId(DISPLAY_DESIRE);
                             Talk(SAY_FACE_WAILING_SOUL);
                             Talk(EMOTE_WAILING_SOUL);
-                            DoCast(me, SPELL_WAILING_SOULS_STARTING);
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                            {
-                                me->SetFacingToObject(target);
-                                DoCast(me, SPELL_WAILING_SOULS_BEAM);
-                            }
-
-                            beamAngle = me->GetOrientation();
-
-                            beamAngleDiff = float(M_PI)/30.0f; // PI/2 in 15 sec = PI/30 per tick
-                            if (RAND(true, false))
-                                beamAngleDiff = -beamAngleDiff;
-
                             me->InterruptNonMeleeSpells(false);
                             me->SetReactState(REACT_PASSIVE);
 
@@ -307,22 +305,44 @@ class boss_devourer_of_souls : public CreatureScript
                             me->GetMotionMaster()->Clear();
                             me->SetControlled(true, UNIT_STATE_ROOT);
 
+                            beamAngle = me->GetOrientation();
+                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                            {
+                                beamAngle = me->GetAngle(target);
+                                me->SetFacingTo(beamAngle);
+                            }
+
+                            beamAngleDiff = float(M_PI)/30.0f; // PI/2 in 15 sec = PI/30 per tick
+                            if (RAND(true, false))
+                                beamAngleDiff = -beamAngleDiff;
+
+                            // the warning is a channel of its own, it must not wait for the shared cooldown of the other abilities
+                            DoCast(me, SPELL_WAILING_SOULS_STARTING, TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD);
+
                             wailingSoulTick = 15;
                             events.DelayEvents(18000); // no other events during wailing souls
                             events.ScheduleEvent(EVENT_WAILING_SOULS_TICK, 3000); // first one after 3 secs.
                             break;
 
                         case EVENT_WAILING_SOULS_TICK:
+                            if (wailingSoulTick == 15)
+                            {
+                                me->InterruptNonMeleeSpells(false);
+                                DoCast(me, SPELL_WAILING_SOULS_BEAM); // lasts until it is interrupted
+                            }
+
                             beamAngle += beamAngleDiff;
+                            me->ReleaseSpellFocus(nullptr, false); // a creature that focuses on its channel cannot turn
                             me->SetFacingTo(beamAngle);
                             me->StopMoving();
 
-                            DoCast(me, SPELL_WAILING_SOULS);
+                            DoCast(me, SPELL_WAILING_SOULS, true); // triggered, a normal cast would end the beam
 
                             if (--wailingSoulTick)
                                 events.ScheduleEvent(EVENT_WAILING_SOULS_TICK, 1000);
                             else
                             {
+                                me->InterruptNonMeleeSpells(false);
                                 me->SetReactState(REACT_AGGRESSIVE);
                                 me->SetDisplayId(DISPLAY_ANGER);
                                 me->SetControlled(false, UNIT_STATE_ROOT);
@@ -336,7 +356,8 @@ class boss_devourer_of_souls : public CreatureScript
                         return;
                 }
 
-                DoMeleeAttackIfReady();
+                if (!wailingSoulTick)
+                    DoMeleeAttackIfReady();
             }
 
         private:
@@ -469,6 +490,25 @@ class spell_devourer_of_souls_mirrored_soul_target_selector : public SpellScript
         }
 };
 
+// 68967 - Unleashed Souls
+class spell_devourer_of_souls_unleashed_souls : public SpellScript
+{
+    // the triggered summon (68979) has no range of its own and always failed away from the caster
+    void HandleMissile(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+
+        if (WorldLocation const* dest = GetHitDest())
+            if (Unit* caster = GetCaster())
+                caster->SummonCreature(NPC_UNLEASHED_SOUL, *dest, TEMPSUMMON_TIMED_DESPAWN, 15 * IN_MILLISECONDS);
+    }
+
+    void Register() override
+    {
+        OnEffectHit.Register(&spell_devourer_of_souls_unleashed_souls::HandleMissile, EFFECT_0, SPELL_EFFECT_TRIGGER_MISSILE);
+    }
+};
+
 class spell_devourer_of_souls_well_of_souls_periodic_visual_effect : public SpellScript
 {
     void SetDest(SpellDestination& dest)
@@ -509,6 +549,7 @@ void AddSC_boss_devourer_of_souls()
     new spell_devourer_of_souls_mirrored_soul();
     new spell_devourer_of_souls_mirrored_soul_proc();
     new spell_devourer_of_souls_mirrored_soul_target_selector();
+    RegisterSpellScript(spell_devourer_of_souls_unleashed_souls);
     RegisterSpellScript(spell_devourer_of_souls_well_of_souls_periodic_visual_effect);
     new achievement_three_faced();
 }

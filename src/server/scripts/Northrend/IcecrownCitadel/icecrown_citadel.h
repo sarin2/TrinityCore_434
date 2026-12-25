@@ -507,6 +507,9 @@ class spell_trigger_spell_from_caster : public SpellScriptLoader
         TriggerCastFlags _triggerFlags;
 };
 
+// Changes the platform of the Lich King and keeps its ground solid for the creatures on it
+void SetArthasPlatformState(GameObject* platform, GameObjectDestructibleState state);
+
 template <class AI, class T>
 inline AI* GetIcecrownCitadelAI(T* obj)
 {

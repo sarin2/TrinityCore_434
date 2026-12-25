@@ -95,14 +95,12 @@ struct boss_pit_lord_argaloth : public BossAI
     {
         if (me->HealthBelowPctDamaged(66, damage) && _felFirestormCount == 0)
         {
-            events.Reset();
-            events.ScheduleEvent(EVENT_FEL_FIRESTORM, 1ms);
+            ScheduleFelFirestorm();
             _felFirestormCount++;
         }
         else if (me->HealthBelowPctDamaged(33, damage) && _felFirestormCount == 1)
         {
-            events.Reset();
-            events.ScheduleEvent(EVENT_FEL_FIRESTORM, 1ms);
+            ScheduleFelFirestorm();
             _felFirestormCount++;
         }
     }
@@ -178,6 +176,15 @@ struct boss_pit_lord_argaloth : public BossAI
     }
 
 private:
+    // The berserk timer has to keep running
+    void ScheduleFelFirestorm()
+    {
+        events.CancelEvent(EVENT_METEOR_SLASH);
+        events.CancelEvent(EVENT_CONSUMING_DARKNESS);
+        events.CancelEvent(EVENT_END_FEL_FLAME_PHASE);
+        events.ScheduleEvent(EVENT_FEL_FIRESTORM, 1ms);
+    }
+
     void RemoveAuras()
     {
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_CONSUMING_DARKNESS);

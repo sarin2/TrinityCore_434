@@ -604,7 +604,7 @@ struct npc_barim_soul_fragment : public NullCreatureAI
     {
         DoCastSelf(SPELL_SOUL_SEVER_SCRIPT);
         DoCastSelf(SPELL_REPENTANCE_SCRIPT_2);
-        DoCastAOE(SPELL_SOUL_FRAGMENT_DUMMY);
+        DoCastAOE(SPELL_SOUL_FRAGMENT_DUMMY, TRIGGERED_IGNORE_SET_FACING); // A spell focus would stop the movement
         _events.ScheduleEvent(EVENT_MOVE_TO_HARBINGER, 5s);
     }
 
@@ -624,6 +624,7 @@ struct npc_barim_soul_fragment : public NullCreatureAI
                 case EVENT_MOVE_TO_HARBINGER:
                     if (Creature* harbinger = _instance->GetCreature(DATA_HARBINGER_OF_DARKNESS))
                     {
+                        me->ClearUnitState(UNIT_STATE_CASTING); // The endless soul fragment channel does not allow movement
                         me->GetMotionMaster()->MovePoint(0, harbinger->GetPosition());
                         _events.ScheduleEvent(EVENT_CHECK_DISTANCE, 1s);
                     }

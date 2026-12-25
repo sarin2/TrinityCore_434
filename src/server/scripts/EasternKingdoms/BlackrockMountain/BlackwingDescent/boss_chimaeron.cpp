@@ -152,6 +152,7 @@ struct boss_chimaeron : public BossAI
         BossAI::JustEngagedWith(who);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         instance->DoUpdateWorldState(WORLD_STATE_ID_FULL_OF_SOUND_AND_FURY, 0);
+        _killedPlayerCount = 0;
         me->SetReactState(REACT_AGGRESSIVE);
         events.SetPhase(PHASE_1);
         events.ScheduleEvent(EVENT_CAUSTIC_SLIME, 5s, 0, PHASE_1);
@@ -523,7 +524,7 @@ class spell_chimaeron_caustic_slime_targeting : public SpellScript
 
         targets.remove_if(Trinity::Predicates::IsVictimOf(GetCaster()));
 
-        uint8 size = GetCaster()->GetMap()->Is25ManRaid() ? 4 : 2;
+        uint8 size = GetCaster()->GetMap()->Is25ManRaid() ? 5 : 2;
         if (targets.size() > size)
             Trinity::Containers::RandomResize(targets, size);
     }

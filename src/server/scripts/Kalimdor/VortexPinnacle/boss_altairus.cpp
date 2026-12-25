@@ -269,12 +269,19 @@ class spell_altairus_upwind_of_altairus : public SpellScript
 
     void FilterTargets(std::list<WorldObject*>& targets)
     {
-        if (targets.empty())
+        InstanceScript* instance = GetCaster()->GetInstanceScript();
+        Creature* altairus = instance ? instance->GetCreature(DATA_ALTAIRUS) : nullptr;
+        if (!altairus)
+        {
+            targets.clear();
             return;
+        }
 
+        // The wind blows from the air current across the platform. Everybody on the side of Altairus from which it comes stands upwind of him.
+        float const windOrigin = GetCaster()->GetOrientation();
         targets.remove_if([&](WorldObject const* target)
         {
-            if (std::abs(GetCaster()->GetOrientation() - target->GetOrientation()) <= (float(M_PI) / 2))
+            if (std::cos(altairus->GetAngle(target) - windOrigin) < 0.f)
             {
                 _downwindTargetGUIDs.push_back(target->GetGUID());
                 return true;
@@ -299,7 +306,7 @@ class spell_altairus_upwind_of_altairus : public SpellScript
     void Register() override
     {
         OnObjectAreaTargetSelect.Register(&spell_altairus_upwind_of_altairus::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
-        AfterHit.Register(&spell_altairus_upwind_of_altairus::HandleDownwind);
+        AfterCast.Register(&spell_altairus_upwind_of_altairus::HandleDownwind);
     }
 private:
     std::vector<ObjectGuid> _downwindTargetGUIDs;

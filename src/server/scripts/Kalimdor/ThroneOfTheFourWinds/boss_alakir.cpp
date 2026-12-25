@@ -195,7 +195,10 @@ class RelentlessStormTeleportEvent : public BasicEvent
             float y = RelentlessStormTeleportReferencePos.GetPositionY() + frand(-15.0f, 15.0f);
             float z = RelentlessStormTeleportReferencePos.GetPositionZ() + frand(-15.0f, 15.0f);
 
-            _owner->CastSpell(Position{ x, y, z }, SPELL_RELENTLESS_STORM_INITIAL_VEHICLE_RIDE_TELEPORT, true);
+            // The destination needs a map id, otherwise the teleport ends the combat of the whole raid and Al'Akir evades
+            SpellCastTargets targets;
+            targets.SetDst(x, y, z, _owner->GetOrientation(), _owner->GetMapId());
+            _owner->CastSpell(std::move(targets), SPELL_RELENTLESS_STORM_INITIAL_VEHICLE_RIDE_TELEPORT, true);
             return true;
         }
     private:
@@ -629,8 +632,12 @@ struct npc_alakir_ice_storm : public ScriptedAI
             _iceStormPositions.push_back(target->GetPosition());
     }
 
-    void MovementInform(uint32 /*type*/, uint32 pointId) override
+    void MovementInform(uint32 type, uint32 pointId) override
     {
+        // The id of a finished chase is the guid of its target, not a point
+        if (type == CHASE_MOTION_TYPE)
+            return;
+
         if (pointId == EVENT_CHARGE)
             _events.ScheduleEvent(EVENT_ICE_STORM_CHARGE, 1s);
     }

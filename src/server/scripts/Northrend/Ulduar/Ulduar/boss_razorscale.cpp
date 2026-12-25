@@ -82,6 +82,7 @@ enum Spells
     SPELL_SUMMON_IRON_DWARVES_2                  = 63114,
     SPELL_SUMMON_IRON_DWARVE_GUARDIAN            = 62926,
     SPELL_SUMMON_IRON_DWARVE_WATCHER             = 63135,
+    SPELL_SUMMON_IRON_VRYKUL                     = 63798,
 };
 
 enum NPC
@@ -115,6 +116,7 @@ enum Actions
     ACTION_HARPOON_BUILD                         = 3,
     ACTION_PLACE_BROKEN_HARPOON                  = 4,
     ACTION_COMMANDER_RESET                       = 7,
+    ACTION_HARPOON_HIT                           = 8
 };
 
 enum Phases
@@ -210,6 +212,7 @@ class boss_razorscale_controller : public CreatureScript
             {
                 events.Reset();
                 summons.DespawnAll();
+                me->RemoveAllGameObjects(); // the harpoon guns of the last attempt
                 me->SetReactState(REACT_PASSIVE);
             }
 
@@ -234,6 +237,9 @@ class boss_razorscale_controller : public CreatureScript
                     case SPELL_HARPOON_SHOT_3:
                     case SPELL_HARPOON_SHOT_4:
                         DoCast(SPELL_HARPOON_TRIGGER);
+                        // Counted here: the shots share one channel, so the trigger spell can be lost when two guns are fired at once
+                        if (Creature* razorscale = instance->GetCreature(DATA_RAZORSCALE))
+                            razorscale->AI()->DoAction(ACTION_HARPOON_HIT);
                         break;
                 }
             }
@@ -335,7 +341,7 @@ class go_razorscale_harpoon : public GameObjectScript
             {
                 if (instance->GetCreature(DATA_RAZORSCALE))
                     me->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
-                return true;
+                return false; // the gun still has to cast its spell
             }
         };
 
@@ -386,6 +392,8 @@ class boss_razorscale : public CreatureScript
                 Initialize();
                 if (Creature* commander = instance->GetCreature(DATA_EXPEDITION_COMMANDER))
                     commander->AI()->DoAction(ACTION_COMMANDER_RESET);
+                if (Creature* controller = instance->GetCreature(DATA_RAZORSCALE_CONTROL))
+                    controller->AI()->Reset();
             }
 
             void JustEngagedWith(Unit* who) override
@@ -408,12 +416,6 @@ class boss_razorscale : public CreatureScript
                 _JustDied();
                 if (Creature* controller = instance->GetCreature(DATA_RAZORSCALE_CONTROL))
                     controller->AI()->Reset();
-            }
-
-            void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
-            {
-                if (spell->Id == SPELL_HARPOON_TRIGGER)
-                    ++HarpoonCounter;
             }
 
             void MovementInform(uint32 type, uint32 id) override
@@ -612,6 +614,9 @@ class boss_razorscale : public CreatureScript
                         me->SetReactState(REACT_AGGRESSIVE);
                         DoZoneInCombat(me);
                         break;
+                    case ACTION_HARPOON_HIT:
+                        ++HarpoonCounter;
+                        break;
                 }
             }
         };
@@ -757,8 +762,9 @@ class npc_expedition_commander : public CreatureScript
 
             bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 gossipListId) override
             {
+                uint32 const action = GetGossipActionFor(player, gossipListId);
                 ClearGossipMenuFor(player);
-                switch (gossipListId)
+                switch (action)
                 {
                     case GOSSIP_ACTION_INFO_DEF:
                         CloseGossipMenuFor(player);
@@ -847,8 +853,14 @@ class npc_mole_machine_trigger : public CreatureScript
                             break;
                     }
 
-                    DoCast(SPELL_SUMMON_IRON_DWARVE_GUARDIAN);
-                    DoCast(SPELL_SUMMON_IRON_DWARVE_WATCHER);
+                    // Some machines bring a Dark Rune Sentinel instead of the dwarves, the share is an estimate
+                    if (roll_chance_i(25))
+                        DoCast(SPELL_SUMMON_IRON_VRYKUL);
+                    else
+                    {
+                        DoCast(SPELL_SUMMON_IRON_DWARVE_GUARDIAN);
+                        DoCast(SPELL_SUMMON_IRON_DWARVE_WATCHER);
+                    }
                     NpcSummoned = true;
                 }
                 else

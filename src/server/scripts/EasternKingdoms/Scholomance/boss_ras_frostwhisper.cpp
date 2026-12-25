@@ -61,6 +61,7 @@ public:
             events.ScheduleEvent(EVENT_FROSTBOLT, 8000);
             events.ScheduleEvent(EVENT_CHILL_NOVA, 12000);
             events.ScheduleEvent(EVENT_FREEZE, 18000);
+            events.ScheduleEvent(EVENT_FROSTVOLLEY, 24000);
             events.ScheduleEvent(EVENT_FEAR, 45000);
         }
 

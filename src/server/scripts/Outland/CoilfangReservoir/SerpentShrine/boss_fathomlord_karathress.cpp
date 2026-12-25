@@ -53,6 +53,7 @@ enum FathomlordKarathress
 
     //Sharkkis spells
     SPELL_LEECHING_THROW            = 29436,
+    SPELL_HURL_TRIDENT              = 38374,
     SPELL_THE_BEAST_WITHIN          = 38373,
     SPELL_MULTISHOT                 = 38366,
     SPELL_SUMMON_FATHOM_LURKER      = 38433,
@@ -71,7 +72,6 @@ enum FathomlordKarathress
     //Caribdis Spells
     SPELL_WATER_BOLT_VOLLEY         = 38335,
     SPELL_TIDAL_SURGE               = 38358,
-    SPELL_TIDAL_SURGE_FREEZE        = 38357,
     SPELL_HEAL                      = 38330,
     SPELL_SUMMON_CYCLONE            = 38337,
     SPELL_CYCLONE_CYCLONE           = 29538,
@@ -323,6 +323,7 @@ public:
             LeechingThrow_Timer = 20000;
             TheBeastWithin_Timer = 30000;
             Multishot_Timer = 15000;
+            HurlTrident_Timer = 8000;
             Pet_Timer = 10000;
 
             pet = false;
@@ -333,6 +334,7 @@ public:
         uint32 LeechingThrow_Timer;
         uint32 TheBeastWithin_Timer;
         uint32 Multishot_Timer;
+        uint32 HurlTrident_Timer;
         uint32 Pet_Timer;
 
         bool pet;
@@ -398,6 +400,17 @@ public:
                 Multishot_Timer = 20000;
             } else Multishot_Timer -= diff;
 
+            //HurlTrident_Timer, the trident has a minimum range of 5 yards
+            if (HurlTrident_Timer <= diff)
+            {
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit* unit)
+                {
+                    return unit->GetTypeId() == TYPEID_PLAYER && !me->IsWithinCombatRange(unit, 5.0f) && me->IsWithinCombatRange(unit, 30.0f);
+                }))
+                    DoCast(target, SPELL_HURL_TRIDENT);
+                HurlTrident_Timer = urand(10000, 15000);
+            } else HurlTrident_Timer -= diff;
+
             //TheBeastWithin_Timer
             if (TheBeastWithin_Timer <= diff)
             {
@@ -405,7 +418,7 @@ public:
 
                 Creature* Pet = ObjectAccessor::GetCreature(*me, SummonedPet);
                 if (Pet && Pet->IsAlive())
-                    Pet->CastSpell(Pet, SPELL_PET_ENRAGE, true);
+                    Pet->AddAura(SPELL_PET_ENRAGE, Pet); // the spell itself only finds the pets of players
 
                 TheBeastWithin_Timer = 30000;
             } else TheBeastWithin_Timer -= diff;
@@ -649,9 +662,6 @@ public:
             if (TidalSurge_Timer <= diff)
             {
                 DoCastVictim(SPELL_TIDAL_SURGE);
-                // Hacky way to do it - won't trigger elseways
-                if (me->GetVictim())
-                    me->EnsureVictim()->CastSpell(me->GetVictim(), SPELL_TIDAL_SURGE_FREEZE, true);
                 TidalSurge_Timer = 15000 + rand32() % 5000;
             } else TidalSurge_Timer -= diff;
 

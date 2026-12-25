@@ -17,6 +17,7 @@
 
 #include "ScriptMgr.h"
 #include "CreatureTextMgr.h"
+#include "GameObject.h"
 #include "InstanceScript.h"
 #include "ObjectAccessor.h"
 #include "ruins_of_ahnqiraj.h"
@@ -39,7 +40,8 @@ enum Events
     EVENT_MORTAL_WOUND      = 1,
     EVENT_SANDTRAP          = 2,
     EVENT_TRASH             = 3,
-    EVENT_WIDE_SLASH        = 4
+    EVENT_WIDE_SLASH        = 4,
+    EVENT_TRIGGER_SANDTRAP  = 5
 };
 
 enum Texts
@@ -113,8 +115,19 @@ class boss_kurinnaxx : public CreatureScript
                                 target->CastSpell(target, SPELL_SANDTRAP, true);
                             else if (Unit* victim = me->GetVictim())
                                 victim->CastSpell(victim, SPELL_SANDTRAP, true);
+                            events.ScheduleEvent(EVENT_TRIGGER_SANDTRAP, 3000); // estimate
                             events.ScheduleEvent(EVENT_SANDTRAP, urand(5000, 15000));
                             break;
+                        case EVENT_TRIGGER_SANDTRAP:
+                        {
+                            // the trap has no trigger radius, it does not go off by itself
+                            std::vector<GameObject*> traps;
+                            me->GetGameObjectListWithEntryInGrid(traps, GO_SAND_TRAP, 150.0f);
+                            for (GameObject* trap : traps)
+                                if (trap->getLootState() == GO_READY)
+                                    trap->Use(me);
+                            break;
+                        }
                         case EVENT_WIDE_SLASH:
                             DoCast(me, SPELL_WIDE_SLASH);
                             events.ScheduleEvent(EVENT_WIDE_SLASH, 11000);

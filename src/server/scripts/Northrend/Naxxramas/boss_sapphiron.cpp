@@ -206,8 +206,12 @@ class boss_sapphiron : public CreatureScript
                 me->CastSpell(me, SPELL_DIES, true);
             }
 
-            void MovementInform(uint32 /*type*/, uint32 id) override
+            void MovementInform(uint32 type, uint32 id) override
             {
+                // The id of a finished chase is the guid of its target, not a point
+                if (type == CHASE_MOTION_TYPE)
+                    return;
+
                 if (id == 1)
                     events.ScheduleEvent(EVENT_LIFTOFF, 0s, 0, PHASE_FLIGHT);
             }

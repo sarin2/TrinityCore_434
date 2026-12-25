@@ -178,6 +178,8 @@ class npc_unstable_sphere : public CreatureScript
             void Reset() override
             {
                 me->SetReactState(REACT_PASSIVE);
+                // MoveRandom ignores its distance and uses the wander distance of the creature
+                me->SetWanderDistance(40.0f);
                 me->GetMotionMaster()->MoveRandom(40.0f);
 
                 me->AddAura(SPELL_UNSTABLE_SPHERE_PASSIVE, me);

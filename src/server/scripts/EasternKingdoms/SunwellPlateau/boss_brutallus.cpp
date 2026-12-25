@@ -26,6 +26,7 @@ EndScriptData */
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
+#include "SpellScript.h"
 #include "sunwell_plateau.h"
 
 namespace SunwellPlateau::Brutallus
@@ -83,7 +84,7 @@ public:
         {
             SlashTimer = 11000;
             StompTimer = 30000;
-            BurnTimer = 60000;
+            BurnTimer = 20000;
             BerserkTimer = 360000;
 
             IntroPhase = 0;
@@ -120,9 +121,20 @@ public:
 
         void JustEngagedWith(Unit* /*who*/) override
         {
+            // Madrigosa's spells engage him during the intro, he evades at the end of it
+            if (IsIntro)
+                return;
+
             Talk(YELL_AGGRO);
+            DoCastSelf(SPELL_DUAL_WIELD, true); // lost when he evades after the intro
 
             instance->SetBossState(DATA_BRUTALLUS, IN_PROGRESS);
+        }
+
+        void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+        {
+            if (IsIntro && damage >= me->GetHealth())
+                damage = me->GetHealth() - 1;
         }
 
         void KilledUnit(Unit* /*victim*/) override
@@ -159,7 +171,9 @@ public:
                 IsIntro = true;
                 Madrigosa->SetMaxHealth(me->GetMaxHealth());
                 Madrigosa->SetHealth(me->GetMaxHealth());
-                me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+                // Madrigosa has to be able to hit him with her spells
+                me->SetImmuneToPC(true);
+                Madrigosa->SetImmuneToNPC(false);
                 me->Attack(Madrigosa, true);
                 Madrigosa->Attack(me, true);
             }
@@ -173,7 +187,7 @@ public:
 
         void EndIntro()
         {
-            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+            me->SetImmuneToPC(false);
             Intro = false;
             IsIntro = false;
         }
@@ -317,16 +331,21 @@ public:
 
             if (StompTimer <= diff)
             {
-                Talk(YELL_LOVE);
-                DoCastVictim(SPELL_STOMP);
-                StompTimer = 30000;
+                // shares its category cooldown with Meteor Slash
+                if (DoCastVictim(SPELL_STOMP) == SPELL_CAST_OK)
+                {
+                    Talk(YELL_LOVE);
+                    StompTimer = 30000;
+                }
+                else
+                    StompTimer = 1000;
             } else StompTimer -= diff;
 
             if (BurnTimer <= diff)
             {
                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true, true, -SPELL_BURN))
                     target->CastSpell(target, SPELL_BURN, true);
-                BurnTimer = urand(60000, 180000);
+                BurnTimer = 20000;
             } else BurnTimer -= diff;
 
             if (BerserkTimer < diff && !Enraged)
@@ -345,6 +364,47 @@ public:
         return GetSunwellPlateauAI<boss_brutallusAI>(creature);
     }
 };
+
+// 45151 - Burn
+class spell_brutallus_burn_spread : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_BURN });
+    }
+
+    void HandleScript(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+        Player* target = GetHitPlayer();
+        if (target && target != GetCaster() && !target->HasAura(SPELL_BURN))
+            target->CastSpell(target, SPELL_BURN, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_brutallus_burn_spread::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 45185 - Stomp
+class spell_brutallus_stomp : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_BURN });
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->RemoveAurasDueToSpell(SPELL_BURN);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_brutallus_stomp::HandleScript, EFFECT_2, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
 }
 
 void AddSC_boss_brutallus()
@@ -352,4 +412,6 @@ void AddSC_boss_brutallus()
     using namespace SunwellPlateau;
     using namespace SunwellPlateau::Brutallus;
     new boss_brutallus();
+    RegisterSpellScript(spell_brutallus_burn_spread);
+    RegisterSpellScript(spell_brutallus_stomp);
 }

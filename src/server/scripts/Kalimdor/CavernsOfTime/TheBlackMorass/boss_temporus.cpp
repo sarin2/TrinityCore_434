@@ -123,7 +123,7 @@ public:
                         events.ScheduleEvent(EVENT_HASTE, urand(20000, 25000));
                         break;
                     case EVENT_MORTAL_WOUND:
-                        DoCast(me, SPELL_MORTAL_WOUND);
+                        DoCastVictim(SPELL_MORTAL_WOUND);
                         events.ScheduleEvent(EVENT_MORTAL_WOUND, urand(10000, 20000));
                         break;
                     case EVENT_WING_BUFFET:

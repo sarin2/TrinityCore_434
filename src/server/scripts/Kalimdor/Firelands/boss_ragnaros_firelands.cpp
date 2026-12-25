@@ -792,7 +792,7 @@ struct boss_ragnaros_firelands : public BossAI
                         platform->SetDestructibleState(GO_DESTRUCTIBLE_DAMAGED);
                     me->RemoveAurasDueToSpell(SPELL_LEGS_SUBMERGE);
                     me->SetDisableGravity(true);
-                    me->SetControlled(false, UNIT_STATE_ROOT);
+                    me->SetSessile(false); // he leaves the lava and may move freely from now on
                     me->PlayOneShotAnimKitId(ANIM_KIT_ID_EMERGE_HEROIC);
                     instance->SetData(DATA_MAGMA_KNOCKBACK, 0);
                     events.ScheduleEvent(EVENT_TALK_EMERGE_HEROIC, 3s, 0, PHASE_FOUR);
@@ -909,7 +909,7 @@ private:
         if (victorious)
         {
             DoCastAOE(SPELL_ACHIEVEMENT_CHECK);
-            DoCastAOE(SPELL_AWARD_REPUTATION_BOSS_KILL);
+            DoCastAOE(SPELL_AWARD_REPUTATION_BOSS_KILL, true); // he is already dead at this point in heroic difficulty
             DoCastAOE(SPELL_HEART_OF_RAGNAROS, true);
 
             if (!IsHeroic())
@@ -1179,7 +1179,10 @@ struct npc_ragnaros_living_meteor : public ScriptedAI
             {
                 case EVENT_FIXATE:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.f, true, true))
-                        DoCast(target, SPELL_FIXATE);
+                    {
+                        // Being the spell focus of its own channel would hold the creature in place. The channel on the previous target may still be active
+                        DoCast(target, SPELL_FIXATE, TriggerCastFlags(TRIGGERED_IGNORE_SET_FACING | TRIGGERED_IGNORE_CAST_IN_PROGRESS));
+                    }
                     break;
                 case EVENT_COMBUSTIBLE:
                     DoCastSelf(SPELL_COMBUSTIBLE, true);
@@ -2020,9 +2023,15 @@ class spell_ragnaros_living_meteor_aoe: public SpellScript
 
     void HandleImpact()
     {
+        // This is called for every player in range, but the meteor explodes only once
+        if (_hasExploded)
+            return;
+
         Unit* caster = GetCaster();
         if (!caster)
             return;
+
+        _hasExploded = true;
 
         caster->CastSpell(nullptr, SPELL_METEOR_IMPACT);
         caster->CastSpell(nullptr, SPELL_TRIGGERED_LIVING_METEOR);
@@ -2037,6 +2046,9 @@ class spell_ragnaros_living_meteor_aoe: public SpellScript
     {
         AfterHit.Register(&spell_ragnaros_living_meteor_aoe::HandleImpact);
     }
+
+private:
+    bool _hasExploded = false;
 };
 
 class spell_ragnaros_fixate : public AuraScript
@@ -2270,7 +2282,7 @@ class spell_ragnaros_dreadflame : public AuraScript
             if (!instance)
                 return;
 
-            uint8 const castCount = target->GetMap()->Is25ManRaid() ? 5 : 2;
+            uint8 const castCount = target->GetMap()->Is25ManRaid() ? 6 : 2;
             if (Creature* creature = GetTarget()->ToCreature())
                 if (CreatureAI* ai = creature->AI())
                     ai->SetData(DATA_CAST_DREADFLAMES, castCount);

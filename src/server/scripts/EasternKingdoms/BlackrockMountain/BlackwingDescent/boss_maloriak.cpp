@@ -248,6 +248,12 @@ std::unordered_map<uint8, VialData> vialData =
     { VIAL_BLACK,  { 0,                 0,                          0,                          SPELL_DRINK_BLACK_BOTTLE,  SPELL_SHADOW_IMBUED  }},
 };
 
+// Most abilities share a category cooldown and become due together after Arcane Storm: such a cast is repeated, otherwise it would be lost for a whole interval
+static bool IsCastDelayed(SpellCastResult result)
+{
+    return result == SPELL_FAILED_NOT_READY || result == SPELL_FAILED_SPELL_IN_PROGRESS;
+}
+
 struct boss_maloriak : public BossAI
 {
     boss_maloriak(Creature* creature) : BossAI(creature, DATA_MALORIAK),
@@ -272,6 +278,7 @@ struct boss_maloriak : public BossAI
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         events.SetPhase(PHASE_ONE);
         events.ScheduleEvent(EVENT_FACE_TO_CAULDRON, 15s + 500ms, 0, PHASE_ONE);
+        _currentVial = urand(VIAL_RED, VIAL_BLUE); // the first two vials are used in random order
 
         if (IsHeroic())
             DoSummon(NPC_LORD_VICTOR_NEFARIUS_MALORIAK, LordVictorNefariusSummonPosition, 0, TEMPSUMMON_MANUAL_DESPAWN);
@@ -442,7 +449,12 @@ struct boss_maloriak : public BossAI
                 case EVENT_ARCANE_STORM:
                 {
                     me->MakeInterruptable(true);
-                    DoCastSelf(SPELL_ARCANE_STORM);
+                    if (IsCastDelayed(DoCastSelf(SPELL_ARCANE_STORM)))
+                    {
+                        me->MakeInterruptable(false);
+                        events.Repeat(500ms);
+                        break;
+                    }
                     Creature* maloriak = me;
                     me->m_Events.AddEventAtOffset([maloriak]() { maloriak->MakeInterruptable(false); }, 6s + 500ms);
                     events.Repeat(15s + 500ms, 17s);
@@ -525,15 +537,26 @@ struct boss_maloriak : public BossAI
                     break;
                 case EVENT_CONSUMING_FLAMES:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 60.0f, true))
-                        DoCast(target, SPELL_CONSUMING_FLAMES);
+                    {
+                        if (IsCastDelayed(DoCast(target, SPELL_CONSUMING_FLAMES)))
+                        {
+                            events.Repeat(500ms);
+                            break;
+                        }
+                    }
                     events.Repeat(14s + 500ms);
                     break;
                 case EVENT_SCORCHING_BLAST:
-                    DoCastVictim(SPELL_SCORCHING_BLAST);
+                    if (IsCastDelayed(DoCastVictim(SPELL_SCORCHING_BLAST)))
+                    {
+                        events.Repeat(500ms);
+                        break;
+                    }
                     events.Repeat(17s);
                     break;
                 case EVENT_BITING_CHILL:
-                   if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 60.0f, true))
+                    // The spell has a range of only 10 yards and is aimed at a destination: the combat reach of the target does not count
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit const* unit) { return unit->IsPlayer() && me->GetExactDist(unit) <= 10.0f; }))
                         DoCast(target, SPELL_BITING_CHILL);
                     events.Repeat(11s);
                     break;

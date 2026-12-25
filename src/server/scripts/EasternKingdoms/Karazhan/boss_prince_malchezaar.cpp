@@ -337,7 +337,8 @@ public:
                     enfeeble_targets[i] = target->GetGUID();
                     enfeeble_health[i] = target->GetHealth();
 
-                    target->CastSpell(target, SPELL_ENFEEBLE, me->GetGUID());
+                    // The spell hits all enemies around its caster, it has to be applied to the selected targets only
+                    me->AddAura(SPELL_ENFEEBLE, target);
                     target->SetHealth(1);
                 }
         }

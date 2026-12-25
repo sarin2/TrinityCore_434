@@ -245,6 +245,8 @@ struct boss_shade_of_akama : public BossAI
             events.ScheduleEvent(EVENT_START_CHANNELERS_AND_SPAWNERS, 1s);
             me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_NONE);
             events.ScheduleEvent(EVENT_EVADE_CHECK, 10s);
+            // The template flags make him passive, which would stop the chase of Akama right away
+            me->SetReactState(REACT_AGGRESSIVE);
             if (Creature* akama = instance->GetCreature(DATA_AKAMA_SHADE))
                 AttackStart(akama);
         }
@@ -253,20 +255,18 @@ struct boss_shade_of_akama : public BossAI
             DoCastSelf(SPELL_AKAMA_SOUL_EXPEL_CHANNEL);
     }
 
-    void MovementInform(uint32 motionType, uint32 /*pointId*/) override
+    // There is no movement inform when the chase stops within range of Akama
+    void AkamaReached()
     {
-        if (_isInPhaseOne && motionType == CHASE_MOTION_TYPE)
-        {
-            _isInPhaseOne = false;
-            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-            me->SetImmuneToPC(false);
-            me->SetWalk(false);
-            events.ScheduleEvent(EVENT_ADD_THREAT, Milliseconds(100));
+        _isInPhaseOne = false;
+        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+        me->SetImmuneToPC(false);
+        me->SetWalk(false);
+        events.ScheduleEvent(EVENT_ADD_THREAT, Milliseconds(100));
 
-            for (ObjectGuid const& spawnerGuid : _spawners)
-                if (Creature* spawner = ObjectAccessor::GetCreature(*me, spawnerGuid))
-                    spawner->AI()->DoAction(ACTION_STOP_SPAWNING);
-        }
+        for (ObjectGuid const& spawnerGuid : _spawners)
+            if (Creature* spawner = ObjectAccessor::GetCreature(*me, spawnerGuid))
+                spawner->AI()->DoAction(ACTION_STOP_SPAWNING);
     }
 
     void JustDied(Unit* /*killer*/) override
@@ -302,6 +302,9 @@ struct boss_shade_of_akama : public BossAI
 
         if (!UpdateVictim())
             return;
+
+        if (_isInPhaseOne && me->GetVictim() && me->IsWithinMeleeRange(me->GetVictim()))
+            AkamaReached();
 
         while (uint32 eventId = events.ExecuteEvent())
         {

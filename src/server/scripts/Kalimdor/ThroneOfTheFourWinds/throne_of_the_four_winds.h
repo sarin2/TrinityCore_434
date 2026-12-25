@@ -63,6 +63,7 @@ enum TFWCreatureIds
 
     // Conclave of Wind
     NPC_RAVENOUS_CREEPER                                = 45812,
+    NPC_RAVENOUS_CREEPER_TRIGGER                        = 45813,
     NPC_TORNADO                                         = 46207,
     NPC_WORLD_TRIGGER_IMMUNE_TO_PC                      = 19871,
     NPC_HURRICANE                                       = 46419,

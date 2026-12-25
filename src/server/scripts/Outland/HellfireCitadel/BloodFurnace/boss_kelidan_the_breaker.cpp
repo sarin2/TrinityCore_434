@@ -354,7 +354,7 @@ class npc_shadowmoon_channeler : public CreatureScript
 
                 if (ShadowBolt_Timer <= diff)
                 {
-                    DoCastVictim(SPELL_SHADOW_BOLT);
+                    DoCastVictim(DUNGEON_MODE(SPELL_SHADOW_BOLT, H_SPELL_SHADOW_BOLT));
                     ShadowBolt_Timer = 5000 + rand32() % 1000;
                 }
                 else

@@ -131,16 +131,17 @@ class boss_falric : public CreatureScript
                         events.ScheduleEvent(EVENT_QUIVERING_STRIKE, 10000);
                         break;
                     case EVENT_IMPENDING_DESPAIR:
-                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45.0f, true))
-                        {
+                    {
+                        // shares a cooldown with Defiling Horror, the later one is tried again
+                        Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45.0f, true);
+                        bool const success = target && DoCast(target, SPELL_IMPENDING_DESPAIR) == SPELL_CAST_OK;
+                        if (success)
                             Talk(SAY_IMPENDING_DESPAIR);
-                            DoCast(target, SPELL_IMPENDING_DESPAIR);
-                        }
-                        events.ScheduleEvent(EVENT_IMPENDING_DESPAIR, 13000);
+                        events.ScheduleEvent(EVENT_IMPENDING_DESPAIR, success ? 13000 : 1000);
                         break;
+                    }
                     case EVENT_DEFILING_HORROR:
-                        DoCastAOE(SPELL_DEFILING_HORROR);
-                        events.ScheduleEvent(EVENT_DEFILING_HORROR, urand(21000, 39000));
+                        events.ScheduleEvent(EVENT_DEFILING_HORROR, DoCastAOE(SPELL_DEFILING_HORROR) == SPELL_CAST_OK ? urand(21000, 39000) : 1000);
                         break;
                     default:
                         break;

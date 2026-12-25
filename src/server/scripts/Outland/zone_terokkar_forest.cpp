@@ -38,6 +38,7 @@ EndContentData */
 #include "Player.h"
 #include "ScriptedEscortAI.h"
 #include "ScriptedGossip.h"
+#include "SpellScript.h"
 #include "WorldSession.h"
 
 namespace TerokkarForest
@@ -232,7 +233,7 @@ public:
 
         void DamageTaken(Unit* done_by, uint32 &damage) override
         {
-            if (done_by->GetTypeId() == TYPEID_PLAYER)
+            if (done_by && done_by->GetTypeId() == TYPEID_PLAYER)
                 if (me->GetHealth() <= damage)
                     if (rand32() % 100 < 75)
                         //Summon Lots of Wood Mites
@@ -591,6 +592,21 @@ enum Akuno
     QUEST_ESCAPING_THE_TOMB = 10887,
     NPC_CABAL_SKRIMISHER    = 21661
 };
+
+// 40416 - Focused Rage (Karrog)
+class spell_karrog_focused_rage : public SpellScript
+{
+    // The target draws the attention of the caster with the spell given in the effect value
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->CastSpell(GetCaster(), uint32(GetEffectValue()), true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_karrog_focused_rage::HandleScript, EFFECT_2, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
 }
 
 void AddSC_terokkar_forest()
@@ -603,4 +619,5 @@ void AddSC_terokkar_forest()
     new npc_isla_starmane();
     new go_skull_pile();
     new npc_slim();
+    RegisterSpellScript(spell_karrog_focused_rage);
 }

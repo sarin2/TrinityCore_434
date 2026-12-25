@@ -161,24 +161,6 @@ class boss_eregos : public CreatureScript
                 events.ScheduleEvent(EVENT_SUMMON_LEY_WHELP, urand(15, 30) * IN_MILLISECONDS, 0, PHASE_NORMAL);
             }
 
-            void JustSummoned(Creature* summon) override
-            {
-                BossAI::JustSummoned(summon);
-
-                if (summon->GetEntry() != NPC_PLANAR_ANOMALY)
-                    return;
-
-                summon->CombatStop(true);
-                summon->SetReactState(REACT_PASSIVE);
-                summon->GetMotionMaster()->MoveRandom(100.0f);
-
-                // The anomaly explodes right before it disappears (after 16 seconds). It can no longer cast while it is being removed.
-                summon->m_Events.AddEventAtOffset([summon]()
-                {
-                    summon->CastSpell(summon, SPELL_PLANAR_BLAST, true);
-                }, 15s);
-            }
-
             void DamageTaken(Unit* /*attacker*/, uint32& /*damage*/) override
             {
                 if (!IsHeroic())
@@ -193,10 +175,10 @@ class boss_eregos : public CreatureScript
                     Talk(SAY_SHIELD);
                     DoCast(SPELL_PLANAR_SHIFT);
 
-                    // not sure about the amount, and if we should despawn previous spawns (dragon trashs)
+                    // not sure if we should despawn previous spawns (dragon trashs)
                     summons.DespawnAll();
-                    for (uint8 i = 0; i < 6; i++)
-                        DoCast(SPELL_PLANAR_ANOMALIES);
+                    // forces every player to summon one anomaly (one cast: estimate)
+                    DoCast(SPELL_PLANAR_ANOMALIES);
                 }
             }
 
@@ -263,6 +245,32 @@ class boss_eregos : public CreatureScript
         }
 };
 
+// 30879 - Planar Anomaly
+// Summoned by the players, not by Eregos: his JustSummoned is never called for it
+struct npc_planar_anomaly : public ScriptedAI
+{
+    npc_planar_anomaly(Creature* creature) : ScriptedAI(creature) { }
+
+    void InitializeAI() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        me->SetCanFly(true);
+        me->SetDisableGravity(true);
+        // MoveRandom ignores its distance and uses the wander distance of the creature
+        me->SetWanderDistance(100.0f);
+        me->GetMotionMaster()->MoveRandom(100.0f);
+
+        // The anomaly explodes right before it disappears (after 16 seconds). It can no longer cast while it is being removed.
+        me->m_Events.AddEventAtOffset([anomaly = me]()
+        {
+            if (anomaly->IsAlive())
+                anomaly->CastSpell(anomaly, SPELL_PLANAR_BLAST, true);
+        }, 15s);
+    }
+
+    void UpdateAI(uint32 /*diff*/) override { }
+};
+
 class spell_eregos_planar_shift : public SpellScriptLoader
 {
     public:
@@ -308,6 +316,7 @@ void AddSC_boss_eregos()
     using namespace Oculus;
     using namespace Oculus::Eregos;
     new boss_eregos();
+    RegisterCreatureAI(npc_planar_anomaly);
     new spell_eregos_planar_shift();
     new achievement_gen_eregos_void("achievement_ruby_void", DATA_RUBY_VOID);
     new achievement_gen_eregos_void("achievement_emerald_void", DATA_EMERALD_VOID);

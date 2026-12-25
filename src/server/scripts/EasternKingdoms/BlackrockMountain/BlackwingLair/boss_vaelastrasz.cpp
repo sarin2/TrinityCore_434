@@ -184,11 +184,7 @@ public:
                         events.ScheduleEvent(EVENT_FIRENOVA, 15000);
                         break;
                     case EVENT_TAILSWIPE:
-                        //Only cast if we are behind
-                        /*if (!me->HasInArc(M_PI, me->GetVictim()))
-                        {
-                        DoCast(me->GetVictim(), SPELL_TAILSWIPE);
-                        }*/
+                        DoCastVictim(SPELL_TAILSWIPE); // the spell only hits enemies behind him
                         events.ScheduleEvent(EVENT_TAILSWIPE, 15000);
                         break;
                     case EVENT_BURNINGADRENALINE_CASTER:

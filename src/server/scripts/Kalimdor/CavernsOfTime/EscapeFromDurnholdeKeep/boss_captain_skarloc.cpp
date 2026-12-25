@@ -112,6 +112,10 @@ public:
             if (!UpdateVictim())
                 return;
 
+            // A spell whose turn came during the cast of Holy Light failed. Holy Light is repeated every 30 seconds and Hammer of Justice every 60, so the hammer could fail during the whole fight.
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+
             //Holy_Light
             if (Holy_Light_Timer <= diff)
             {
@@ -150,8 +154,10 @@ public:
             //Consecration
             if (Consecration_Timer <= diff)
             {
-                //DoCastVictim(SPELL_CONSECRATION);
-                Consecration_Timer = urand(5000, 10000);
+                // Heroic only. The spell lasts 20 seconds, the interval is an estimate which avoids two overlapping areas.
+                if (IsHeroic())
+                    DoCast(me, SPELL_CONSECRATION);
+                Consecration_Timer = urand(20000, 25000);
             } else Consecration_Timer -= diff;
 
             DoMeleeAttackIfReady();

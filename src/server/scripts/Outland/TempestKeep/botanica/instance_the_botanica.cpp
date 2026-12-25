@@ -16,12 +16,26 @@
  */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "Creature.h"
 #include "InstanceScript.h"
+#include "ObjectAccessor.h"
+#include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
 #include "the_botanica.h"
 
 namespace Botanica
 {
+enum BotanicaTrash
+{
+    // Bloodwarder Steward
+    SPELL_ARCANE_FLURRY_RANDOM_TARGET   = 34824,
+
+    // Bloodwarder Falconer
+    NPC_BLOODFALCON                     = 18155
+};
+
 class instance_the_botanica : public InstanceMapScript
 {
     public:
@@ -113,10 +127,81 @@ class instance_the_botanica : public InstanceMapScript
             return new instance_the_botanica_InstanceMapScript(map);
         }
 };
+
+// 34822 - Arcane Flurry (triggered every second by 34821)
+class spell_botanica_arcane_flurry : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ARCANE_FLURRY_RANDOM_TARGET });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        if (targets.size() > 1)
+            Trinity::Containers::RandomResize(targets, 1);
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_ARCANE_FLURRY_RANDOM_TARGET, true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_botanica_arcane_flurry::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget.Register(&spell_botanica_arcane_flurry::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 34852 - Call of the Falcon
+class spell_botanica_call_of_the_falcon : public AuraScript
+{
+    // "Designates the target which nearby birds attack". The search range is an estimate, it keeps birds of other groups out of the fight.
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetTarget();
+        if (!caster)
+            return;
+
+        std::vector<Creature*> falcons;
+        caster->GetCreatureListWithEntryInGrid(falcons, NPC_BLOODFALCON, 30.0f);
+        for (Creature* falcon : falcons)
+        {
+            if (!falcon->IsAlive() || !falcon->IsAIEnabled() || falcon->IsCharmed())
+                continue;
+
+            falcon->EngageWithTarget(target);
+            falcon->GetThreatManager().FixateTarget(target);
+            _falcons.push_back(falcon->GetGUID());
+        }
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        for (ObjectGuid const& guid : _falcons)
+            if (Creature* falcon = ObjectAccessor::GetCreature(*target, guid))
+                if (falcon->GetThreatManager().GetFixateTarget() == target)
+                    falcon->GetThreatManager().ClearFixate();
+    }
+
+    void Register() override
+    {
+        AfterEffectApply.Register(&spell_botanica_call_of_the_falcon::HandleApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove.Register(&spell_botanica_call_of_the_falcon::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+
+private:
+    GuidVector _falcons;
+};
 }
 
 void AddSC_instance_the_botanica()
 {
     using namespace Botanica;
     new instance_the_botanica;
+    RegisterSpellScript(spell_botanica_arcane_flurry);
+    RegisterSpellScript(spell_botanica_call_of_the_falcon);
 }

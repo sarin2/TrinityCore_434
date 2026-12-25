@@ -16,6 +16,7 @@
  */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "InstanceScript.h"
@@ -520,7 +521,9 @@ struct boss_sathrovarr : public BossAI
             case EVENT_SHADOWBOLT:
                 if (roll_chance_i(20))
                     Talk(SAY_SATH_SPELL1);
-                DoCastAOE(SPELL_SHADOW_BOLT);
+                // can only be cast on players, the victim is often the human Kalecgos
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.0f, true))
+                    DoCast(target, SPELL_SHADOW_BOLT);
                 events.Repeat(Seconds(7), Seconds(10));
                 break;
             case EVENT_AGONY_CURSE:
@@ -724,7 +727,31 @@ class spell_kalecgos_spectral_realm_aura : public AuraScript
 };
 
 // 45032, 45034 - Curse of Boundless Agony
-class spell_kalecgos_curse_of_boundless_agony : public AuraScript
+class spell_kalecgos_curse_of_boundless_agony : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        // The curse affects one target and jumps to one other when it is removed
+        targets.remove_if([](WorldObject* target)
+        {
+            Unit* unitTarget = target->ToUnit();
+            return !unitTarget || unitTarget->HasAura(SPELL_AGONY_CURSE) || unitTarget->HasAura(SPELL_AGONY_CURSE_ALLY);
+        });
+
+        if (targets.size() > 1)
+            Trinity::Containers::RandomResize(targets, 1);
+    }
+
+    void Register() override
+    {
+        if (m_scriptSpellId == SPELL_AGONY_CURSE)
+            OnObjectAreaTargetSelect.Register(&spell_kalecgos_curse_of_boundless_agony::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        else
+            OnObjectAreaTargetSelect.Register(&spell_kalecgos_curse_of_boundless_agony::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ALLY);
+    }
+};
+
+class spell_kalecgos_curse_of_boundless_agony_aura : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
@@ -770,10 +797,10 @@ class spell_kalecgos_curse_of_boundless_agony : public AuraScript
 
     void Register() override
     {
-        AfterEffectApply.Register(&spell_kalecgos_curse_of_boundless_agony::OnApply, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL);
-        OnEffectPeriodic.Register(&spell_kalecgos_curse_of_boundless_agony::OnPeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
-        OnEffectUpdatePeriodic.Register(&spell_kalecgos_curse_of_boundless_agony::HandleEffectPeriodicUpdate, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
-        AfterEffectRemove.Register(&spell_kalecgos_curse_of_boundless_agony::OnRemove, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectApply.Register(&spell_kalecgos_curse_of_boundless_agony_aura::OnApply, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL);
+        OnEffectPeriodic.Register(&spell_kalecgos_curse_of_boundless_agony_aura::OnPeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+        OnEffectUpdatePeriodic.Register(&spell_kalecgos_curse_of_boundless_agony_aura::HandleEffectPeriodicUpdate, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+        AfterEffectRemove.Register(&spell_kalecgos_curse_of_boundless_agony_aura::OnRemove, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL);
     }
 };
 }
@@ -790,5 +817,5 @@ void AddSC_boss_kalecgos()
     RegisterSpellScript(spell_kalecgos_spectral_blast);
     RegisterSpellScript(spell_kalecgos_spectral_realm_trigger);
     RegisterSpellScript(spell_kalecgos_spectral_realm_aura);
-    RegisterSpellScript(spell_kalecgos_curse_of_boundless_agony);
+    RegisterSpellAndAuraScriptPair(spell_kalecgos_curse_of_boundless_agony, spell_kalecgos_curse_of_boundless_agony_aura);
 }

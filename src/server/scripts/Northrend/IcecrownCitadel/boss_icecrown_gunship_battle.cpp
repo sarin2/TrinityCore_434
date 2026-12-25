@@ -875,7 +875,8 @@ class npc_high_overlord_saurfang_igb : public CreatureScript
                 _events.SetPhase(PHASE_COMBAT);
                 DoCast(me, _instance->GetData(DATA_TEAM_IN_INSTANCE) == HORDE ? SPELL_FRIENDLY_BOSS_DAMAGE_MOD : SPELL_MELEE_TARGETING_ON_ORGRIMS_HAMMER, true);
                 DoCast(me, SPELL_BATTLE_FURY, true);
-                _events.ScheduleEvent(EVENT_CLEAVE, urand(2000, 10000));
+                // engages again with every boarding party, the timer of the last one still runs
+                _events.RescheduleEvent(EVENT_CLEAVE, urand(2000, 10000));
             }
 
             void EnterEvadeMode(EvadeReason /*why*/) override
@@ -903,6 +904,8 @@ class npc_high_overlord_saurfang_igb : public CreatureScript
                     _events.ScheduleEvent(EVENT_KEEP_PLAYER_IN_COMBAT, 1);
 
                     _instance->SetBossState(DATA_ICECROWN_GUNSHIP_BATTLE, IN_PROGRESS);
+                    // The captains spawn passive and would ignore everybody who boards their ship
+                    me->SetReactState(REACT_AGGRESSIVE);
                     // Combat starts now
                     if (Creature* skybreaker = me->FindNearestCreature(NPC_THE_SKYBREAKER, 100.0f))
                         _instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, skybreaker, 1);
@@ -925,6 +928,7 @@ class npc_high_overlord_saurfang_igb : public CreatureScript
                 }
                 else if (action == ACTION_SPAWN_ALL_ADDS)
                 {
+                    me->SetReactState(REACT_AGGRESSIVE);
                     _events.ScheduleEvent(EVENT_ADDS, 12000);
                     _events.ScheduleEvent(EVENT_CHECK_RIFLEMAN, 13000);
                     _events.ScheduleEvent(EVENT_CHECK_MORTAR, 13000);
@@ -1140,7 +1144,8 @@ class npc_muradin_bronzebeard_igb : public CreatureScript
                 _events.SetPhase(PHASE_COMBAT);
                 DoCast(me, _instance->GetData(DATA_TEAM_IN_INSTANCE) == ALLIANCE ? SPELL_FRIENDLY_BOSS_DAMAGE_MOD : SPELL_MELEE_TARGETING_ON_SKYBREAKER, true);
                 DoCast(me, SPELL_BATTLE_FURY, true);
-                _events.ScheduleEvent(EVENT_CLEAVE, urand(2000, 10000));
+                // engages again with every boarding party, the timer of the last one still runs
+                _events.RescheduleEvent(EVENT_CLEAVE, urand(2000, 10000));
             }
 
             void EnterEvadeMode(EvadeReason /*why*/) override
@@ -1168,6 +1173,8 @@ class npc_muradin_bronzebeard_igb : public CreatureScript
                     _events.ScheduleEvent(EVENT_KEEP_PLAYER_IN_COMBAT, 1);
 
                     _instance->SetBossState(DATA_ICECROWN_GUNSHIP_BATTLE, IN_PROGRESS);
+                    // The captains spawn passive and would ignore everybody who boards their ship
+                    me->SetReactState(REACT_AGGRESSIVE);
                     // Combat starts now
                     if (Creature* orgrimsHammer = me->FindNearestCreature(NPC_ORGRIMS_HAMMER, 100.0f))
                         _instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, orgrimsHammer, 1);
@@ -1190,6 +1197,7 @@ class npc_muradin_bronzebeard_igb : public CreatureScript
                 }
                 else if (action == ACTION_SPAWN_ALL_ADDS)
                 {
+                    me->SetReactState(REACT_AGGRESSIVE);
                     _events.ScheduleEvent(EVENT_ADDS, 12000);
                     _events.ScheduleEvent(EVENT_CHECK_RIFLEMAN, 13000);
                     _events.ScheduleEvent(EVENT_CHECK_MORTAR, 13000);

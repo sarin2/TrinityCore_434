@@ -305,6 +305,7 @@ class npc_ice_block : public CreatureScript
                             hodir->AI()->AttackStart(who);
                         }
 
+                        helper->SetReactState(REACT_AGGRESSIVE); // a passive creature drops its victim with the next update
                         helper->AI()->AttackStart(hodir);
                     }
                 }
@@ -361,6 +362,7 @@ class boss_hodir : public CreatureScript
             void JustEngagedWith(Unit* who) override
             {
                 BossAI::JustEngagedWith(who);
+                me->SetReactState(REACT_AGGRESSIVE); // also needed when the raid attacks him instead of an ice block
                 Talk(SAY_AGGRO);
                 DoCast(me, SPELL_BITING_COLD, true);
 
@@ -907,10 +909,10 @@ class npc_hodir_mage : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_CONJURE_FIRE:
+                            events.ScheduleEvent(EVENT_CONJURE_FIRE, urand(15000, 20000));
                             if (summons.size() >= RAID_MODE<uint64>(2, 4))
                                 break;
                             DoCast(me, SPELL_CONJURE_FIRE, true);
-                            events.ScheduleEvent(EVENT_CONJURE_FIRE, urand(15000, 20000));
                             break;
                         case EVENT_MELT_ICE:
                             if (Creature* FlashFreeze = me->FindNearestCreature(NPC_FLASH_FREEZE, 50.0f, true))
@@ -966,7 +968,11 @@ class npc_toasty_fire : public CreatureScript
                 if (spell->Id == SPELL_BLOCK_OF_ICE || spell->Id == SPELL_ICE_SHARD || spell->Id == SPELL_ICE_SHARD_HIT)
                 {
                     if (GameObject* ToastyFire = me->FindNearestGameObject(GO_TOASTY_FIRE, 1.0f))
-                        me->RemoveGameObject(ToastyFire, true);
+                    {
+                        // the mage who conjured the fire is its owner
+                        if (Unit* owner = ToastyFire->GetOwner())
+                            owner->RemoveGameObject(ToastyFire, true);
+                    }
                     me->DespawnOrUnsummon();
                 }
             }

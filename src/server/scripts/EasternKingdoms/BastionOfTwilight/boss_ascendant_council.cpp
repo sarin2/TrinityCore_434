@@ -877,7 +877,14 @@ struct npc_ignacious final : public ScriptedAI
                     break;
                 case EVENT_BURNING_BLOOD:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, NonTankTargetSelector(me)))
-                        DoCast(target, SPELL_BURNING_BLOOD);
+                    {
+                        // Inferno Leap and Flame Torrent share a category cooldown with this spell: try again instead of losing the cast
+                        if (DoCast(target, SPELL_BURNING_BLOOD) == SPELL_FAILED_NOT_READY)
+                        {
+                            _events.Repeat(1s);
+                            break;
+                        }
+                    }
                     _events.Repeat(21s);
                     break;
                 case EVENT_INFERNO_LEAP:
@@ -1883,6 +1890,27 @@ class spell_feludius_frost_imbued_AuraScript final : public AuraScript
     }
 };
 
+// 92267 - Frozen Orb
+class spell_feludius_frozen_orb final : public SpellScript
+{
+    // The point next to the target is searched on a path which starts at the caster. Feludius stands on
+    // the balcony during the second phase, so the orb would stay up there and never reach anybody
+    void SelectDestination(SpellDestination& dest)
+    {
+        Unit* target = GetExplTargetUnit();
+        if (!target)
+            return;
+
+        float const distance = GetSpellInfo()->Effects[EFFECT_0].CalcRadius(nullptr, SpellTargetIndex::TargetB);
+        dest = SpellDestination(target->GetFirstCollisionPosition(distance, frand(0.f, float(2 * M_PI))));
+    }
+
+    void Register() override
+    {
+        OnDestinationTargetSelect.Register(&spell_feludius_frozen_orb::SelectDestination, EFFECT_0, TARGET_DEST_DEST_RADIUS);
+    }
+};
+
 class spell_feludius_frozen_orb_targeting final : public SpellScript
 {
     void FilterTargets(std::list<WorldObject*>& targets)
@@ -2382,7 +2410,7 @@ class spell_terrastra_eruption final : public SpellScript
             {
                 float x = caster->GetPositionX() + cos(angle + (i * steps)) * dist;
                 float y = caster->GetPositionY() + sin(angle + (i * steps)) * dist;
-                float floor = caster->GetMap()->GetHeight(caster->GetPhaseShift(), x, y, z, true);
+                float floor = caster->GetMapHeight(x, y, z);
                 caster->CastSpell(Position{ x, y, floor }, SPELL_ERUPTION_SUMMON, true);
             }
         }
@@ -2598,6 +2626,7 @@ void AddSC_boss_ascendant_council()
     RegisterSpellScript(spell_feludius_glaciate);
     RegisterSpellScript(spell_feludius_heart_of_ice);
     RegisterSpellAndAuraScriptPair(spell_feludius_frost_imbued, spell_feludius_frost_imbued_AuraScript);
+    RegisterSpellScript(spell_feludius_frozen_orb);
     RegisterSpellScript(spell_feludius_frozen_orb_targeting);
     RegisterSpellScript(spell_ignacious_rising_flames);
     RegisterSpellScript(spell_ignacious_burning_blood);

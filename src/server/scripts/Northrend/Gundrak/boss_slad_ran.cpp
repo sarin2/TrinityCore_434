@@ -18,6 +18,7 @@
 #include "ScriptMgr.h"
 #include "gundrak.h"
 #include "MotionMaster.h"
+#include "PassiveAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellAuras.h"
@@ -298,6 +299,31 @@ public:
     }
 };
 
+// 29742 - Snake Wrap
+class npc_slad_ran_snake_wrap : public CreatureScript
+{
+public:
+    npc_slad_ran_snake_wrap() : CreatureScript("npc_slad_ran_snake_wrap") { }
+
+    struct npc_slad_ran_snake_wrapAI : public NullCreatureAI
+    {
+        npc_slad_ran_snake_wrapAI(Creature* creature) : NullCreatureAI(creature) { }
+
+        // Killing the snakes frees the wrapped player
+        void JustDied(Unit* /*killer*/) override
+        {
+            if (TempSummon* summon = me->ToTempSummon())
+                if (Unit* summoner = summon->GetSummoner())
+                    summoner->RemoveAurasDueToSpell(SPELL_SNAKE_WRAP);
+        }
+    };
+
+    CreatureAI* GetAI(Creature* creature) const override
+    {
+        return GetGundrakAI<npc_slad_ran_snake_wrapAI>(creature);
+    }
+};
+
 class achievement_snakes_whyd_it_have_to_be_snakes : public AchievementCriteriaScript
 {
     public:
@@ -322,5 +348,6 @@ void AddSC_boss_slad_ran()
     new boss_slad_ran();
     new npc_slad_ran_constrictor();
     new npc_slad_ran_viper();
+    new npc_slad_ran_snake_wrap();
     new achievement_snakes_whyd_it_have_to_be_snakes();
 }

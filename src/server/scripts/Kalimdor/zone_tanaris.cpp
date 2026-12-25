@@ -420,6 +420,38 @@ class npc_tooga : public CreatureScript
             }
         };
 };
+
+enum SlipperySuds
+{
+    SPELL_SLIPPERY_SUDS_AREA    = 83645
+};
+
+// 83643 - Slippery Suds
+class spell_tanaris_slippery_suds : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SLIPPERY_SUDS_AREA });
+    }
+
+    // The slippery area is created at the position of an enemy target, but the missile effect only provides a destination
+    void HandleArea(SpellEffIndex /*effIndex*/)
+    {
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(GetHitUnit(), SPELL_SLIPPERY_SUDS_AREA, true);
+    }
+
+    void PreventMissile(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_tanaris_slippery_suds::HandleArea, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+        OnEffectHit.Register(&spell_tanaris_slippery_suds::PreventMissile, EFFECT_1, SPELL_EFFECT_TRIGGER_MISSILE);
+    }
+};
 }
 
 void AddSC_tanaris()
@@ -427,4 +459,5 @@ void AddSC_tanaris()
     using namespace Tanaris;
     new npc_custodian_of_time();
     new npc_OOX17();
+    RegisterSpellScript(spell_tanaris_slippery_suds);
 }

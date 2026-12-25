@@ -55,11 +55,10 @@ public:
         void Initialize()
         {
             CurseOfBlood_Timer = 10000;
-            DispelMagic_Timer = 30000;
+            DispelMagic_Timer = 20000;
             Fear_Timer = 40000;
             Heal_Timer = 30000;
             Sleep_Timer = 30000;
-            Dispel_Timer = 20000;
             PowerWordShield = false;
         }
 
@@ -68,7 +67,6 @@ public:
         uint32 Fear_Timer;
         uint32 Heal_Timer;
         uint32 Sleep_Timer;
-        uint32 Dispel_Timer;
         bool PowerWordShield;
         InstanceScript* instance;
 
@@ -96,12 +94,13 @@ public:
                 return;
 
             //If we are <25% hp cast Heal
-            if (!HealthAbovePct(25) && !me->IsNonMeleeSpellCast(false) && Heal_Timer <= diff)
+            if (Heal_Timer > diff)
+                Heal_Timer -= diff;
+            else if (!HealthAbovePct(25) && !me->IsNonMeleeSpellCast(false))
             {
                 DoCast(me, SPELL_HEAL);
                 Heal_Timer = 30000;
             }
-            else Heal_Timer -= diff;
 
             //Fear_Timer
             if (Fear_Timer <= diff)
@@ -124,14 +123,14 @@ public:
             else Sleep_Timer -= diff;
 
             //PowerWordShield_Timer
-            if (!PowerWordShield && !HealthAbovePct(25))
+            if (!PowerWordShield && !HealthAbovePct(25) && !me->IsNonMeleeSpellCast(false))
             {
                 DoCast(me, SPELL_POWERWORDSHIELD);
                 PowerWordShield = true;
             }
 
-            //Dispel_Timer
-            if (Dispel_Timer <= diff)
+            //DispelMagic_Timer
+            if (DispelMagic_Timer <= diff)
             {
                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
                     DoCast(target, SPELL_DISPELMAGIC);

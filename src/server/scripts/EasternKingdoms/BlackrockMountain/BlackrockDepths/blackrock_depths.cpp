@@ -25,6 +25,8 @@
 #include "Player.h"
 #include "ScriptedEscortAI.h"
 #include "ScriptedGossip.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "WorldSession.h"
 
@@ -636,6 +638,75 @@ class npc_rocknot : public CreatureScript
             return GetBlackrockDepthsAI<npc_rocknotAI>(creature);
         }
 };
+
+enum LeftyTechnique
+{
+    SPELL_LEFTY_FIVE_FINGERED_TECHNIQUE     = 27673,
+    SPELL_LEFTY_HEART_EXPLOSION             = 27676
+};
+
+// 27672 - Activate Secret Technique
+class spell_brd_lefty_activate_secret_technique : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_LEFTY_FIVE_FINGERED_TECHNIQUE });
+    }
+
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        PreventDefaultAction();
+        Unit* victim = GetTarget()->GetVictim();
+        if (victim && GetTarget()->IsWithinMeleeRange(victim))
+            GetTarget()->CastSpell(victim, SPELL_LEFTY_FIVE_FINGERED_TECHNIQUE, true);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_brd_lefty_activate_secret_technique::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
+// 27673 - Five Fingered Exploding Heart Technique
+class spell_brd_lefty_five_fingered_technique : public AuraScript
+{
+    static constexpr uint8 MaxHits = 5;
+    static constexpr float FivePaces = 5.0f;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_LEFTY_HEART_EXPLOSION });
+    }
+
+    // The heart of the target explodes when it moves five paces after the fifth hit
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        PreventDefaultAction();
+        if (GetStackAmount() < MaxHits)
+            return;
+
+        Unit* target = GetTarget();
+        if (!_isMarked)
+        {
+            _isMarked = true;
+            _markPosition = target->GetPosition();
+        }
+        else if (target->GetExactDist2d(_markPosition) >= FivePaces)
+        {
+            Remove();
+            target->CastSpell(target, SPELL_LEFTY_HEART_EXPLOSION, true);
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_brd_lefty_five_fingered_technique::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+
+private:
+    bool _isMarked = false;
+    Position _markPosition;
+};
 }
 
 void AddSC_blackrock_depths()
@@ -647,4 +718,6 @@ void AddSC_blackrock_depths()
     new npc_phalanx();
     new npc_lokhtos_darkbargainer();
     new npc_rocknot();
+    RegisterSpellScript(spell_brd_lefty_activate_secret_technique);
+    RegisterSpellScript(spell_brd_lefty_five_fingered_technique);
 }

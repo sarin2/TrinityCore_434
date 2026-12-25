@@ -37,6 +37,8 @@ EndContentData */
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedEscortAI.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
 
 namespace Netherstorm
 {
@@ -700,6 +702,44 @@ class go_captain_tyralius_prison : public GameObjectScript
             return new go_captain_tyralius_prisonAI(go);
         }
 };
+
+/*######
+## Quest 10248: You, Robot
+######*/
+
+enum ScrapReaver
+{
+    NPC_NEGATRON    = 19851
+};
+
+// 34630 - Scrap Reaver X6000
+class spell_netherstorm_scrap_reaver_x6000 : public AuraScript
+{
+    void SetFightAllowed(bool allowed)
+    {
+        // the reaver cannot be targeted and Negatron cannot be attacked by players until somebody controls the reaver
+        Unit* reaver = GetTarget();
+        reaver->ApplyModFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE, !allowed);
+        if (Creature* negatron = reaver->FindNearestCreature(NPC_NEGATRON, 300.0f))
+            negatron->ApplyModFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC, !allowed);
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        SetFightAllowed(true);
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        SetFightAllowed(false);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply.Register(&spell_netherstorm_scrap_reaver_x6000::HandleApply, EFFECT_0, SPELL_AURA_MOD_CHARM, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove.Register(&spell_netherstorm_scrap_reaver_x6000::HandleRemove, EFFECT_0, SPELL_AURA_MOD_CHARM, AURA_EFFECT_HANDLE_REAL);
+    }
+};
 }
 
 void AddSC_netherstorm()
@@ -711,4 +751,5 @@ void AddSC_netherstorm()
     new npc_bessy();
     new npc_maxx_a_million_escort();
     new go_captain_tyralius_prison();
+    RegisterSpellScript(spell_netherstorm_scrap_reaver_x6000);
 }

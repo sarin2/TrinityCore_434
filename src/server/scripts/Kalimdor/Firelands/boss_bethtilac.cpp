@@ -26,6 +26,7 @@
 #include "ScriptMgr.h"
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 
@@ -48,6 +49,7 @@ enum Spells
     SPELL_SMOLDERING_DEVASTATION        = 99052,
     SPELL_FRENZY                        = 99497,
     SPELL_WIDOWS_KISS                   = 99476,
+    SPELL_WIDOWS_KISS_DEBUFF            = 99506,
     SPELL_BERSERK                       = 26662,
 
     // Cinderweb Spinner
@@ -948,6 +950,44 @@ class spell_bethtilac_consume : public SpellScript
     }
 };
 
+// 99476 - The Widow's Kiss
+class spell_bethtilac_widows_kiss : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spell*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WIDOWS_KISS_DEBUFF });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        // The triggered spell is missing in the client data. Its damage to nearby allies is growing with every stack.
+        // The size of the steps (one more base damage per tick) is an estimate
+        PreventDefaultAction();
+        CastSpellExtraArgs args(aurEff);
+        args.AddSpellBP0(sSpellMgr->AssertSpellInfo(SPELL_WIDOWS_KISS_DEBUFF)->Effects[EFFECT_0].BasePoints * aurEff->GetTickNumber());
+        GetTarget()->CastSpell(GetTarget(), SPELL_WIDOWS_KISS_DEBUFF, args);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_bethtilac_widows_kiss::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
+// 99506 - The Widow's Kiss
+class spell_bethtilac_widows_kiss_damage : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove(GetCaster());
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_bethtilac_widows_kiss_damage::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ALLY);
+    }
+};
+
 // 99990 - Volatile Burst
 class spell_bethtilac_volatile_burst : public SpellScript
 {
@@ -1040,6 +1080,8 @@ void AddSC_boss_bethtilac()
     RegisterSpellScript(spell_bethtilac_same_level);
     RegisterSpellScript(spell_bethtilac_random_target);
     RegisterSpellScript(spell_bethtilac_consume);
+    RegisterSpellScript(spell_bethtilac_widows_kiss);
+    RegisterSpellScript(spell_bethtilac_widows_kiss_damage);
     RegisterSpellScript(spell_bethtilac_volatile_burst);
     RegisterSpellScript(spell_bethtilac_drone_fixate);
     RegisterSpellScript(spell_bethtilac_seeping_venom);

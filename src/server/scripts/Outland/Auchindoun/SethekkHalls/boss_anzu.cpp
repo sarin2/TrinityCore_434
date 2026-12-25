@@ -48,7 +48,8 @@ enum Events
     EVENT_PARALYZING_SCREECH    = 1,
     EVENT_SPELL_BOMB            = 2,
     EVENT_CYCLONE_OF_FEATHERS   = 3,
-    EVENT_SUMMON                = 4
+    EVENT_SUMMON                = 4,
+    EVENT_FLESH_RIP             = 5
 };
 
 Position const PosSummonBrood[7] =
@@ -92,6 +93,7 @@ class boss_anzu : public CreatureScript
                 BossAI::JustEngagedWith(who);
                 events.ScheduleEvent(EVENT_PARALYZING_SCREECH, 14000);
                 events.ScheduleEvent(EVENT_CYCLONE_OF_FEATHERS, 5000);
+                events.ScheduleEvent(EVENT_FLESH_RIP, urand(9000, 11000));
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -125,16 +127,24 @@ class boss_anzu : public CreatureScript
 
                 while (uint32 eventId = events.ExecuteEvent())
                 {
+                    // Screech, Cyclone, Spell Bomb and Flesh Rip share one cooldown category: a spell that is not ready yet is tried again
+                    SpellCastResult castResult = SPELL_CAST_OK;
+
                     switch (eventId)
                     {
                         case EVENT_PARALYZING_SCREECH:
-                            DoCastVictim(SPELL_PARALYZING_SCREECH);
-                            events.ScheduleEvent(EVENT_PARALYZING_SCREECH, 26000);
+                            castResult = DoCastVictim(SPELL_PARALYZING_SCREECH);
+                            events.ScheduleEvent(EVENT_PARALYZING_SCREECH, castResult == SPELL_FAILED_NOT_READY ? 1000 : 26000);
                             break;
                         case EVENT_CYCLONE_OF_FEATHERS:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                                DoCast(target, SPELL_CYCLONE_OF_FEATHERS);
-                            events.ScheduleEvent(EVENT_CYCLONE_OF_FEATHERS, 21000);
+                                castResult = DoCast(target, SPELL_CYCLONE_OF_FEATHERS);
+                            events.ScheduleEvent(EVENT_CYCLONE_OF_FEATHERS, castResult == SPELL_FAILED_NOT_READY ? 1000 : 21000);
+                            break;
+                        case EVENT_FLESH_RIP:
+                            // The bleed lasts 15 seconds, the interval is an estimate
+                            castResult = DoCastVictim(SPELL_FLESH_RIP);
+                            events.ScheduleEvent(EVENT_FLESH_RIP, castResult == SPELL_CAST_OK ? urand(15000, 20000) : 1000);
                             break;
                         case EVENT_SUMMON:
                             // TODO: Add pathing for Brood of Anzu
@@ -145,13 +155,13 @@ class boss_anzu : public CreatureScript
                             events.ScheduleEvent(EVENT_SPELL_BOMB, 12000);
                             break;
                         case EVENT_SPELL_BOMB:
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [](Unit* unit) { return unit->GetPowerType() == POWER_MANA; }))
                             {
-                                if (target->GetPowerType() == POWER_MANA)
-                                {
-                                    DoCast(target, SPELL_SPELL_BOMB);
+                                castResult = DoCast(target, SPELL_SPELL_BOMB);
+                                if (castResult == SPELL_CAST_OK)
                                     Talk(SAY_SPELL_BOMB, target);
-                                }
+                                else if (castResult == SPELL_FAILED_NOT_READY)
+                                    events.ScheduleEvent(EVENT_SPELL_BOMB, 1000);
                             }
                             break;
                         default:

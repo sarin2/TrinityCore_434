@@ -155,6 +155,8 @@ public:
             DespawnSummons(NPC_VAPOR_TRAIL);
             me->setActive(false);
 
+            // The charm has no duration
+            instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_FOG_CHARM);
             instance->SetBossState(DATA_FELMYST, NOT_STARTED);
         }
 
@@ -175,6 +177,8 @@ public:
         {
             if (phase != PHASE_FLIGHT)
                 ScriptedAI::AttackStart(who);
+            else if (who) // without a new victim she evades when the current one dies or is charmed
+                me->Attack(who, false);
         }
 
         void MoveInLineOfSight(Unit* who) override
@@ -197,6 +201,7 @@ public:
         {
             Talk(YELL_DEATH);
 
+            instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_FOG_CHARM);
             instance->SetBossState(DATA_FELMYST, DONE);
         }
 
@@ -212,20 +217,9 @@ public:
             {
                 caster->CastSpell(caster, SPELL_VAPOR_TRIGGER, true);
             }*/
-            // workaround for mind control
-            if (spell->Id == SPELL_FOG_INFORM)
-            {
-                float x, y, z;
-                unitCaster->GetPosition(x, y, z);
-                if (Unit* summon = me->SummonCreature(NPC_DEAD, x, y, z, 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000))
-                {
-                    summon->SetMaxHealth(unitCaster->GetMaxHealth());
-                    summon->SetHealth(unitCaster->GetMaxHealth());
-                    summon->CastSpell(summon, SPELL_FOG_CHARM, true);
-                    summon->CastSpell(summon, SPELL_FOG_CHARM2, true);
-                }
-                Unit::DealDamage(me, unitCaster, unitCaster->GetHealth(), 0, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
-            }
+            // SPELL_FOG_CHARM2 is linked to the charm in spell_linked_spell
+            if (spell->Id == SPELL_FOG_INFORM && !unitCaster->HasAura(SPELL_FOG_CHARM))
+                me->CastSpell(unitCaster, SPELL_FOG_CHARM, true);
         }
 
         void JustSummoned(Creature* summon) override
@@ -238,8 +232,12 @@ public:
             }
         }
 
-        void MovementInform(uint32, uint32) override
+        void MovementInform(uint32 type, uint32) override
         {
+            // The id of a finished chase is the guid of its target, not a point
+            if (type == CHASE_MOTION_TYPE)
+                return;
+
             if (phase == PHASE_FLIGHT)
                 events.ScheduleEvent(EVENT_FLIGHT_SEQUENCE, 1);
         }
@@ -386,6 +384,7 @@ public:
                 case 8:
                     me->CastStop(SPELL_FOG_BREATH);
                     me->RemoveAurasDueToSpell(SPELL_FOG_BREATH);
+                    events.CancelEvent(EVENT_SUMMON_FOG); // only while she breathes
                     ++uiBreathCount;
                     events.ScheduleEvent(EVENT_FLIGHT_SEQUENCE, 1);
                     if (uiBreathCount < 3)
@@ -393,7 +392,12 @@ public:
                     break;
                 case 9:
                     if (Unit* target = SelectTarget(SELECT_TARGET_MAXTHREAT))
-                        DoStartMovement(target);
+                    {
+                        // MovementInform ignores the end of a chase
+                        float x, y, z;
+                        target->GetContactPoint(me, x, y, z);
+                        me->GetMotionMaster()->MovePoint(0, x, y, z);
+                    }
                     else
                     {
                         EnterEvadeMode();
@@ -404,7 +408,11 @@ public:
                     me->SetDisableGravity(false);
                     me->HandleEmoteCommand(EMOTE_ONESHOT_LAND);
                     EnterPhase(PHASE_GROUND);
-                    AttackStart(SelectTarget(SELECT_TARGET_MAXTHREAT));
+                    if (Unit* target = SelectTarget(SELECT_TARGET_MAXTHREAT))
+                    {
+                        AttackStart(target);
+                        DoStartMovement(target); // the victim may be the same as before the flight
+                    }
                     break;
             }
             ++uiFlightCount;
@@ -446,10 +454,13 @@ public:
                         events.ScheduleEvent(EVENT_GAS_NOVA, urand(20000, 25000));
                         break;
                     case EVENT_ENCAPSULATE:
-                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 150, true))
-                            DoCast(target, SPELL_ENCAPSULATE_CHANNEL, false);
-                        events.ScheduleEvent(EVENT_ENCAPSULATE, urand(25000, 30000));
+                    {
+                        // shares its category cooldown with Gas Nova
+                        Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 60.0f, true);
+                        bool casted = target && DoCast(target, SPELL_ENCAPSULATE_CHANNEL, false) == SPELL_CAST_OK;
+                        events.ScheduleEvent(EVENT_ENCAPSULATE, casted ? urand(25000, 30000) : 1000);
                         break;
+                    }
                     case EVENT_FLIGHT:
                         EnterPhase(PHASE_FLIGHT);
                         break;

@@ -19,6 +19,10 @@
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "GameObject.h"
+#include "Containers.h"
+#include "Map.h"
+#include "MotionMaster.h"
+#include "ObjectAccessor.h"
 
 namespace TempleOfAhnqiraj::Ouro
 {
@@ -27,6 +31,33 @@ enum Spells
     // Ouro
     SPELL_BIRTH             = 26586,
     SPELL_GROUND_RUPTURE    = 26100,
+    SPELL_SWEEP             = 26103,
+    SPELL_SAND_BLAST        = 26102,
+    SPELL_BOULDER           = 26616,
+    SPELL_BERSERK           = 26615,    // also summons a Dirt Mound every 10 seconds
+    SPELL_SUBMERGE          = 26234,
+    SPELL_SUMMON_MOUNDS     = 26058,
+
+    // Dirt Mound
+    SPELL_QUAKE_PERIODIC    = 26092,
+    SPELL_SUMMON_SCARABS    = 26060
+};
+
+enum Creatures
+{
+    NPC_DIRT_MOUND          = 15712
+};
+
+// timers are estimates
+enum Events
+{
+    EVENT_GROUND_RUPTURE    = 1,
+    EVENT_SWEEP,
+    EVENT_SAND_BLAST,
+    EVENT_BOULDER,
+    EVENT_SUBMERGE,
+    EVENT_SUBMERGED,
+    EVENT_EMERGE
 };
 
 enum Misc
@@ -38,14 +69,32 @@ QuaternionData sandwormBaseRotation = { 0.f, 0.f, -0.3987484f, 0.9170604f };
 
 struct boss_ouro : public BossAI
 {
-    boss_ouro(Creature* creature) : BossAI(creature, DATA_OURO) { }
+    boss_ouro(Creature* creature) : BossAI(creature, DATA_OURO), _submerged(false), _berserk(false)
+    {
+        SetCombatMovement(false);
+    }
 
     void JustAppeared() override
     {
-        if (GameObject* sandwormBase = me->SummonGameObject(GO_SANDWORM_BASE, me->GetPosition(), sandwormBaseRotation, 0, GO_SUMMON_TIMED_OR_CORPSE_DESPAWN))
-            sandwormBase->SendCustomAnim(CUSTOM_ANIM_CREATE);
-        DoCastSelf(SPELL_BIRTH);
+        Emerge();
         DoZoneInCombat();
+    }
+
+    void Emerge()
+    {
+        _submerged = false;
+        if (GameObject* sandwormBase = me->SummonGameObject(GO_SANDWORM_BASE, me->GetPosition(), sandwormBaseRotation, 0, GO_SUMMON_TIMED_OR_CORPSE_DESPAWN))
+        {
+            sandwormBase->SendCustomAnim(CUSTOM_ANIM_CREATE);
+            _sandwormBaseGUID = sandwormBase->GetGUID();
+        }
+        DoCastSelf(SPELL_BIRTH);
+
+        events.ScheduleEvent(EVENT_GROUND_RUPTURE, 2s);
+        events.ScheduleEvent(EVENT_SWEEP, 15s, 25s);
+        events.ScheduleEvent(EVENT_SAND_BLAST, 20s, 35s);
+        events.ScheduleEvent(EVENT_BOULDER, 5s);
+        events.ScheduleEvent(EVENT_SUBMERGE, 90s);
     }
 
     void JustEngagedWith(Unit* who) override
@@ -53,11 +102,47 @@ struct boss_ouro : public BossAI
         BossAI::JustEngagedWith(who);
     }
 
+    void JustSummoned(Creature* summon) override
+    {
+        if (summon->GetEntry() != NPC_DIRT_MOUND)
+        {
+            BossAI::JustSummoned(summon);
+            return;
+        }
+
+        summons.Summon(summon);
+        summon->SetReactState(REACT_PASSIVE);
+        summon->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+        summon->SetWanderDistance(40.0f);
+        summon->GetMotionMaster()->MoveRandom(40.0f);
+        summon->CastSpell(summon, SPELL_QUAKE_PERIODIC, true);
+    }
+
     void EnterEvadeMode(EvadeReason why) override
     {
         BossAI::EnterEvadeMode(why);
         summons.DespawnAll();
         _DespawnAtEvade();
+    }
+
+    // Ouro comes back to the surface at one of the mounds, all of them turn into scarabs
+    void MoveToRandomMound()
+    {
+        std::vector<Creature*> mounds;
+        for (ObjectGuid const& guid : summons)
+            if (Creature* summon = ObjectAccessor::GetCreature(*me, guid))
+                if (summon->GetEntry() == NPC_DIRT_MOUND)
+                    mounds.push_back(summon);
+
+        if (mounds.empty())
+            return;
+
+        me->NearTeleportTo(Trinity::Containers::SelectRandomContainerElement(mounds)->GetPosition());
+        for (Creature* mound : mounds)
+        {
+            mound->CastSpell(mound, SPELL_SUMMON_SCARABS, me->GetGUID());
+            mound->DespawnOrUnsummon();
+        }
     }
 
     void UpdateAI(uint32 diff) override
@@ -70,19 +155,74 @@ struct boss_ouro : public BossAI
         if (me->HasUnitState(UNIT_STATE_CASTING))
             return;
 
-        /*
+        // Ouro does not submerge anymore below 20% health
+        if (!_berserk && !_submerged && HealthBelowPct(20))
+        {
+            _berserk = true;
+            DoCastSelf(SPELL_BERSERK, true);
+        }
+
         while (uint32 eventId = events.ExecuteEvent())
         {
             switch (eventId)
             {
+                case EVENT_GROUND_RUPTURE:
+                    DoCastVictim(SPELL_GROUND_RUPTURE);
+                    break;
+                case EVENT_SWEEP:
+                    DoCastSelf(SPELL_SWEEP);
+                    events.Repeat(15s, 30s);
+                    break;
+                case EVENT_SAND_BLAST:
+                    DoCastVictim(SPELL_SAND_BLAST);
+                    events.Repeat(20s, 35s);
+                    break;
+                case EVENT_BOULDER:
+                    // he cannot move, without somebody in melee range he throws boulders
+                    if (!me->IsWithinMeleeRange(me->GetVictim()))
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
+                            DoCast(target, SPELL_BOULDER);
+                    events.Repeat(3s);
+                    break;
+                case EVENT_SUBMERGE:
+                    if (_berserk)
+                        break;
+                    _submerged = true;
+                    events.Reset();
+                    DoCastSelf(SPELL_SUBMERGE);
+                    events.ScheduleEvent(EVENT_SUBMERGED, 2s);
+                    break;
+                case EVENT_SUBMERGED:
+                    me->SetReactState(REACT_PASSIVE);
+                    me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+                    if (GameObject* sandwormBase = me->GetMap()->GetGameObject(_sandwormBaseGUID))
+                        sandwormBase->Delete();
+                    DoCastSelf(SPELL_SUMMON_MOUNDS, true);
+                    events.ScheduleEvent(EVENT_EMERGE, 30s);
+                    break;
+                case EVENT_EMERGE:
+                    MoveToRandomMound();
+                    me->RemoveAurasDueToSpell(SPELL_SUBMERGE);
+                    me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+                    me->SetReactState(REACT_AGGRESSIVE);
+                    Emerge();
+                    break;
                 default:
                     break;
             }
-        }
-        */
 
-        DoMeleeAttackIfReady();
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        if (!_submerged)
+            DoMeleeAttackIfReady();
     }
+
+private:
+    ObjectGuid _sandwormBaseGUID;
+    bool _submerged;
+    bool _berserk;
 };
 
 struct npc_ouro_spawner : public ScriptedAI

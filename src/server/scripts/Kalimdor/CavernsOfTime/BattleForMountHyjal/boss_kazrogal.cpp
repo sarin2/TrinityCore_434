@@ -141,7 +141,7 @@ public:
 
             if (CleaveTimer <= diff)
             {
-                DoCast(me, SPELL_CLEAVE);
+                DoCastVictim(SPELL_CLEAVE);
                 CleaveTimer = 6000 + rand32() % 15000;
             } else CleaveTimer -= diff;
 

@@ -426,6 +426,10 @@ class npc_foe_reaper_5000_molten_slag : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
+                // Follows the taunt of the fixate, passive only while it rises from the slag
+                if (!me->HasReactState(REACT_PASSIVE))
+                    UpdateVictim();
+
                 _events.Update(diff);
 
                 while (uint32 eventId = _events.ExecuteEvent())
@@ -445,6 +449,10 @@ class npc_foe_reaper_5000_molten_slag : public CreatureScript
                             break;
                     }
                 }
+
+                if (!UpdateVictim())
+                    return;
+
                 DoMeleeAttackIfReady();
             }
         private:
@@ -560,7 +568,12 @@ class spell_foe_reaper_5000_fixate : public SpellScriptLoader
             void HandleHit(SpellEffIndex /*effIndex*/)
             {
                 if (Unit* caster = GetCaster())
+                {
                     GetHitUnit()->CastSpell(caster, SPELL_FIXATE_TAUNT, true);
+                    // Molten Slag is immune to taunt effects
+                    if (caster->CanHaveThreatList())
+                        caster->GetThreatManager().FixateTarget(GetHitUnit());
+                }
             }
 
             void Register() override

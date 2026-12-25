@@ -23,6 +23,7 @@ SDCategory: Caverns of Time, Mount Hyjal
 EndScriptData */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "hyjal.h"
 #include "InstanceScript.h"
 #include "MotionMaster.h"
@@ -279,10 +280,7 @@ public:
         {
             DoomfireSpiritGUID.Clear();
 
-            SoulChargeCount = 0;
             WispCount = 0;                                      // When ~30 wisps are summoned, Archimonde dies
-            _unleashSpell = 0;
-            _chargeSpell = 0;
 
             Enraged = false;
             HasProtected = false;
@@ -324,33 +322,34 @@ public:
                     events.ScheduleEvent(EVENT_HAND_OF_DEATH, 2000);
                     break;
                 case EVENT_UNLEASH_SOUL_CHARGE:
-                    _chargeSpell = 0;
-                    _unleashSpell = 0;
-                    me->InterruptNonMeleeSpells(false);
-                    switch (urand(0, 2))
-                    {
-                        case 0:
-                            _chargeSpell = SPELL_SOUL_CHARGE_RED;
-                            _unleashSpell = SPELL_UNLEASH_SOUL_RED;
-                            break;
-                        case 1:
-                            _chargeSpell = SPELL_SOUL_CHARGE_YELLOW;
-                            _unleashSpell = SPELL_UNLEASH_SOUL_YELLOW;
-                            break;
-                        case 2:
-                            _chargeSpell = SPELL_SOUL_CHARGE_GREEN;
-                            _unleashSpell = SPELL_UNLEASH_SOUL_GREEN;
-                            break;
-                    }
+                {
+                    // Only the charges he really holds can be unleashed
+                    std::vector<uint32> charges;
+                    for (uint32 spellId : { SPELL_SOUL_CHARGE_RED, SPELL_SOUL_CHARGE_YELLOW, SPELL_SOUL_CHARGE_GREEN })
+                        if (me->HasAura(spellId))
+                            charges.push_back(spellId);
 
-                    if (me->HasAura(_chargeSpell))
+                    if (charges.empty())
+                        break;
+
+                    uint32 const chargeSpell = Trinity::Containers::SelectRandomContainerElement(charges);
+                    me->InterruptNonMeleeSpells(false);
+                    me->RemoveAuraFromStack(chargeSpell);
+                    switch (chargeSpell)
                     {
-                        me->RemoveAuraFromStack(_chargeSpell);
-                        DoCastVictim(_unleashSpell);
-                        SoulChargeCount--;
-                        events.ScheduleEvent(EVENT_UNLEASH_SOUL_CHARGE, urand(2000, 30000));
+                        case SPELL_SOUL_CHARGE_RED:
+                            DoCastVictim(SPELL_UNLEASH_SOUL_RED);
+                            break;
+                        case SPELL_SOUL_CHARGE_YELLOW:
+                            DoCastVictim(SPELL_UNLEASH_SOUL_YELLOW);
+                            break;
+                        default:
+                            DoCastVictim(SPELL_UNLEASH_SOUL_GREEN);
+                            break;
                     }
+                    events.RescheduleEvent(EVENT_UNLEASH_SOUL_CHARGE, urand(2000, 30000));
                     break;
+                }
                 case EVENT_FINGER_OF_DEATH:
                     if (!SelectTarget(SELECT_TARGET_RANDOM, 0, 5.0f)) // Checks if there are no targets in melee range
                     {
@@ -453,7 +452,6 @@ public:
                 }
 
                 events.ScheduleEvent(EVENT_UNLEASH_SOUL_CHARGE, urand(2000, 30000));
-                ++SoulChargeCount;
             }
         }
 
@@ -530,10 +528,7 @@ public:
 
     private:
         ObjectGuid DoomfireSpiritGUID;
-        uint8 SoulChargeCount;
         uint8 WispCount;
-        uint32 _chargeSpell;
-        uint32 _unleashSpell;
         bool Enraged;
         bool HasProtected;
     };

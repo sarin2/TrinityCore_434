@@ -113,15 +113,21 @@ class boss_marwyn : public CreatureScript
                         events.ScheduleEvent(EVENT_WELL_OF_CORRUPTION, 13000);
                         break;
                     case EVENT_CORRUPTED_FLESH:
-                        Talk(SAY_CORRUPTED_FLESH);
-                        DoCastAOE(SPELL_CORRUPTED_FLESH);
-                        events.ScheduleEvent(EVENT_CORRUPTED_FLESH, 20000);
+                    {
+                        // shares a cooldown with Shared Suffering, the later one is tried again
+                        bool const success = DoCastAOE(SPELL_CORRUPTED_FLESH) == SPELL_CAST_OK;
+                        if (success)
+                            Talk(SAY_CORRUPTED_FLESH);
+                        events.ScheduleEvent(EVENT_CORRUPTED_FLESH, success ? 20000 : 1000);
                         break;
+                    }
                     case EVENT_SHARED_SUFFERING:
-                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
-                            DoCast(target, SPELL_SHARED_SUFFERING);
-                        events.ScheduleEvent(EVENT_SHARED_SUFFERING, urand(14000, 15000));
+                    {
+                        Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true);
+                        bool const success = target && DoCast(target, SPELL_SHARED_SUFFERING) == SPELL_CAST_OK;
+                        events.ScheduleEvent(EVENT_SHARED_SUFFERING, success ? urand(14000, 15000) : 1000);
                         break;
+                    }
                     default:
                         break;
                 }

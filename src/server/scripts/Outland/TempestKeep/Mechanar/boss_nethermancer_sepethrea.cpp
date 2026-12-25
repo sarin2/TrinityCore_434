@@ -27,6 +27,8 @@ EndScriptData */
 #include "mechanar.h"
 #include "MotionMaster.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
 
 namespace Mechanar::NethermancerSepethrea
 {
@@ -48,8 +50,8 @@ enum Spells
     SPELL_KNOCKBACK                = 37317,
     SPELL_SOLARBURN                = 35267,
     H_SPELL_SUMMON_RAGIN_FLAMES    = 39084, // Not scripted
-    SPELL_INFERNO                  = 35268, // Not scripted
-    H_SPELL_INFERNO                = 39346, // Not scripted
+    SPELL_INFERNO                  = 35268,
+    SPELL_INFERNO_DAMAGE           = 35283,
     SPELL_FIRE_TAIL                = 35278  // Not scripted
 };
 
@@ -194,7 +196,7 @@ class npc_ragin_flames : public CreatureScript
                     //Check_Timer
                     if (Check_Timer <= diff)
                     {
-                        if (instance->GetData(DATA_NETHERMANCER_SEPRETHREA) != IN_PROGRESS)
+                        if (instance->GetBossState(DATA_NETHERMANCER_SEPRETHREA) != IN_PROGRESS)
                         {
                             //remove
                             me->DespawnOrUnsummon();
@@ -234,6 +236,27 @@ class npc_ragin_flames : public CreatureScript
                 return GetMechanarAI<npc_ragin_flamesAI>(creature);
             }
 };
+
+// 35268, 39346 - Inferno
+class spell_ragin_flames_inferno : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_INFERNO_DAMAGE });
+    }
+
+    // The periodic effect has no trigger spell, its amount is the damage of every tick
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        PreventDefaultAction();
+        GetTarget()->CastSpell(GetTarget(), SPELL_INFERNO_DAMAGE, CastSpellExtraArgs(aurEff).AddSpellBP0(aurEff->GetAmount()));
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_ragin_flames_inferno::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
 }
 
 void AddSC_boss_nethermancer_sepethrea()
@@ -242,4 +265,5 @@ void AddSC_boss_nethermancer_sepethrea()
     using namespace Mechanar::NethermancerSepethrea;
     new boss_nethermancer_sepethrea();
     new npc_ragin_flames();
+    RegisterSpellScript(spell_ragin_flames_inferno);
 }

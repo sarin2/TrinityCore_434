@@ -273,6 +273,8 @@ struct boss_majordomo_staghelm : public BossAI
             bool useScorpionForm = _clusteredPlayersTicks > _splitPlayersTicks;
             Talk(useScorpionForm ? SAY_SCORPION_FORM : SAY_CAT_FORM);
             Talk(useScorpionForm ? SAY_ANNOUNCE_SCORPION_FORM : SAY_ANNOUNCE_CAT_FORM);
+            // The forms replace each other, otherwise the energy regeneration of both would add up
+            me->RemoveAurasDueToSpell(useScorpionForm ? SPELL_CAT_FORM : SPELL_SCORPION_FORM);
             DoCastSelf(useScorpionForm ? SPELL_SCORPION_FORM : SPELL_CAT_FORM);
 
             if (!_firstTransformation)
@@ -486,6 +488,45 @@ class spell_majordomo_staghelm_leaping_flames : public SpellScript
     }
 };
 
+// 97235 - Fury, the aura type of the spell has no handling in the core
+inline int32 GetFuryBonus(Unit const* caster)
+{
+    if (caster)
+        if (AuraEffect const* fury = caster->GetAuraEffect(SPELL_FURY, EFFECT_0))
+            return fury->GetAmount();
+
+    return 0;
+}
+
+// 98474, 100212, 100213, 100214 - Flame Scythe
+class spell_majordomo_staghelm_flame_scythe : public SpellScript
+{
+    void HandleFury()
+    {
+        int32 damage = GetHitDamage();
+        SetHitDamage(damage + CalculatePct(damage, GetFuryBonus(GetCaster())));
+    }
+
+    void Register() override
+    {
+        OnHit.Register(&spell_majordomo_staghelm_flame_scythe::HandleFury);
+    }
+};
+
+// 98535, 100206, 100207, 100208 - Leaping Flames
+class spell_majordomo_staghelm_leaping_flames_damage : public AuraScript
+{
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        amount += CalculatePct(amount, GetFuryBonus(GetCaster()));
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount.Register(&spell_majordomo_staghelm_leaping_flames_damage::CalculateAmount, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+    }
+};
+
 class spell_majordomo_staghelm_searing_seeds : public SpellScript
 {
     void CalculateDuration(std::list<WorldObject*>& targets)
@@ -645,6 +686,8 @@ void AddSC_boss_majordomo_staghelm()
     RegisterSpellScript(spell_majordomo_staghelm_clump_check);
     RegisterSpellScript(spell_majordomo_staghelm_leaping_flames_targeting);
     RegisterSpellScript(spell_majordomo_staghelm_leaping_flames);
+    RegisterSpellScript(spell_majordomo_staghelm_leaping_flames_damage);
+    RegisterSpellScript(spell_majordomo_staghelm_flame_scythe);
     RegisterSpellAndAuraScriptPair(spell_majordomo_staghelm_searing_seeds, spell_majordomo_staghelm_searing_seeds_AuraScript);
     RegisterSpellScript(spell_majordomo_staghelm_concentration);
     RegisterSpellScript(spell_majordomo_staghelm_burning_orbs);

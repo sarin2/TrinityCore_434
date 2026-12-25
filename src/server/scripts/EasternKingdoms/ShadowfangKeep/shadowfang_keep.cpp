@@ -73,6 +73,34 @@ class spell_sfk_shield_of_bones : public AuraScript
     }
 };
 
+// 7057, 91293 - Haunting Spirits
+class spell_sfk_haunting_spirits : public AuraScript
+{
+    void CalcPeriodic(AuraEffect const* /*aurEff*/, bool& isPeriodic, int32& amplitude)
+    {
+        isPeriodic = true;
+        amplitude = irand(10, 20) * IN_MILLISECONDS; // estimate, the curse only lasts for 20 seconds
+    }
+
+    void HandleDummyTick(AuraEffect const* aurEff)
+    {
+        // Summons a Haunting Spirit next to the cursed target
+        GetTarget()->CastSpell(GetTarget(), uint32(aurEff->GetAmount()), true);
+    }
+
+    void HandleUpdatePeriodic(AuraEffect* aurEff)
+    {
+        aurEff->CalculatePeriodic(GetCaster());
+    }
+
+    void Register() override
+    {
+        DoEffectCalcPeriodic.Register(&spell_sfk_haunting_spirits::CalcPeriodic, EFFECT_0, SPELL_AURA_DUMMY);
+        OnEffectPeriodic.Register(&spell_sfk_haunting_spirits::HandleDummyTick, EFFECT_0, SPELL_AURA_DUMMY);
+        OnEffectUpdatePeriodic.Register(&spell_sfk_haunting_spirits::HandleUpdatePeriodic, EFFECT_0, SPELL_AURA_DUMMY);
+    }
+};
+
 class at_sfk_baron_silverlaine_post_floor : public OnlyOnceAreaTriggerScript
 {
 public:
@@ -154,6 +182,7 @@ void AddSC_shadowfang_keep()
 {
     using namespace ShadowfangKeep;
     RegisterSpellScript(spell_sfk_shield_of_bones);
+    RegisterSpellScript(spell_sfk_haunting_spirits);
     new at_sfk_outside_troups();
     new at_sfk_outside_ivar_bloodfang();
     new at_sfk_godfrey_intro();

@@ -36,6 +36,9 @@ enum Spells
     SPELL_REPULSIVEGAZE         = 21869
 };
 
+// Id under which Creature::LoadTemplateImmunities stores the immunities of creature_template
+uint32 const TemplateImmunityId = std::numeric_limits<uint32>::max();
+
 class boss_princess_theradras : public CreatureScript
 {
 public:
@@ -86,7 +89,10 @@ public:
             //DustfieldTimer
             if (DustfieldTimer <= diff)
             {
+                // Her own immunity to nature spells (creature_template) must not block the aura which she casts on herself
+                me->ApplySpellImmune(TemplateImmunityId, IMMUNITY_SCHOOL, SPELL_SCHOOL_MASK_NATURE, false);
                 DoCast(me, SPELL_DUSTFIELD);
+                me->ApplySpellImmune(TemplateImmunityId, IMMUNITY_SCHOOL, SPELL_SCHOOL_MASK_NATURE, true);
                 DustfieldTimer = 14000;
             }
             else DustfieldTimer -= diff;

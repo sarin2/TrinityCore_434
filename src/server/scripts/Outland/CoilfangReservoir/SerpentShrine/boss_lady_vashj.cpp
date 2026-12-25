@@ -56,7 +56,7 @@ enum LadyVashj
     SPELL_STATIC_CHARGE_TRIGGER = 38280,
     SPELL_FORKED_LIGHTNING      = 40088,
     SPELL_SHOOT                 = 40873,
-    SPELL_POISON_BOLT           = 40095,
+    SPELL_POISON_BOLT           = 38253,
     SPELL_TOXIC_SPORES          = 38575,
     SPELL_MAGIC_BARRIER         = 38112,
     SPELL_PARALYZE              = 38132,
@@ -723,10 +723,10 @@ public:
             // PoisonBoltTimer
             if (PoisonBoltTimer <= diff)
             {
-                Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0);
-
-                if (target && target->IsWithinDistInMap(me, 30))
-                    DoCast(target, SPELL_POISON_BOLT);
+                // it does not fight itself, so it aims at the enemies of Lady Vashj
+                if (Creature* vashj = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_LADYVASHJ)))
+                    if (Unit* target = vashj->AI()->SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit* unit) { return unit->IsPlayer() && me->IsWithinLOSInMap(unit); }))
+                        DoCast(target, SPELL_POISON_BOLT);
 
                 PoisonBoltTimer = 5000 + rand32() % 5000;
             } else PoisonBoltTimer -= diff;
@@ -815,7 +815,9 @@ public:
             // toxic spores
             if (BoltTimer <= diff)
             {
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                // the bats ignore combat and have no targets of their own
+                Creature* vashj = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_LADYVASHJ));
+                if (Unit* target = vashj ? vashj->AI()->SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true) : nullptr)
                 {
                     if (Creature* trig = me->SummonCreature(TOXIC_SPORES_TRIGGER, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), 0, TEMPSUMMON_TIMED_DESPAWN, 30000))
                     {

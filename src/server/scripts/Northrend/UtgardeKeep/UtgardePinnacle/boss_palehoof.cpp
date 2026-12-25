@@ -516,6 +516,8 @@ public:
             if (summon->GetEntry() == NPC_JORMUNGAR_WORM)
             {
                 summon->m_Events.AddEvent(new WormAttackEvent(summon->ToTempSummon()), summon->m_Events.CalculateTime(2000));
+                // MoveRandom ignores its distance and uses the wander distance of the creature
+                summon->SetWanderDistance(5.0f);
                 summon->GetMotionMaster()->MoveRandom(5.0f);
             }
         }

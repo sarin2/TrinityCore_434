@@ -25,6 +25,7 @@ EndScriptData */
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
 #include "ScriptedCreature.h"
+#include "SpellInfo.h"
 #include "stratholme.h"
 
 namespace Stratholme::BaronRivendare
@@ -44,8 +45,10 @@ enum Spells
     SPELL_CLEAVE                = 15284,
     SPELL_MORTALSTRIKE          = 15708,
 
-    SPELL_UNHOLY_AURA           = 15284,
-    SPELL_RAISEDEAD             = 15708,  //triggers death pact (17471)
+    SPELL_UNHOLY_AURA           = 17467,  // creature_template_addon
+    SPELL_RAISEDEAD             = 17473,  // triggers death pact (17471) after 12 seconds
+    SPELL_DEATH_PACT            = 17471,
+    SPELL_DEATH_PACT_EFFECT     = 17472,
 
     SPELL_RAISE_DEAD1           = 17475,
     SPELL_RAISE_DEAD2           = 17476,
@@ -55,13 +58,15 @@ enum Spells
     SPELL_RAISE_DEAD6           = 17480,
 };
 
-// Define Add positions
-Position const ADD_POS_1 = {4017.403809f, -3339.703369f, 115.057655f, 5.487860f};
-Position const ADD_POS_2 = {4013.189209f, -3351.808350f, 115.052254f, 0.134280f};
-Position const ADD_POS_3 = {4017.738037f, -3363.478016f, 115.057274f, 0.723313f};
-Position const ADD_POS_4 = {4048.877197f, -3363.223633f, 115.054253f, 3.627735f};
-Position const ADD_POS_5 = {4051.777588f, -3350.893311f, 115.055351f, 3.066176f};
-Position const ADD_POS_6 = {4048.375977f, -3339.966309f, 115.055222f, 2.457497f};
+uint32 const RaiseDeadSpells[] =
+{
+    SPELL_RAISE_DEAD1,
+    SPELL_RAISE_DEAD2,
+    SPELL_RAISE_DEAD3,
+    SPELL_RAISE_DEAD4,
+    SPELL_RAISE_DEAD5,
+    SPELL_RAISE_DEAD6
+};
 
 class boss_baron_rivendare : public CreatureScript
 {
@@ -70,7 +75,7 @@ public:
 
     struct boss_baron_rivendareAI : public ScriptedAI
     {
-        boss_baron_rivendareAI(Creature* creature) : ScriptedAI(creature)
+        boss_baron_rivendareAI(Creature* creature) : ScriptedAI(creature), summons(creature)
         {
             Initialize();
             instance = me->GetInstanceScript();
@@ -81,21 +86,21 @@ public:
             ShadowBolt_Timer = 5000;
             Cleave_Timer = 8000;
             MortalStrike_Timer = 12000;
-            //        RaiseDead_Timer = 30000;
-            SummonSkeletons_Timer = 34000;
+            RaiseDead_Timer = 34000;
         }
 
         InstanceScript* instance;
+        SummonList summons;
 
         uint32 ShadowBolt_Timer;
         uint32 Cleave_Timer;
         uint32 MortalStrike_Timer;
-        //    uint32 RaiseDead_Timer;
-        uint32 SummonSkeletons_Timer;
+        uint32 RaiseDead_Timer;
 
         void Reset() override
         {
             Initialize();
+            summons.DespawnAll();
             if (instance->GetData(TYPE_RAMSTEIN) == DONE)
                 instance->SetData(TYPE_BARON, NOT_STARTED);
         }
@@ -110,8 +115,17 @@ public:
 
         void JustSummoned(Creature* summoned) override
         {
+            summons.Summon(summoned);
             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
                 summoned->AI()->AttackStart(target);
+        }
+
+        void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+        {
+            // Skeletons that are still alive sacrifice themselves to heal the Baron
+            if (spell->Id == SPELL_DEATH_PACT)
+                if (Creature* skeleton = target->ToCreature())
+                    skeleton->CastSpell(skeleton, SPELL_DEATH_PACT_EFFECT, true);
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -149,25 +163,15 @@ public:
             } else MortalStrike_Timer -= diff;
 
             //RaiseDead
-            //            if (RaiseDead_Timer <= diff)
-            //          {
-            //      DoCast(me, SPELL_RAISEDEAD);
-            //                RaiseDead_Timer = 45000;
-            //            } else RaiseDead_Timer -= diff;
-
-            //SummonSkeletons
-            if (SummonSkeletons_Timer <= diff)
+            if (RaiseDead_Timer <= diff)
             {
-                me->SummonCreature(11197, ADD_POS_1, TEMPSUMMON_TIMED_DESPAWN, 29000);
-                me->SummonCreature(11197, ADD_POS_2, TEMPSUMMON_TIMED_DESPAWN, 29000);
-                me->SummonCreature(11197, ADD_POS_3, TEMPSUMMON_TIMED_DESPAWN, 29000);
-                me->SummonCreature(11197, ADD_POS_4, TEMPSUMMON_TIMED_DESPAWN, 29000);
-                me->SummonCreature(11197, ADD_POS_5, TEMPSUMMON_TIMED_DESPAWN, 29000);
-                me->SummonCreature(11197, ADD_POS_6, TEMPSUMMON_TIMED_DESPAWN, 29000);
+                DoCast(me, SPELL_RAISEDEAD, true);
+                for (uint32 spellId : RaiseDeadSpells)
+                    DoCast(me, spellId, true);
 
                 //34 seconds until we should cast this again
-                SummonSkeletons_Timer = 40000;
-            } else SummonSkeletons_Timer -= diff;
+                RaiseDead_Timer = 40000;
+            } else RaiseDead_Timer -= diff;
 
             DoMeleeAttackIfReady();
         }

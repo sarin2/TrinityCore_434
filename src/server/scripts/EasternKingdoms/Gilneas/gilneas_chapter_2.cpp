@@ -587,7 +587,7 @@ class spell_gilneas_forcecast_cataclysm_1 : public SpellScript
 
     void Register() override
     {
-        OnEffectHitTarget.Register(&spell_gilneas_forcecast_cataclysm_1::HandleForcecast, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
+        OnEffectLaunchTarget.Register(&spell_gilneas_forcecast_cataclysm_1::HandleForcecast, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
     }
 };
 

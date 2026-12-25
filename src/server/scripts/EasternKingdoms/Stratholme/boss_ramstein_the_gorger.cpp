@@ -33,7 +33,8 @@ namespace Stratholme::RamsteinTheGorger
 enum Spells
 {
     SPELL_TRAMPLE           = 5568,
-    SPELL_KNOCKOUT          = 17307
+    SPELL_KNOCKOUT          = 17307,
+    SPELL_FLURRY            = 17687
 };
 
 enum CreatureId
@@ -58,12 +59,14 @@ public:
         {
             Trample_Timer = 3000;
             Knockout_Timer = 12000;
+            Flurry_Timer = 20000;
         }
 
         InstanceScript* instance;
 
         uint32 Trample_Timer;
         uint32 Knockout_Timer;
+        uint32 Flurry_Timer;
 
         void Reset() override
         {
@@ -104,6 +107,13 @@ public:
                 DoCastVictim(SPELL_KNOCKOUT);
                 Knockout_Timer = 10000;
             } else Knockout_Timer -= diff;
+
+            //Flurry
+            if (Flurry_Timer <= diff)
+            {
+                DoCast(me, SPELL_FLURRY);
+                Flurry_Timer = 30000;
+            } else Flurry_Timer -= diff;
 
             DoMeleeAttackIfReady();
         }

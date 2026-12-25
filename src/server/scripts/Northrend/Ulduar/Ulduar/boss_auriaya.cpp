@@ -332,6 +332,20 @@ class npc_auriaya_seeping_trigger : public CreatureScript
         }
 };
 
+// Players between the minimum and the maximum range of a pounce
+struct PounceTargetSelector
+{
+    PounceTargetSelector(Unit* caster, uint32 spellId) : _inRange(caster, spellId) { }
+
+    bool operator()(Unit const* target) const
+    {
+        return target && target->GetTypeId() == TYPEID_PLAYER && _inRange(target);
+    }
+
+private:
+    SpellTargetSelector _inRange;
+};
+
 class npc_sanctum_sentry : public CreatureScript
 {
     public:
@@ -374,7 +388,8 @@ class npc_sanctum_sentry : public CreatureScript
                             events.ScheduleEvent(EVENT_RIP, urand(12000, 15000));
                             break;
                         case EVENT_POUNCE:
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
+                            // cannot be used on targets in melee range
+                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, PounceTargetSelector(me, SPELL_SAVAGE_POUNCE)))
                             {
                                 AddThreat(target, 100.0f);
                                 AttackStart(target);
@@ -443,7 +458,8 @@ class npc_feral_defender : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_FERAL_POUNCE:
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
+                            // cannot be used on targets in melee range
+                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, PounceTargetSelector(me, SPELL_FERAL_POUNCE)))
                             {
                                 AddThreat(target, 100.0f);
                                 AttackStart(target);

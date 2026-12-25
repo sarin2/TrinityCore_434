@@ -175,6 +175,10 @@ enum Spells
     SPELL_SPELLWEAVER                                   = 106039,
     SPELL_NOZDORMUS_PRESENCE                            = 105823,
     SPELL_ALEXSTRASZAS_PRESENCE                         = 105825,
+    SPELL_EXPOSE_WEAKNESS_ALEXSTRASZA                   = 106588,
+    SPELL_EXPOSE_WEAKNESS_NOZDORMU                      = 106600,
+    SPELL_EXPOSE_WEAKNESS_YSERA                         = 106613,
+    SPELL_EXPOSE_WEAKNESS_KALECGOS                      = 106624,
 
     // Cosmetic Limbs
     SPELL_SUMMON_COSMETIC_TENTACLE                      = 108970,
@@ -647,17 +651,14 @@ struct boss_madness_of_deathwing : public BossAI
             case ACTION_ASSAULT_PLATFORM:
             {
                 int8 preferedAspect = -1;
-                int8 lastCheckedPlatform = -1;
                 for (uint8 i = 0; i < MAX_DRAGON_ASPECTS; ++i)
                 {
                     // Limb has been killed already. Skip Platform.
                     if (_limbData[i].TentacleKilled)
                         continue;
 
-                    if (preferedAspect == -1 || _playersAtAspects[i] > _playersAtAspects[lastCheckedPlatform])
+                    if (preferedAspect == -1 || _playersAtAspects[i] > _playersAtAspects[preferedAspect])
                         preferedAspect = i;
-
-                    lastCheckedPlatform = i;
                 }
 
                 // This should never happen but just in case
@@ -1248,7 +1249,12 @@ struct npc_madness_of_deathwing_mutated_corruption : public ScriptedAI
             switch (eventId)
             {
                 case EVENT_CRUSH_TARGETING:
-                    DoCastAOE(SPELL_CRUSH_TARGETING);
+                    // Impale puts the shared category on a cooldown of 8 seconds: wait for its end instead of losing the cast
+                    if (DoCastAOE(SPELL_CRUSH_TARGETING) == SPELL_FAILED_NOT_READY)
+                    {
+                        _events.Repeat(500ms);
+                        break;
+                    }
                     _events.ScheduleEvent(EVENT_CRUSH, 500ms);
                     _events.Repeat(14s);
                     break;
@@ -1596,6 +1602,7 @@ struct npc_madness_of_deathwing_dragon_aspect : public NullCreatureAI
                 break;
             case ACTION_CATACLYSM_IN_PROGRESS:
                 Talk(SAY_CATACLYSM);
+                DoCastSelf(GetExposeWeaknessSpell());
                 break;
             case ACTION_CREATE_TIME_ZONE:
                 DoCastSelf(SPELL_TIME_ZONE);
@@ -1660,7 +1667,9 @@ struct npc_madness_of_deathwing_dragon_aspect : public NullCreatureAI
     {
         _events.Update(diff);
 
-        if (me->HasUnitState(UNIT_STATE_CASTING))
+        // Exposing the weakness of a limb lasts as long as the Cataclysm and does not block the other abilities
+        if (me->HasUnitState(UNIT_STATE_CASTING) && (me->GetCurrentSpell(CURRENT_GENERIC_SPELL)
+            || !me->FindCurrentSpellBySpellId(sSpellMgr->GetSpellIdForDifficulty(GetExposeWeaknessSpell(), me))))
             return;
 
         while (uint32 eventId = _events.ExecuteEvent())
@@ -1671,11 +1680,12 @@ struct npc_madness_of_deathwing_dragon_aspect : public NullCreatureAI
                     if (Creature* target = me->FindNearestCreature(NPC_TIME_ZONE_TARGET, 300.f))
                         DoCast(target, SPELL_TIME_ZONE_MISSILE);
                     break;
+                // The DoCast helpers do not cast while Expose Weakness is being channeled
                 case EVENT_CAUTERIZE:
-                    DoCastSelf(SPELL_CAUTERIZE);
+                    me->CastSpell(me, SPELL_CAUTERIZE);
                     break;
                 case EVENT_CAUTERIZE_PARASITE:
-                    DoCastSelf(SPELL_CAUTERIZE_PARASITE);
+                    me->CastSpell(me, SPELL_CAUTERIZE_PARASITE);
                     break;
                 case EVENT_TALK_PHASE_TWO:
                     Talk(SAY_PHASE_TWO);
@@ -1695,6 +1705,21 @@ private:
     EventMap _events;
     SummonList _summons;
     ObjectGuid _focusedLimbGUID;
+
+    uint32 GetExposeWeaknessSpell() const
+    {
+        switch (me->GetEntry())
+        {
+            case NPC_YSERA_MADNESS_OF_DEATHWING:
+                return SPELL_EXPOSE_WEAKNESS_YSERA;
+            case NPC_KALECGOS_MADNESS_OF_DEATHWING:
+                return SPELL_EXPOSE_WEAKNESS_KALECGOS;
+            case NPC_NOZDORMU_MADNESS_OF_DEATHWING:
+                return SPELL_EXPOSE_WEAKNESS_NOZDORMU;
+            default:
+                return SPELL_EXPOSE_WEAKNESS_ALEXSTRASZA;
+        }
+    }
 
     void ConcentrateOnLimb()
     {
@@ -2066,6 +2091,26 @@ class spell_madness_of_deathwing_hemorrhage_script : public SpellScript
     {
         OnObjectTargetSelect.Register(&spell_madness_of_deathwing_hemorrhage_script::SetTarget, EFFECT_0, TARGET_UNIT_NEARBY_ENTRY);
         OnEffectHitTarget.Register(&spell_madness_of_deathwing_hemorrhage_script::HandleScriptEffect, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 106588, 106600, 106613, 106624 (and their difficulty versions) - Expose Weakness
+class spell_madness_of_deathwing_expose_weakness : public SpellScript
+{
+    void SetTarget(WorldObject*& target)
+    {
+        InstanceScript* instance = GetCaster()->GetInstanceScript();
+        if (!instance)
+            return;
+
+        if (Creature* deathwing = instance->GetCreature(DATA_MADNESS_OF_DEATHWING))
+            if (Creature* limb = ObjectAccessor::GetCreature(*GetCaster(), deathwing->AI()->GetGUID(DATA_CURRENT_LIMB)))
+                target = limb;
+    }
+
+    void Register() override
+    {
+        OnObjectTargetSelect.Register(&spell_madness_of_deathwing_expose_weakness::SetTarget, EFFECT_0, TARGET_UNIT_NEARBY_ENTRY);
     }
 };
 
@@ -2766,15 +2811,24 @@ class spell_madness_of_deathwing_parasitic_backlash : public SpellScript
 // 108813 - Unstable Corruption
 class spell_madness_of_deathwing_unstable_corruption : public SpellScript
 {
+    // The second effect kills the parasite before the damage is dealt, so its health has to be read earlier
+    void CalculateDamage()
+    {
+        _damage = int32(GetCaster()->CountPctFromCurHealth(GetSpellInfo()->Effects[EFFECT_0].CalcValue(GetCaster())));
+    }
+
     void HandleDamage(SpellEffIndex /*effIndex*/)
     {
-        SetHitDamage(int32(GetCaster()->CountPctFromCurHealth(GetSpellInfo()->Effects[EFFECT_0].CalcValue(GetCaster()))));
+        SetHitDamage(_damage);
     }
 
     void Register() override
     {
+        BeforeCast.Register(&spell_madness_of_deathwing_unstable_corruption::CalculateDamage);
         OnEffectHitTarget.Register(&spell_madness_of_deathwing_unstable_corruption::HandleDamage, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
     }
+
+    int32 _damage = 0;
 };
 
 class spell_madness_of_deathwing_cataclysm : public SpellScript
@@ -2910,6 +2964,7 @@ void AddSC_boss_madness_of_deathwing()
     RegisterSpellScript(spell_madness_of_deathwing_crush);
     RegisterSpellScript(spell_madness_of_deathwing_hemorrhage);
     RegisterSpellScript(spell_madness_of_deathwing_hemorrhage_script);
+    RegisterSpellScript(spell_madness_of_deathwing_expose_weakness);
     RegisterSpellScript(spell_madness_of_deathwing_regenerative_blood_script);
     RegisterSpellScript(spell_madness_of_deathwing_regenerative_blood_periodic);
     RegisterSpellScript(spell_madness_of_deathwing_elementium_meteor_script);

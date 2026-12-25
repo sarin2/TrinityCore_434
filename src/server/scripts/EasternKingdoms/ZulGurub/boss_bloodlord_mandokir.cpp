@@ -272,7 +272,12 @@ struct boss_bloodlord_mandokir : public BossAI
                         ohgan->HandleEmoteCommand(EMOTE_ONESHOT_MOUNT_SPECIAL);
                     break;
                 case EVENT_DECAPITATE:
-                    DoCastAOE(SPELL_DECAPITATE);
+                    // Shares a category cooldown of 6 seconds with Devastating Slam
+                    if (DoCastAOE(SPELL_DECAPITATE) == SPELL_FAILED_NOT_READY)
+                    {
+                        events.Repeat(1s);
+                        break;
+                    }
                     events.Repeat(me->HasAura(SPELL_FRENZY) ? 17s + 500ms : 35s);
                     break;
                 case EVENT_BLOODLETTING:
@@ -297,7 +302,11 @@ struct boss_bloodlord_mandokir : public BossAI
                     _reanimateOhganCooldown = false;
                     break;
                 case EVENT_DEVASTATING_SLAM:
-                    DoCastAOE(SPELL_DEVASTATING_SLAM_TRIGGER);
+                    if (DoCastAOE(SPELL_DEVASTATING_SLAM_TRIGGER) == SPELL_FAILED_NOT_READY)
+                    {
+                        events.Repeat(1s);
+                        break;
+                    }
                     events.Repeat(30s);
                     break;
                 default:
@@ -573,7 +582,7 @@ class spell_mandokir_devastating_slam : public SpellScript
     void Register() override
     {
         OnObjectAreaTargetSelect.Register(&spell_mandokir_devastating_slam::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
-        OnEffectHitTarget.Register(&spell_mandokir_devastating_slam::HandleSummon, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
+        OnEffectLaunchTarget.Register(&spell_mandokir_devastating_slam::HandleSummon, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
     }
 };
 

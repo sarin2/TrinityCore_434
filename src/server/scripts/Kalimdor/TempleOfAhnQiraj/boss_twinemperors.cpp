@@ -226,8 +226,9 @@ struct boss_twinemperorsAI : public BossAI
             thisPos.Relocate(me);
             Position otherPos;
             otherPos.Relocate(pOtherBoss);
-            pOtherBoss->SetPosition(thisPos);
-            me->SetPosition(otherPos);
+            // SetPosition would not tell the clients about it
+            pOtherBoss->NearTeleportTo(thisPos);
+            me->NearTeleportTo(otherPos);
 
             SetAfterTeleport();
             ENSURE_AI(boss_twinemperorsAI, pOtherBoss->AI())->SetAfterTeleport();
@@ -543,17 +544,24 @@ public:
             //Blizzard_Timer
             if (Blizzard_Timer <= diff)
             {
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45, true))
-                    DoCast(target, SPELL_BLIZZARD);
-                Blizzard_Timer = 15000 + rand32() % 15000;
+                // nothing is cast while a Shadow Bolt is in progress
+                if (!me->HasUnitState(UNIT_STATE_CASTING))
+                {
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45, true))
+                        DoCast(target, SPELL_BLIZZARD);
+                    Blizzard_Timer = 15000 + rand32() % 15000;
+                }
             } else Blizzard_Timer -= diff;
 
             if (ArcaneBurst_Timer <= diff)
             {
-                if (Unit* mvic = SelectTarget(SELECT_TARGET_MINDISTANCE, 0, NOMINAL_MELEE_RANGE, true))
+                if (!me->HasUnitState(UNIT_STATE_CASTING))
                 {
-                    DoCast(mvic, SPELL_ARCANEBURST);
-                    ArcaneBurst_Timer = 5000;
+                    if (Unit* mvic = SelectTarget(SELECT_TARGET_MINDISTANCE, 0, NOMINAL_MELEE_RANGE, true))
+                    {
+                        DoCast(mvic, SPELL_ARCANEBURST);
+                        ArcaneBurst_Timer = 5000;
+                    }
                 }
             } else ArcaneBurst_Timer -= diff;
 

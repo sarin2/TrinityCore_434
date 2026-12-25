@@ -486,7 +486,8 @@ struct npc_drahga_invoked_flaming_spirit : public ScriptedAI
 
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
                     {
-                        DoCast(target, SPELL_FLAMING_FIXATE);
+                        // The spirit has to walk while it channels, so the channel must not turn it towards its target
+                        DoCast(target, SPELL_FLAMING_FIXATE, TRIGGERED_IGNORE_SET_FACING);
                         me->EngageWithTarget(target);
                         AddThreat(target, 1500000.0f); // Todo: this should be handled by serverside spell 95207
                         me->GetThreatManager().FixateTarget(target);

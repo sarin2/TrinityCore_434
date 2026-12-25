@@ -26,6 +26,9 @@ enum Spells
     SPELL_FLAMEBREAK                = 16785,
     SPELL_IMMOLATE                  = 20294,
     SPELL_TERRIFYINGROAR            = 14100,
+    SPELL_BERSERKER_CHARGE          = 16636,
+    SPELL_FIRE_BLAST                = 16144,
+    SPELL_FIREBALL                  = 16788
 };
 
 enum Events
@@ -33,6 +36,9 @@ enum Events
     EVENT_FLAME_BREAK              = 1,
     EVENT_IMMOLATE                 = 2,
     EVENT_TERRIFYING_ROAR          = 3,
+    EVENT_BERSERKER_CHARGE         = 4,
+    EVENT_FIRE_BLAST               = 5,
+    EVENT_FIREBALL                 = 6
 };
 
 class boss_the_beast : public CreatureScript
@@ -60,6 +66,9 @@ public:
             events.ScheduleEvent(EVENT_FLAME_BREAK,     12 * IN_MILLISECONDS);
             events.ScheduleEvent(EVENT_IMMOLATE,         3 * IN_MILLISECONDS);
             events.ScheduleEvent(EVENT_TERRIFYING_ROAR, 23 * IN_MILLISECONDS);
+            events.ScheduleEvent(EVENT_BERSERKER_CHARGE, 2 * IN_MILLISECONDS);
+            events.ScheduleEvent(EVENT_FIRE_BLAST,      15 * IN_MILLISECONDS);
+            events.ScheduleEvent(EVENT_FIREBALL,         8 * IN_MILLISECONDS);
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -93,6 +102,20 @@ public:
                     case EVENT_TERRIFYING_ROAR:
                         DoCastVictim(SPELL_TERRIFYINGROAR);
                         events.ScheduleEvent(EVENT_TERRIFYING_ROAR, 20 * IN_MILLISECONDS);
+                        break;
+                    case EVENT_BERSERKER_CHARGE:
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.0f, true))
+                            DoCast(target, SPELL_BERSERKER_CHARGE);
+                        events.ScheduleEvent(EVENT_BERSERKER_CHARGE, urand(15, 23) * IN_MILLISECONDS);
+                        break;
+                    case EVENT_FIRE_BLAST:
+                        DoCastVictim(SPELL_FIRE_BLAST);
+                        events.ScheduleEvent(EVENT_FIRE_BLAST, 12 * IN_MILLISECONDS);
+                        break;
+                    case EVENT_FIREBALL:
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.0f, true))
+                            DoCast(target, SPELL_FIREBALL);
+                        events.ScheduleEvent(EVENT_FIREBALL, urand(8, 21) * IN_MILLISECONDS);
                         break;
                 }
 

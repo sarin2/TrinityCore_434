@@ -37,7 +37,8 @@ enum Events
 {
     EVENT_FIRE_SHIELD = 1,
     EVENT_BLAST_WAVE,
-    EVENT_FRENZY
+    EVENT_FRENZY,
+    EVENT_FLAMESTRIKE
 };
 
 class boss_vectus : public CreatureScript
@@ -47,23 +48,26 @@ public:
 
     struct boss_vectusAI : public ScriptedAI
     {
-        boss_vectusAI(Creature* creature) : ScriptedAI(creature) { }
+        boss_vectusAI(Creature* creature) : ScriptedAI(creature), _frenzied(false) { }
 
         void Reset() override
         {
             events.Reset();
+            _frenzied = false;
         }
 
         void JustEngagedWith(Unit* /*who*/) override
         {
             events.ScheduleEvent(EVENT_FIRE_SHIELD, 2000);
             events.ScheduleEvent(EVENT_BLAST_WAVE, 14000);
+            events.ScheduleEvent(EVENT_FLAMESTRIKE, 8000);
         }
 
         void DamageTaken(Unit* /*attacker*/, uint32& damage) override
         {
-            if (me->HealthBelowPctDamaged(25, damage))
+            if (!_frenzied && me->HealthBelowPctDamaged(25, damage))
             {
+                _frenzied = true;
                 DoCast(me, SPELL_FRENZY);
                 Talk(EMOTE_FRENZY);
                 events.ScheduleEvent(EVENT_FRENZY, 24000);
@@ -92,6 +96,11 @@ public:
                         DoCast(me, SPELL_BLAST_WAVE);
                         events.ScheduleEvent(EVENT_BLAST_WAVE, 12000);
                         break;
+                    case EVENT_FLAMESTRIKE:
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 30.0f, true))
+                            DoCast(target, SPELL_FLAMESTRIKE);
+                        events.ScheduleEvent(EVENT_FLAMESTRIKE, 15000);
+                        break;
                     case EVENT_FRENZY:
                         DoCast(me, SPELL_FRENZY);
                         Talk(EMOTE_FRENZY);
@@ -110,6 +119,7 @@ public:
 
         private:
             EventMap events;
+            bool _frenzied;
     };
 
     CreatureAI* GetAI(Creature* creature) const override

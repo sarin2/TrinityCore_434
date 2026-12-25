@@ -173,13 +173,20 @@ class boss_erekem : public CreatureScript
                     _phase = 1;
                     me->SetCanDualWield(true);
                     DoCast(me, SPELL_WINDFURY, true);
+
+                    // Stormstrike replaces the melee swings. Every Lightning Bolt resets the swing timer, so it needs a timer of its own
+                    scheduler.Schedule(1s, [this](TaskContext task)
+                    {
+                        if (me->IsWithinMeleeRange(me->GetVictim()))
+                            DoCastVictim(SPELL_STORMSTRIKE);
+
+                        task.Repeat(Milliseconds(me->GetBaseAttackTime(BASE_ATTACK)));
+                    });
                 }
 
                 scheduler.Update(diff, [this]
                 {
-                    if (_phase == 1)
-                        DoSpellAttackIfReady(SPELL_STORMSTRIKE);
-                    else
+                    if (_phase == 0)
                         DoMeleeAttackIfReady();
                 });
             }

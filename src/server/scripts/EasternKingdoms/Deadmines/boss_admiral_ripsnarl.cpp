@@ -324,6 +324,9 @@ class npc_ripsnarl_vapor : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
+                if (!UpdateVictim())
+                    return;
+
                 _events.Update(diff);
 
                 while (uint32 eventId = _events.ExecuteEvent())
@@ -332,11 +335,12 @@ class npc_ripsnarl_vapor : public CreatureScript
                     {
                         case EVENT_VAPOR:
                         {
+                            // The first transform aura stays active after the second transformation, so check for the last one first
                             uint32 spellId = SPELL_SWIRLING_VAPOR;
-                            if (me->HasAura(SPELL_CONDENSE_TRANSFORM_1))
-                                spellId = SPELL_CONDENSING_VAPOR;
-                            else if (me->HasAura(SPELL_CONDENSE_TRANSFORM_2))
+                            if (me->HasAura(SPELL_CONDENSE_TRANSFORM_2))
                                 spellId = SPELL_FREEZING_VAPOR;
+                            else if (me->HasAura(SPELL_CONDENSE_TRANSFORM_1))
+                                spellId = SPELL_CONDENSING_VAPOR;
 
                             DoCastSelf(spellId);
                             _events.Repeat(Seconds(9), Seconds(10));

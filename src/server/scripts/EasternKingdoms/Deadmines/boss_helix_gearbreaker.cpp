@@ -673,7 +673,7 @@ class spell_helix_oaf_smash : public SpellScript
         {
             float angle = caster->GetOrientation();
             float x = caster->GetPositionX() + cos(angle) * 1;
-            float y = caster->GetPositionX() + sin(angle) * 1;
+            float y = caster->GetPositionY() + sin(angle) * 1;
             float speedxy = float(GetSpellInfo()->Effects[effIndex].MiscValue) * 0.1;
             float speedz = float(GetSpellInfo()->Effects[effIndex].MiscValueB) * 0.1;
 
@@ -779,6 +779,10 @@ class spell_helix_helix_ride_face_timer_aura : public AuraScript
 
     void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
+        // Evading and dying remove the timer as well. The next leap would apply the timer again while all auras are being removed, which crashes the server
+        if (!GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::Expired))
+            return;
+
         Unit* target = GetTarget();
         InstanceScript* instance = target->GetInstanceScript();
         if (!instance)
@@ -792,6 +796,10 @@ class spell_helix_helix_ride_face_timer_aura : public AuraScript
                 target->CastSpell(player, SPELL_HELIX_CHEST_BOMB_EMOTE);
             }
         }
+
+        // The Helix of Vanessa's nightmare leaps on his own timer
+        if (target->GetEntry() == NPC_HELIX_GEARBREAKER_NIGHTMARE)
+            return;
 
         Creature* oaf = instance->GetCreature(DATA_LUMBERING_OAF);
         // Lumbering oaf is dead when the last face riding expires. Continue with phase two behaivior and leap straight up to the next player

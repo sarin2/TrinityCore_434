@@ -236,16 +236,15 @@ struct boss_black_knight : public BossAI
             switch (eventId)
             {
                 case EVENT_PLAGUE_STRIKE:
-                    DoCastVictim(SPELL_PLAGUE_STRIKE);
-                    events.Repeat(12s, 15s);
+                    // the strikes share a cooldown, a strike that comes too early is tried again
+                    events.Repeat(DoCastVictim(SPELL_PLAGUE_STRIKE) == SPELL_CAST_OK ? randtime(12s, 15s) : 1s);
                     break;
                 case EVENT_ICY_TOUCH:
                     DoCastVictim(SPELL_ICY_TOUCH);
                     events.Repeat(5s, 7s);
                     break;
                 case EVENT_OBLITERATE:
-                    DoCastVictim(SPELL_OBLITERATE);
-                    events.Repeat(17s, 19s);
+                    events.Repeat(DoCastVictim(SPELL_OBLITERATE) == SPELL_CAST_OK ? randtime(17s, 19s) : 1s);
                     break;
                 case EVENT_DEATHS_RESPITE:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 50.f, true))
@@ -402,8 +401,8 @@ struct npc_risen_ghoul : public ScriptedAI
                     _events.Repeat(3500ms);
                     break;
                 case EVENT_CLAW:
-                    DoCastVictim(SPELL_CLAW);
-                    _events.Repeat(6s, 8s);
+                    // the victim may be out of reach after a leap
+                    _events.Repeat(DoCastVictim(SPELL_CLAW) == SPELL_CAST_OK ? randtime(6s, 8s) : 1s);
                     break;
                 default:
                     break;

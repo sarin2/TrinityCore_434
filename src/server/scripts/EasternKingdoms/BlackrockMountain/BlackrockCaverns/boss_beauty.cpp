@@ -156,15 +156,27 @@ struct boss_beauty : public BossAI
                     break;
                 case EVENT_BERSERKER_CHARGE:
                     if (Unit* target = SelectTarget(SELECT_TARGET_MAXDISTANCE, 0, 100.0f, true, true, 0))
-                        DoCast(target, SPELL_BERSERKER_CHARGE);
+                        if (DoCast(target, SPELL_BERSERKER_CHARGE) == SPELL_FAILED_NOT_READY) // shares a cooldown with Flamebreak and Terrifying Roar
+                        {
+                            events.Repeat(1s);
+                            break;
+                        }
                     events.Repeat(15s, 21s);
                     break;
                 case EVENT_FLAMEBREAK:
-                    DoCastAOE(SPELL_FLAMEBREAK);
+                    if (DoCastAOE(SPELL_FLAMEBREAK) == SPELL_FAILED_NOT_READY)
+                    {
+                        events.Repeat(1s);
+                        break;
+                    }
                     events.Repeat(15s, 21s);
                     break;
                 case EVENT_TERRIFYING_ROAR:
-                    DoCastAOE(SPELL_TERRIFYING_ROAR);
+                    if (DoCastAOE(SPELL_TERRIFYING_ROAR) == SPELL_FAILED_NOT_READY)
+                    {
+                        events.Repeat(1s);
+                        break;
+                    }
                     events.Repeat(31s, 33s);
                     break;
                 default:

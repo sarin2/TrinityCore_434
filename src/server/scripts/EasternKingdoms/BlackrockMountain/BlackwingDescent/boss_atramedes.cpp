@@ -282,7 +282,8 @@ struct boss_atramedes : public BossAI
             case NPC_TRACKING_FLAMES:
                 if (Unit* summoner = summon->ToTempSummon()->GetSummoner())
                 {
-                    summon->CastSpell(summoner, SPELL_TRACKING);
+                    // Being the spell focus of its own channel would hold the creature in place
+                    summon->CastSpell(summoner, SPELL_TRACKING, TRIGGERED_IGNORE_SET_FACING);
                     summon->GetMotionMaster()->MoveFollow(summoner, 0.f, 0.f, false, false, true);
                     me->SetFacingToObject(summon);
                     DoCast(summon, SPELL_SONIC_BREATH_CAST);
@@ -438,7 +439,12 @@ struct boss_atramedes : public BossAI
                     events.Repeat(11s);
                     break;
                 case EVENT_MODULATION:
-                    DoCastAOE(SPELL_MODULATION);
+                    // The cooldown set by Searing Flame ends at the same moment as this event: try again instead of losing the cast
+                    if (DoCastAOE(SPELL_MODULATION) == SPELL_FAILED_NOT_READY)
+                    {
+                        events.Repeat(500ms);
+                        break;
+                    }
                     events.Repeat(22s, 26s);
                     break;
                 case EVENT_SEARING_FLAME:
@@ -757,7 +763,8 @@ private:
 
     void trackTarget(Unit* target)
     {
-        DoCast(target, SPELL_TRACKING);
+        // Being the spell focus of its own channel would hold the creature in place
+        DoCast(target, SPELL_TRACKING, TRIGGERED_IGNORE_SET_FACING);
         me->GetMotionMaster()->MoveFollow(target, 0.0f, 0.f, false, false, true);
         me->SetTarget(target->GetGUID());
         _events.ScheduleEvent(EVENT_CHECK_TRACKING_TARGET, 500ms);

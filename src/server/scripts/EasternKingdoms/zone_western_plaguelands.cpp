@@ -31,6 +31,7 @@ EndContentData */
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "Player.h"
+#include "SpellScript.h"
 #include "WorldSession.h"
 
 namespace WesternPlaguelands
@@ -152,6 +153,35 @@ public:
         }
     };
 };
+
+/*######
+## Araj the Summoner - 1852
+######*/
+
+enum ArajTheSummoner
+{
+    SPELL_SUMMON_SKELETAL_BERSERKER_MISSILE = 82875
+};
+
+// 83701 - Summon Berserkers
+class spell_araj_summon_berserkers : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SUMMON_SKELETAL_BERSERKER_MISSILE });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        for (uint8 i = 0; i < 3; ++i)
+            GetHitUnit()->CastSpell(GetHitUnit(), SPELL_SUMMON_SKELETAL_BERSERKER_MISSILE, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_araj_summon_berserkers::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
 }
 
 void AddSC_western_plaguelands()
@@ -159,4 +189,5 @@ void AddSC_western_plaguelands()
     using namespace WesternPlaguelands;
     new npc_the_scourge_cauldron();
     new npc_andorhal_tower();
+    RegisterSpellScript(spell_araj_summon_berserkers);
 }

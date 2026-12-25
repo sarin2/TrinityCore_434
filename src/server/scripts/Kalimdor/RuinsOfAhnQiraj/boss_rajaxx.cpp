@@ -18,6 +18,10 @@
 #include "ObjectMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
+#include "SpellInfo.h"
+#include "SpellScript.h"
+#include "ThreatManager.h"
 #include "ruins_of_ahnqiraj.h"
 
 namespace RuinsOfAhnQiraj::Rajaxx
@@ -49,6 +53,12 @@ enum Spells
     SPELL_DISARM            = 6713,
     SPELL_FRENZY            = 8269,
     SPELL_THUNDERCRASH      = 25599
+};
+
+enum Creatures
+{
+    NPC_QIRAJI_WARRIOR      = 15387,
+    NPC_SWARMGUARD_NEEDLER  = 15344
 };
 
 enum Events
@@ -124,6 +134,68 @@ class boss_rajaxx : public CreatureScript
             return new boss_rajaxxAI(creature);
         }
 };
+
+// 25471 - Attack Order
+class spell_captain_tuubid_attack_order : public AuraScript
+{
+    std::vector<Creature*> GetSoldiers() const
+    {
+        std::vector<Creature*> soldiers, needlers;
+        GetTarget()->GetCreatureListWithEntryInGrid(soldiers, NPC_QIRAJI_WARRIOR, 100.0f);
+        GetTarget()->GetCreatureListWithEntryInGrid(needlers, NPC_SWARMGUARD_NEEDLER, 100.0f);
+        soldiers.insert(soldiers.end(), needlers.begin(), needlers.end());
+        return soldiers;
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        for (Creature* soldier : GetSoldiers())
+            if (soldier->IsAlive() && soldier->IsInCombatWith(GetTarget()))
+            {
+                soldier->GetThreatManager().AddThreat(GetTarget(), 0.0f, nullptr, true, true);
+                soldier->GetThreatManager().FixateTarget(GetTarget());
+            }
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        for (Creature* soldier : GetSoldiers())
+            if (soldier->GetThreatManager().GetFixateTarget() == GetTarget())
+                soldier->GetThreatManager().ClearFixate();
+    }
+
+    void Register() override
+    {
+        AfterEffectApply.Register(&spell_captain_tuubid_attack_order::HandleApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove.Register(&spell_captain_tuubid_attack_order::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 25425 - Shockwave
+class spell_captain_xurrem_shockwave : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ spellInfo->Effects[EFFECT_2].TriggerSpell });
+    }
+
+    // The triggered spell only targets its caster, the victims have to cast it and not the boss
+    void PreventTrigger(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+    }
+
+    void HandleDisarm(SpellEffIndex effIndex)
+    {
+        GetHitUnit()->CastSpell(GetHitUnit(), GetSpellInfo()->Effects[effIndex].TriggerSpell, true);
+    }
+
+    void Register() override
+    {
+        OnEffectLaunch.Register(&spell_captain_xurrem_shockwave::PreventTrigger, EFFECT_2, SPELL_EFFECT_TRIGGER_SPELL);
+        OnEffectHitTarget.Register(&spell_captain_xurrem_shockwave::HandleDisarm, EFFECT_2, SPELL_EFFECT_TRIGGER_SPELL);
+    }
+};
 }
 
 void AddSC_boss_rajaxx()
@@ -131,4 +203,6 @@ void AddSC_boss_rajaxx()
     using namespace RuinsOfAhnQiraj;
     using namespace RuinsOfAhnQiraj::Rajaxx;
     new boss_rajaxx();
+    RegisterSpellScript(spell_captain_tuubid_attack_order);
+    RegisterSpellScript(spell_captain_xurrem_shockwave);
 }

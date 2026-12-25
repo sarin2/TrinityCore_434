@@ -87,6 +87,7 @@ enum Events
     EVENT_LAUNCH_MISSILE,
     EVENT_EXPLODE,
     EVENT_SEARCH_PLAYERS,
+    EVENT_OPEN_PORTAL,
     EVENT_SUMMON_VOID_WURMS,
     EVENT_SUMMON_VOID_SEEKER,
     EVENT_SUMMON_VOID_SENTINEL,
@@ -371,7 +372,8 @@ struct npc_setesh_chaos_portal : public ScriptedAI
         switch (action)
         {
             case ACTION_OPEN_PORTAL:
-                DoCastSelf(SPELL_CHAOS_PORTAL_VISUAL, true);
+                // The channel of Setesh ignores a portal which already has this aura
+                _events.ScheduleEvent(EVENT_OPEN_PORTAL, 500ms);
                 if (IsHeroic())
                 {
                     // Stays open until it is destroyed
@@ -422,6 +424,9 @@ struct npc_setesh_chaos_portal : public ScriptedAI
         {
             switch (eventId)
             {
+                case EVENT_OPEN_PORTAL:
+                    DoCastSelf(SPELL_CHAOS_PORTAL_VISUAL, true);
+                    break;
                 case EVENT_SUMMON_VOID_WURMS:
                     SummonVoidCreature(NPC_VOID_WURM);
                     SummonVoidCreature(NPC_VOID_WURM);
@@ -465,7 +470,8 @@ struct npc_setesh_void_creature : public ScriptedAI
     {
         if (me->GetEntry() == NPC_VOID_SENTINEL)
         {
-            DoCastSelf(SPELL_VOID_BARRIER, true);
+            // Added without the endless channel, which would stop all attacks of the sentinel
+            me->AddAura(SPELL_VOID_BARRIER, me);
             _events.ScheduleEvent(EVENT_CHARGED_FISTS, 6s, 8s);
         }
         else if (me->GetEntry() == NPC_VOID_SEEKER)
@@ -491,8 +497,8 @@ struct npc_setesh_void_creature : public ScriptedAI
             }
             else if (eventId == EVENT_ANTI_MAGIC_PRISON)
             {
-                DoCastVictim(SPELL_ANTI_MAGIC_PRISON);
-                _events.Repeat(35s);
+                // The range is only 20 yards
+                _events.Repeat(DoCastVictim(SPELL_ANTI_MAGIC_PRISON) == SPELL_CAST_OK ? 35s : 1s);
             }
 
             if (me->HasUnitState(UNIT_STATE_CASTING))

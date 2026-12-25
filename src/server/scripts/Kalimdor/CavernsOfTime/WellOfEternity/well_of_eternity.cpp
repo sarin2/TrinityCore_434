@@ -54,6 +54,10 @@ enum Spells
     SPELL_WATERS_OF_ETERNITY            = 103952,
     SPELL_GIFT_OF_SARGERAS              = 104998,
     SPELL_GIFT_OF_SARGERAS_ALLIES       = 105009,
+    SPELL_SHADOW_LANCE                  = 104394,
+    SPELL_IMMOLATION_AURA               = 104379,
+    SPELL_DEMON_RUSH                    = 104205,
+    SPELL_DEMONIC_SIGHT                 = 104746,
 
     // Tyrande Whisperwind
     SPELL_LUNAR_SHOT                    = 104214,
@@ -159,6 +163,9 @@ enum Events
     EVENT_WATERS_4,
     EVENT_WATERS_END,
     EVENT_START_ENCOUNTER,
+    EVENT_SHADOW_LANCE,
+    EVENT_IMMOLATION_AURA,
+    EVENT_DEMON_RUSH,
     EVENT_OUTRO_1,
     EVENT_OUTRO_2,
     EVENT_OUTRO_3,
@@ -678,6 +685,7 @@ struct npc_well_of_eternity_illidan : public ScriptedAI
                 StopFighting();
                 me->RemoveAurasDueToSpell(SPELL_WATERS_OF_ETERNITY);
                 me->RemoveAurasDueToSpell(SPELL_GIFT_OF_SARGERAS);
+                me->RemoveAurasDueToSpell(SPELL_DEMONIC_SIGHT);
                 _instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_GIFT_OF_SARGERAS_ALLIES);
                 MoveToNextPoint();
                 _events.ScheduleEvent(EVENT_CHECK, 10s);
@@ -687,6 +695,7 @@ struct npc_well_of_eternity_illidan : public ScriptedAI
                 _events.Reset();
                 StopFighting();
                 me->RemoveAurasDueToSpell(SPELL_WATERS_OF_ETERNITY);
+                me->RemoveAurasDueToSpell(SPELL_DEMONIC_SIGHT);
                 _events.ScheduleEvent(EVENT_OUTRO_1, 5s);
                 break;
             default:
@@ -773,6 +782,27 @@ struct npc_well_of_eternity_illidan : public ScriptedAI
                 case EVENT_START_ENCOUNTER:
                     StartEncounter();
                     break;
+                case EVENT_SHADOW_LANCE:
+                    if (CanUseAbility(eventId))
+                    {
+                        DoCastVictim(SPELL_SHADOW_LANCE);
+                        _events.Repeat(9s, 12s);
+                    }
+                    break;
+                case EVENT_IMMOLATION_AURA:
+                    if (CanUseAbility(eventId))
+                    {
+                        DoCastSelf(SPELL_IMMOLATION_AURA);
+                        _events.Repeat(20s, 25s);
+                    }
+                    break;
+                case EVENT_DEMON_RUSH:
+                    if (CanUseAbility(eventId))
+                    {
+                        DoCastVictim(SPELL_DEMON_RUSH);
+                        _events.Repeat(15s, 20s);
+                    }
+                    break;
                 case EVENT_OUTRO_1:
                     TalkAs(DATA_TYRANDE, SAY_TYRANDE_OUTRO_1);
                     _events.ScheduleEvent(EVENT_OUTRO_2, 3s);
@@ -837,6 +867,19 @@ private:
         me->SetWalk(false);
         me->GetMotionMaster()->Clear();
         me->GetMotionMaster()->MovePoint(POINT_ESCORT + _step, WellEscortPath[_step]);
+    }
+
+    // His abilities wait while he casts something else, above all the long cast of Gift of Sargeras
+    bool CanUseAbility(uint32 eventId)
+    {
+        if (_state != State::Encounter)
+            return false;
+
+        if (me->GetVictim() && !me->HasUnitState(UNIT_STATE_CASTING))
+            return true;
+
+        _events.RescheduleEvent(eventId, 1s);
+        return false;
     }
 
     void Fight(Unit* target)
@@ -951,6 +994,11 @@ private:
         me->RemoveAurasDueToSpell(SPELL_WATERS_OF_ETERNITY);
         Talk(SAY_ILLIDAN_START);
         Fight(mannoroth);
+        // The timers of his abilities are not known
+        DoCastSelf(SPELL_DEMONIC_SIGHT, true);
+        _events.ScheduleEvent(EVENT_SHADOW_LANCE, 5s);
+        _events.ScheduleEvent(EVENT_IMMOLATION_AURA, 9s);
+        _events.ScheduleEvent(EVENT_DEMON_RUSH, 14s);
         mannoroth->AI()->DoAction(ACTION_ENCOUNTER_STARTED);
         varothen->AI()->DoAction(ACTION_ENCOUNTER_STARTED);
         if (Creature* tyrande = _instance->GetCreature(DATA_TYRANDE))

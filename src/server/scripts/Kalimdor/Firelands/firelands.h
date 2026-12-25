@@ -107,6 +107,7 @@ enum FLCreatureIds
     NPC_FRAGMENT_OF_RHYOLITH                = 52620,
     NPC_SPARK_OF_RHYOLITH                   = 53211,
     NPC_UNLEASHED_FLAME                     = 54347,
+    NPC_LIQUID_OBSIDIAN                     = 52619,
 
     //Alysrazor
     NPC_BLAZING_MONSTROSITY_LEFT            = 53786,

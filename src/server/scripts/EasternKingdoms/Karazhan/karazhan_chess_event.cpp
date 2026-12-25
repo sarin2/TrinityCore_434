@@ -896,6 +896,20 @@ class spell_karazhan_control_piece : public AuraScript
         return ValidateSpellInfo({ SPELL_RECENTLY_IN_GAME });
     }
 
+    void PreventBindSight(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        // The charm effect ends every bind sight effect of the player. It would remove this aura while it is still being applied
+        PreventDefaultAction();
+    }
+
+    void HandlePieceControlled(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        // Removed again by the bind sight effect
+        if (Unit* caster = GetCaster())
+            if (Player* player = caster->ToPlayer())
+                player->SetViewpoint(GetTarget(), true);
+    }
+
     void HandlePeriodic(AuraEffect const* /*aurEff*/)
     {
         // The player has left the hall
@@ -925,6 +939,8 @@ class spell_karazhan_control_piece : public AuraScript
 
     void Register() override
     {
+        OnEffectApply.Register(&spell_karazhan_control_piece::PreventBindSight, EFFECT_0, SPELL_AURA_BIND_SIGHT, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectApply.Register(&spell_karazhan_control_piece::HandlePieceControlled, EFFECT_2, SPELL_AURA_MOD_CHARM, AURA_EFFECT_HANDLE_REAL);
         OnEffectPeriodic.Register(&spell_karazhan_control_piece::HandlePeriodic, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
         AfterEffectRemove.Register(&spell_karazhan_control_piece::HandlePlayerRemoved, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL);
         AfterEffectRemove.Register(&spell_karazhan_control_piece::HandlePieceReleased, EFFECT_2, SPELL_AURA_MOD_CHARM, AURA_EFFECT_HANDLE_REAL);

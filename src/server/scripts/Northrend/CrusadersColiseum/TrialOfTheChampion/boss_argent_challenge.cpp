@@ -133,6 +133,7 @@ enum Spells
     // Spell scripts
     SPELL_HAMMER_JUSTICE_STUN       = 66940,
     SPELL_HAMMER_RIGHTEOUS_CATCH    = 66904,
+    SPELL_HAMMER_RIGHTEOUS_RETURN   = 66905,
     SPELL_REFLECTIVE_SHIELD_DAMAGE  = 33619
 };
 
@@ -158,6 +159,11 @@ enum Events
     EVENT_SOLDIER_ABILITY_2,
     EVENT_SOLDIER_ABILITY_3,
     EVENT_SOLDIER_ABILITY_4
+};
+
+enum ArgentChallengeData
+{
+    DATA_DEFEATED = 1
 };
 
 uint8 constexpr MEMORY_HEALTH_PCT = 25;
@@ -312,6 +318,11 @@ struct boss_eadric : public ArgentChampionAI
 {
     boss_eadric(Creature* creature) : ArgentChampionAI(creature, SAY_EADRIC_DEFEATED) { }
 
+    uint32 GetData(uint32 type) const override
+    {
+        return type == DATA_DEFEATED ? uint32(_defeated) : 0;
+    }
+
     void MovementInform(uint32 type, uint32 pointId) override
     {
         if (type != POINT_MOTION_TYPE || pointId != POINT_ARENA)
@@ -345,19 +356,28 @@ protected:
                 _events.Repeat(10s);
                 break;
             case EVENT_RADIANCE:
-                Talk(EMOTE_EADRIC_RADIANCE);
-                DoCastAOE(SPELL_RADIANCE);
-                _events.Repeat(16s);
+                // Radiance and Hammer of Justice share a cooldown, the later one is tried again
+                if (DoCastAOE(SPELL_RADIANCE) == SPELL_CAST_OK)
+                {
+                    Talk(EMOTE_EADRIC_RADIANCE);
+                    _events.Repeat(16s);
+                }
+                else
+                    _events.Repeat(1s);
                 break;
             case EVENT_HAMMER_OF_JUSTICE:
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 55.f, true))
+            {
+                Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 55.f, true);
+                if (target && DoCast(target, SPELL_HAMMER_JUSTICE) == SPELL_CAST_OK)
                 {
                     _hammerTargetGUID = target->GetGUID();
-                    DoCast(target, SPELL_HAMMER_JUSTICE);
+                    _events.Repeat(25s);
                     _events.ScheduleEvent(EVENT_HAMMER_OF_THE_RIGHTEOUS, 500ms);
                 }
-                _events.Repeat(25s);
+                else
+                    _events.Repeat(1s);
                 break;
+            }
             case EVENT_HAMMER_OF_THE_RIGHTEOUS:
                 if (Unit* target = ObjectAccessor::GetUnit(*me, _hammerTargetGUID))
                 {
@@ -521,6 +541,8 @@ public:
         void Reset() override
         {
             Initialize();
+            // the memories are passive by default
+            me->SetReactState(REACT_AGGRESSIVE);
         }
 
         void UpdateAI(uint32 uiDiff) override
@@ -530,12 +552,9 @@ public:
 
             if (uiOldWoundsTimer <= uiDiff)
             {
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                {
-                    if (target->IsAlive())
-                        DoCast(target, SPELL_OLD_WOUNDS);
-                }
-                uiOldWoundsTimer = 12000;
+                // melee range only, somebody who runs away in fear cannot be hit
+                Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 5.0f, true);
+                uiOldWoundsTimer = target && DoCast(target, SPELL_OLD_WOUNDS) == SPELL_CAST_OK ? 12000 : 1000;
             }else uiOldWoundsTimer -= uiDiff;
 
             if (uiWakingNightmare <= uiDiff)
@@ -750,13 +769,53 @@ class spell_eadric_hammer_of_the_righteous : public SpellScript
             return;
 
         SetHitDamage(0);
-        target->CastSpell(target, SPELL_HAMMER_RIGHTEOUS_CATCH, true);
+        // the spell accepts only enemies of its caster, a player cannot cast it on himself
+        GetCaster()->CastSpell(target, SPELL_HAMMER_RIGHTEOUS_CATCH, true);
     }
 
     void Register() override
     {
         OnHit.Register(&spell_eadric_hammer_of_the_righteous::HandleCatch);
     }
+};
+
+// 66905 - Hammer of the Righteous (thrown back by a player)
+class spell_eadric_hammer_of_the_righteous_return : public SpellScript
+{
+public:
+    spell_eadric_hammer_of_the_righteous_return() : _wasDefeated(false) { }
+
+private:
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_EADRIC_ACHIEVEMENT });
+    }
+
+    bool IsDefeated() const
+    {
+        Creature* eadric = GetHitCreature();
+        return eadric && eadric->IsAIEnabled() && eadric->AI()->GetData(DATA_DEFEATED);
+    }
+
+    void HandleBeforeHit()
+    {
+        _wasDefeated = IsDefeated();
+    }
+
+    void HandleAfterHit()
+    {
+        // The Faceroller: defeated by his own hammer
+        if (!_wasDefeated && IsDefeated())
+            GetHitCreature()->CastSpell(nullptr, SPELL_EADRIC_ACHIEVEMENT, true);
+    }
+
+    void Register() override
+    {
+        BeforeHit.Register(&spell_eadric_hammer_of_the_righteous_return::HandleBeforeHit);
+        AfterHit.Register(&spell_eadric_hammer_of_the_righteous_return::HandleAfterHit);
+    }
+
+    bool _wasDefeated;
 };
 
 // 66515 - Reflective Shield
@@ -864,6 +923,7 @@ void AddSC_boss_argent_challenge()
     new npc_memory();
     RegisterTrialOfTheChampionCreatureAI(npc_argent_soldier);
     RegisterSpellScript(spell_eadric_hammer_of_the_righteous);
+    RegisterSpellScript(spell_eadric_hammer_of_the_righteous_return);
     RegisterSpellScript(spell_paletress_reflective_shield);
     new spell_paletress_summon_memory();
 }

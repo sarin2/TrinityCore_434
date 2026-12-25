@@ -28,6 +28,7 @@
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
@@ -610,8 +611,12 @@ struct npc_blackhorn_goriona : public ScriptedAI
         }
     }
 
-    void MovementInform(uint32 /*type*/, uint32 id) override
+    void MovementInform(uint32 type, uint32 id) override
     {
+        // The id of a finished chase is the guid of its target, not a point
+        if (type == CHASE_MOTION_TYPE)
+            return;
+
         if (_retreating)
             return;
 
@@ -1429,6 +1434,28 @@ class spell_blackhorn_consuming_shroud_AuraScript : public AuraScript
 };
 }
 
+// 106054 - Single-Target Teleport - to Deathwing's Back
+class spell_blackhorn_teleport_deathwings_back : public SpellScript
+{
+    // The random point is searched on a path which starts at the caster. Deathwing is far away from
+    // the ship, so everybody would stay on the deck
+    void SelectDestination(SpellDestination& dest)
+    {
+        SpellTargetPosition const* center = sSpellMgr->GetSpellTargetPosition(GetSpellInfo()->Id, EFFECT_0);
+        if (!center)
+            return;
+
+        float const angle = frand(0.f, float(2 * M_PI));
+        float const distance = frand(0.f, GetSpellInfo()->Effects[EFFECT_1].CalcRadius(nullptr, SpellTargetIndex::TargetB));
+        dest = SpellDestination(center->target_X + std::cos(angle) * distance, center->target_Y + std::sin(angle) * distance, center->target_Z, center->target_Orientation, center->target_mapId);
+    }
+
+    void Register() override
+    {
+        OnDestinationTargetSelect.Register(&spell_blackhorn_teleport_deathwings_back::SelectDestination, EFFECT_1, TARGET_DEST_DEST_RANDOM);
+    }
+};
+
 void AddSC_boss_warmaster_blackhorn()
 {
     using namespace DragonSoul;
@@ -1449,4 +1476,5 @@ void AddSC_boss_warmaster_blackhorn()
     RegisterSpellScript(spell_blackhorn_blade_rush);
     RegisterSpellScript(spell_blackhorn_vengeance);
     RegisterSpellAndAuraScriptPair(spell_blackhorn_consuming_shroud, spell_blackhorn_consuming_shroud_AuraScript);
+    RegisterSpellScript(spell_blackhorn_teleport_deathwings_back);
 }

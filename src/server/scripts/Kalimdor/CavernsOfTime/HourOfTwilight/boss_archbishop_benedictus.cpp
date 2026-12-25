@@ -76,7 +76,10 @@ enum Spells
 
     // Water Shell
     SPELL_WATER_SHELL               = 103688,
-    SPELL_WATER_SHELL_PROTECTION    = 103744
+    SPELL_WATER_SHELL_PROTECTION    = 103744,
+
+    // Thrall
+    SPELL_LAVA_BURST_BENEDICTUS     = 108442
 };
 
 enum Events
@@ -428,6 +431,34 @@ struct npc_benedictus_water_shell : public NullCreatureAI
     }
 };
 
+// 108436 - Lava Burst (triggered every three seconds by the aura of Thrall)
+class spell_benedictus_thrall_lava_burst : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_LAVA_BURST_BENEDICTUS });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* thrall = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!target->IsInCombat() || !thrall->IsValidAttackTarget(target) || thrall->HasUnitState(UNIT_STATE_CASTING | UNIT_STATE_CONTROLLED))
+            return;
+
+        // He takes care of the orbs of Purifying Light first
+        if (thrall->FindNearestCreature(NPC_PURIFYING_LIGHT, 100.0f))
+            return;
+
+        thrall->CastSpell(target, SPELL_LAVA_BURST_BENEDICTUS);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_benedictus_thrall_lava_burst::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 // 103149 - Righteous Shear
 // 103362 - Twilight Shear
 class spell_benedictus_shear : public SpellScript
@@ -495,8 +526,9 @@ class spell_benedictus_orbs_target : public SpellScript
         if (_players.empty())
             return;
 
-        WorldObject* player = Trinity::Containers::SelectRandomContainerElement(_players);
-        GetHitUnit()->CastSpell(player->GetPosition(), GetHitUnit()->GetEntry() == NPC_PURIFYING_LIGHT ? SPELL_PURIFYING_BLAST_JUMP : SPELL_TWILIGHT_BLAST_JUMP, true);
+        // The jump needs a unit as target, a position alone is refused
+        Unit* player = Trinity::Containers::SelectRandomContainerElement(_players)->ToUnit();
+        GetHitUnit()->CastSpell(player, GetHitUnit()->GetEntry() == NPC_PURIFYING_LIGHT ? SPELL_PURIFYING_BLAST_JUMP : SPELL_TWILIGHT_BLAST_JUMP, true);
     }
 
     void Register() override
@@ -554,6 +586,7 @@ void AddSC_boss_archbishop_benedictus()
     RegisterHourOfTwilightCreatureAI(npc_benedictus_blast);
     RegisterHourOfTwilightCreatureAI(npc_benedictus_wave);
     RegisterHourOfTwilightCreatureAI(npc_benedictus_water_shell);
+    RegisterSpellScript(spell_benedictus_thrall_lava_burst);
     RegisterSpellScript(spell_benedictus_shear);
     RegisterSpellScript(spell_benedictus_shear_damage);
     RegisterSpellScript(spell_benedictus_orbs_target);

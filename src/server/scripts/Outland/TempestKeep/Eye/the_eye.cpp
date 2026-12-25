@@ -27,7 +27,9 @@ npc_crystalcore_devastator
 EndContentData */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "ScriptedCreature.h"
+#include "SpellScript.h"
 #include "the_eye.h"
 
 namespace Eye
@@ -35,7 +37,7 @@ namespace Eye
 enum Spells
 {
     SPELL_COUNTERCHARGE    = 35035,
-    SPELL_KNOCKAWAY        = 22893,
+    SPELL_KNOCKAWAY        = 37102,
 };
 
 class npc_crystalcore_devastator : public CreatureScript
@@ -109,10 +111,31 @@ class npc_crystalcore_devastator : public CreatureScript
             return GetTheEyeAI<npc_crystalcore_devastatorAI>(creature);
         }
 };
+
+// 37135 - Domination
+class spell_the_eye_domination : public SpellScript
+{
+    static constexpr std::size_t MaxTargets = 5;
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        // Without a free enemy on the threat list the Nether Scryer would evade
+        if (targets.size() <= MaxTargets)
+            targets.remove(GetCaster()->GetVictim());
+
+        Trinity::Containers::RandomResize(targets, MaxTargets);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_the_eye_domination::FilterTargets, EFFECT_ALL, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+};
 }
 
 void AddSC_the_eye()
 {
     using namespace Eye;
     new npc_crystalcore_devastator();
+    RegisterSpellScript(spell_the_eye_domination);
 }

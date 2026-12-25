@@ -104,8 +104,6 @@ public:
         {
             Initialize();
             instance = creature->GetInstanceScript();
-            Playercount = 0;
-            counter = 0;
         }
 
         void Initialize()
@@ -130,8 +128,6 @@ public:
         uint32 Earthquake_Timer;
         uint32 WateryGlobules_Timer;
         uint32 globulespell[4];
-        int8 Playercount;
-        int8 counter;
 
         bool Earthquake;
         bool Phase2;
@@ -164,7 +160,6 @@ public:
 
         void JustEngagedWith(Unit* /*who*/) override
         {
-            Playercount = me->GetMap()->GetPlayers().getSize();
             StartEvent();
         }
 
@@ -172,10 +167,11 @@ public:
         {
             switch (i)
             {
-            case 0: player->CastSpell(player, SPELL_WATERY_GRAVE_1, true); break;
-            case 1: player->CastSpell(player, SPELL_WATERY_GRAVE_2, true); break;
-            case 2: player->CastSpell(player, SPELL_WATERY_GRAVE_3, true); break;
-            case 3: player->CastSpell(player, SPELL_WATERY_GRAVE_4, true); break;
+            // the spells only hit enemies of the caster
+            case 0: DoCast(player, SPELL_WATERY_GRAVE_1, true); break;
+            case 1: DoCast(player, SPELL_WATERY_GRAVE_2, true); break;
+            case 2: DoCast(player, SPELL_WATERY_GRAVE_3, true); break;
+            case 3: DoCast(player, SPELL_WATERY_GRAVE_4, true); break;
             }
         }
 
@@ -223,28 +219,11 @@ public:
                 if (WateryGrave_Timer <= diff)
                 {
                     //Teleport 4 players under the waterfalls
-                    GuidSet targets;
-                    GuidSet::const_iterator itr;
-                    for (uint8 i = 0; i < 4; ++i)
-                    {
-                        counter = 0;
-                        Unit* target;
-                        do
-                        {
-                            target = SelectTarget(SELECT_TARGET_RANDOM, 1, 50, true);    //target players only
-                            if (counter < Playercount)
-                                break;
-                            if (target)
-                                itr = targets.find(target->GetGUID());
-                            ++counter;
-                        } while (itr != targets.end());
-
-                        if (target)
-                        {
-                            targets.insert(target->GetGUID());
-                            ApplyWateryGrave(target, i);
-                        }
-                    }
+                    std::list<Unit*> targets;
+                    SelectTargetList(targets, 4, SELECT_TARGET_RANDOM, 1, 50.0f, true);    //target players only
+                    uint8 i = 0;
+                    for (Unit* target : targets)
+                        ApplyWateryGrave(target, i++);
 
                     Talk(SAY_SUMMON_BUBL);
 
@@ -261,27 +240,11 @@ public:
                 //WateryGlobules_Timer
                 if (WateryGlobules_Timer <= diff)
                 {
-                    GuidSet globules;
-                    GuidSet::const_iterator itr;
-                    for (uint8 g = 0; g < 4; g++)  //one unit can't cast more than one spell per update, so some players have to cast for us XD
-                    {
-                        counter = 0;
-                        Unit* pGlobuleTarget;
-                        do
-                        {
-                            pGlobuleTarget = SelectTarget(SELECT_TARGET_RANDOM, 0, 50, true);
-                            if (pGlobuleTarget)
-                                itr = globules.find(pGlobuleTarget->GetGUID());
-                            if (counter > Playercount)
-                                break;
-                            ++counter;
-                        } while (itr != globules.end());
-                        if (pGlobuleTarget)
-                        {
-                            globules.insert(pGlobuleTarget->GetGUID());
-                            pGlobuleTarget->CastSpell(pGlobuleTarget, globulespell[g], true);
-                        }
-                    }
+                    std::list<Unit*> targets;
+                    SelectTargetList(targets, 1, SELECT_TARGET_RANDOM, 0, 50.0f, true);
+                    if (!targets.empty())
+                        for (uint32 spellId : globulespell)  //one unit can't cast more than one spell per update, so a player has to cast for us
+                            targets.front()->CastSpell(targets.front(), spellId, true);
                     Talk(EMOTE_WATERY_GLOBULES);
                     WateryGlobules_Timer = 25000;
                 } else WateryGlobules_Timer -= diff;

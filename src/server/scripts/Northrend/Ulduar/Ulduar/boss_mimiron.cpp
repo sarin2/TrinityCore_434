@@ -869,26 +869,27 @@ class boss_leviathan_mk_ii : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_PROXIMITY_MINE:
-                            DoCastAOE(SPELL_PROXIMITY_MINES);
+                            // Mines, Plasma Blast, Napalm Shell and Flame Suppressant share a category cooldown, none of them must get lost because of it.
+                            DoCastAOE(SPELL_PROXIMITY_MINES, TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD);
                             events.RescheduleEvent(EVENT_PROXIMITY_MINE, 35000);
                             break;
                         case EVENT_PLASMA_BLAST:
-                            DoCastVictim(SPELL_SCRIPT_EFFECT_PLASMA_BLAST);
+                            DoCastVictim(SPELL_SCRIPT_EFFECT_PLASMA_BLAST, TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD);
                             events.RescheduleEvent(EVENT_PLASMA_BLAST, urand(30000, 45000), 0, PHASE_LEVIATHAN_MK_II);
 
-                            if (events.GetTimeUntilEvent(EVENT_NAPALM_SHELL) < 9000)
-                                events.RescheduleEvent(EVENT_NAPALM_SHELL, 9000, 0, PHASE_LEVIATHAN_MK_II); // The actual spell is cast by the turret, we should not let it interrupt itself.
+                            if (events.GetTimeUntilEvent(EVENT_NAPALM_SHELL) < 10500)
+                                events.RescheduleEvent(EVENT_NAPALM_SHELL, 10500, 0, PHASE_LEVIATHAN_MK_II); // The actual spell is cast by the turret, we should not let it interrupt itself (3s cast + 7s category cooldown).
                             break;
                         case EVENT_SHOCK_BLAST:
                             DoCastAOE(SPELL_SHOCK_BLAST);
                             events.RescheduleEvent(EVENT_SHOCK_BLAST, urand(34000, 36000));
                             break;
                         case EVENT_FLAME_SUPPRESSANT_MK:
-                            DoCastAOE(SPELL_FLAME_SUPPRESSANT_MK);
+                            DoCastAOE(SPELL_FLAME_SUPPRESSANT_MK, TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD);
                             events.RescheduleEvent(EVENT_FLAME_SUPPRESSANT_MK, 60000, 0, PHASE_LEVIATHAN_MK_II);
                             break;
                         case EVENT_NAPALM_SHELL:
-                            DoCastAOE(SPELL_FORCE_CAST_NAPALM_SHELL);
+                            DoCastAOE(SPELL_FORCE_CAST_NAPALM_SHELL, TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD);
                             events.RescheduleEvent(EVENT_NAPALM_SHELL, urand(6000, 15000), 0, PHASE_LEVIATHAN_MK_II);
 
                             if (events.GetTimeUntilEvent(EVENT_PLASMA_BLAST) < 2000)
@@ -1722,7 +1723,7 @@ class spell_mimiron_bomb_bot : public SpellScriptLoader
         }
 };
 
-// 65192 - Flame Suppressant, 65224 - Clear Fires, 65354 - Clear Fires, 64619 - Water Spray
+// 64570, 65192 - Flame Suppressant, 65224 - Clear Fires, 65354 - Clear Fires, 64619 - Water Spray
 class spell_mimiron_clear_fires : public SpellScriptLoader
 {
     public:
@@ -1738,7 +1739,7 @@ class spell_mimiron_clear_fires : public SpellScriptLoader
 
             void Register() override
             {
-                OnEffectHitTarget.Register(&spell_mimiron_clear_fires_SpellScript::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+                OnEffectHitTarget.Register(&spell_mimiron_clear_fires_SpellScript::HandleDummy, EFFECT_ALL, SPELL_EFFECT_DUMMY); // Flame Suppressant (64570) has it as second effect
             }
         };
 
@@ -1819,6 +1820,7 @@ class spell_mimiron_fire_search : public SpellScriptLoader
                 {
                     if (caster->GetDistance2d(GetHitUnit()) <= 15.0f && ai->GetData(DATA_WATERSPRAY))
                     {
+                        caster->SetFacingToObject(GetHitUnit(), true); // the water hits a cone in front of the bot
                         caster->CastSpell(GetHitUnit(), SPELL_WATER_SPRAY, true);
                         ai->SetData(DATA_WATERSPRAY, 0);
                         ai->SetData(DATA_MOVE_NEW, 1);

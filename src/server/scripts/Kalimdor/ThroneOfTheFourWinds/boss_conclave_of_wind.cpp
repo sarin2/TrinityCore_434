@@ -163,6 +163,7 @@ enum Data
 };
 
 #define MAX_HOME_POSITION_DISTANCE 65.0f
+#define NURTURE_RADIUS 25.0f
 
 // A collection of helpers that all creatures related to the encounter can access
 namespace ConclaveHandler
@@ -415,21 +416,18 @@ struct boss_anshal : public BossAI
                     // Clean expired guids from memory
                     for (auto itr = _ravenousCreeperGUIDs.begin(); itr != _ravenousCreeperGUIDs.end();)
                     {
-                        if (!ObjectAccessor::GetCreature(*me, *itr))
+                        Creature* creeper = ObjectAccessor::GetCreature(*me, *itr);
+                        if (!creeper || !creeper->IsAlive())
                             itr = _ravenousCreeperGUIDs.erase(itr);
                         else
                             ++itr;
                     }
 
                     if (!_ravenousCreeperGUIDs.empty())
-                    {
-                        if (ObjectGuid creeperGuid = Trinity::Containers::SelectRandomContainerElement(_ravenousCreeperGUIDs))
-                            if (Creature* creeper = ObjectAccessor::GetCreature(*me, creeperGuid))
-                                target = creeper;
+                        if (Creature* creeper = ObjectAccessor::GetCreature(*me, Trinity::Containers::SelectRandomContainerElement(_ravenousCreeperGUIDs)))
+                            target = creeper;
 
-                        DoCast(target, SPELL_SOOTHING_BREEZE);
-                    }
-
+                    DoCast(target, SPELL_SOOTHING_BREEZE);
                     events.Repeat(31s, 33s);
                     break;
                 }
@@ -1254,6 +1252,40 @@ class spell_conclave_of_wind_hurricane_ride_vehicle : public SpellScript
     }
 };
 
+// 85422 - Nurture
+class spell_conclave_of_wind_nurture : public AuraScript
+{
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        // The summon spell is channeled as well and interrupted Nurture after the first creeper
+        PreventDefaultAction();
+        if (Unit* caster = GetCaster())
+            caster->SummonCreature(NPC_RAVENOUS_CREEPER_TRIGGER, caster->GetRandomNearPosition(NURTURE_RADIUS), TEMPSUMMON_TIMED_DESPAWN, 10 * IN_MILLISECONDS);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_conclave_of_wind_nurture::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
+// 86082, 93231, 93232, 93233 - Permafrost
+class spell_conclave_of_wind_permafrost : public AuraScript
+{
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        // The cone has no range, a destination at the position of the victim would always be out of range
+        PreventDefaultAction();
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(caster, GetSpellInfo()->Effects[EFFECT_0].TriggerSpell, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_conclave_of_wind_permafrost::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
 class spell_conclave_of_wind_toxic_spores : public SpellScript
 {    // Handle the cast as non-triggered to inform the client and its addons properly
     void HandleCast(SpellEffIndex effIndex)
@@ -1264,7 +1296,7 @@ class spell_conclave_of_wind_toxic_spores : public SpellScript
 
     void Register() override
     {
-        OnEffectHitTarget.Register(&spell_conclave_of_wind_toxic_spores::HandleCast, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
+        OnEffectLaunchTarget.Register(&spell_conclave_of_wind_toxic_spores::HandleCast, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
     }
 };
 
@@ -1317,6 +1349,8 @@ void AddSC_boss_conclave_of_wind()
     RegisterSpellScript(spell_conclave_of_wind_wind_blast_effect);
     RegisterSpellScript(spell_conclave_of_wind_hurricane);
     RegisterSpellScript(spell_conclave_of_wind_hurricane_ride_vehicle);
+    RegisterSpellScript(spell_conclave_of_wind_nurture);
+    RegisterSpellScript(spell_conclave_of_wind_permafrost);
     RegisterSpellScript(spell_conclave_of_wind_toxic_spores);
     RegisterSpellScript(spell_conclave_of_wind_sleet_storm);
 }

@@ -59,7 +59,8 @@ public:
         {
             BossAI::JustEngagedWith(who);
             events.ScheduleEvent(EVENT_SNAP_KICK, 8 * IN_MILLISECONDS);
-            events.ScheduleEvent(EVENT_CLEAVE,   14 * IN_MILLISECONDS);
+            // Both Snap Kick and Cleave replace the next melee swing, keep them apart
+            events.ScheduleEvent(EVENT_CLEAVE,   11 * IN_MILLISECONDS);
             events.ScheduleEvent(EVENT_UPPERCUT, 20 * IN_MILLISECONDS);
             events.ScheduleEvent(EVENT_MORTAL_STRIKE, 12 * IN_MILLISECONDS);
             events.ScheduleEvent(EVENT_PUMMEL,   32 * IN_MILLISECONDS);

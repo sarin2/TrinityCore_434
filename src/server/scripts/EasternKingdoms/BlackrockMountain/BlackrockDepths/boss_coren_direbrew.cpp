@@ -66,6 +66,7 @@ enum DirebrewSpells
     SPELL_DIREBREW_DISARM_PRE_CAST     = 47407,
     SPELL_MOLE_MACHINE_TARGET_PICKER   = 47691,
     SPELL_MOLE_MACHINE_MINION_SUMMONER = 47690,
+    SPELL_SUMMON_DIREBREW_MINION       = 47375,
     SPELL_DIREBREW_DISARM_GROW         = 47409,
     SPELL_DIREBREW_DISARM              = 47310,
     SPELL_CHUCK_MUG                    = 50276,
@@ -332,6 +333,9 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
+            if (!UpdateVictim())
+                return;
+
             _scheduler.Update(diff, [this]
             {
                 DoMeleeAttackIfReady();
@@ -438,15 +442,18 @@ public:
             _scheduler
                 .Schedule(Seconds(1), [this](TaskContext /*context*/)
                 {
-                    me->UseDoorOrButton(8);
+                    me->UseDoorOrButton(8 * IN_MILLISECONDS); // the linked trap is removed when the button resets
                     me->CastSpell((Unit*)nullptr, SPELL_MOLE_MACHINE_EMERGE, true);
                 })
                 .Schedule(Seconds(4), [this](TaskContext /*context*/)
                 {
+                    // The trap only casts its spell on a unit that triggers it, so cast it directly
                     if (GameObject* trap = me->FindNearestGameObject(GO_MOLE_MACHINE_TRAP, 3.0f))
                     {
-                        trap->SetLootState(GO_ACTIVATED);
-                        trap->UseDoorOrButton();
+                        CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
+                        if (InstanceScript* instance = me->GetInstanceScript())
+                            args.SetOriginalCaster(instance->GetGuidData(DATA_COREN));
+                        trap->CastSpell(nullptr, SPELL_SUMMON_DIREBREW_MINION, args);
                     }
                 });
         }

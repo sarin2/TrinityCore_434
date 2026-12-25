@@ -59,6 +59,7 @@ enum AQTCreatures
 {
     // Bosses
     BOSS_EYE_OF_CTHUN       = 15589,
+    BOSS_CTHUN              = 15727,
     BOSS_SKERAM             = 15263,
     BOSS_VEM                = 15544,
     BOSS_KRI                = 15511,

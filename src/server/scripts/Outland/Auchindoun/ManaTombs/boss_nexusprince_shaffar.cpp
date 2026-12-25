@@ -166,7 +166,7 @@ class boss_nexusprince_shaffar : public CreatureScript
                         events.ScheduleEvent(EVENT_BEACON, 10000);
                         break;
                     case EVENT_FIREBALL:
-                        DoCastVictim(SPELL_FROSTBOLT);
+                        DoCastVictim(SPELL_FIREBALL);
                         events.ScheduleEvent(EVENT_FIREBALL, urand(4500, 6000));
                         break;
                     case EVENT_FROSTBOLT:

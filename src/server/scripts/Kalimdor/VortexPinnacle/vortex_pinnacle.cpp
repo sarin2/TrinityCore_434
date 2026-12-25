@@ -801,17 +801,39 @@ private:
     Position GroundFieldPositions[3];
 };
 
+// 87765, 92778 - Lightning Lash
+class spell_vp_lightning_lash : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Unit* victim = GetCaster()->GetVictim();
+        targets.remove_if([victim](WorldObject const* target) { return target != victim; });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), uint32(GetEffectValue()), true);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_vp_lightning_lash::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget.Register(&spell_vp_lightning_lash::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 // 87850 - Skyfall
 class spell_skyfall : public SpellScript
 {
     void HandleDummy(SpellEffIndex /*effIndex*/)
     {
-        Unit* caster = GetCaster();
-        if (!caster || !caster->GetVictim())
+        // Skyfall is passive and has no victim
+        Unit* target = GetCaster()->GetThreatManager().GetAnyTarget();
+        if (!target)
             return;
 
         if (Creature* creature = GetHitCreature())
-            creature->EngageWithTarget(caster->GetVictim());
+            creature->EngageWithTarget(target);
     }
 
     void Register() override
@@ -897,6 +919,7 @@ void AddSC_vortex_pinnacle()
     RegisterSpellScript(spell_vp_howling_gale_knockback);
     RegisterSpellScript(spell_slipstream);
     RegisterSpellScript(spell_grounding_field);
+    RegisterSpellScript(spell_vp_lightning_lash);
     RegisterSpellScript(spell_skyfall);
     RegisterSpellScript(spell_vp_healing_well);
     RegisterSpellScript(spell_vp_catch_fall);

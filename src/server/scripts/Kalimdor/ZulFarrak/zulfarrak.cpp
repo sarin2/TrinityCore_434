@@ -358,8 +358,12 @@ public:
             }
         }
 
-        void MovementInform(uint32 /*type*/, uint32 /*id*/) override
+        void MovementInform(uint32 type, uint32 /*id*/) override
         {
+            // The id of a finished chase is the guid of its target, not a point
+            if (type == CHASE_MOTION_TYPE)
+                return;
+
             if (instance->GetData(EVENT_PYRAMID) == PYRAMID_CAGES_OPEN)
             {
                 instance->SetData(EVENT_PYRAMID, PYRAMID_ARRIVED_AT_STAIR);

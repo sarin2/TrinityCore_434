@@ -26,6 +26,7 @@
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 
 namespace Naxxramas::FourHorsemen
@@ -445,7 +446,7 @@ class boss_four_horsemen_baron : public CreatureScript
 
             void SpellHitTarget(WorldObject* /*target*/, SpellInfo const* spell) override
             {
-                if (spell->Id == SPELL_UNHOLY_SHADOW)
+                if (spell->Id == sSpellMgr->GetSpellIdForDifficulty(SPELL_UNHOLY_SHADOW, me))
                     Talk(SAY_SPECIAL);
             }
         };
@@ -521,7 +522,7 @@ class boss_four_horsemen_thane : public CreatureScript
 
             void SpellHitTarget(WorldObject* /*target*/, SpellInfo const* spell) override
             {
-                if (_shouldSay && spell->Id == SPELL_METEOR)
+                if (_shouldSay && spell->Id == sSpellMgr->GetSpellIdForDifficulty(SPELL_METEOR, me))
                 {
                     Talk(SAY_SPECIAL);
                     _shouldSay = false;
@@ -673,7 +674,7 @@ class boss_four_horsemen_sir : public CreatureScript
 
             void SpellHitTarget(WorldObject* /*target*/, SpellInfo const* spell) override
             {
-                if (_shouldSay && spell->Id == SPELL_HOLY_WRATH)
+                if (_shouldSay && spell->Id == sSpellMgr->GetSpellIdForDifficulty(SPELL_HOLY_WRATH, me))
                 {
                     Talk(SAY_SPECIAL);
                     _shouldSay = false;

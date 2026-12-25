@@ -174,6 +174,9 @@ public:
         void UpdateAI(uint32 diff) override
         {
             _scheduler.Update(diff);
+
+            // Selects a victim and follows it, the damage is done by the aura of the flare
+            UpdateVictim();
         }
 
     private:

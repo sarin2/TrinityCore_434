@@ -193,8 +193,12 @@ class npc_verdisa_beglaristrasz_eternos : public CreatureScript
                 return false;
             }
 
-            void MovementInform(uint32 /*type*/, uint32 id) override
+            void MovementInform(uint32 type, uint32 id) override
             {
+                // The id of a finished chase is the guid of its target, not a point
+                if (type == CHASE_MOTION_TYPE)
+                    return;
+
                 if (id != POINT_MOVE_OUT)
                     return;
 
@@ -672,6 +676,30 @@ class spell_oculus_dream_funnel : public SpellScriptLoader
             return new spell_oculus_dream_funnel_AuraScript();
         }
 };
+
+enum ArcaneDrain
+{
+    SPELL_ARCANE_DRAIN_BONUS = 50537
+};
+
+// 50535 - Arcane Drain
+class spell_oculus_arcane_drain : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ARCANE_DRAIN_BONUS });
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->CastSpell(GetCaster(), SPELL_ARCANE_DRAIN_BONUS, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_oculus_arcane_drain::HandleScript, EFFECT_2, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
 }
 
 void AddSC_oculus()
@@ -688,4 +716,5 @@ void AddSC_oculus()
     new spell_oculus_temporal_rift();
     new spell_oculus_touch_the_nightmare();
     new spell_oculus_dream_funnel();
+    RegisterSpellScript(spell_oculus_arcane_drain);
 }

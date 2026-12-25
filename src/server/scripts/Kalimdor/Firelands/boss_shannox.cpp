@@ -59,6 +59,7 @@ enum Spells
     SPELL_MAGMA_RUPTURE_SHANNOX         = 99840,
     SPELL_FRENZY                        = 100522,
     SPELL_BERSERK                       = 26662,
+    SPELL_JAGGED_TEAR                   = 99937,
 
     // Riplimb and Rageface
     SPELL_SEPARATION_ANXIETY            = 99835,
@@ -964,6 +965,35 @@ class spell_shannox_face_rage : public AuraScript
         AfterEffectRemove.Register(&spell_shannox_face_rage::AfterRemove, EFFECT_0, SPELL_AURA_MOD_STUN, AURA_EFFECT_HANDLE_REAL);
     }
 };
+
+// 99931, 101201, 101202, 101203 - Arcing Slash
+// 99832 - Limb Rip
+class spell_shannox_jagged_tear : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_JAGGED_TEAR });
+    }
+
+    void HandleTriggerSpell(SpellEffIndex effIndex)
+    {
+        // Jagged Tear has no range of its own: the triggered cast fails for a target that is in melee range but outside of both combat reaches
+        PreventHitDefaultEffect(effIndex);
+
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!caster || !target)
+            return;
+
+        if (caster->CastSpell(target, SPELL_JAGGED_TEAR, true) == SPELL_FAILED_OUT_OF_RANGE)
+            caster->AddAura(sSpellMgr->GetSpellIdForDifficulty(SPELL_JAGGED_TEAR, caster), target);
+    }
+
+    void Register() override
+    {
+        OnEffectLaunchTarget.Register(&spell_shannox_jagged_tear::HandleTriggerSpell, EFFECT_1, SPELL_EFFECT_TRIGGER_SPELL);
+    }
+};
 }
 
 void AddSC_boss_shannox()
@@ -976,4 +1006,5 @@ void AddSC_boss_shannox()
     RegisterFirelandsCreatureAI(npc_shannox_trap);
     RegisterFirelandsCreatureAI(npc_shannox_crystal_prison);
     RegisterSpellScript(spell_shannox_face_rage);
+    RegisterSpellScript(spell_shannox_jagged_tear);
 }

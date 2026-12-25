@@ -66,7 +66,7 @@ enum ShadeOfAran
     SPELL_AOE_PYROBLAST         = 29978,
 
     //Creature Spells
-    SPELL_CIRCULAR_BLIZZARD     = 29951,
+    SPELL_CIRCULAR_BLIZZARD     = 29952,
     SPELL_WATERBOLT             = 31012,
     SPELL_SHADOW_PYRO           = 29978,
 
@@ -118,6 +118,7 @@ public:
 
             ElementalsSpawned = false;
             Drinking = false;
+            DrinkStarted = false;
             DrinkInturrupted = false;
         }
 
@@ -146,6 +147,7 @@ public:
 
         bool ElementalsSpawned;
         bool Drinking;
+        bool DrinkStarted;
         bool DrinkInturrupted;
 
         void Reset() override
@@ -254,20 +256,28 @@ public:
                 {
                     DoCast(me, SPELL_MASS_POLY, true);
                     DoCast(me, SPELL_CONJURE, false);
-                    DoCast(me, SPELL_DRINK, false);
-                    me->SetStandState(UNIT_STAND_STATE_SIT);
+                    DrinkStarted = false;
                     DrinkInterruptTimer = 10000;
                 }
+            }
+
+            //Drink as soon as the water is conjured
+            if (Drinking && !DrinkInturrupted && !DrinkStarted && !me->IsNonMeleeSpellCast(false))
+            {
+                DrinkStarted = true;
+                DoCast(me, SPELL_DRINK, false);
+                me->SetStandState(UNIT_STAND_STATE_SIT);
             }
 
             //Drink Interrupt
             if (Drinking && DrinkInturrupted)
             {
                 Drinking = false;
+                me->InterruptNonMeleeSpells(false);
                 me->RemoveAurasDueToSpell(SPELL_DRINK);
                 me->SetStandState(UNIT_STAND_STATE_STAND);
                 me->SetPower(POWER_MANA, me->GetMaxPower(POWER_MANA)-32000);
-                DoCast(me, SPELL_POTION, false);
+                DoCast(me, SPELL_POTION, true);
             }
 
             //Drink Interrupt Timer
@@ -288,6 +298,25 @@ public:
             //Don't execute any more code if we are drinking
             if (Drinking)
                 return;
+
+            //Used between two normal casts, a spell cannot be started during another cast
+            if (SecondarySpellTimer <= diff)
+            {
+                if (!me->IsNonMeleeSpellCast(false))
+                {
+                    switch (urand(0, 1))
+                    {
+                        case 0:
+                            DoCast(me, SPELL_AOE_CS);
+                            break;
+                        case 1:
+                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 30, true))
+                                DoCast(target, SPELL_CHAINSOFICE);
+                            break;
+                    }
+                    SecondarySpellTimer = urand(5000, 20000);
+                }
+            } else SecondarySpellTimer -= diff;
 
             //Normal casts
             if (NormalCastTimer <= diff)
@@ -328,21 +357,6 @@ public:
                 NormalCastTimer = 1000;
             } else NormalCastTimer -= diff;
 
-            if (SecondarySpellTimer <= diff)
-            {
-                switch (urand(0, 1))
-                {
-                    case 0:
-                        DoCast(me, SPELL_AOE_CS);
-                        break;
-                    case 1:
-                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true))
-                            DoCast(target, SPELL_CHAINSOFICE);
-                        break;
-                }
-                SecondarySpellTimer = urand(5000, 20000);
-            } else SecondarySpellTimer -= diff;
-
             if (SuperCastTimer <= diff)
             {
                 uint8 Available[2];
@@ -374,6 +388,7 @@ public:
                     case SUPER_AE:
                         Talk(SAY_EXPLOSION);
 
+                        me->InterruptNonMeleeSpells(false);
                         DoCast(me, SPELL_BLINK_CENTER, true);
                         DoCast(me, SPELL_PLAYERPULL, true);
                         DoCast(me, SPELL_MASSSLOW, true);
@@ -400,6 +415,8 @@ public:
                         {
                             pSpawn->SetFaction(me->GetFaction());
                             pSpawn->CastSpell(pSpawn, SPELL_CIRCULAR_BLIZZARD, false);
+                            // The blizzard always falls to the left of the stalker, turning it leads the blizzard around the room
+                            pSpawn->GetMotionMaster()->MoveRotate(25000, ROTATE_DIRECTION_RIGHT);
                         }
                         break;
                 }

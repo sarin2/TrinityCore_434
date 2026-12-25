@@ -2191,7 +2191,8 @@ class spell_q12641_recall_eye_of_acherus : public SpellScriptLoader
         {
             void HandleDummy(SpellEffIndex /*effIndex*/)
             {
-                if (Player* player = GetCaster()->GetCharmerOrOwner()->ToPlayer())
+                Unit* owner = GetCaster()->GetCharmerOrOwner();
+                if (Player* player = owner ? owner->ToPlayer() : nullptr)
                 {
                     player->StopCastingCharm();
                     player->StopCastingBindSight();

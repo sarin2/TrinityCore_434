@@ -44,6 +44,7 @@ enum Spells
     SPELL_EARTHQUAKE        = 19798,
     SPELL_ENRAGE            = 19953,
     SPELL_GOLEMAGG_TRUST    = 20553,
+    SPELL_TRUST_PERIODIC    = 20556,    // empowers the Core Ragers near Golemagg every second
 
     // Core Rager
     SPELL_MANGLE            = 19820
@@ -68,6 +69,7 @@ class boss_golemagg : public CreatureScript
             {
                 BossAI::Reset();
                 DoCast(me, SPELL_MAGMASPLASH, true);
+                DoCast(me, SPELL_TRUST_PERIODIC, true);
             }
 
             void JustEngagedWith(Unit* victim) override

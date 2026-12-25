@@ -47,12 +47,16 @@ enum Says
 enum Spells
 {
     SPELL_FIREBALL                = 34653,
+    SPELL_FIREBALL_H              = 36920,
     SPELL_CONE_OF_FIRE            = 30926,
     SPELL_SUMMON_LIQUID_FIRE      = 23971,
     SPELL_SUMMON_LIQUID_FIRE_H    = 30928,
     SPELL_BELLOWING_ROAR          = 39427,
     SPELL_REVENGE                 = 19130,
     SPELL_REVENGE_H               = 40392,
+    SPELL_SHIELD_SLAM             = 15655,
+    SPELL_VAZRUDENS_MARK          = 30689,
+    SPELL_VAZRUDENS_MARK_TAUNT    = 30690,
     SPELL_KIDNEY_SHOT             = 30621,
     SPELL_FIRE_NOVA_VISUAL        = 19823
 };
@@ -95,6 +99,18 @@ class boss_nazan : public CreatureScript
 
             void JustEngagedWith(Unit* /*who*/) override { }
 
+            void AttackStart(Unit* who) override
+            {
+                // Vazruden's Mark changes his victim also during the flight. He must stay in the air and only shoot at the new one.
+                if (flight)
+                {
+                    if (who)
+                        me->Attack(who, true);
+                }
+                else
+                    BossAI::AttackStart(who);
+            }
+
             void IsSummonedBy(Unit* summoner) override
             {
                 if (summoner->GetEntry() == NPC_VAZRUDEN_HERALD)
@@ -114,7 +130,8 @@ class boss_nazan : public CreatureScript
 
             void SpellHitTarget(WorldObject* target, SpellInfo const* entry) override
             {
-                if (target && entry->Id == uint32(SPELL_FIREBALL))
+                // In heroic mode the cast is replaced by its heroic version
+                if (target && (entry->Id == SPELL_FIREBALL || entry->Id == SPELL_FIREBALL_H))
                     me->SummonCreature(NPC_LIQUID_FIRE, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), target->GetOrientation(), TEMPSUMMON_TIMED_DESPAWN, 30000);
             }
 
@@ -125,7 +142,8 @@ class boss_nazan : public CreatureScript
 
                 if (Fireball_Timer <= diff)
                 {
-                    if (Unit* victim = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                    // The player with Vazruden's Mark taunts Nazan
+                    if (Unit* victim = me->HasAura(SPELL_VAZRUDENS_MARK_TAUNT) ? me->GetVictim() : SelectTarget(SELECT_TARGET_RANDOM, 0))
                         DoCast(victim, SPELL_FIREBALL, true);
                     Fireball_Timer = urand(4000, 7000);
                 }
@@ -166,9 +184,14 @@ class boss_nazan : public CreatureScript
                 {
                     if (ConeOfFire_Timer <= diff)
                     {
-                        DoCast(me, SPELL_CONE_OF_FIRE);
-                        ConeOfFire_Timer = 12000;
-                        Fireball_Timer = 4000;
+                        // Bellowing Roar blocks the category of this spell for 8 seconds, so the first cone after the landing was lost in heroic mode
+                        if (DoCastVictim(SPELL_CONE_OF_FIRE) == SPELL_CAST_OK)
+                        {
+                            ConeOfFire_Timer = 12000;
+                            Fireball_Timer = 4000;
+                        }
+                        else
+                            ConeOfFire_Timer = 1000;
                     }
                     else
                         ConeOfFire_Timer -= diff;
@@ -219,6 +242,8 @@ class boss_vazruden : public CreatureScript
             void Initialize()
             {
                 Revenge_Timer = 4000;
+                ShieldSlam_Timer = 12000;
+                Mark_Timer = 15000;
                 UnsummonCheck = 2000;
                 WipeSaid = false;
             }
@@ -275,11 +300,31 @@ class boss_vazruden : public CreatureScript
                 else
                     Revenge_Timer -= diff;
 
+                // The intervals of the next two spells are estimates
+                if (ShieldSlam_Timer <= diff)
+                {
+                    DoCastVictim(SPELL_SHIELD_SLAM);
+                    ShieldSlam_Timer = urand(12000, 18000);
+                }
+                else
+                    ShieldSlam_Timer -= diff;
+
+                if (Mark_Timer <= diff)
+                {
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
+                        DoCast(target, SPELL_VAZRUDENS_MARK);
+                    Mark_Timer = urand(15000, 20000);
+                }
+                else
+                    Mark_Timer -= diff;
+
                 DoMeleeAttackIfReady();
             }
 
             private:
                 uint32 Revenge_Timer;
+                uint32 ShieldSlam_Timer;
+                uint32 Mark_Timer;
                 bool WipeSaid;
                 uint32 UnsummonCheck;
         };

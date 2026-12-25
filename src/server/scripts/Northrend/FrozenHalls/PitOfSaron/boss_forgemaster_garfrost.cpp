@@ -210,17 +210,22 @@ class boss_garfrost : public CreatureScript
                             events.ScheduleEvent(EVENT_THROW_SARONITE, urand(12500, 20000));
                             break;
                         case EVENT_CHILLING_WAVE:
-                            DoCast(me, SPELL_CHILLING_WAVE);
+                            DoCastVictim(SPELL_CHILLING_WAVE); // needs an enemy as target, the cone points at it
                             events.ScheduleEvent(EVENT_CHILLING_WAVE, 40000, 0, PHASE_TWO);
                             break;
                         case EVENT_DEEP_FREEZE:
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
+                        {
+                            // a player behind a Saronite rock cannot be hit, try the next one
+                            Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true);
+                            if (target && DoCast(target, SPELL_DEEP_FREEZE) == SPELL_CAST_OK)
                             {
                                 Talk(SAY_CAST_DEEP_FREEZE, target);
-                                DoCast(target, SPELL_DEEP_FREEZE);
+                                events.ScheduleEvent(EVENT_DEEP_FREEZE, 35000, 0, PHASE_THREE);
                             }
-                            events.ScheduleEvent(EVENT_DEEP_FREEZE, 35000, 0, PHASE_THREE);
+                            else
+                                events.ScheduleEvent(EVENT_DEEP_FREEZE, 1000, 0, PHASE_THREE);
                             break;
+                        }
                         case EVENT_FORGE_JUMP:
                             me->AttackStop();
                             if (events.IsInPhase(PHASE_TWO))

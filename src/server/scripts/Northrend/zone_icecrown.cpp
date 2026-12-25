@@ -782,6 +782,53 @@ class npc_frostbrood_skytalon : public CreatureScript
             return new npc_frostbrood_skytalonAI(creature);
         }
 };
+
+enum FourHorsemenSpells
+{
+    SPELL_DRAWN_SOUL            = 61091,
+    SPELL_CHAINS_OF_ICE_SLOW    = 79899
+};
+
+// 61077 - Chains of Ice
+class spell_icecrown_chains_of_ice : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_CHAINS_OF_ICE_SLOW });
+    }
+
+    // The triggered spell 47805 does not exist in this client. 79899 has a shorter range than this spell, so it can't be cast
+    void HandleTriggerSpell(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+        GetCaster()->AddAura(SPELL_CHAINS_OF_ICE_SLOW, GetHitUnit());
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_icecrown_chains_of_ice::HandleTriggerSpell, EFFECT_0, SPELL_EFFECT_TRIGGER_SPELL);
+    }
+};
+
+// 61090 - Draw Soul
+class spell_icecrown_draw_soul : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DRAWN_SOUL });
+    }
+
+    void HandleScriptEffect(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+        GetHitUnit()->CastSpell(GetCaster(), SPELL_DRAWN_SOUL, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_icecrown_draw_soul::HandleScriptEffect, EFFECT_1, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
 }
 
 void AddSC_icecrown()
@@ -792,4 +839,6 @@ void AddSC_icecrown()
     new npc_tournament_training_dummy;
     new npc_blessed_banner();
     new npc_frostbrood_skytalon();
+    RegisterSpellScript(spell_icecrown_chains_of_ice);
+    RegisterSpellScript(spell_icecrown_draw_soul);
 }

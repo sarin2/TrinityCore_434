@@ -915,7 +915,8 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
-            if (me->IsInCombat())
+            // Still engaged after the last enemy died: UpdateVictim has to start the evade that resumes the RP
+            if (me->IsInCombat() || IsEngaged())
             {
                 UpdateAICombat(diff);
                 return;

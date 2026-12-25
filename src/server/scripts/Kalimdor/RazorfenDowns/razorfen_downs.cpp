@@ -335,6 +335,7 @@ public:
 
         void JustEngagedWith(Unit* /*who*/) override
         {
+            events.Reset();
             events.ScheduleEvent(EVENT_WEB, urand(5000, 8000));
         }
 

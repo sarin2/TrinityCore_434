@@ -49,7 +49,8 @@ enum Events
 {
     EVENT_SANDBREATH    = 1,
     EVENT_TIMESTOP      = 2,
-    EVENT_FRENZY        = 3
+    EVENT_FRENZY        = 3,
+    EVENT_CLEAVE        = 4
 };
 
 class boss_aeonus : public CreatureScript
@@ -68,6 +69,7 @@ public:
             events.ScheduleEvent(EVENT_SANDBREATH, urand(15000, 30000));
             events.ScheduleEvent(EVENT_TIMESTOP, urand(10000, 15000));
             events.ScheduleEvent(EVENT_FRENZY, urand(30000, 45000));
+            events.ScheduleEvent(EVENT_CLEAVE, urand(5000, 9000));
 
             Talk(SAY_AGGRO);
         }
@@ -129,6 +131,11 @@ public:
                          Talk(EMOTE_FRENZY);
                          DoCast(me, SPELL_ENRAGE);
                         events.ScheduleEvent(EVENT_FRENZY, urand(20000, 35000));
+                        break;
+                    case EVENT_CLEAVE:
+                        // The interval is an estimate
+                        DoCastVictim(SPELL_CLEAVE);
+                        events.ScheduleEvent(EVENT_CLEAVE, urand(7000, 12000));
                         break;
                     default:
                         break;

@@ -761,21 +761,31 @@ class spell_alysrazor_aggro_closest : public SpellScriptLoader
             void HandleEffect(SpellEffIndex effIndex)
             {
                 PreventHitDefaultEffect(effIndex);
-                float curThreat = GetCaster()->GetThreatManager().GetThreat(GetHitUnit(), true);
-                GetCaster()->GetThreatManager().AddThreat(GetHitUnit(), -curThreat + 50000.0f / std::min(1.0f, GetCaster()->GetDistance(GetHitUnit())), GetSpellInfo(), true, true);
+
+                // The barrage is a trigger creature and has no threat list, so the closest target is searched here
+                float const distance = GetCaster()->GetExactDist2d(GetHitUnit());
+                if (_target && distance >= _distance)
+                    return;
+
+                _target = GetHitUnit();
+                _distance = distance;
             }
 
-            void UpdateThreat()
+            void UpdateTarget()
             {
                 GetCaster()->ClearUnitState(UNIT_STATE_CASTING);
-                GetCaster()->GetAI()->AttackStart(GetCaster()->ToCreature()->SelectVictim());
+                if (_target)
+                    GetCaster()->GetAI()->AttackStart(_target);
             }
 
             void Register() override
             {
                 OnEffectHitTarget.Register(&spell_alysrazor_aggro_closest_SpellScript::HandleEffect, EFFECT_0, SPELL_EFFECT_DUMMY);
-                AfterCast.Register(&spell_alysrazor_aggro_closest_SpellScript::UpdateThreat);
+                AfterCast.Register(&spell_alysrazor_aggro_closest_SpellScript::UpdateTarget);
             }
+
+            Unit* _target = nullptr;
+            float _distance = 0.0f;
         };
 
         SpellScript* GetSpellScript() const override
@@ -1914,6 +1924,28 @@ inline void RemoveMoltenFeathers(Unit* target)
     target->SetPower(POWER_ALTERNATE_POWER, 0);
 }
 
+// 100071, 100074 - Molten Barrage
+class spell_alysrazor_molten_barrage : public AuraScript
+{
+    bool Validate(SpellInfo const* spell) override
+    {
+        return ValidateSpellInfo({ spell->Effects[EFFECT_0].TriggerSpell });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        // The missile is aimed at the channel target of its caster, so it has to be casted by the monstrosity instead of the barrage itself
+        PreventDefaultAction();
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(GetTarget(), GetSpellInfo()->Effects[EFFECT_0].TriggerSpell, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_alysrazor_molten_barrage::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
 // 97128 - Molten Feather
 class spell_alysrazor_molten_feather : public SpellScript
 {
@@ -2079,6 +2111,7 @@ void AddSC_boss_alysrazor()
     RegisterFirelandsCreatureAI(npc_alysrazor_molten_meteor);
     RegisterFirelandsCreatureAI(npc_alysrazor_molten_meteor_cover);
     RegisterFirelandsCreatureAI(npc_alysrazor_molten_boulder);
+    RegisterSpellScript(spell_alysrazor_molten_barrage);
     RegisterSpellScript(spell_alysrazor_molten_feather);
     RegisterSpellScript(spell_alysrazor_wings_of_flame);
     RegisterSpellScript(spell_alysrazor_cancel_molten_feathers);

@@ -30,7 +30,8 @@ namespace Maraudon::Noxxion
 enum Spells
 {
     SPELL_TOXICVOLLEY           = 21687,
-    SPELL_UPPERCUT              = 22916
+    SPELL_UPPERCUT              = 22916,
+    SPELL_SPORE_CLOUD           = 21547
 };
 
 class boss_noxxion : public CreatureScript
@@ -54,6 +55,7 @@ public:
         {
             ToxicVolleyTimer = 7000;
             UppercutTimer = 16000;
+            SporeCloudTimer = 12000;
             AddsTimer = 19000;
             InvisibleTimer = 15000;                            //Too much too low?
             Invisible = false;
@@ -61,6 +63,7 @@ public:
 
         uint32 ToxicVolleyTimer;
         uint32 UppercutTimer;
+        uint32 SporeCloudTimer;
         uint32 AddsTimer;
         uint32 InvisibleTimer;
         bool Invisible;
@@ -116,6 +119,14 @@ public:
                 UppercutTimer = 12000;
             }
             else UppercutTimer -= diff;
+
+            //SporeCloudTimer
+            if (SporeCloudTimer <= diff)
+            {
+                DoCast(me, SPELL_SPORE_CLOUD);
+                SporeCloudTimer = 18000;
+            }
+            else SporeCloudTimer -= diff;
 
             //AddsTimer
             if (!Invisible && AddsTimer <= diff)

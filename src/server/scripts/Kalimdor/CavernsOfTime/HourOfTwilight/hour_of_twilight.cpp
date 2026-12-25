@@ -52,6 +52,7 @@ enum Spells
     SPELL_PURIFY_SPIRIT             = 103550,
     SPELL_CHAIN_LIGHTNING           = 103637,
     SPELL_WATER_SHELL_SUMMON        = 103686,
+    SPELL_LAVA_BURST_BENEDICTUS     = 108442,
     SPELL_RIGHTEOUS_SHEAR           = 103151,
 
     // Rising Fire Totem
@@ -1008,9 +1009,12 @@ struct npc_hour_of_twilight_thrall_benedictus : public ThrallAI
                 CancelHelp();
                 break;
             case ACTION_PURIFYING_LIGHT:
+                // Helping the players is more important than Lava Burst
+                me->InterruptNonMeleeSpells(false, SPELL_LAVA_BURST_BENEDICTUS);
                 _events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 3s);
                 break;
             case ACTION_WAVE_OF_VIRTUE:
+                me->InterruptNonMeleeSpells(false, SPELL_LAVA_BURST_BENEDICTUS);
                 _events.ScheduleEvent(EVENT_WATER_SHELL, 1ms);
                 break;
             case ACTION_TWILIGHT_EPIPHANY:
@@ -1148,8 +1152,12 @@ struct npc_hour_of_twilight_life_warden : public ScriptedAI
         _events.ScheduleEvent(EVENT_TAKE_OFF, 1s);
     }
 
-    void MovementInform(uint32 /*type*/, uint32 pointId) override
+    void MovementInform(uint32 type, uint32 pointId) override
     {
+        // The id of a finished chase is the guid of its target, not a point
+        if (type == CHASE_MOTION_TYPE)
+            return;
+
         if (pointId != POINT_DRAKE_LANDING)
             return;
 

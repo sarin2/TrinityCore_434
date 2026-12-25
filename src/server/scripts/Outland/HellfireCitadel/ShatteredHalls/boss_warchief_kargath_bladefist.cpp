@@ -48,6 +48,7 @@ enum Says
 enum Spells
 {
      SPELL_BLADE_DANCE             = 30739,
+     SPELL_SWEEPING_STRIKES        = 12328,
      H_SPELL_CHARGE                = 25821
 };
 
@@ -88,6 +89,7 @@ class boss_warchief_kargath_bladefist : public CreatureScript
                 Blade_Dance_Timer = 45000;
                 Summon_Assistant_Timer = 30000;
                 Assassins_Timer = 5000;
+                SweepingStrikes_Timer = 10000;
                 resetcheck_timer = 5000;
             }
 
@@ -278,6 +280,15 @@ class boss_warchief_kargath_bladefist : public CreatureScript
                             Charge_timer -= diff;
                     }
 
+                    if (SweepingStrikes_Timer <= diff)
+                    {
+                        // Triggered because the spell requires a warrior stance. The spell has a cooldown of 60 seconds, the first cast is an estimate.
+                        DoCast(me, SPELL_SWEEPING_STRIKES, true);
+                        SweepingStrikes_Timer = 60000;
+                    }
+                    else
+                        SweepingStrikes_Timer -= diff;
+
                     if (Summon_Assistant_Timer <= diff)
                     {
                         for (uint8 i = 0; i < summoned; ++i)
@@ -328,6 +339,7 @@ class boss_warchief_kargath_bladefist : public CreatureScript
                 uint32 resetcheck_timer;
                 uint32 Wait_Timer;
                 uint32 Assassins_Timer;
+                uint32 SweepingStrikes_Timer;
                 uint32 summoned;
                 uint32 target_num;
                 bool InBlade;

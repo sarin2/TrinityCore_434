@@ -96,6 +96,11 @@ enum Events
     EVENT_STICKY_OOZE       = 8,
 };
 
+enum RotfaceCreatures
+{
+    NPC_LITTLE_OOZE         = 36897
+};
+
 class boss_rotface : public CreatureScript
 {
     public:
@@ -255,13 +260,12 @@ class npc_little_ooze : public CreatureScript
             {
             }
 
-            void IsSummonedBy(Unit* summoner) override
+            void IsSummonedBy(Unit* /*summoner*/) override
             {
                 DoCast(me, SPELL_LITTLE_OOZE_COMBINE, true);
                 DoCast(me, SPELL_WEAK_RADIATING_OOZE, true);
                 DoCast(me, SPELL_GREEN_ABOMINATION_HITTIN__YA_PROC, true);
                 events.ScheduleEvent(EVENT_STICKY_OOZE, 5000);
-                AddThreat(summoner, 500000.0f);
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -549,6 +553,13 @@ class spell_rotface_mutated_infection : public SpellScriptLoader
             {
                 Unit* target = GetTarget();
                 target->CastSpell(target, uint32(GetSpellInfo()->Effects[EFFECT_2].CalcValue()), { aurEff, GetCasterGUID() });
+
+                // Rotface is the summoner of the ooze, but it has to follow the player who was infected
+                std::list<Creature*> oozes;
+                target->GetCreatureListWithEntryInGrid(oozes, NPC_LITTLE_OOZE, 5.0f);
+                for (Creature* ooze : oozes)
+                    if (!ooze->IsEngaged())
+                        ooze->GetThreatManager().AddThreat(target, 500000.0f, nullptr, true, true);
             }
 
             void Register() override
@@ -717,7 +728,7 @@ class spell_rotface_unstable_ooze_explosion_init : public SpellScriptLoader
 
             void Register() override
             {
-                OnEffectHitTarget.Register(&spell_rotface_unstable_ooze_explosion_init_SpellScript::HandleCast, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
+                OnEffectLaunchTarget.Register(&spell_rotface_unstable_ooze_explosion_init_SpellScript::HandleCast, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
             }
         };
 

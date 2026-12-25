@@ -36,13 +36,17 @@ enum Spells
     SPELL_CLEAVE       = 26350,
     SPELL_TOXIC_VOLLEY = 25812,
     SPELL_POISON_CLOUD = 38718, //Only Spell with right dmg.
-    SPELL_ENRAGE       = 34624, //Changed cause 25790 is cast on gamers too. Same prob with old explosion of twin emperors.
+    SPELL_ENRAGE       = 34624, // Vem after two minutes, the right spell is not known
+    SPELL_VENGEANCE    = 25790, // Kri and Yauj when Vem dies, targets are limited by conditions
 
     SPELL_CHARGE       = 26561,
     SPELL_KNOCKBACK    = 26027,
+    SPELL_KNOCKDOWN    = 19128,
 
     SPELL_HEAL         = 25807,
-    SPELL_FEAR         = 19408
+    SPELL_FEAR         = 26580,
+    SPELL_DISPEL       = 25808,
+    SPELL_RAVAGE       = 3242
 };
 
 class boss_kri : public CreatureScript
@@ -63,7 +67,7 @@ public:
             ToxicVolley_Timer = urand(6000, 12000);
             Check_Timer = 2000;
 
-            VemDead = false;
+            VemDead = instance->GetData(DATA_VEMISDEAD) != 0; // no Vengeance if he died in an earlier attempt
             Death = false;
         }
 
@@ -124,7 +128,7 @@ public:
                 {
                     if (instance->GetData(DATA_VEMISDEAD))
                     {
-                        DoCast(me, SPELL_ENRAGE);
+                        DoCast(me, SPELL_VENGEANCE, true);
                         VemDead = true;
                     }
                     Check_Timer = 2000;
@@ -157,6 +161,7 @@ public:
         {
             Charge_Timer = urand(15000, 27000);
             KnockBack_Timer = urand(8000, 20000);
+            KnockDown_Timer = urand(12000, 18000);
             Enrage_Timer = 120000;
 
             Enraged = false;
@@ -164,6 +169,7 @@ public:
 
         uint32 Charge_Timer;
         uint32 KnockBack_Timer;
+        uint32 KnockDown_Timer;
         uint32 Enrage_Timer;
 
         bool Enraged;
@@ -212,6 +218,13 @@ public:
                 KnockBack_Timer = urand(15000, 25000);
             } else KnockBack_Timer -= diff;
 
+            //KnockDown_Timer
+            if (KnockDown_Timer <= diff)
+            {
+                DoCastVictim(SPELL_KNOCKDOWN);
+                KnockDown_Timer = urand(18000, 25000);
+            } else KnockDown_Timer -= diff;
+
             //Enrage_Timer
             if (!Enraged && Enrage_Timer <= diff)
             {
@@ -245,13 +258,17 @@ public:
         {
             Heal_Timer = urand(25000, 40000);
             Fear_Timer = urand(12000, 24000);
+            Dispel_Timer = urand(10000, 15000);
+            Ravage_Timer = urand(8000, 9000);
             Check_Timer = 2000;
 
-            VemDead = false;
+            VemDead = instance->GetData(DATA_VEMISDEAD) != 0; // no Vengeance if he died in an earlier attempt
         }
 
         uint32 Heal_Timer;
         uint32 Fear_Timer;
+        uint32 Dispel_Timer;
+        uint32 Ravage_Timer;
         uint32 Check_Timer;
 
         bool VemDead;
@@ -315,6 +332,33 @@ public:
                 Heal_Timer = 15000 + rand32() % 15000;
             } else Heal_Timer -= diff;
 
+            // Dispel for the first of the three who needs it
+            if (Dispel_Timer <= diff)
+            {
+                for (uint32 data : { DATA_KRI, DATA_VEM, DATA_BUG_TRIO })
+                {
+                    Creature* bug = data == DATA_BUG_TRIO ? me : ObjectAccessor::GetCreature(*me, instance->GetGuidData(data));
+                    if (!bug || !bug->IsAlive())
+                        continue;
+
+                    DispelChargesList dispelList;
+                    bug->GetDispellableAuraList(me, DISPEL_ALL_MASK, dispelList);
+                    if (dispelList.empty())
+                        continue;
+
+                    DoCast(bug, SPELL_DISPEL);
+                    break;
+                }
+                Dispel_Timer = urand(10000, 15000);
+            } else Dispel_Timer -= diff;
+
+            // Timer is an estimate
+            if (Ravage_Timer <= diff)
+            {
+                DoCastVictim(SPELL_RAVAGE);
+                Ravage_Timer = urand(12000, 13000);
+            } else Ravage_Timer -= diff;
+
             //Checking if Vem is dead. If yes we will enrage.
             if (Check_Timer <= diff)
             {
@@ -322,7 +366,7 @@ public:
                 {
                     if (instance->GetData(DATA_VEMISDEAD))
                     {
-                        DoCast(me, SPELL_ENRAGE);
+                        DoCast(me, SPELL_VENGEANCE, true);
                         VemDead = true;
                     }
                 }

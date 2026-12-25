@@ -23,6 +23,9 @@
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
+#include "SpellAuraEffects.h"
+#include "SpellInfo.h"
+#include "SpellScript.h"
 #include "TemporarySummon.h"
 
 namespace BlackwingLair::Nefarian
@@ -142,7 +145,15 @@ enum Spells
     SPELL_WARLOCK               = 23427,     // infernals
     SPELL_HUNTER                = 23436,     // bow broke
     SPELL_ROGUE                 = 23414,     // Paralise
-    SPELL_DEATH_KNIGHT          = 49576      // Death Grip
+    SPELL_DEATH_KNIGHT          = 49560,     // Death Grip
+
+    SPELL_CORRUPTED_HEALING_DOT = 23402,
+    SPELL_WILD_POLYMORPH        = 23603,
+    SPELL_SUMMON_INFERNALS      = 23426,
+    SPELL_TOTEM_FIRE_NOVA       = 23419,
+    SPELL_TOTEM_STONESKIN       = 23420,
+    SPELL_TOTEM_HEALING_STREAM  = 23422,
+    SPELL_TOTEM_WINDFURY        = 23423
 
 // 19484
 // 22664
@@ -217,7 +228,7 @@ public:
             AttackStart(target);
             events.ScheduleEvent(EVENT_SHADOW_BOLT, urand(3000, 10000));
             events.ScheduleEvent(EVENT_FEAR, urand(10000, 20000));
-            //events.ScheduleEvent(EVENT_MIND_CONTROL, urand(30000, 35000));
+            events.ScheduleEvent(EVENT_MIND_CONTROL, urand(30000, 35000));
             events.ScheduleEvent(EVENT_SPAWN_ADD, 10000);
         }
 
@@ -232,7 +243,12 @@ public:
             }
         }
 
-        void JustSummoned(Creature* /*summon*/) override { }
+        void JustSummoned(Creature* summon) override
+        {
+            // Nefarian and his corpse must survive the reset of the Victor
+            if (summon->GetEntry() != NPC_NEFARIAN)
+                summons.Summon(summon);
+        }
 
         void SetData(uint32 type, uint32 data) override
         {
@@ -345,6 +361,7 @@ public:
                                 if (Creature* dragon = me->SummonCreature(CreatureID, DrakeSpawnLoc[i]))
                                 {
                                     dragon->SetFaction(FACTION_DRAGONFLIGHT_BLACK);
+                                    dragon->SetCorpseDelay(HOUR); // the bones are raised again in the last phase
                                     dragon->AI()->AttackStart(me->GetVictim());
                                 }
 
@@ -432,7 +449,7 @@ public:
             events.ScheduleEvent(EVENT_FEAR, urand(25000, 35000));
             events.ScheduleEvent(EVENT_VEILOFSHADOW, urand(25000, 35000));
             events.ScheduleEvent(EVENT_CLEAVE, 7000);
-            //events.ScheduleEvent(EVENT_TAILLASH, 10000);
+            events.ScheduleEvent(EVENT_TAILLASH, 10000);
             events.ScheduleEvent(EVENT_CLASSCALL, urand(30000, 35000));
             Talk(SAY_RANDOM);
         }
@@ -509,8 +526,7 @@ public:
                         events.ScheduleEvent(EVENT_CLEAVE, 7000);
                         break;
                     case EVENT_TAILLASH:
-                        // Cast NYI since we need a better check for behind target
-                        DoCastVictim(SPELL_TAILLASH);
+                        DoCastVictim(SPELL_TAILLASH); // the spell only hits enemies behind him
                         events.ScheduleEvent(EVENT_TAILLASH, 10000);
                         break;
                     case EVENT_CLASSCALL:
@@ -527,7 +543,7 @@ public:
                                 break;
                             case CLASS_DRUID:
                                 Talk(SAY_DRUID);
-                                DoCast(target, SPELL_DRUID);
+                                DoCast(me, SPELL_DRUID);
                                 break;
                             case CLASS_PRIEST:
                                 Talk(SAY_PRIEST);
@@ -554,9 +570,20 @@ public:
                                 DoCast(me, SPELL_ROGUE);
                                 break;
                             case CLASS_DEATH_KNIGHT:
+                            {
                                 Talk(SAY_DEATH_KNIGHT);
-                                DoCast(me, SPELL_DEATH_KNIGHT);
+                                std::vector<Unit*> deathKnights;
+                                for (auto const& ref : me->GetCombatManager().GetPvECombatRefs())
+                                {
+                                    Unit* player = ref.second->GetOther(me);
+                                    if (player->IsPlayer() && player->IsAlive() && player->getClass() == CLASS_DEATH_KNIGHT)
+                                        deathKnights.push_back(player);
+                                }
+
+                                for (Unit* player : deathKnights)
+                                    DoCast(player, SPELL_DEATH_KNIGHT, true);
                                 break;
+                            }
                             default:
                                 break;
                         }
@@ -576,11 +603,9 @@ public:
                 for (std::list<Creature*>::const_iterator itr = constructList.begin(); itr != constructList.end(); ++itr)
                     if ((*itr) && !(*itr)->IsAlive())
                     {
-                        (*itr)->Respawn();
-                        DoZoneInCombat(*itr);
-                        (*itr)->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-                        (*itr)->SetReactState(REACT_AGGRESSIVE);
-                        (*itr)->SetStandState(UNIT_STAND_STATE_STAND);
+                        // summoned creatures cannot be respawned
+                        me->SummonCreature(NPC_BONE_CONSTRUCT, (*itr)->GetPosition(), TEMPSUMMON_CORPSE_TIMED_DESPAWN, 60000);
+                        (*itr)->DespawnOrUnsummon();
                     }
 
                 Phase3 = true;
@@ -602,6 +627,149 @@ public:
         return GetBlackwingLairAI<boss_nefarianAI>(creature);
     }
 };
+
+// 23397, 23398, 23401, 23410, 23414, 23418, 23425, 23427, 23436 - class calls
+class spell_nefarian_class_call : public SpellScript
+{
+    uint8 GetCalledClass() const
+    {
+        switch (GetSpellInfo()->Id)
+        {
+            case SPELL_MAGE:    return CLASS_MAGE;
+            case SPELL_WARRIOR: return CLASS_WARRIOR;
+            case SPELL_DRUID:   return CLASS_DRUID;
+            case SPELL_PRIEST:  return CLASS_PRIEST;
+            case SPELL_PALADIN: return CLASS_PALADIN;
+            case SPELL_SHAMAN:  return CLASS_SHAMAN;
+            case SPELL_WARLOCK: return CLASS_WARLOCK;
+            case SPELL_HUNTER:  return CLASS_HUNTER;
+            case SPELL_ROGUE:   return CLASS_ROGUE;
+            default:            return CLASS_NONE;
+        }
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        uint8 const calledClass = GetCalledClass();
+        targets.remove_if([calledClass](WorldObject* object)
+        {
+            Player* player = object->ToPlayer();
+            return !player || player->getClass() != calledClass;
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_nefarian_class_call::FilterTargets, EFFECT_ALL, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+};
+
+// 23401 - Corrupted Healing
+class spell_nefarian_corrupted_healing : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_CORRUPTED_HEALING_DOT });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        if (Unit* target = eventInfo.GetProcTarget())
+            GetTarget()->CastSpell(target, SPELL_CORRUPTED_HEALING_DOT, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectProc.Register(&spell_nefarian_corrupted_healing::HandleProc, EFFECT_0, SPELL_AURA_OVERRIDE_CLASS_SCRIPTS);
+    }
+};
+
+// 23410 - Wild Magic
+class spell_nefarian_wild_magic : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WILD_POLYMORPH });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        // the spell data name no spell to trigger, the mage transforms a random ally
+        PreventDefaultAction();
+        GetTarget()->CastSpell(nullptr, SPELL_WILD_POLYMORPH, CastSpellExtraArgs(aurEff).AddSpellMod(SPELLVALUE_MAX_TARGETS, 1));
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_nefarian_wild_magic::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
+// 23424 - Corrupted Totems
+class spell_nefarian_corrupted_totems : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_TOTEM_FIRE_NOVA, SPELL_TOTEM_STONESKIN, SPELL_TOTEM_HEALING_STREAM, SPELL_TOTEM_WINDFURY });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        uint32 const spellId = RAND(SPELL_TOTEM_FIRE_NOVA, SPELL_TOTEM_STONESKIN, SPELL_TOTEM_HEALING_STREAM, SPELL_TOTEM_WINDFURY);
+        GetCaster()->CastSpell(GetCaster(), spellId, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_nefarian_corrupted_totems::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 23427 - Summon Infernals
+class spell_nefarian_summon_infernals : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SUMMON_INFERNALS });
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->CastSpell(GetTarget(), SPELL_SUMMON_INFERNALS, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply.Register(&spell_nefarian_summon_infernals::HandleApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 23364 - Tail Lash
+class spell_nefarian_tail_lash : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ spellInfo->Effects[EFFECT_1].TriggerSpell });
+    }
+
+    // The triggered spell only targets its caster, the victims have to cast it and not the boss
+    void PreventTrigger(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+    }
+
+    void HandleDisarm(SpellEffIndex effIndex)
+    {
+        GetHitUnit()->CastSpell(GetHitUnit(), GetSpellInfo()->Effects[effIndex].TriggerSpell, true);
+    }
+
+    void Register() override
+    {
+        OnEffectLaunch.Register(&spell_nefarian_tail_lash::PreventTrigger, EFFECT_1, SPELL_EFFECT_TRIGGER_SPELL);
+        OnEffectHitTarget.Register(&spell_nefarian_tail_lash::HandleDisarm, EFFECT_1, SPELL_EFFECT_TRIGGER_SPELL);
+    }
+};
 }
 
 void AddSC_boss_nefarian()
@@ -610,4 +778,10 @@ void AddSC_boss_nefarian()
     using namespace BlackwingLair::Nefarian;
     new boss_victor_nefarius();
     new boss_nefarian();
+    RegisterSpellScript(spell_nefarian_class_call);
+    RegisterSpellScript(spell_nefarian_corrupted_healing);
+    RegisterSpellScript(spell_nefarian_wild_magic);
+    RegisterSpellScript(spell_nefarian_corrupted_totems);
+    RegisterSpellScript(spell_nefarian_summon_infernals);
+    RegisterSpellScript(spell_nefarian_tail_lash);
 }

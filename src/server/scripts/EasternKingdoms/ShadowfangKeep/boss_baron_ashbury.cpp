@@ -148,7 +148,8 @@ struct boss_baron_ashbury : public BossAI
         {
             me->SetReactState(REACT_AGGRESSIVE);
             me->resetAttackTimer();
-            events.ScheduleEvent(EVENT_PAIN_AND_SUFFERING, 500ms);
+            // Asphyxiate starts a shared cooldown of 12 seconds, which is still active after the short Stay of Execution of the normal mode
+            events.ScheduleEvent(EVENT_PAIN_AND_SUFFERING, IsHeroic() ? 500ms : 2s + 500ms);
         }
     }
 
@@ -188,7 +189,7 @@ struct boss_baron_ashbury : public BossAI
                         DoCast(target, SPELL_PAIN_AND_SUFFERING);
 
                     if (IsHeroic() && events.GetTimeUntilEvent(EVENT_ASPHYXIATE) > 15 * IN_MILLISECONDS)
-                        events.ScheduleEvent(EVENT_WRACKING_PAIN, 8s + 100ms);
+                        events.ScheduleEvent(EVENT_WRACKING_PAIN, 8s + 500ms); // Pain and Suffering starts a shared cooldown of 8 seconds
                     events.Repeat(23s);
                     break;
                 case EVENT_WRACKING_PAIN:

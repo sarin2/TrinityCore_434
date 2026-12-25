@@ -285,7 +285,14 @@ class boss_high_priestess_azil : public CreatureScript
                             break;
                         case EVENT_CURSE_OF_BLOOD:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
-                                DoCast(target, SPELL_CURSE_OF_BLOOD);
+                            {
+                                // Refused while the category cooldown of Force Grip or Gravity Well is running
+                                if (DoCast(target, SPELL_CURSE_OF_BLOOD) == SPELL_FAILED_NOT_READY)
+                                {
+                                    events.Repeat(1s);
+                                    break;
+                                }
+                            }
                             events.Repeat(13s, 15s);
                             break;
                         case EVENT_FORCE_GRIP:
@@ -314,7 +321,14 @@ class boss_high_priestess_azil : public CreatureScript
                             break;
                         case EVENT_SUMMON_GRAVITY_WELL:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
-                                DoCast(target, SPELL_SUMMON_GRAVITY_WELL);
+                            {
+                                // Shares a category cooldown of 6 seconds with Force Grip
+                                if (DoCast(target, SPELL_SUMMON_GRAVITY_WELL) == SPELL_FAILED_NOT_READY)
+                                {
+                                    events.Repeat(1s);
+                                    break;
+                                }
+                            }
                             events.Repeat(13s, 15s);
                             break;
                         case EVENT_ENERGY_SHIELD:

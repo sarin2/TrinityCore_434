@@ -251,18 +251,37 @@ struct boss_echo_of_sylvanas : public BossAI
             switch (eventId)
             {
                 case EVENT_SHRIEK_OF_THE_HIGHBORNE:
+                    // These spells share a cooldown of 3 seconds, try again soon when another one was used just before
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
-                        DoCast(target, SPELL_SHRIEK_OF_THE_HIGHBORNE);
+                    {
+                        if (DoCast(target, SPELL_SHRIEK_OF_THE_HIGHBORNE) == SPELL_FAILED_NOT_READY)
+                        {
+                            events.Repeat(1s);
+                            break;
+                        }
+                    }
                     events.Repeat(12s, 15s);
                     break;
                 case EVENT_UNHOLY_SHOT:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45.0f, true))
-                        DoCast(target, SPELL_UNHOLY_SHOT);
+                    {
+                        if (DoCast(target, SPELL_UNHOLY_SHOT) == SPELL_FAILED_NOT_READY)
+                        {
+                            events.Repeat(1s);
+                            break;
+                        }
+                    }
                     events.Repeat(8s, 10s);
                     break;
                 case EVENT_BLACK_ARROW:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45.0f, true))
-                        DoCast(target, SPELL_BLACK_ARROW);
+                    {
+                        if (DoCast(target, SPELL_BLACK_ARROW) == SPELL_FAILED_NOT_READY)
+                        {
+                            events.Repeat(1s);
+                            break;
+                        }
+                    }
                     events.Repeat(10s, 12s);
                     break;
                 case EVENT_BLIGHTED_ARROWS:

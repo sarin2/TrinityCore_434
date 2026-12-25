@@ -55,6 +55,7 @@ struct npc_deadmines_defias_watcher : public ScriptedAI
 
     void Reset() override
     {
+        _events.Reset();
         me->SetFullHealth();
     }
 
@@ -436,6 +437,7 @@ enum HelixNightmare
     EVENT_PESTILENCE,
     EVENT_SUMMON_NIGHTMARE_SKITTERLINGS,
     EVENT_ANNOUNCE_SPIDERS,
+    EVENT_HELIX_RIDE
 
 };
 
@@ -458,6 +460,8 @@ class npc_deadmines_helix_nightmare : public CreatureScript
             {
                 _events.ScheduleEvent(EVENT_SPIRIT_STRIKE, Seconds(4) + Milliseconds(400));
                 _events.ScheduleEvent(EVENT_RIDE_PLAYER, Seconds(2) + Milliseconds(500));
+                // Turns the players into vehicles, Helix cannot leap to their faces otherwise
+                _events.ScheduleEvent(EVENT_HELIX_RIDE, Milliseconds(1));
             }
 
             void UpdateAI(uint32 diff) override
@@ -480,6 +484,10 @@ class npc_deadmines_helix_nightmare : public CreatureScript
                         case EVENT_TALK_NIGHTMARE:
                             Talk(SAY_ANNOUNCE_HELIX_NIGHTMARE);
                             _events.ScheduleEvent(EVENT_SUMMON_NIGHTMARE_SKITTERLINGS, Milliseconds(600));
+                            break;
+                        case EVENT_HELIX_RIDE:
+                            DoCastAOE(SPELL_HELIX_RIDE, true);
+                            _events.Repeat(Seconds(51));
                             break;
                         case EVENT_RIDE_PLAYER:
                             DoCastAOE(SPELL_RIDE_FACE_TARGETING, true);

@@ -352,7 +352,8 @@ class npc_iron_construct : public CreatureScript
                 }
 
                 // Water pools
-                if (me->IsInWater() && !_brittled && me->HasAura(SPELL_MOLTEN))
+                // Constructs swim exactly at the surface, which does not count as being in the water yet
+                if ((me->IsInWater() || me->GetLiquidStatus() == LIQUID_MAP_WATER_WALK) && !_brittled && me->HasAura(SPELL_MOLTEN))
                 {
                     DoCast(SPELL_BRITTLE);
                     me->RemoveAura(SPELL_MOLTEN);

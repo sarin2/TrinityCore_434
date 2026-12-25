@@ -355,6 +355,14 @@ class spell_occuthar_occuthars_destruction : public SpellScriptLoader
                 return GetCaster() && GetCaster()->GetTypeId() == TYPEID_UNIT;
             }
 
+            // The damage hits the vehicle of its caster, so it has to be cast by the eye and not by the player it is sitting on
+            void HandlePeriodic(AuraEffect const* aurEff)
+            {
+                PreventDefaultAction();
+                if (Unit* caster = GetCaster())
+                    caster->CastSpell(GetTarget(), GetSpellInfo()->Effects[EFFECT_2].TriggerSpell, aurEff);
+            }
+
             void OnRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
             {
                 if (Unit* caster = GetCaster())
@@ -362,12 +370,14 @@ class spell_occuthar_occuthars_destruction : public SpellScriptLoader
                     if (IsExpired())
                         caster->CastSpell(nullptr, SPELL_OCCUTHARS_DESTUCTION, aurEff);
 
-                    caster->ToCreature()->DespawnOrUnsummon(500);
+                    // The missiles need up to two seconds until they have reached the whole raid
+                    caster->ToCreature()->DespawnOrUnsummon(2 * IN_MILLISECONDS);
                 }
             }
 
             void Register() override
             {
+                OnEffectPeriodic.Register(&spell_occuthar_occuthars_destruction_AuraScript::HandlePeriodic, EFFECT_2, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
                 OnEffectRemove.Register(&spell_occuthar_occuthars_destruction_AuraScript::OnRemove, EFFECT_2, SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
             }
         };

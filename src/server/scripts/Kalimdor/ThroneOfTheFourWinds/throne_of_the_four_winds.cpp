@@ -187,7 +187,7 @@ class spell_totfw_jet_stream : public SpellScriptLoader
 
             void Register() override
             {
-                OnEffectHitTarget.Register(&spell_totfw_jet_stream_SpellScript::HandleForcecast, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
+                OnEffectLaunchTarget.Register(&spell_totfw_jet_stream_SpellScript::HandleForcecast, EFFECT_0, SPELL_EFFECT_FORCE_CAST);
             }
         };
 

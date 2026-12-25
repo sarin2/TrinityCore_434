@@ -384,12 +384,20 @@ class npc_ingvar_throw_dummy : public CreatureScript
 
         struct npc_ingvar_throw_dummyAI : public ScriptedAI
         {
-            npc_ingvar_throw_dummyAI(Creature* creature) : ScriptedAI(creature) { }
+            npc_ingvar_throw_dummyAI(Creature* creature) : ScriptedAI(creature), _launched(false) { }
 
             void Reset() override
             {
                 me->SetReactState(REACT_PASSIVE);
+            }
 
+            void UpdateAI(uint32 /*diff*/) override
+            {
+                if (_launched)
+                    return;
+
+                // The spell summons the axe before the target, so the target can only be found on the first update
+                _launched = true;
                 if (Creature* target = me->FindNearestCreature(NPC_THROW_TARGET, 200.0f))
                 {
                     float x, y, z;
@@ -403,12 +411,15 @@ class npc_ingvar_throw_dummy : public CreatureScript
 
             void MovementInform(uint32 type, uint32 id) override
             {
-                if (type == EFFECT_MOTION_TYPE && id == EVENT_CHARGE)
+                if (type == POINT_MOTION_TYPE && id == EVENT_CHARGE)
                 {
                     me->CastSpell(me, SPELL_SHADOW_AXE_PERIODIC_DAMAGE, true);
                     me->DespawnOrUnsummon(10000);
                 }
             }
+
+        private:
+            bool _launched;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

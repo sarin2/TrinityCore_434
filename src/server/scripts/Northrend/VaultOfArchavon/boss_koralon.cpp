@@ -17,6 +17,7 @@
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "SpellHistory.h"
 #include "SpellScript.h"
 #include "vault_of_archavon.h"
 
@@ -85,6 +86,13 @@ class boss_koralon : public CreatureScript
 
                 while (uint32 eventId = events.ExecuteEvent())
                 {
+                    // these spells share a cooldown category, wait for it instead of losing the cast
+                    if ((eventId == EVENT_BURNING_BREATH || eventId == EVENT_FLAME_CINDER) && me->GetSpellHistory()->HasCooldown(SPELL_BURNING_BREATH))
+                    {
+                        events.ScheduleEvent(eventId, 1000);
+                        continue;
+                    }
+
                     switch (eventId)
                     {
                         case EVENT_BURNING_FURY:

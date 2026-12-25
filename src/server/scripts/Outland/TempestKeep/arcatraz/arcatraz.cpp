@@ -33,6 +33,9 @@ EndContentData */
 #include "InstanceScript.h"
 #include "MotionMaster.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
+#include "SpellInfo.h"
+#include "SpellScript.h"
 
 namespace Arcatraz
 {
@@ -558,6 +561,33 @@ class npc_zerekethvoidzone : public CreatureScript
             return GetArcatrazAI<npc_zerekethvoidzoneAI>(creature);
         }
 };
+
+// 36891, 38849 - Overpower
+class spell_arcatraz_overpower : public AuraScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ spellInfo->Effects[EFFECT_2].TriggerSpell });
+    }
+
+    // "Attacks nearby enemies at random and knocks them back", by default the caster would attack himself
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        PreventDefaultAction();
+
+        Creature* caster = GetTarget()->ToCreature();
+        if (!caster || !caster->IsAIEnabled())
+            return;
+
+        if (Unit* target = caster->AI()->SelectTarget(SELECT_TARGET_RANDOM, 0, 8.0f))
+            caster->CastSpell(target, aurEff->GetSpellInfo()->Effects[EFFECT_2].TriggerSpell, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_arcatraz_overpower::HandlePeriodic, EFFECT_2, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
 }
 
 void AddSC_arcatraz()
@@ -566,4 +596,5 @@ void AddSC_arcatraz()
     new npc_millhouse_manastorm();
     new npc_warden_mellichar();
     new npc_zerekethvoidzone();
+    RegisterSpellScript(spell_arcatraz_overpower);
 }

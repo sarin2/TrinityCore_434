@@ -156,7 +156,8 @@ struct boss_gurtogg_bloodboil : public BossAI
         {
             events.ScheduleEvent(EVENT_START_PHASE_2, Milliseconds(100), GROUP_PHASE_2, PHASE_2);
             events.ScheduleEvent(EVENT_EJECT_2, Seconds(14), GROUP_PHASE_2, PHASE_2);
-            events.ScheduleEvent(EVENT_FEL_ACID_BREATH_2, Seconds(16), GROUP_PHASE_2, PHASE_2);
+            // Shares a category cooldown of 2 seconds with Eject
+            events.ScheduleEvent(EVENT_FEL_ACID_BREATH_2, Seconds(17), GROUP_PHASE_2, PHASE_2);
             events.ScheduleEvent(EVENT_ARCING_SMASH_2, Seconds(8), GROUP_PHASE_2, PHASE_2);
         }
     }

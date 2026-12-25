@@ -57,9 +57,15 @@ enum Spells
     SPELL_FEL_IMMOLATION            = 36051,
     SPELL_FELFIRE_SHOCK             = 35759,
     SPELL_KNOCK_AWAY                = 36512,
-    SPELL_FELFIRE_LINE_UP           = 35770,
+    SPELL_FELFIRE                   = 35769,
     SPELL_CHARGE_TARGETING          = 36038,
     SPELL_CHARGE                    = 35754
+};
+
+enum Creatures
+{
+    NPC_WRATH_SCRYERS_FELFIRE       = 20978,
+    NPC_CHARGE_TARGET               = 21030
 };
 
 enum Events
@@ -77,7 +83,8 @@ enum Events
     EVENT_PREFIGHT_8                = 10,
     EVENT_PREFIGHT_9                = 11,
     EVENT_ME_FIRST                  = 12,
-    EVENT_DALLIAH_DEATH             = 13
+    EVENT_DALLIAH_DEATH             = 13,
+    EVENT_CHARGE                    = 14
 };
 
 class boss_wrath_scryer_soccothrates : public CreatureScript
@@ -117,7 +124,7 @@ class boss_wrath_scryer_soccothrates : public CreatureScript
             {
                 BossAI::JustEngagedWith(who);
                 events.ScheduleEvent(EVENT_FELFIRE_SHOCK, urand(12000, 14000));
-                events.ScheduleEvent(EVENT_KNOCK_AWAY, urand(11000, 12000));
+                events.ScheduleEvent(EVENT_KNOCK_AWAY, urand(30000, 35000));
                 events.ScheduleEvent(EVENT_ME_FIRST, 6000);
                 Talk(SAY_AGGRO);
                 preFight = false;
@@ -126,6 +133,34 @@ class boss_wrath_scryer_soccothrates : public CreatureScript
             void KilledUnit(Unit* /*victim*/) override
             {
                 Talk(SAY_SLAY);
+            }
+
+            void JustSummoned(Creature* summon) override
+            {
+                summons.Summon(summon);
+            }
+
+            void SpellHitTarget(WorldObject* target, SpellInfo const* spellInfo) override
+            {
+                // The charge sets the fire line behind him on fire
+                if (spellInfo->Id == SPELL_CHARGE && target->GetEntry() == NPC_WRATH_SCRYERS_FELFIRE)
+                    if (Creature* felfire = target->ToCreature())
+                        felfire->CastSpell(felfire, SPELL_FELFIRE, true);
+            }
+
+            void PrepareFelfire(Creature const* chargeTarget)
+            {
+                // Each fire has a radius of 5 yards. 8 yards between them is the way he runs in 0.3 seconds, the interval in which the AzerothCore script drops the fires (estimate)
+                float const distance = me->GetExactDist2d(chargeTarget);
+                float const angle = me->GetAngle(chargeTarget);
+                for (float dist = 0.0f; dist <= distance; dist += 8.0f)
+                {
+                    float x = me->GetPositionX() + dist * std::cos(angle);
+                    float y = me->GetPositionY() + dist * std::sin(angle);
+                    float z = me->GetPositionZ();
+                    me->UpdateAllowedPositionZ(x, y, z);
+                    me->SummonCreature(NPC_WRATH_SCRYERS_FELFIRE, x, y, z, angle, TEMPSUMMON_TIMED_DESPAWN, 14000);
+                }
             }
 
             void MoveInLineOfSight(Unit* who) override
@@ -251,9 +286,21 @@ class boss_wrath_scryer_soccothrates : public CreatureScript
                             events.ScheduleEvent(EVENT_FELFIRE_SHOCK, urand(12000, 14000));
                             break;
                         case EVENT_KNOCK_AWAY:
+                            // Marks the place where a player stands now. He charges there as soon as the root of Knock Away (4.5 seconds) has ended.
+                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 60.0f, true))
+                                DoCast(target, SPELL_CHARGE_TARGETING, true);
                             DoCast(me, SPELL_KNOCK_AWAY);
                             Talk(SAY_KNOCK_AWAY);
-                            events.ScheduleEvent(EVENT_KNOCK_AWAY, urand(11000, 12000));
+                            // The fire of one charge burns for 14 seconds and has to be gone before the next line starts (times as in the AzerothCore script)
+                            events.ScheduleEvent(EVENT_KNOCK_AWAY, urand(20000, 35000));
+                            events.ScheduleEvent(EVENT_CHARGE, 4600);
+                            break;
+                        case EVENT_CHARGE:
+                            if (Creature* chargeTarget = me->FindNearestCreature(NPC_CHARGE_TARGET, 80.0f))
+                            {
+                                PrepareFelfire(chargeTarget);
+                                DoCast(chargeTarget, SPELL_CHARGE);
+                            }
                             break;
                         case EVENT_ME_FIRST:
                             if (Creature* dalliah = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_DALLIAH)))

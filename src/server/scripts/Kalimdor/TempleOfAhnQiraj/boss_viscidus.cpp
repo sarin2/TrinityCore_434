@@ -112,6 +112,7 @@ class boss_viscidus : public CreatureScript
             {
                 _Reset();
                 Initialize();
+                me->SetVisible(true); // the raid may have died while he was split up
             }
 
             void DamageTaken(Unit* attacker, uint32& /*damage*/) override
@@ -126,10 +127,10 @@ class boss_viscidus : public CreatureScript
                     Talk(EMOTE_EXPLODE);
                     events.Reset();
                     _phase = PHASE_GLOB;
+                    me->RemoveAura(SPELL_TOXIN);
+                    me->RemoveAura(SPELL_VISCIDUS_FREEZE); // he can not cast while he is frozen
                     DoCast(me, SPELL_VISCIDUS_EXPLODE);
                     me->SetVisible(false);
-                    me->RemoveAura(SPELL_TOXIN);
-                    me->RemoveAura(SPELL_VISCIDUS_FREEZE);
 
                     uint8 NumGlobes = me->GetHealthPct() / 5.0f;
                     for (uint8 i = 0; i < NumGlobes; ++i)
@@ -168,13 +169,13 @@ class boss_viscidus : public CreatureScript
                         me->RemoveAura(SPELL_VISCIDUS_SLOWED_MORE);
                         events.ScheduleEvent(EVENT_RESET_PHASE, 15000);
                     }
-                    else if (_hitcounter >= HITCOUNTER_SLOW_MORE)
+                    else if (_hitcounter == HITCOUNTER_SLOW_MORE)
                     {
                         Talk(EMOTE_FREEZE);
                         me->RemoveAura(SPELL_VISCIDUS_SLOWED);
                         DoCast(me, SPELL_VISCIDUS_SLOWED_MORE);
                     }
-                    else if (_hitcounter >= HITCOUNTER_SLOW)
+                    else if (_hitcounter == HITCOUNTER_SLOW)
                     {
                         Talk(EMOTE_SLOW);
                         DoCast(me, SPELL_VISCIDUS_SLOWED);
@@ -273,7 +274,10 @@ class npc_glob_of_viscidus : public CreatureScript
 
         struct npc_glob_of_viscidusAI : public ScriptedAI
         {
-            npc_glob_of_viscidusAI(Creature* creature) : ScriptedAI(creature) { }
+            npc_glob_of_viscidusAI(Creature* creature) : ScriptedAI(creature)
+            {
+                me->SetReactState(REACT_PASSIVE); // they only walk back to the center
+            }
 
             void JustDied(Unit* /*killer*/) override
             {
@@ -298,8 +302,12 @@ class npc_glob_of_viscidus : public CreatureScript
                 }
             }
 
-            void MovementInform(uint32 /*type*/, uint32 id) override
+            void MovementInform(uint32 type, uint32 id) override
             {
+                // The id of a finished chase is the guid of its target, not a point
+                if (type == CHASE_MOTION_TYPE)
+                    return;
+
                 if (id == ROOM_CENTER)
                 {
                     DoCast(me, SPELL_REJOIN_VISCIDUS);

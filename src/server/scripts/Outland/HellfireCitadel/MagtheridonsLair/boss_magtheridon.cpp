@@ -221,7 +221,8 @@ class boss_magtheridon : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
-                if (!events.IsInPhase(PHASE_BANISH) && !UpdateVictim())
+                // He cannot have a victim until EVENT_RELEASED ends his immunity, but the events which release him have to run
+                if (!me->IsImmuneToPC() && !UpdateVictim())
                     return;
 
                 events.Update(diff);
@@ -298,7 +299,8 @@ class boss_magtheridon : public CreatureScript
                         return;
                 }
 
-                DoMeleeAttackIfReady();
+                if (!me->IsImmuneToPC())
+                    DoMeleeAttackIfReady();
             }
 
         private:

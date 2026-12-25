@@ -31,7 +31,7 @@ enum Spells
 {
     SPELL_BLESSING_OF_BLACKFATHOM                           = 8733,
     SPELL_RAVAGE                                            = 8391,
-    SPELL_FROST_NOVA                                        = 865,
+    SPELL_FROST_NOVA                                        = 122,
     SPELL_FROST_BOLT_VOLLEY                                 = 8398,
     SPELL_TELEPORT_DARNASSUS                                = 9268
 };
@@ -97,13 +97,17 @@ public:
         npc_blackfathom_deeps_eventAI(Creature* creature) : ScriptedAI(creature)
         {
             Initialize();
-            if (creature->IsSummon())
+            instance = creature->GetInstanceScript();
+        }
+
+        void JustAppeared() override
+        {
+            // Not possible in the constructor, the creature is not in the world at that time
+            if (me->IsSummon())
             {
-                creature->SetHomePosition(HomePosition);
+                me->SetHomePosition(HomePosition);
                 AttackPlayer();
             }
-
-            instance = creature->GetInstanceScript();
         }
 
         void Initialize()

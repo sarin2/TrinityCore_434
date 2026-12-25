@@ -43,6 +43,7 @@ enum Spells
     SPELL_FEL_QUICKENING        = 105526,
     SPELL_ENFEEBLED             = 105442,
     SPELL_ENDLESS_FRENZY        = 105521,
+    SPELL_CORRUPTING_TOUCH      = 108101,
 
     // Players
     SPELL_EASY_PREY             = 105493,
@@ -511,6 +512,28 @@ private:
     EventMap _events;
 };
 
+// 104939 - Corrupting Touch
+class spell_perotharn_corrupting_touch : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_CORRUPTING_TOUCH });
+    }
+
+    void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
+    {
+        // The triggered spell has a range of 0 yards and could never be cast on another unit
+        PreventDefaultAction();
+        if (Unit* target = eventInfo.GetActionTarget())
+            GetTarget()->AddAura(SPELL_CORRUPTING_TOUCH, target);
+    }
+
+    void Register() override
+    {
+        OnEffectProc.Register(&spell_perotharn_corrupting_touch::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
 // 104906 - Drain Essence
 class spell_perotharn_drain_essence_damage : public SpellScript
 {
@@ -557,6 +580,7 @@ void AddSC_boss_perotharn()
     using namespace WellOfEternity::Perotharn;
     RegisterWellOfEternityCreatureAI(boss_perotharn);
     RegisterWellOfEternityCreatureAI(npc_perotharn_eye_of_perotharn);
+    RegisterSpellScript(spell_perotharn_corrupting_touch);
     RegisterSpellScript(spell_perotharn_drain_essence_damage);
     RegisterSpellScript(spell_perotharn_fel_decay_heal_aura);
 }

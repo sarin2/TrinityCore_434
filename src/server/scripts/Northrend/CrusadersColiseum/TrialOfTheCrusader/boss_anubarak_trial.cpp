@@ -213,9 +213,9 @@ class boss_anubarak_trial : public CreatureScript
                     Talk(SAY_KILL_PLAYER);
             }
 
-            void MoveInLineOfSight(Unit* /*who*/) override
+            void MoveInLineOfSight(Unit* who) override
             {
-                if (!_intro)
+                if (_intro && who->GetTypeId() == TYPEID_PLAYER)
                 {
                     Talk(SAY_INTRO);
                     _intro = false;
@@ -538,6 +538,8 @@ class npc_nerubian_burrower : public CreatureScript
             {
                 me->SetCorpseDelay(10);
                 Initialize();
+                // the template is flagged to ignore combat
+                me->SetReactState(REACT_AGGRESSIVE);
                 DoCast(me, SPELL_EXPOSE_WEAKNESS);
                 DoCast(me, SPELL_SPIDER_FRENZY);
                 DoCast(me, SPELL_AWAKENED);
@@ -578,7 +580,7 @@ class npc_nerubian_burrower : public CreatureScript
                     {
                         me->RemoveAurasDueToSpell(SPELL_SUBMERGE_EFFECT);
                         DoCast(me, SPELL_EMERGE_EFFECT);
-                        DoCast(me, SPELL_AWAKENED);
+                        DoCast(me, SPELL_AWAKENED, true);
                         me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                     }
                     else
@@ -592,8 +594,8 @@ class npc_nerubian_burrower : public CreatureScript
                     }
                     _submergeTimer = 20*IN_MILLISECONDS;
                 }
-                else
-                    _submergeTimer -= diff;
+                else // may run out while still above 80%
+                    _submergeTimer = _submergeTimer > diff ? _submergeTimer - diff : 0;
 
                 DoMeleeAttackIfReady();
             }
@@ -692,6 +694,8 @@ class npc_anubarak_spike : public CreatureScript
             npc_anubarak_spikeAI(Creature* creature) : ScriptedAI(creature)
             {
                 Initialize();
+                // permafrost is handled in MoveInLineOfSight, with its aura the next impale tick would remove the spikes
+                me->ApplySpellImmune(0, IMMUNITY_ID, sSpellMgr->GetSpellIdForDifficulty(SPELL_PERMAFROST, me), true);
             }
 
             void Initialize()
@@ -814,6 +818,8 @@ class npc_anubarak_spike : public CreatureScript
             void StartChase(Unit* who)
             {
                 DoCast(who, SPELL_MARK);
+                // was turned off if the spikes hit permafrost
+                SetCombatMovement(true);
                 me->SetSpeedRate(MOVE_RUN, 0.5f);
                 // make sure the Spine will really follow the one he should
                 me->GetThreatManager().ResetAllThreat();

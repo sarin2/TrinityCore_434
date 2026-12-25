@@ -42,6 +42,7 @@ enum Yells
 
 enum Spells
 {
+    SPELL_DUAL_WIELD            = 29651,
     SPELL_VANISH                = 29448,
     SPELL_GARROTE               = 37066,
     SPELL_BLIND                 = 34694,
@@ -158,6 +159,7 @@ public:
             StartEvent();
 
             Talk(SAY_AGGRO);
+            DoCastSelf(SPELL_DUAL_WIELD, true);
             AddsAttack();
             DoZoneInCombat();
         }

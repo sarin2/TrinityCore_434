@@ -32,6 +32,8 @@ EndContentData */
 #include "auchenai_crypts.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
 
 namespace AuchenaiCrypts::ExarchMaladaar
 {
@@ -364,6 +366,36 @@ public:
     };
 
 };
+
+enum PhantasmalPossessor
+{
+    SPELL_POSSESS_CHARM     = 32830
+};
+
+// 33401 - Possess (Phantasmal Possessor)
+class spell_auchenai_possess : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_POSSESS_CHARM });
+    }
+
+    // The description refers to the duration and level of the charm. It follows only if the channel was not interrupted.
+    void HandleRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        if (!GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::Expired))
+            return;
+
+        if (Unit* caster = GetCaster())
+            if (caster->IsAlive())
+                caster->CastSpell(GetTarget(), SPELL_POSSESS_CHARM, aurEff);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove.Register(&spell_auchenai_possess::HandleRemove, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
+    }
+};
 }
 
 void AddSC_boss_exarch_maladaar()
@@ -373,4 +405,5 @@ void AddSC_boss_exarch_maladaar()
     new boss_exarch_maladaar();
     new npc_avatar_of_martyred();
     new npc_stolen_soul();
+    RegisterSpellScript(spell_auchenai_possess);
 }

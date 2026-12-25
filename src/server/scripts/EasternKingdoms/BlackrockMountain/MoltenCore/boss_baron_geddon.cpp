@@ -164,6 +164,21 @@ class spell_baron_geddon_inferno : public SpellScriptLoader
             return new spell_baron_geddon_inferno_AuraScript();
         }
 };
+
+// 20479 - Armageddon
+class spell_baron_geddon_armageddon : public SpellScript
+{
+    void HandleAfterCast()
+    {
+        // the explosion kills the Baron too, but his fire immunity stops the instakill effect
+        GetCaster()->KillSelf();
+    }
+
+    void Register() override
+    {
+        AfterCast.Register(&spell_baron_geddon_armageddon::HandleAfterCast);
+    }
+};
 }
 
 void AddSC_boss_baron_geddon()
@@ -172,4 +187,5 @@ void AddSC_boss_baron_geddon()
     using namespace MoltenCore::BaronGeddon;
     new boss_baron_geddon();
     new spell_baron_geddon_inferno();
+    RegisterSpellScript(spell_baron_geddon_armageddon);
 }

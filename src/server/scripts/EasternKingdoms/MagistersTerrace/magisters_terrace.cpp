@@ -28,10 +28,15 @@ EndContentData */
 
 #include "ScriptMgr.h"
 #include "magisters_terrace.h"
+#include "CellImpl.h"
+#include "Containers.h"
+#include "GridNotifiersImpl.h"
 #include "MotionMaster.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
 
 namespace MagistersTerrace
 {
@@ -206,6 +211,76 @@ struct npc_mgt_shattered_sun_sentry : public ScriptedAI
             me->GetMotionMaster()->MovePoint(POINT_ID_PREPARE_SPLINE_PATH, ShatteredSunSentryWaypoint1);
     }
 };
+
+enum SunbladePhysician
+{
+    SPELL_PRAYER_OF_MENDING_HEAL    = 33110
+};
+
+// 44586 - Prayer of Mending (Sunblade Physician)
+class spell_mgt_prayer_of_mending : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PRAYER_OF_MENDING_HEAL });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        DamageInfo* damageInfo = eventInfo.GetDamageInfo();
+        return damageInfo && damageInfo->GetDamage();
+    }
+
+    // The core has no handler for the aura type of this version. It works like the one of the players: the target is healed and the aura
+    // jumps to an ally close by with the remaining charges. The allies are creatures, so they are searched here and not in the raid of the target.
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+
+        Unit* target = GetTarget();
+        uint8 const jumps = GetCharges();
+
+        // the aura of this target ends with the proc
+        SetCharges(0);
+        GetAura()->SetUsingCharges(true);
+
+        CastSpellExtraArgs args(aurEff);
+        args.OriginalCaster = GetCasterGUID();
+        args.AddSpellBP0(aurEff->GetAmount());
+
+        if (jumps > 0)
+        {
+            if (Unit* next = SelectNextTarget(target, GetSpellInfo()->Effects[EFFECT_0].CalcRadius(GetCaster())))
+            {
+                target->CastSpell(next, GetId(), args);
+                if (Aura* aura = next->GetAura(GetId(), GetCasterGUID()))
+                    aura->SetCharges(jumps);
+            }
+        }
+
+        target->CastSpell(target, SPELL_PRAYER_OF_MENDING_HEAL, args);
+    }
+
+    Unit* SelectNextTarget(Unit* target, float radius) const
+    {
+        std::vector<Unit*> allies;
+        Trinity::AnyUnitInObjectRangeCheck check(target, radius);
+        Trinity::UnitListSearcher<Trinity::AnyUnitInObjectRangeCheck> searcher(target, allies, check);
+        Cell::VisitAllObjects(target, searcher, radius);
+        allies.erase(std::remove_if(allies.begin(), allies.end(), [target](Unit const* ally)
+        {
+            return ally == target || !ally->IsAlive() || !ally->IsInCombat() || ally->IsTotem() || !target->IsFriendlyTo(ally);
+        }), allies.end());
+
+        return allies.empty() ? nullptr : Trinity::Containers::SelectRandomContainerElement(allies);
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_mgt_prayer_of_mending::CheckProc);
+        OnEffectProc.Register(&spell_mgt_prayer_of_mending::HandleProc, EFFECT_0, SPELL_AURA_ANY);
+    }
+};
 }
 
 void AddSC_magisters_terrace()
@@ -213,4 +288,5 @@ void AddSC_magisters_terrace()
     using namespace MagistersTerrace;
     new npc_kalecgos();
     RegisterMagistersTerraceCreatureAI(npc_mgt_shattered_sun_sentry);
+    RegisterSpellScript(spell_mgt_prayer_of_mending);
 }
