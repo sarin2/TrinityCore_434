@@ -232,7 +232,6 @@ enum Events
     // Ascendant Council Controller
     EVENT_RESET_BOSS_STATE,
     EVENT_SUMMON_ELEMENTIUM_MONSTROSITY,
-    EVENT_PREPARE_ULTIMATE_ABILITY,
 
     // Violent Cyclone
     EVENT_CYCLONE_AGGRO,
@@ -276,7 +275,6 @@ enum Actions
     ACTION_SWITCH_COUNCILLORS,
     ACTION_UNITE_COUNCILLORS,
     ACTION_FINISH_ENCOUNTER,
-    ACTION_PREPARE_ULTIMATE_ABILITY,
 
     // Ascendant Council
     ACTION_CHANGE_PLACES,
@@ -363,9 +361,6 @@ struct boss_ascendant_council_controller final : public BossAI
                     if (IsHeroic())
                         terrastra->AI()->DoAction(ACTION_SCHEDULE_HEROIC_ABILITY);
                 }
-
-                events.ScheduleEvent(EVENT_PREPARE_ULTIMATE_ABILITY, 15s, 0, PHASE_FELUDIUS_IGNACIOUS);
-
                 break;
             case ACTION_STOP_ENCOUNTER:
                 if (Creature* feludius = instance->GetCreature(DATA_FELUDIUS))
@@ -427,7 +422,6 @@ struct boss_ascendant_council_controller final : public BossAI
                     if (Creature* terrastra = instance->GetCreature(DATA_TERRASTRA))
                         terrastra->AI()->DoAction(ACTION_CHANGE_PLACES);
 
-                    events.CancelEvent(EVENT_PREPARE_ULTIMATE_ABILITY);
                     events.SetPhase(PHASE_ARION_TERRASTRA);
                 }
                 break;
@@ -498,18 +492,6 @@ struct boss_ascendant_council_controller final : public BossAI
                         me->GetMap()->SummonCreature(BOSS_ELEMENTIUM_MONSTROSITY, me->GetPosition(), extraArgs);
                     }
                     break;
-                case EVENT_PREPARE_ULTIMATE_ABILITY:
-                    if (events.IsInPhase(PHASE_FELUDIUS_IGNACIOUS))
-                    {
-                        if (Creature* feludius = instance->GetCreature(DATA_FELUDIUS))
-                            feludius->AI()->DoAction(ACTION_PREPARE_ULTIMATE_ABILITY);
-
-                        if (Creature* ignacious = instance->GetCreature(DATA_IGNACIOUS))
-                            ignacious->AI()->DoAction(ACTION_PREPARE_ULTIMATE_ABILITY);
-
-                        events.Repeat(30s);
-                    }
-                    break;
                 default:
                     break;
             }
@@ -545,6 +527,7 @@ struct npc_feludius final : public ScriptedAI
         Talk(SAY_ENGAGE);
         _events.ScheduleEvent(EVENT_HEART_OF_ICE, 15s + 500ms);
         _events.ScheduleEvent(EVENT_HYDRO_LANCE, 8s + 500ms);
+        _events.ScheduleEvent(EVENT_WATER_BOMB, 15s);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
@@ -599,10 +582,6 @@ struct npc_feludius final : public ScriptedAI
             case ACTION_SCHEDULE_HEROIC_ABILITY:
                 _events.ScheduleEvent(EVENT_FROZEN_ORB, 24s);
                 break;
-            case ACTION_PREPARE_ULTIMATE_ABILITY:
-                _events.ScheduleEvent(EVENT_WATER_BOMB, 2s);
-                _events.ScheduleEvent(EVENT_GLACIATE, 15s);
-                break;
             case ACTION_DESPAWN:
                 _summons.DespawnAll();
                 me->DespawnOrUnsummon();
@@ -645,6 +624,8 @@ struct npc_feludius final : public ScriptedAI
                 case EVENT_WATER_BOMB:
                     DoCastAOE(SPELL_WATER_BOMB_AOE, true);
                     DoCastAOE(SPELL_WATER_BOMB);
+                    _events.ScheduleEvent(EVENT_GLACIATE, 15s);
+                    _events.Repeat(34s);
                     break;
                 case EVENT_HYDRO_LANCE:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, NonTankTargetSelector(me)))
@@ -683,6 +664,9 @@ struct npc_feludius final : public ScriptedAI
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
         DoMeleeAttackIfReady();
     }
@@ -709,7 +693,9 @@ struct npc_ignacious final : public ScriptedAI
 
         _events.ScheduleEvent(EVENT_TALK_ENGAGE, 5s);
         _events.ScheduleEvent(EVENT_FLAME_TORRENT, 8s + 500ms);
+        _events.ScheduleEvent(EVENT_INFERNO_LEAP, 15s + 500ms);
         _events.ScheduleEvent(EVENT_BURNING_BLOOD, 30s);
+        _events.ScheduleEvent(EVENT_AEGIS_OF_FLAME, 31s);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
@@ -810,13 +796,6 @@ struct npc_ignacious final : public ScriptedAI
             case ACTION_SCHEDULE_HEROIC_ABILITY:
                 _events.ScheduleEvent(EVENT_FLAME_STRIKE, 32s);
                 break;
-            case ACTION_PREPARE_ULTIMATE_ABILITY:
-                _events.ScheduleEvent(EVENT_INFERNO_LEAP, 500ms);
-                _events.ScheduleEvent(EVENT_AEGIS_OF_FLAME, 16s + 500ms);
-                if (Aura* aura = me->GetAura(SPELL_RISING_FLAMES))
-                    if (int32(_events.GetTimeUntilEvent(EVENT_FLAME_TORRENT)) < aura->GetDuration())
-                        _events.RescheduleEvent(EVENT_FLAME_TORRENT, aura->GetDuration() + 1000);
-                break;
             case ACTION_DESPAWN:
                 _summons.DespawnAll();
                 me->DespawnOrUnsummon();
@@ -844,8 +823,8 @@ struct npc_ignacious final : public ScriptedAI
                     Talk(SAY_ENGAGE);
                     break;
                 case EVENT_AEGIS_OF_FLAME:
-                    // Making sure that Ignacious has finished his Inferno Leap
-                    if (me->GetReactState() == REACT_PASSIVE)
+                    // Making sure that Ignacious has finished his Inferno Leap and that the category cooldown of his spells is over
+                    if (me->GetReactState() == REACT_PASSIVE || me->GetSpellHistory()->HasCooldown(SPELL_AEGIS_OF_FLAME))
                     {
                         _events.Repeat(1s);
                         break;
@@ -857,6 +836,7 @@ struct npc_ignacious final : public ScriptedAI
                         DoCastSelf(SPELL_AEGIS_OF_FLAME);
                         _events.ScheduleEvent(EVENT_RISING_FLAMES, 3s + 500ms);
                     }
+                    _events.Repeat(62s + 500ms);
                     break;
                 case EVENT_RISING_FLAMES:
                     Talk(SAY_ANNOUNCE_ABILITY);
@@ -864,7 +844,7 @@ struct npc_ignacious final : public ScriptedAI
                     DoCastSelf(SPELL_RISING_FLAMES);
                     break;
                 case EVENT_FLAME_TORRENT:
-                    if (_events.GetTimeUntilEvent(EVENT_AEGIS_OF_FLAME) < 3000 || _events.GetTimeUntilEvent(EVENT_RISING_FLAMES) < 3500
+                    if (_events.GetTimeUntilEvent(EVENT_AEGIS_OF_FLAME) < 5000 || _events.GetTimeUntilEvent(EVENT_RISING_FLAMES) < 3500
                         || me->GetSpellHistory()->HasCooldown(SPELL_FLAME_TORRENT) || me->HasReactState(REACT_PASSIVE))
                     {
                         _events.Repeat(1s);
@@ -888,7 +868,7 @@ struct npc_ignacious final : public ScriptedAI
                     _events.Repeat(21s);
                     break;
                 case EVENT_INFERNO_LEAP:
-                    if (me->GetSpellHistory()->HasCooldown(SPELL_INFERNO_LEAP))
+                    if (me->GetSpellHistory()->HasCooldown(SPELL_INFERNO_LEAP) || _events.GetTimeUntilEvent(EVENT_AEGIS_OF_FLAME) < 5000)
                     {
                         _events.Repeat(1s);
                         break;
@@ -903,6 +883,7 @@ struct npc_ignacious final : public ScriptedAI
                         me->SetReactState(REACT_PASSIVE);
                         DoCast(target, SPELL_INFERNO_LEAP);
                     }
+                    _events.Repeat(30s);
                     break;
                 case EVENT_IGNITE_INFERNO_RUSH:
                     for (ObjectGuid guid : _infernoRushGUIDs)
@@ -939,6 +920,9 @@ struct npc_ignacious final : public ScriptedAI
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
         DoMeleeAttackIfReady();
     }
@@ -1073,7 +1057,7 @@ struct npc_arion final : public ScriptedAI
                 case EVENT_THUNDERSHOCK_PRE_WARNING:
                     if (Creature* controller = _instance->GetCreature(DATA_ASCENDANT_COUNCIL_CONTROLLER))
                         controller->AI()->Talk(SAY_ANNOUNCE_THUNDERSHOCK_WARNING);
-                    _events.Repeat(1min);
+                    _events.Repeat(1min + 9s);
                     _events.ScheduleEvent(EVENT_THUNDERSHOCK, 10s);
                     break;
                 case EVENT_LIGHTNING_ROD:
@@ -1088,7 +1072,7 @@ struct npc_arion final : public ScriptedAI
                     me->AttackStop();
                     me->SetReactState(REACT_PASSIVE);
                     DoCastAOE(SPELL_DISPERSE);
-                    _events.Repeat(24s);
+                    _events.Repeat(28s, 32s);
                     break;
                 case EVENT_LIGHTNING_BLAST:
                     me->SetReactState(REACT_AGGRESSIVE);
@@ -1118,6 +1102,9 @@ struct npc_arion final : public ScriptedAI
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
         DoMeleeAttackIfReady();
     }
@@ -1274,6 +1261,9 @@ struct npc_terrastra final : public ScriptedAI
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
         DoMeleeAttackIfReady();
     }
@@ -1382,19 +1372,35 @@ struct npc_elementium_monstrosity final : public ScriptedAI
                     DoCastSelf(SPELL_ELECTRIC_INSTABILITY);
                     DoCastSelf(SPELL_CRYOGENIC_AURA);
                     break;
+                // Lava Seed and Gravity Crush share a category cooldown, so they have to alternate
                 case EVENT_LAVA_SEED:
+                    if (me->GetSpellHistory()->HasCooldown(SPELL_LAVA_SEED))
+                    {
+                        _events.Repeat(1s);
+                        break;
+                    }
+
                     Talk(SAY_LAVA_SEED);
                     DoCastAOE(SPELL_LAVA_SEED);
-                    _events.Repeat(21s + 700ms);
+                    _events.Repeat(24s + 500ms);
                     break;
                 case EVENT_GRAVITY_CRUSH:
+                    if (me->GetSpellHistory()->HasCooldown(SPELL_GRAVITY_CRUSH))
+                    {
+                        _events.Repeat(1s);
+                        break;
+                    }
+
                     me->StopMoving();
                     DoCastAOE(SPELL_GRAVITY_CRUSH);
-                    _events.Repeat(24s, 28s);
+                    _events.Repeat(24s + 500ms);
                     break;
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
         DoMeleeAttackIfReady();
     }

@@ -51,6 +51,7 @@ enum Spells
     SPELL_MASSIVE_CRASH                         = 88253,
     SPELL_IMPALE_SELF                           = 77907,
     SPELL_EJECT_PASSENGER_3                     = 95204,
+    SPELL_BERSERK                               = 26662,
     SPELL_EMOTE_MAGMA_LAVA_SPLASH               = 79461,
     SPELL_EMOTE_SPELLCASTDIRECTED               = 20718,
 
@@ -98,6 +99,7 @@ enum Events
     // Magmaw
     EVENT_MAGMA_PROJECTILE = 1,
     EVENT_LAVA_SPEW,
+    EVENT_PILLAR_OF_FLAME,
     EVENT_MANGLE,
     EVENT_PREPARE_MASSIVE_CRASH,
     EVENT_MASSIVE_CRASH,
@@ -105,6 +107,7 @@ enum Events
     EVENT_IMPALE_SELF,
     EVENT_SHOW_HEAD,
     EVENT_FINISH_IMPALE_SELF,
+    EVENT_BERSERK,
 
     // Nefarian
     EVENT_TALK_HEROIC_INTRO_1,
@@ -195,6 +198,12 @@ enum EncounterFramePriorities
     FRAME_PRIORITY_EXPOSED_HEAD_OF_MAGMAW   = 2
 };
 
+enum Misc
+{
+    // Every pillar and every infected player brings new parasites, no more of them appear when this many are alive
+    MAX_LAVA_PARASITES = 60
+};
+
 enum BodyParts : uint8
 {
     BODY_PART_EXPOSED_HEAD_1 = 0,
@@ -213,7 +222,7 @@ Position const NefarianIntroSummonPos   = { -390.1042f, 40.88411f,  207.8586f, 0
 struct boss_magmaw : public BossAI
 {
     boss_magmaw(Creature* creature) : BossAI(creature, DATA_MAGMAW),
-        _magmaProjectileCount(0), _headEngaged(false), _heroicPhaseTwoActive(!IsHeroic())
+        _headEngaged(false), _heroicPhaseTwoActive(!IsHeroic())
     {
         me->SetReactState(REACT_PASSIVE);
     }
@@ -244,7 +253,9 @@ struct boss_magmaw : public BossAI
         events.SetPhase(PHASE_COMBAT);
         events.ScheduleEvent(EVENT_MAGMA_PROJECTILE, 6s, 0, PHASE_COMBAT);
         events.ScheduleEvent(EVENT_LAVA_SPEW, 19s, 0, PHASE_COMBAT);
+        events.ScheduleEvent(EVENT_PILLAR_OF_FLAME, 31s, 33s, 0, PHASE_COMBAT);
         events.ScheduleEvent(EVENT_MANGLE, 1min + 30s, 0, PHASE_COMBAT);
+        events.ScheduleEvent(EVENT_BERSERK, 10min);
 
         if (IsHeroic())
             DoSummon(NPC_NEFARIAN_MAGMAW, NefarianIntroSummonPos, 0, TEMPSUMMON_MANUAL_DESPAWN);
@@ -272,17 +283,18 @@ struct boss_magmaw : public BossAI
 
     void EnterEvadeMode(EvadeReason /*why*/) override
     {
+        // Must happen before the combat ends: a player who leaves the vehicle would start the encounter again
+        DoCastSelf(SPELL_EJECT_PASSENGER_3, true);
+        for (BodyParts part : { BODY_PART_PINCER_1, BODY_PART_PINCER_2 })
+            if (Creature* pincer = GetBodyPart(part))
+                pincer->CastSpell(pincer, SPELL_EJECT_PASSENGER_1, true);
+
         _EnterEvadeMode();
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
 
         Creature* head = GetBodyPart(BODY_PART_EXPOSED_HEAD_1);
         if (_headEngaged && head)
             instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, head);
-
-        DoCastSelf(SPELL_EJECT_PASSENGER_3, true);
-        for (BodyParts part : { BODY_PART_PINCER_1, BODY_PART_PINCER_2 })
-            if (Creature* pincer = GetBodyPart(part))
-                pincer->CastSpell(pincer, SPELL_EJECT_PASSENGER_1, true);
 
         instance->SetBossState(DATA_MAGMAW, FAIL);
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_PARASITIC_INFECTION_VOMIT);
@@ -325,6 +337,16 @@ struct boss_magmaw : public BossAI
                 break;
             case NPC_NEFARIAN_MAGMAW:
             case NPC_EXPOSED_HEAD_OF_MAGMAW:
+                break;
+            case NPC_LAVA_PARASITE_1:
+            case NPC_LAVA_PARASITE_2:
+                if (std::count_if(summons.begin(), summons.end(), [this](ObjectGuid const& guid)
+                {
+                    Creature* creature = ObjectAccessor::GetCreature(*me, guid);
+                    return creature && creature->IsAlive() && (creature->GetEntry() == NPC_LAVA_PARASITE_1 || creature->GetEntry() == NPC_LAVA_PARASITE_2);
+                }) >= MAX_LAVA_PARASITES)
+                    summon->DespawnOrUnsummon(1ms);
+                summons.Summon(summon);
                 break;
             default:
                 summons.Summon(summon);
@@ -407,6 +429,7 @@ struct boss_magmaw : public BossAI
                 {
                     me->SetReactState(REACT_AGGRESSIVE);
                     events.ScheduleEvent(EVENT_LAVA_SPEW, 1ms, 0, PHASE_COMBAT);
+                    events.ScheduleEvent(EVENT_PILLAR_OF_FLAME, 9s, 0, PHASE_COMBAT);
                 }
                 break;
             case ACTION_EXPOSE_HEAD:
@@ -419,6 +442,7 @@ struct boss_magmaw : public BossAI
             case ACTION_COVER_HEAD:
                 events.SetPhase(PHASE_COMBAT);
                 events.ScheduleEvent(EVENT_FINISH_IMPALE_SELF, 3s, 0, PHASE_COMBAT);
+                events.ScheduleEvent(EVENT_PILLAR_OF_FLAME, 9s, 0, PHASE_COMBAT);
 
                 if (Creature* head = GetBodyPart(BODY_PART_EXPOSED_HEAD_1))
                 {
@@ -446,29 +470,28 @@ struct boss_magmaw : public BossAI
             switch (eventId)
             {
                 case EVENT_MAGMA_PROJECTILE:
-                    if (_magmaProjectileCount < 4)
+                {
+                    bool const isVictimInMeleeRange = me->GetVictim() && me->GetVictim()->IsWithinMeleeRange(me);
+                    // Pillar of Flame blocks the shared category cooldown for 8 seconds: try again instead of losing the cast
+                    if (DoCastAOE(isVictimInMeleeRange ? SPELL_MAGMA_SPIT_TARGETING : SPELL_MAGMA_SPIT_MOLTEN_TANTRUM) == SPELL_FAILED_NOT_READY)
                     {
-                        bool const isVictimInMeleeRange = me->GetVictim() && me->GetVictim()->IsWithinMeleeRange(me);
-                        // Pillar of Flame blocks the shared category cooldown for as long as this event waits: try again instead of losing the cast
-                        if (DoCastAOE(isVictimInMeleeRange ? SPELL_MAGMA_SPIT_TARGETING : SPELL_MAGMA_SPIT_MOLTEN_TANTRUM) == SPELL_FAILED_NOT_READY)
-                        {
-                            events.Repeat(500ms);
-                            break;
-                        }
-
-                        _magmaProjectileCount++;
-                        events.Repeat(6s);
+                        events.Repeat(500ms);
+                        break;
                     }
-                    else
+                    events.Repeat(6s);
+                    break;
+                }
+                case EVENT_PILLAR_OF_FLAME:
+                    if (DoCastAOE(SPELL_PILLAR_OF_FLAME) == SPELL_FAILED_NOT_READY)
                     {
-                        DoCastAOE(SPELL_PILLAR_OF_FLAME);
-                        DoCastAOE(SPELL_PILLAR_OF_FLAME_SET_VEHICLE_ID);
-                        _magmaProjectileCount = 0;
-                        events.Repeat(8s);
+                        events.Repeat(500ms);
+                        break;
                     }
+                    DoCastAOE(SPELL_PILLAR_OF_FLAME_SET_VEHICLE_ID);
+                    events.Repeat(32s + 500ms, 33s + 500ms);
                     break;
                 case EVENT_LAVA_SPEW:
-                    // Magma Spit shares its category cooldown: try again instead of losing the cast
+                    // Magma Spit and Pillar of Flame share its category cooldown: try again instead of losing the cast
                     if (DoCastAOE(SPELL_LAVA_SPEW) == SPELL_FAILED_NOT_READY)
                     {
                         events.Repeat(500ms);
@@ -483,6 +506,7 @@ struct boss_magmaw : public BossAI
 
                     events.CancelEvent(EVENT_MAGMA_PROJECTILE);
                     events.CancelEvent(EVENT_LAVA_SPEW);
+                    events.CancelEvent(EVENT_PILLAR_OF_FLAME);
                     events.ScheduleEvent(EVENT_PREPARE_MASSIVE_CRASH, 3s + 500ms, 0, PHASE_COMBAT);
                     events.Repeat(1min + 35s);
                     break;
@@ -528,6 +552,9 @@ struct boss_magmaw : public BossAI
                     me->SetReactState(REACT_AGGRESSIVE);
                     events.ScheduleEvent(EVENT_LAVA_SPEW, 1ms, 0, PHASE_COMBAT);
                     events.ScheduleEvent(EVENT_MAGMA_PROJECTILE, 4s, 0, PHASE_COMBAT);
+                    break;
+                case EVENT_BERSERK:
+                    DoCastSelf(SPELL_BERSERK, true);
                     break;
                 default:
                     break;
@@ -602,7 +629,6 @@ private:
     }
 
     std::array<ObjectGuid, MAX_BODY_PARTS> _bodyPartGUIDs;
-    uint8 _magmaProjectileCount;
     bool _headEngaged;
     bool _heroicPhaseTwoActive;
 };
@@ -632,6 +658,7 @@ struct npc_magmaw_nefarian : public ScriptedAI
         {
             case ACTION_SCHEDULE_SHADOW_BREATH:
                 Talk(SAY_MAGMAW_LOW_HEALTH);
+                _events.CancelEvent(EVENT_BLAZING_INFERNO);
                 _events.ScheduleEvent(EVENT_SHADOW_BREATH, 9s);
                 break;
             case ACTION_MAGMAW_DEAD:

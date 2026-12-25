@@ -184,7 +184,6 @@ enum Events
     EVENT_LOWER_ELEVATOR,
     EVENT_ELEVATOR_LOWERED,
     EVENT_SHADOWFLAME_BARRAGE,
-    EVENT_SAY_PHASE_TWO,
     EVENT_ENTER_PHASE_THREE,
     EVENT_SAY_PHASE_THREE,
     EVENT_LAND_PHASE_THREE,
@@ -697,24 +696,21 @@ struct boss_nefarians_end : public BossAI
                     {
                         DoCastSelf(SPELL_SHADOW_OF_COWARDICE);
                         DoCastSelf(SPELL_BRUSHFIRE_PRE_START_PERIODIC);
-                        events.ScheduleEvent(EVENT_SHADOWFLAME_BREATH, 9s, 0, PHASE_THREE);
-                        events.ScheduleEvent(EVENT_TAIL_LASH, 1s, 0, PHASE_THREE);
+                        events.ScheduleEvent(EVENT_SHADOWFLAME_BREATH, 12s, 0, PHASE_THREE);
+                        events.ScheduleEvent(EVENT_TAIL_LASH, 14s, 0, PHASE_THREE);
                     }
                     break;
                 case EVENT_TAIL_LASH:
                     DoCastSelf(SPELL_TAIL_LASH);
-                    if (events.IsInPhase(PHASE_ONE))
-                        events.Repeat(5s);
-                    else if (events.IsInPhase(PHASE_THREE))
-                        events.Repeat(15s, 22s);
+                    events.Repeat(12s, 20s);
                     break;
                 case EVENT_SHADOWFLAME_BREATH:
                     DoCastVictim(SPELL_SHADOWFLAME_BREATH);
 
                     if (events.IsInPhase(PHASE_ONE))
-                        events.Repeat(9s, 14s);
+                        events.Repeat(14s, 20s);
                     else if (events.IsInPhase(PHASE_THREE))
-                        events.Repeat(17s, 22s);
+                        events.Repeat(13s, 21s);
                     break;
                 case EVENT_SAY_ONYXIA_DEAD:
                     me->AttackStop();
@@ -725,6 +721,9 @@ struct boss_nefarians_end : public BossAI
                     Talk(SAY_ONYXIA_DIED);
                     events.SetPhase(PHASE_TWO);
                     events.ScheduleEvent(EVENT_MOVE_TO_CENTER, 2s, 0, PHASE_TWO);
+
+                    if (IsHeroic())
+                        events.ScheduleEvent(EVENT_EXPLOSIVE_CINDERS, 12s, 0, PHASE_TWO);
                     break;
                 case EVENT_MOVE_TO_CENTER:
                     me->GetMotionMaster()->MovePoint(POINT_ELEVATOR_CENTER, NefarianElevatorCenterPosition);
@@ -735,12 +734,8 @@ struct boss_nefarians_end : public BossAI
                     me->GetMotionMaster()->MovePoint(POINT_NONE, NefarianElevatorLiftOffPosition);
                     events.ScheduleEvent(EVENT_SUMMON_CHROMATIC_PROTOTYPES, 400ms, 0, PHASE_TWO);
                     events.ScheduleEvent(EVENT_LOWER_ELEVATOR, 800ms, 0, PHASE_TWO);
-                    events.ScheduleEvent(EVENT_SAY_PHASE_TWO, 4s + 800ms, 0, PHASE_TWO);
                     events.ScheduleEvent(EVENT_ENTER_PHASE_THREE, 2min + 30s, 0, PHASE_TWO);
                     events.ScheduleEvent(EVENT_SHADOWFLAME_BARRAGE, 2s + 500ms, 0, PHASE_TWO);
-
-                    if (IsHeroic())
-                        events.ScheduleEvent(EVENT_EXPLOSIVE_CINDERS, 2s, 0, PHASE_TWO);
                     break;
                 case EVENT_SUMMON_CHROMATIC_PROTOTYPES:
                     for (uint8 i = 0; i < MaxChromaticPrototypes; i++)
@@ -767,9 +762,6 @@ struct boss_nefarians_end : public BossAI
                     DoCastAOE(SPELL_SHADOWFLAME_BARRAGE);
                     events.Repeat(2s + 500ms);
                     break;
-                case EVENT_SAY_PHASE_TWO:
-                    Talk(SAY_MOLTEN_LAVA);
-                    break;
                 case EVENT_ENTER_PHASE_THREE:
                     if (!_elevatorLowered)
                     {
@@ -780,6 +772,8 @@ struct boss_nefarians_end : public BossAI
                     break;
                 case EVENT_SAY_PHASE_THREE:
                     Talk(SAY_LAND_PHASE_THREE);
+                    if (IsHeroic())
+                        events.ScheduleEvent(EVENT_DOMINION, 2s, 8s, 0, PHASE_THREE);
                     break;
                 case EVENT_LAND_PHASE_THREE:
                     if (me->GetHealthPct() > 50.f)
@@ -801,11 +795,13 @@ struct boss_nefarians_end : public BossAI
                     break;
                 case EVENT_DOMINION:
                     DoCastAOE(SPELL_DOMINION_DUMMY);
-                    events.Repeat(15s);
+                    events.Repeat(15s + 500ms, 16s);
                     break;
                 case EVENT_EXPLOSIVE_CINDERS:
+                    if (roll_chance_i(33))
+                        Talk(SAY_MOLTEN_LAVA);
                     DoCastAOE(SPELL_EXPLOSIVE_CINDERS);
-                    events.Repeat(15s);
+                    events.Repeat(24s, 25s);
                     break;
                 case EVENT_BERSERK:
                     DoCastSelf(SPELL_BERSERK, true);
@@ -938,7 +934,7 @@ struct npc_nefarians_end_onyxia : public ScriptedAI
         me->RemoveAurasDueToSpell(SPELL_ONYXIA_START_FIGHT_1_PERIODIC);
         DoCastSelf(SPELL_ELECTRICAL_CHARGE_ONYXIA);
         _events.ScheduleEvent(EVENT_TAIL_LASH, 20s);
-        _events.ScheduleEvent(EVENT_SHADOWFLAME_BREATH, 11s, 12s);
+        _events.ScheduleEvent(EVENT_SHADOWFLAME_BREATH, 14s, 17s);
         _events.ScheduleEvent(EVENT_LIGHTNING_DISCHARGE, 22s);
 
         if (Creature* controller = _instance->GetCreature(DATA_CONTROLLER_STALKER))
@@ -1051,7 +1047,7 @@ struct npc_nefarians_end_onyxia : public ScriptedAI
                     break;
                 case EVENT_SHADOWFLAME_BREATH:
                     DoCastVictim(SPELL_SHADOWFLAME_BREATH);
-                    _events.Repeat(13s, 17s);
+                    _events.Repeat(13s, 18s);
                     break;
                 case EVENT_LIGHTNING_DISCHARGE:
                     DoCastSelf(SPELL_LIGHTNING_DISCHARGE);
@@ -1268,7 +1264,7 @@ struct npc_nefarians_end_chromatic_prototype : public PassiveAI
                     break;
                 case EVENT_BLAST_NOVA:
                     DoCastAOE(SPELL_BLAST_NOVA);
-                    _events.Repeat(13s);
+                    _events.Repeat(me->GetMap()->IsHeroic() ? 7s + 200ms : 13s);
                     break;
                 case EVENT_DISENGAGE_PLAYERS:
                     _instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
@@ -1396,31 +1392,14 @@ class spell_nefarians_end_electrical_charge : public AuraScript
 
     void HandlePeriodic(AuraEffect const* /*aurEff*/)
     {
+        // Onyxia gains one charge per tick, the aura of Nefarian does not add any
         Creature* target = GetTarget()->ToCreature();
-        InstanceScript* instance = GetTarget()->GetInstanceScript();
-        if (!target || !instance)
+        if (!target || target->GetEntry() != NPC_ONYXIA)
             return;
 
-        switch (target->GetEntry())
-        {
-            case BOSS_NEFARIAN:
-                if (target->GetReactState() == REACT_AGGRESSIVE)
-                {
-                    if (Creature* onyxia = instance->GetCreature(DATA_ONYXIA))
-                    {
-                        if (Aura* charge = onyxia->GetAura(SPELL_ELECTRICAL_CHARGE_ONYXIA))
-                            charge->ModStackAmount(1, AuraRemoveFlags::Expired | AuraRemoveFlags::DontResetPeriodicTimer);
-                    }
-                }
-                break;
-            case NPC_ONYXIA:
-                ModStackAmount(1);
-                if (target->IsAIEnabled())
-                    target->AI()->DoAction(ACTION_UPDATE_ELECTRICAL_CHARGE);
-                break;
-            default:
-                break;
-        }
+        ModStackAmount(1);
+        if (target->IsAIEnabled())
+            target->AI()->DoAction(ACTION_UPDATE_ELECTRICAL_CHARGE);
     }
 
     void Register() override
@@ -1759,8 +1738,8 @@ class spell_nefarians_end_brushfire_pre_start_periodic : public AuraScript
 
             if (_nextTriggerTickNumber == 1)
                 _nextTriggerTickNumber = 6;
-            else
-                _nextTriggerTickNumber = std::max<uint32>(2, _nextTriggerTickNumber - 1);
+            else // Patch 4.2: not more often than every 15 seconds in normal mode
+                _nextTriggerTickNumber = std::max<uint32>(target->GetMap()->IsHeroic() ? 2 : 3, _nextTriggerTickNumber - 1);
         }
     }
 
@@ -1976,13 +1955,14 @@ class spell_nefarians_end_dominion_portal_trigger : public SpellScript
             init.SetWalk(true);
             init.SetVelocity(3.5f);
             init.MoveTo(caster->GetPositionX(), caster->GetPositionY(), caster->GetPositionZ(), false); // Todo: enable pathfinding when mmaps for transports have arrived
-            target->m_Events.AddEventAtOffset([target, caster]()
+            // The portal is gone when the encounter ends while the player is still walking
+            target->m_Events.AddEventAtOffset([target, portalGUID = caster->GetGUID()]()
             {
                 if (target->HasAura(SPELL_DOMINION_OVERRIDE_ACTION_BAR))
                     target->CastSpell(target, SPELL_INSTAKILL_SELF, true);
 
-                if (Creature* creature = caster->ToCreature())
-                    creature->DespawnOrUnsummon();
+                if (Creature* portal = ObjectAccessor::GetCreature(*target, portalGUID))
+                    portal->DespawnOrUnsummon();
             }, Milliseconds(init.Launch()));
         }
     }

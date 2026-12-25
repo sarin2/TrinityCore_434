@@ -117,8 +117,11 @@ private:
 enum ChogallEvent
 {
     // Texts
-    SAY_HALFUS_INTRO = 0,
-    SAY_HALFUS_DEAD  = 1
+    SAY_HALFUS_INTRO            = 0,
+    SAY_HALFUS_DEAD             = 1,
+    SAY_HALL_BROTHERS           = 3,
+    SAY_HALL_WHEAT_FROM_CHAFF   = 4,
+    SAY_HALL_CHOSEN_ONES        = 5
 };
 
 struct npc_bot_chogall final : public NullCreatureAI
@@ -134,6 +137,15 @@ struct npc_bot_chogall final : public NullCreatureAI
                 break;
             case ACTION_TALK_HALFUS_WYRMBREAKER_DEAD:
                 Talk(SAY_HALFUS_DEAD);
+                break;
+            case ACTION_TALK_HALL_CHOSEN_ONES:
+                Talk(SAY_HALL_CHOSEN_ONES);
+                break;
+            case ACTION_TALK_HALL_BROTHERS:
+                Talk(SAY_HALL_BROTHERS);
+                break;
+            case ACTION_TALK_HALL_WHEAT_FROM_CHAFF:
+                Talk(SAY_HALL_WHEAT_FROM_CHAFF);
                 break;
             default:
                 break;

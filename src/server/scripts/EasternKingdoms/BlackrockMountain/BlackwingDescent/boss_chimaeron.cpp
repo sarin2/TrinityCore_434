@@ -42,6 +42,7 @@ enum Spells
     SPELL_MORTALITY_1               = 82890,
     SPELL_MORTALITY_2               = 82934,
     SPELL_FEUD                      = 88872,
+    SPELL_BERSERK                   = 26662,
 
     // Bile-O-Tron 800
     SPELL_FINKLES_MIXTURE           = 82705,
@@ -88,6 +89,7 @@ enum Events
     EVENT_SNORT,
     EVENT_GRUNT,
     EVENT_WAKE_UP,
+    EVENT_BERSERK,
 
     // Finkle Einhorn
     EVENT_CALL_FOR_HELP,
@@ -138,7 +140,7 @@ struct boss_chimaeron : public BossAI
     void Initialize()
     {
         me->SetReactState(REACT_PASSIVE);
-        _knockOutChance = 40;
+        _knockOutChance = 0;
     }
 
     void Reset() override
@@ -153,12 +155,14 @@ struct boss_chimaeron : public BossAI
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         instance->DoUpdateWorldState(WORLD_STATE_ID_FULL_OF_SOUND_AND_FURY, 0);
         _killedPlayerCount = 0;
+        _knockOutChance = 0;
         me->SetReactState(REACT_AGGRESSIVE);
         events.SetPhase(PHASE_1);
-        events.ScheduleEvent(EVENT_CAUSTIC_SLIME, 5s, 0, PHASE_1);
+        events.ScheduleEvent(EVENT_CAUSTIC_SLIME, 17s + 500ms, 0, PHASE_1);
         events.ScheduleEvent(EVENT_BREAK, 5s, 0, PHASE_1);
         events.ScheduleEvent(EVENT_DOUBLE_ATTACK, 5s, 0, PHASE_1);
         events.ScheduleEvent(EVENT_MASSACRE, 26s, 0, PHASE_1);
+        events.ScheduleEvent(EVENT_BERSERK, 7min + 30s);
 
         if (IsHeroic())
             DoSummon(NPC_LORD_VICTOR_NEFARIUS_GENERIC, LordVictorNefariusSummonPosition, 0, TEMPSUMMON_MANUAL_DESPAWN);
@@ -257,6 +261,7 @@ struct boss_chimaeron : public BossAI
                 /*
                     Patch 4.1.0 (2011-04-26): The Bile-O-Tron 800 in the Chimaeron encounter is now more resistant to being
                     knocked offline many times in rapid succession.
+                    Never by the first Massacre after the pull or after the last time, always by the third one.
                 */
 
                 if (roll_chance_i(_knockOutChance))
@@ -265,15 +270,28 @@ struct boss_chimaeron : public BossAI
                         bileOTron->AI()->DoAction(ACTION_KNOCK_OUT_BILE_O_TRON);
 
                     if (Creature* finkle = instance->GetCreature(DATA_FINKLE_EINHORN))
-                        if (finkle->IsAIEnabled())
-                            finkle->AI()->Talk(SAY_BILE_O_TRON_KNOCKED_OUT, me);
+                    {
+                        finkle->m_Events.AddEventAtOffset([finkle]()
+                        {
+                            if (finkle->IsAIEnabled())
+                                finkle->AI()->Talk(SAY_BILE_O_TRON_KNOCKED_OUT);
+                        }, 3s);
+                    }
 
                     me->StopMoving();
                     DoCastSelf(SPELL_FEUD);
-                    _knockOutChance = 40;
+                    _knockOutChance = 0;
+
+                    // Nobody stops the feud in normal mode, the next Massacre schedules these abilities again
+                    if (!IsHeroic())
+                    {
+                        events.CancelEvent(EVENT_CAUSTIC_SLIME);
+                        events.CancelEvent(EVENT_BREAK);
+                        events.CancelEvent(EVENT_DOUBLE_ATTACK);
+                    }
                 }
                 else
-                    _knockOutChance += 20;
+                    _knockOutChance += 50;
                 break;
             }
             default:
@@ -332,7 +350,7 @@ struct boss_chimaeron : public BossAI
                 case EVENT_CAUSTIC_SLIME:
                     if (SelectTarget(SELECT_TARGET_RANDOM, 0, NonTankTargetSelector(me)))
                         DoCastAOE(SPELL_CAUSTIC_SLIME_TARGETING, true);
-                    events.Repeat(5s);
+                    events.Repeat(6s); // two casts per Massacre since patch 4.2
                     break;
                 case EVENT_BREAK:
                     DoCastVictim(SPELL_BREAK);
@@ -343,9 +361,9 @@ struct boss_chimaeron : public BossAI
                     me->InterruptNonMeleeSpells(true);
                     DoCastAOE(SPELL_MASSACRE);
                     events.Repeat(30s);
-                    events.RescheduleEvent(EVENT_CAUSTIC_SLIME, 19s, 0, PHASE_1);
-                    events.RescheduleEvent(EVENT_BREAK, 11s, 0, PHASE_1);
-                    events.RescheduleEvent(EVENT_DOUBLE_ATTACK, 11s, 0, PHASE_1);
+                    events.RescheduleEvent(EVENT_CAUSTIC_SLIME, 22s + 500ms, 0, PHASE_1);
+                    events.RescheduleEvent(EVENT_BREAK, 14s, 0, PHASE_1);
+                    events.RescheduleEvent(EVENT_DOUBLE_ATTACK, 14s, 0, PHASE_1);
                     break;
                 case EVENT_DOUBLE_ATTACK:
                     DoCastSelf(SPELL_DOUBLE_ATTACK, true);
@@ -358,6 +376,9 @@ struct boss_chimaeron : public BossAI
                 case EVENT_GRUNT:
                     Talk(SAY_WAKE_UP_2);
                     events.ScheduleEvent(EVENT_WAKE_UP, 11s, 0, PHASE_ASLEEP);
+                    break;
+                case EVENT_BERSERK:
+                    DoCastSelf(SPELL_BERSERK, true);
                     break;
                 case EVENT_WAKE_UP:
                     Talk(SAY_WAKE_UP_3);

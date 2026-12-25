@@ -25,6 +25,7 @@
 #include "MotionMaster.h"
 #include "Player.h"
 #include "TemporarySummon.h"
+#include <array>
 
 namespace BastionOfTwilight
 {
@@ -84,6 +85,20 @@ enum MapEvents
 
 Position const BreathFlightTargetStalkerSortPos = { -740.677f, -592.328f, 859.455f };
 
+struct HallSpeech
+{
+    float MaxPositionX;
+    float MaxPositionZ;
+    int32 Action;
+};
+
+std::array<HallSpeech const, 3> const HallSpeeches =
+{ {
+    { -425.0f, 900.0f, ACTION_TALK_HALL_CHOSEN_ONES         }, // the landing behind the arch
+    { -545.0f, 845.0f, ACTION_TALK_HALL_BROTHERS            }, // the foot of the stairs
+    { -600.0f, 845.0f, ACTION_TALK_HALL_WHEAT_FROM_CHAFF    }  // the middle of the hall
+} };
+
 // The shaft below Cho'gall's platform which leads down to Sinestra's lair
 Position const TrapDoorShaftPos = { -1162.03f, -798.951f, 834.604f };
 float constexpr TrapDoorShaftRadius = 60.0f;
@@ -104,6 +119,7 @@ class instance_bastion_of_twilight final : public InstanceMapScript
                 LoadDoorData(doorData);
                 LoadObjectData(creatureData, gameobjectData);
                 _activeDragonFlags = DRAGON_FLAG_ALL_ACTIVE;
+                _hallSpeechCount = 0;
 
                 if (!map->IsHeroic())
                 {
@@ -209,6 +225,8 @@ class instance_bastion_of_twilight final : public InstanceMapScript
                         {
                             if (Creature* chogall = GetCreature(DATA_CHOGALL_EVENT))
                                 chogall->AI()->DoAction(ACTION_TALK_HALFUS_WYRMBREAKER_DEAD);
+
+                            events.RescheduleEvent(EVENT_CHECK_HALL_SPEECH, 1s);
                         }
                         break;
                     case DATA_THERALION_AND_VALIONA:
@@ -382,6 +400,31 @@ class instance_bastion_of_twilight final : public InstanceMapScript
                             if (Creature* chogall = GetCreature(DATA_CHOGALL))
                                 chogall->AI()->DoAction(ACTION_TALK_THERALION_AND_VALIONA_DEAD);
                             break;
+                        case EVENT_CHECK_HALL_SPEECH:
+                        {
+                            if (GetBossState(DATA_THERALION_AND_VALIONA) == DONE)
+                                break;
+
+                            // Cho'gall speaks to the raid as it advances through the hall behind Halfus Wyrmbreaker
+                            HallSpeech const& speech = HallSpeeches[_hallSpeechCount];
+                            bool reached = false;
+                            for (MapReference const& ref : instance->GetPlayers())
+                                if (Player* player = ref.GetSource())
+                                    if (player->IsAlive() && player->GetPositionX() < speech.MaxPositionX && player->GetPositionZ() < speech.MaxPositionZ)
+                                        reached = true;
+
+                            Creature* chogall = reached ? GetCreature(DATA_CHOGALL_EVENT) : nullptr;
+                            if (!chogall)
+                            {
+                                events.Repeat(1s);
+                                break;
+                            }
+
+                            chogall->AI()->DoAction(speech.Action);
+                            if (++_hallSpeechCount < HallSpeeches.size())
+                                events.Repeat(14s);
+                            break;
+                        }
                         case EVENT_OPEN_TRAP_DOOR:
                             if (GameObject* trapDoor = GetGameObject(DATA_GRIM_BATOL_RAID_TRAP_DOOR))
                                 if (trapDoor->GetGoState() != GO_STATE_ACTIVE)
@@ -434,6 +477,7 @@ class instance_bastion_of_twilight final : public InstanceMapScript
             GuidSet _collapsingTwilightPortalGUIDs;
             ObjectGuid _valionaAuraDummyGUID;
             uint8 _activeDragonFlags;
+            uint8 _hallSpeechCount;
         };
 
         InstanceScript* GetInstanceScript(InstanceMap* map) const override

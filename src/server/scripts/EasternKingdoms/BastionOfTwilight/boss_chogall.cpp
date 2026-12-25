@@ -140,6 +140,7 @@ enum Events
     EVENT_CHECK_BLOOD_OF_THE_OLD_GOD_BUFF,
     EVENT_DARKENED_CREATIONS,
     EVENT_SUMMON_SPIKED_TENTACLE,
+    EVENT_ALLOW_ABSORB_TALK,
     EVENT_BERSERK,
 
     // Corrupting Adherent / Blood of the Old God
@@ -293,6 +294,8 @@ struct boss_chogall final : public BossAI
     void Initialize()
     {
         _elementalPowerStacks = 0;
+        _furyStarted = false;
+        _absorbTalkAllowed = true;
         _firstDarkenedCreations = true;
         _allowDeath = true;
     }
@@ -305,10 +308,8 @@ struct boss_chogall final : public BossAI
         instance->DoUpdateWorldState(WORLD_STATE_ID_THE_ABYSS_WILL_GAZE_BACK_INTO_YOU, 0);
         DoCastSelf(SPELL_CORRUPTED_BLOOD);
         events.SetPhase(PHASE_1);
-        events.ScheduleEvent(EVENT_FURY_OF_CHOGALL, 33s);
         events.ScheduleEvent(EVENT_FLAMES_ORDER, 6s + 100ms, 0, PHASE_1);
         events.ScheduleEvent(EVENT_SHADOWS_ORDERS, 20s + 800ms, 0, PHASE_1);
-        events.ScheduleEvent(EVENT_SUMMON_CORRUPTING_ADHERENT, 39s, 0, PHASE_1);
         events.ScheduleEvent(EVENT_CONVERSION, 11s, 0, PHASE_1);
         events.ScheduleEvent(EVENT_BERSERK, 10min);
 
@@ -358,11 +359,17 @@ struct boss_chogall final : public BossAI
         switch (spell->Id)
         {
             case SPELL_ABSORB_FIRE_REVERSE_CAST:
-                Talk(SAY_ABSORB_FIRE_ELEMENTAL);
-                break;
             case SPELL_ABSORB_SHADOW_REVERSE_CAST:
-                if (roll_chance_i(20))
+                // He comments only about every third absorption, no matter of which kind
+                if (!_absorbTalkAllowed)
+                    break;
+
+                _absorbTalkAllowed = false;
+                events.ScheduleEvent(EVENT_ALLOW_ABSORB_TALK, 1min);
+                if (spell->Id == SPELL_ABSORB_SHADOW_REVERSE_CAST && roll_chance_i(20))
                     Talk(SAY_ABSORB_SHADOW_LORD);
+                else
+                    Talk(SAY_ABSORB_FIRE_ELEMENTAL);
                 break;
             default:
                 break;
@@ -424,6 +431,17 @@ struct boss_chogall final : public BossAI
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage) override
     {
+        // From here on the first phase follows the rhythm of his fury
+        if (!_furyStarted && me->HealthBelowPctDamaged(85, damage))
+        {
+            _furyStarted = true;
+            events.ScheduleEvent(EVENT_FURY_OF_CHOGALL, 1ms);
+            events.ScheduleEvent(EVENT_SUMMON_CORRUPTING_ADHERENT, 6s, 0, PHASE_1);
+            events.RescheduleEvent(EVENT_CONVERSION, 10s, 14s, 0, PHASE_1);
+            events.RescheduleEvent(EVENT_FLAMES_ORDER, 15s, 0, PHASE_1);
+            events.RescheduleEvent(EVENT_SHADOWS_ORDERS, 41s, 0, PHASE_1);
+        }
+
         if (me->HealthBelowPctDamaged(25, damage) && !events.IsInPhase(PHASE_2) && !events.IsInPhase(PHASE_HEROIC_DEATH))
         {
             events.SetPhase(PHASE_2);
@@ -484,11 +502,11 @@ struct boss_chogall final : public BossAI
                     break;
                 case EVENT_FLAMES_ORDER:
                     DoCastSelf(SPELL_FLAMES_ORDERS);
-                    events.Repeat(40s);
+                    events.Repeat(_furyStarted ? 46s : 40s);
                     break;
                 case EVENT_SHADOWS_ORDERS:
                     DoCastSelf(SPELL_SHADOWS_ORDERS);
-                    events.Repeat(40s);
+                    events.Repeat(_furyStarted ? 46s : 40s);
                     break;
                 case EVENT_SUMMON_CORRUPTING_ADHERENT:
                     Talk(SAY_ANNOUNCE_SUMMON_CORRUPTING_ADHERENT);
@@ -504,7 +522,10 @@ struct boss_chogall final : public BossAI
                 case EVENT_CONVERSION:
                     Talk(SAY_ANNOUNCE_CONVERSION);
                     DoCastAOE(SPELL_CONVERSION);
-                    events.Repeat(21s, 25s);
+                    if (_furyStarted)
+                        events.Repeat(36s, 42s);
+                    else
+                        events.Repeat(21s, 25s);
                     break;
                 case EVENT_CONSUME_BLOOD_OF_THE_OLD_GOD:
                     Talk(SAY_CONSUME_BLOOD_OF_THE_OLD_GODS);
@@ -537,17 +558,26 @@ struct boss_chogall final : public BossAI
                     DoCastAOE(SPELL_SUMMON_SPIKED_TENTACLE_TRIGGER);
                     events.Repeat(20s);
                     break;
+                case EVENT_ALLOW_ABSORB_TALK:
+                    _absorbTalkAllowed = true;
+                    break;
                 case EVENT_BERSERK:
                     DoCastSelf(SPELL_BERSERK, true);
                     break;
                 default:
                     break;
             }
+
+            // Events that are due at the same time have to wait for the current cast
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
         DoMeleeAttackIfReady();
     }
 private:
     uint8 _elementalPowerStacks;
+    bool _furyStarted;
+    bool _absorbTalkAllowed;
     bool _firstDarkenedCreations;
     bool _allowDeath;
 };
@@ -765,7 +795,8 @@ struct npc_chogall_elemental final : public PassiveAI
         uint32 spellId = me->GetEntry() == NPC_FIRE_ELEMENTAL ? SPELL_FIRE_POWER : SPELL_SHADOW_POWER;
         me->CastSpell(me, spellId, { SPELLVALUE_AURA_STACK, 10 });
 
-        _events.ScheduleEvent(EVENT_ABSORB_ELEMENTAL, 10s + 500ms);
+        // The elemental can only be attacked on heroic difficulty
+        _events.ScheduleEvent(EVENT_ABSORB_ELEMENTAL, me->GetMap()->IsHeroic() ? 10s + 500ms : 1s + 300ms);
     }
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage) override
@@ -1273,11 +1304,13 @@ class spell_chogall_consume_blood_of_the_old_god_triggered final : public SpellS
 
     void HandleScriptEffect(SpellEffIndex effIndex)
     {
-        if (Unit* target = GetHitUnit())
-        {
-            target->CastSpell(target, GetSpellInfo()->Effects[effIndex].BasePoints, true);
-            target->CastSpell(target, SPELL_CORRUPTED_CHOGALL, true);
-        }
+        // Every Corrupting Adherent triggers this spell. A second cast would limit the permanent aura to the time until its next tick
+        Unit* target = GetHitUnit();
+        if (!target || target->HasAura(SPELL_CORRUPTED_CHOGALL))
+            return;
+
+        target->CastSpell(target, GetSpellInfo()->Effects[effIndex].BasePoints, true);
+        target->CastSpell(target, SPELL_CORRUPTED_CHOGALL, true);
     }
 
     void Register() override
@@ -1289,12 +1322,12 @@ class spell_chogall_consume_blood_of_the_old_god_triggered final : public SpellS
 class spell_chogall_corruption_script_effect final : public SpellScript
 {
 public:
-    spell_chogall_corruption_script_effect(uint8 corruptionAmount, uint8 spellEffectIndex) :
-        _corruptionAmount(corruptionAmount), _spellEffectIndex(spellEffectIndex) { }
+    spell_chogall_corruption_script_effect(uint8 corruptionAmount, uint8 spellEffectIndex, uint8 heroicCorruptionAmount = 0) :
+        _corruptionAmount(corruptionAmount), _heroicCorruptionAmount(heroicCorruptionAmount ? heroicCorruptionAmount : corruptionAmount), _spellEffectIndex(spellEffectIndex) { }
 
     void HandleScriptEffect(SpellEffIndex /*effIndex*/)
     {
-        CorruptionHandler::AddCorruption(GetHitUnit(), _corruptionAmount);
+        CorruptionHandler::AddCorruption(GetHitUnit(), GetCaster()->GetMap()->IsHeroic() ? _heroicCorruptionAmount : _corruptionAmount);
     }
 
     void Register() override
@@ -1303,6 +1336,7 @@ public:
     }
 private:
     uint8 _corruptionAmount;
+    uint8 _heroicCorruptionAmount;
     uint8 _spellEffectIndex;
 };
 
@@ -1416,8 +1450,8 @@ void AddSC_boss_chogall()
     RegisterSpellScript(spell_chogall_worshipping);
     RegisterSpellScript(spell_chogall_consume_blood_of_the_old_god);
     RegisterSpellScript(spell_chogall_consume_blood_of_the_old_god_triggered);
-    RegisterSpellScriptWithArgs(spell_chogall_corruption_script_effect, "spell_chogall_corrupting_crash", 10, EFFECT_1);
-    RegisterSpellScriptWithArgs(spell_chogall_corruption_script_effect, "spell_chogall_depravity", 10, EFFECT_1);
+    RegisterSpellScriptWithArgs(spell_chogall_corruption_script_effect, "spell_chogall_corrupting_crash", 5, EFFECT_1, 10);
+    RegisterSpellScriptWithArgs(spell_chogall_corruption_script_effect, "spell_chogall_depravity", 5, EFFECT_1, 10);
     RegisterSpellScriptWithArgs(spell_chogall_corruption_script_effect, "spell_chogall_spilled_blood_of_the_old_god", 5, EFFECT_1);
     RegisterSpellScriptWithArgs(spell_chogall_corruption_script_effect, "spell_chogall_corruption_sickness_script_effect", 5, EFFECT_1); // @todo: validate
     RegisterSpellScriptWithArgs(spell_chogall_corruption_script_effect, "spell_chogall_sprayed_corruption", 5, EFFECT_1);

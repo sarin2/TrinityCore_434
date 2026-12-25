@@ -174,7 +174,7 @@ class instance_throne_of_the_four_winds : public InstanceMapScript
                                 rohash->AI()->DoZoneInCombat();
 
                             events.ScheduleEvent(EVENT_ENERGIZE, 1ms);
-                            events.ScheduleEvent(EVENT_ANNOUNCE_ALMOST_FULL_STRENGTH, 80s);
+                            events.ScheduleEvent(EVENT_ANNOUNCE_ALMOST_FULL_STRENGTH, 76s + 500ms);
                             events.ScheduleEvent(EVENT_CONCLAVE_AT_FULL_STRENGTH, 90s);
                             events.ScheduleEvent(EVENT_BERSERK_CONCLAVE, 8min);
                         }
@@ -320,7 +320,7 @@ class instance_throne_of_the_four_winds : public InstanceMapScript
                                 trigger->CastSpell(trigger, SPELL_POWER_GAIN, true);
 
                             events.RescheduleEvent(EVENT_ENERGIZE, 23s + 500ms);
-                            events.ScheduleEvent(EVENT_ANNOUNCE_ALMOST_FULL_STRENGTH, 1min + 43s + 500ms);
+                            events.ScheduleEvent(EVENT_ANNOUNCE_ALMOST_FULL_STRENGTH, 1min + 40s);
                             events.Repeat(1min + 53s + 500ms);
                             break;
                         case EVENT_BERSERK_CONCLAVE:

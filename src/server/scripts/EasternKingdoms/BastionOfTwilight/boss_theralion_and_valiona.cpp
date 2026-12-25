@@ -552,7 +552,7 @@ struct boss_valiona final : public BossAI
                 me->SetDisableGravity(true);
                 _deepBreathCount = 0;
                 events.ScheduleEvent(EVENT_FLY_TO_DESTINATION, 1s);
-                events.ScheduleEvent(EVENT_DEEP_BREATH, 1min + 25s + 100ms);
+                events.ScheduleEvent(EVENT_DEEP_BREATH, 1min + 28s);
                 break;
             default:
                 break;
@@ -606,16 +606,20 @@ struct boss_valiona final : public BossAI
                 events.ScheduleEvent(EVENT_DEVOURING_FLAMES, 25s);
                 break;
             case POINT_DEEP_BREATH_1:
-                events.ScheduleEvent(EVENT_FACE_TO_DIRECTION, 1s);
+                events.ScheduleEvent(EVENT_FACE_TO_DIRECTION, _deepBreathCount == 1 ? 1s : 300ms);
                 break;
             case POINT_DEEP_BREATH_2:
-                events.ScheduleEvent(EVENT_FLY_TO_OTHER_SIDE, 3s + 800ms);
+                events.ScheduleEvent(EVENT_FLY_TO_OTHER_SIDE, 3s + 300ms);
                 break;
             case POINT_DEEP_BREATH_3:
                 me->RemoveAurasDueToSpell(SPELL_SPEED_BURST);
                 me->RemoveAurasDueToSpell(SPELL_TRIGGER_BOTTOM_STRAFE);
                 me->RemoveAurasDueToSpell(SPELL_TRIGGER_TOP_STRAFE);
-                events.ScheduleEvent(EVENT_DEEP_BREATH, 1s);
+                // The next breath follows right away, the landing after the last one does not
+                if (_deepBreathCount < 3)
+                    events.ScheduleEvent(EVENT_DEEP_BREATH, 1ms);
+                else
+                    events.ScheduleEvent(EVENT_DEEP_BREATH, 2s + 500ms);
                 break;
             case POINT_PREPARE_LAND:
                 events.ScheduleEvent(EVENT_LAND, 1s);
@@ -1036,10 +1040,9 @@ class spell_theralion_engulfing_magic_targeting final : public SpellScript
 
         if (Unit* caster = GetCaster())
         {
-            if (caster->GetMap()->Is25ManRaid() && targets.size() > 3)
-                Trinity::Containers::RandomResize(targets, 3);
-            else if (!caster->GetMap()->Is25ManRaid())
-                Trinity::Containers::RandomResize(targets, 1);
+            uint32 maxTargets = caster->GetMap()->Is25ManRaid() ? 3 : (caster->GetMap()->IsHeroic() ? 2 : 1);
+            if (targets.size() > maxTargets)
+                Trinity::Containers::RandomResize(targets, maxTargets);
         }
     }
 

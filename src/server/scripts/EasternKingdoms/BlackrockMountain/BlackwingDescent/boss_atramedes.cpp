@@ -51,6 +51,7 @@ enum Spells
     SPELL_SONAR_PULSE_TRIGGER               = 92519,
     SPELL_SONAR_BOMB                        = 92557,
     SPELL_ROARING_FLAME_BREATH              = 78207,
+    SPELL_BERSERK                           = 26662,
 
     // Sonar Pulse
     SPELL_SONAR_PULSE_PERIODIC_TRIGGER      = 77674,
@@ -116,6 +117,7 @@ enum Events
     EVENT_LAND,
     EVENT_LANDED,
     EVENT_REENGAGE_PLAYERS,
+    EVENT_BERSERK,
 
     // Lord Victor Nefarius
     EVENT_SAY_INTRO,
@@ -221,7 +223,10 @@ struct boss_atramedes : public BossAI
         events.ScheduleEvent(EVENT_LIFTOFF, 1min + 31s, 0, PHASE_GROUND);
 
         if (IsHeroic())
+        {
+            events.ScheduleEvent(EVENT_BERSERK, 10min);
             DoSummon(NPC_LORD_VICTOR_NEFARIUS_ATRAMEDES, LordVictorNefariusSummonPosition, 0, TEMPSUMMON_MANUAL_DESPAWN);
+        }
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
@@ -384,9 +389,9 @@ struct boss_atramedes : public BossAI
                 events.ScheduleEvent(EVENT_REENGAGE_PLAYERS, 800ms, 0, PHASE_GROUND);
                 events.ScheduleEvent(EVENT_SONAR_PULSE, 14s, 0, PHASE_GROUND);
                 events.ScheduleEvent(EVENT_MODULATION, 13s, 0, PHASE_GROUND);
-                events.ScheduleEvent(EVENT_SEARING_FLAME, 51s, 0, PHASE_GROUND);
+                events.ScheduleEvent(EVENT_SEARING_FLAME, 45s, 0, PHASE_GROUND);
                 events.ScheduleEvent(EVENT_SONIC_BREATH, 22s, 0, PHASE_GROUND);
-                events.ScheduleEvent(EVENT_LIFTOFF, 1min + 33s, 0, PHASE_GROUND);
+                events.ScheduleEvent(EVENT_LIFTOFF, 1min + 24s + 500ms, 0, PHASE_GROUND);
 
                 if (Creature* nefarius = instance->GetCreature(DATA_LORD_VICTOR_NEFARIUS_ATRAMEDES))
                     if (nefarius->IsAIEnabled())
@@ -445,7 +450,7 @@ struct boss_atramedes : public BossAI
                         events.Repeat(500ms);
                         break;
                     }
-                    events.Repeat(22s, 26s);
+                    events.Repeat(17s, 22s);
                     break;
                 case EVENT_SEARING_FLAME:
                     Talk(SAY_ANNOUNCE_SEARING_FLAME);
@@ -478,6 +483,9 @@ struct boss_atramedes : public BossAI
                     break;
                 case EVENT_REENGAGE_PLAYERS:
                     me->SetReactState(REACT_AGGRESSIVE);
+                    break;
+                case EVENT_BERSERK:
+                    DoCastSelf(SPELL_BERSERK, true);
                     break;
                 default:
                     break;
@@ -529,7 +537,7 @@ struct npc_atramedes_lord_victor_nefarius : public NullCreatureAI
     void IsSummonedBy(Unit* /*summoner*/) override
     {
         _events.ScheduleEvent(EVENT_SAY_INTRO, 10s);
-        _events.ScheduleEvent(EVENT_SUMMON_FIEND, 30s);
+        _events.ScheduleEvent(EVENT_SUMMON_FIEND, 33s);
         DoCastSelf(SPELL_APPLY_VEHICLE_PERIODIC);
     }
 
@@ -550,7 +558,7 @@ struct npc_atramedes_lord_victor_nefarius : public NullCreatureAI
                 case EVENT_SUMMON_FIEND:
                     Talk(SAY_SUMMON_FIEND);
                     DoCastSelf(SPELL_SUMMON_IMP);
-                    _events.Repeat(35s);
+                    _events.Repeat(40s, 45s);
                     break;
                 default:
                     break;
@@ -570,7 +578,7 @@ struct npc_atramedes_lord_victor_nefarius : public NullCreatureAI
                 _events.Reset();
                 break;
             case ACTION_START_SUMMONING_FIENDS:
-                _events.ScheduleEvent(EVENT_SUMMON_FIEND, 30s);
+                _events.ScheduleEvent(EVENT_SUMMON_FIEND, 22s, 30s);
                 break;
             default:
                 break;

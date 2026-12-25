@@ -28,6 +28,11 @@
 
 namespace BaradinHold::Occuthar
 {
+enum Texts
+{
+    SAY_ANNOUNCE_EYES_OF_OCCUTHAR       = 0
+};
+
 enum Spells
 {
     SPELL_SEARING_SHADOWS               = 96913,
@@ -131,6 +136,7 @@ class boss_occuthar : public CreatureScript
                             events.ScheduleEvent(EVENT_FOCUSED_FIRE, 15 * IN_MILLISECONDS);
                             break;
                         case EVENT_EYES_OF_OCCUTHAR:
+                            Talk(SAY_ANNOUNCE_EYES_OF_OCCUTHAR);
                             DoCastAOE(SPELL_EYES_OF_OCCUTHAR);
                             events.RescheduleEvent(EVENT_FOCUSED_FIRE, 15 * IN_MILLISECONDS);
                             events.ScheduleEvent(EVENT_EYES_OF_OCCUTHAR, 60 * IN_MILLISECONDS);

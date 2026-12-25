@@ -76,6 +76,7 @@ enum Events
 
     // Proto-Behemoth
     EVENT_FIREBALL,
+    EVENT_SPECIAL_ABILITY,
     EVENT_FIREBALL_BARRAGE,
     EVENT_SCORCHING_BREATH,
 
@@ -150,7 +151,7 @@ struct boss_halfus_wyrmbreaker final : public BossAI
         Talk(SAY_AGGRO);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
         instance->DoUpdateWorldState(WORLD_STATE_ID_THE_ONLY_ESCAPE, 0);
-        events.ScheduleEvent(EVENT_BERSERK, 10min);
+        events.ScheduleEvent(EVENT_BERSERK, 6min);
 
         if (Creature* protoBehemoth = instance->GetCreature(DATA_PROTO_BEHEMOTH))
             DoZoneInCombat(protoBehemoth);
@@ -165,7 +166,7 @@ struct boss_halfus_wyrmbreaker final : public BossAI
                 cage->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
 
         if (me->HasAura(SPELL_SHADOW_WRAPPED))
-            events.ScheduleEvent(EVENT_SHADOW_NOVA, 7s);
+            events.ScheduleEvent(EVENT_SHADOW_NOVA, Is25ManRaid() ? 7s : 10s + 800ms);
     }
 
     void KilledUnit(Unit* victim) override
@@ -250,7 +251,10 @@ struct boss_halfus_wyrmbreaker final : public BossAI
             {
                 case EVENT_SHADOW_NOVA:
                     DoCastAOE(SPELL_SHADOW_NOVA);
-                    events.Repeat(8s);
+                    if (Is25ManRaid())
+                        events.Repeat(8s);
+                    else
+                        events.Repeat(12s, 13s + 700ms);
                     break;
                 case EVENT_FURIOUS_ROAR:
                     if (_furiousRoarCount == 0)
@@ -278,6 +282,9 @@ struct boss_halfus_wyrmbreaker final : public BossAI
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
 
         DoMeleeAttackIfReady();
@@ -313,14 +320,8 @@ struct npc_halfus_proto_behemoth final : public PassiveAI
     {
         _events.ScheduleEvent(EVENT_FIREBALL, 1s);
 
-        if (me->HasAura(SPELL_DANCING_FLAMES))
-        {
-            _events.ScheduleEvent(EVENT_FIREBALL_BARRAGE, 13s);
-            if (me->HasAura(SPELL_SUPERHEATED_BREATH))
-                _events.ScheduleEvent(EVENT_SCORCHING_BREATH, 24s);
-        }
-        else if (me->HasAura(SPELL_SUPERHEATED_BREATH))
-            _events.ScheduleEvent(EVENT_SCORCHING_BREATH, 13s);
+        if (me->HasAura(SPELL_DANCING_FLAMES) || me->HasAura(SPELL_SUPERHEATED_BREATH))
+            _events.ScheduleEvent(EVENT_SPECIAL_ABILITY, 10s, 13s);
     }
 
     void DoAction(int32 action) override
@@ -360,15 +361,30 @@ struct npc_halfus_proto_behemoth final : public PassiveAI
                         _events.Repeat(3s + 500ms);
                     }
                     break;
+                case EVENT_SPECIAL_ABILITY:
+                {
+                    uint32 firstEvent = me->HasAura(SPELL_DANCING_FLAMES) ? EVENT_FIREBALL_BARRAGE : EVENT_SCORCHING_BREATH;
+                    // Both abilities are used one after the other in random order
+                    if (me->HasAura(SPELL_DANCING_FLAMES) && me->HasAura(SPELL_SUPERHEATED_BREATH))
+                    {
+                        uint32 secondEvent = EVENT_SCORCHING_BREATH;
+                        if (roll_chance_i(50))
+                            std::swap(firstEvent, secondEvent);
+                        _events.ScheduleEvent(secondEvent, 11s);
+                    }
+
+                    _events.ScheduleEvent(firstEvent, 1ms);
+                    _events.CancelEvent(EVENT_FIREBALL);
+                    _events.Repeat(22s, 28s);
+                    break;
+                }
                 case EVENT_FIREBALL_BARRAGE:
                     DoCastSelf(SPELL_FIREBALL_BARRAGE);
-                    _events.Repeat(31s);
-                    _events.RescheduleEvent(EVENT_FIREBALL, 11s);
+                    _events.RescheduleEvent(EVENT_FIREBALL, 11s + 100ms);
                     break;
                 case EVENT_SCORCHING_BREATH:
                     DoCastSelf(SPELL_SCORCHING_BREATH);
-                    _events.Repeat(31s);
-                    _events.RescheduleEvent(EVENT_FIREBALL, 11s);
+                    _events.RescheduleEvent(EVENT_FIREBALL, 11s + 100ms);
                     break;
                 default:
                     break;

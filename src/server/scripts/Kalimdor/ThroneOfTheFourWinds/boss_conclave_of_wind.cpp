@@ -252,7 +252,7 @@ struct boss_anshal : public BossAI
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         me->RemoveAurasDueToSpell(SPELL_PRE_FIGHT_VISUAL_WEST);
         events.ScheduleEvent(EVENT_SOOTHING_BREEZE, 15s + 500ms);
-        events.ScheduleEvent(EVENT_NURTURE, 27s);
+        events.ScheduleEvent(EVENT_NURTURE, 30s + 300ms);
 
         if (ConclaveHandler::IsTargetOnPlatform(me->GetHomePosition(), who))
             Talk(SAY_AGGRO);
@@ -585,6 +585,7 @@ struct boss_nezir : public BossAI
                 events.ScheduleEvent(EVENT_PRE_WIND_EFFECT_WARNING, 2s);
                 break;
             case ACTION_CONCLAVE_AT_FULL_STRENGTH:
+            {
                 me->InterruptNonMeleeSpells(true);
                 me->AttackStop();
                 me->SetReactState(REACT_PASSIVE);
@@ -592,9 +593,14 @@ struct boss_nezir : public BossAI
                 me->RemoveAurasDueToSpell(SPELL_CHILLING_WINDS);
                 Talk(SAY_SPECIAL_ABILITY);
                 DoCastSelf(SPELL_TELEPORT_TO_CENTER_NORTH);
+
+                // The cooldown of Wind Chill stands still while Sleet Storm is channeled, a cooldown that ended before (negative when overdue) leads to a cast right after it
+                int32 windChillCooldown = std::max(int32(events.GetTimeUntilEvent(EVENT_WIND_CHILL)), 2500) + 15500;
                 events.Reset();
                 events.ScheduleEvent(EVENT_SLEET_STORM, 2s + 500ms);
+                events.ScheduleEvent(EVENT_WIND_CHILL, Milliseconds(windChillCooldown));
                 break;
+            }
             default:
                 break;
         }
@@ -667,7 +673,7 @@ struct boss_nezir : public BossAI
                             DoCast(target, SPELL_PERMAFROST);
                         }
                     }
-                    events.Repeat(12s);
+                    events.Repeat(12s, 22s);
                     break;
                 case EVENT_ICE_PATCH:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, MAX_HOME_POSITION_DISTANCE, true))
@@ -685,14 +691,19 @@ struct boss_nezir : public BossAI
                     if (GameObject* effect = instance->GetGameObject(DATA_SKYWALL_DJIN_FROST))
                         effect->SetGoState(GO_STATE_READY);
                     me->SetReactState(REACT_AGGRESSIVE);
-                    events.ScheduleEvent(EVENT_WIND_CHILL, 11s);
-                    events.ScheduleEvent(EVENT_PERMAFROST, 12s);
+                    // Not scheduled after gathering strength
+                    if (!events.GetNextEventTime(EVENT_WIND_CHILL))
+                        events.ScheduleEvent(EVENT_WIND_CHILL, 11s);
+                    events.ScheduleEvent(EVENT_PERMAFROST, 1s);
                     events.ScheduleEvent(EVENT_ICE_PATCH, 14s);
                     events.ScheduleEvent(EVENT_PRE_WIND_EFFECT_WARNING, 1ms);
                     break;
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
         DoMeleeAttackIfReady();
     }
@@ -825,15 +836,21 @@ struct boss_rohash : public BossAI
                 events.ScheduleEvent(EVENT_PRE_WIND_EFFECT_WARNING, 2s);
                 break;
             case ACTION_CONCLAVE_AT_FULL_STRENGTH:
+            {
                 me->InterruptNonMeleeSpells(true);
                 me->AttackStop();
                 me->SetReactState(REACT_PASSIVE);
                 me->RemoveAurasDueToSpell(SPELL_WINDS_PRE_EFFECT_WARNING);
                 me->RemoveAurasDueToSpell(SPELL_DEAFENING_WINDS);
                 Talk(SAY_SPECIAL_ABILITY);
+
+                // The cooldown of Wind Blast goes on during Hurricane. If it ends earlier (negative when overdue), the blast follows 5 seconds after Hurricane
+                int32 windBlastCooldown = std::max(int32(events.GetTimeUntilEvent(EVENT_WIND_BLAST)), 22500);
                 events.Reset();
                 events.ScheduleEvent(EVENT_HURRICANE, 2s + 500ms);
+                events.ScheduleEvent(EVENT_WIND_BLAST, Milliseconds(windBlastCooldown));
                 break;
+            }
             default:
                 break;
         }
@@ -927,9 +944,16 @@ struct boss_rohash : public BossAI
                         events.Repeat(1s);
                     break;
                 case EVENT_SUMMON_TORNADOS:
+                    // Wait for the end of Wind Blast
+                    if (events.GetNextEventTime(EVENT_FINISH_WIND_BLAST))
+                    {
+                        events.Repeat(Milliseconds(events.GetTimeUntilEvent(EVENT_FINISH_WIND_BLAST)));
+                        break;
+                    }
                     DoCastSelf(SPELL_SUMMON_TORNADOS);
                     break;
                 case EVENT_WIND_BLAST:
+                    Talk(SAY_ANNOUNCE_WIND_BLAST);
                     me->AttackStop();
                     me->SetReactState(REACT_PASSIVE);
                     DoCastAOE(SPELL_WIND_BLAST);
@@ -956,7 +980,9 @@ struct boss_rohash : public BossAI
                         effect->SetGoState(GO_STATE_READY);
                     me->SetReactState(REACT_AGGRESSIVE);
                     events.ScheduleEvent(EVENT_SLICING_GALE, 1s);
-                    events.ScheduleEvent(EVENT_WIND_BLAST, 5s);
+                    // Not scheduled after gathering strength
+                    if (!events.GetNextEventTime(EVENT_WIND_BLAST))
+                        events.ScheduleEvent(EVENT_WIND_BLAST, 5s);
                     events.ScheduleEvent(EVENT_SUMMON_TORNADOS, 17s);
 
                     if (IsHeroic())
@@ -966,6 +992,9 @@ struct boss_rohash : public BossAI
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
     }
 private:

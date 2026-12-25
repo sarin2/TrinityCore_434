@@ -66,6 +66,7 @@ enum Spells
     SPELL_ENGULFING_DARKNESS            = 92754,
     SPELL_VILE_SWILL                    = 92720,
     SPELL_VILE_SWILL_SUMMON             = 92724,
+    SPELL_BERSERK                       = 26662,
 
     // Cauldron Trigger
     SPELL_DEBILITATING_SLIME_CAST       = 77602,
@@ -133,6 +134,7 @@ enum Events
     EVENT_MOVE_AWAY_FROM_CAULDRON,
     EVENT_ENGULFING_DARKNESS,
     EVENT_VILE_SWILL,
+    EVENT_BERSERK,
 
     // Experiments
     EVENT_LEAP_OUT_OF_CHAMBER,
@@ -277,7 +279,10 @@ struct boss_maloriak : public BossAI
         Talk(SAY_AGGRO);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         events.SetPhase(PHASE_ONE);
-        events.ScheduleEvent(EVENT_FACE_TO_CAULDRON, 15s + 500ms, 0, PHASE_ONE);
+        events.ScheduleEvent(EVENT_ARCANE_STORM, 12s, 0, PHASE_ONE);
+        events.ScheduleEvent(EVENT_RELEASE_ABERRATIONS, 15s, 0, PHASE_ONE);
+        events.ScheduleEvent(EVENT_FACE_TO_CAULDRON, 17s, 0, PHASE_ONE);
+        events.ScheduleEvent(EVENT_BERSERK, IsHeroic() ? 12min : 7min);
         _currentVial = urand(VIAL_RED, VIAL_BLUE); // the first two vials are used in random order
 
         if (IsHeroic())
@@ -384,12 +389,12 @@ struct boss_maloriak : public BossAI
                         events.ScheduleEvent(EVENT_REMEDY, 20s + 500ms, 0, PHASE_ONE);
                         events.ScheduleEvent(EVENT_RELEASE_ABERRATIONS, 11s, 0, PHASE_ONE);
                         events.ScheduleEvent(EVENT_CONSUMING_FLAMES, 7s, 8s, 0, PHASE_ONE);
-                        events.ScheduleEvent(EVENT_SCORCHING_BLAST, 19s, 22s, 0, PHASE_ONE);
+                        events.ScheduleEvent(EVENT_SCORCHING_BLAST, 16s, 0, PHASE_ONE); // directly after Arcane Storm
                         break;
                     case VIAL_BLUE:
-                        events.ScheduleEvent(EVENT_ARCANE_STORM, 6s, 0, PHASE_ONE);
-                        events.ScheduleEvent(EVENT_REMEDY, 21s + 500ms, 0, PHASE_ONE);
-                        events.ScheduleEvent(EVENT_RELEASE_ABERRATIONS, 14s + 500ms, 0, PHASE_ONE);
+                        events.ScheduleEvent(EVENT_ARCANE_STORM, 14s, 0, PHASE_ONE);
+                        events.ScheduleEvent(EVENT_REMEDY, 18s, 0, PHASE_ONE);
+                        events.ScheduleEvent(EVENT_RELEASE_ABERRATIONS, 11s, 0, PHASE_ONE);
                         events.ScheduleEvent(EVENT_BITING_CHILL, 13s, 14s, 0, PHASE_ONE);
                         events.ScheduleEvent(EVENT_FLASH_FREEZE, 17s, 0, PHASE_ONE);
                         break;
@@ -405,14 +410,14 @@ struct boss_maloriak : public BossAI
                             cauldron->CastSpell(cauldron, SPELL_DEBILITATING_SLIME_DEBUFF);
                         }
 
-                        events.ScheduleEvent(EVENT_ARCANE_STORM, 5s, 0, PHASE_ONE);
-                        events.ScheduleEvent(EVENT_REMEDY, 7s + 500ms, 0, PHASE_ONE);
-                        events.ScheduleEvent(EVENT_RELEASE_ABERRATIONS, 9s, 0, PHASE_ONE);
+                        events.ScheduleEvent(EVENT_ARCANE_STORM, 4s, 0, PHASE_ONE);
+                        events.ScheduleEvent(EVENT_RELEASE_ABERRATIONS, 6s, 0, PHASE_ONE);
+                        events.ScheduleEvent(EVENT_REMEDY, 14s, 0, PHASE_ONE);
                         break;
                     case VIAL_BLACK:
                         me->GetMotionMaster()->MovePoint(POINT_NONE, me->GetHomePosition());
                         events.ScheduleEvent(EVENT_VILE_SWILL, 2s, 0, PHASE_ONE);
-                        events.ScheduleEvent(EVENT_ENGULFING_DARKNESS, 8s, 0, PHASE_ONE);
+                        events.ScheduleEvent(EVENT_ENGULFING_DARKNESS, 11s + 500ms, 0, PHASE_ONE);
                         break;
                     default:
                         break;
@@ -451,7 +456,7 @@ struct boss_maloriak : public BossAI
                     me->MakeInterruptable(true);
                     if (IsCastDelayed(DoCastSelf(SPELL_ARCANE_STORM)))
                     {
-                        me->MakeInterruptable(false);
+                        me->MakeInterruptable(me->HasUnitState(UNIT_STATE_CASTING)); // a running Release Aberrations stays interruptable
                         events.Repeat(500ms);
                         break;
                     }
@@ -461,19 +466,38 @@ struct boss_maloriak : public BossAI
                     break;
                 }
                 case EVENT_REMEDY:
-                    DoCastSelf(SPELL_REMEDY);
-                    events.Repeat(24s);
+                    if (IsCastDelayed(DoCastSelf(SPELL_REMEDY)))
+                    {
+                        events.Repeat(500ms);
+                        break;
+                    }
+                    if (events.IsInPhase(PHASE_TWO))
+                        events.Repeat(25s, 35s);
+                    else
+                        events.Repeat(24s);
                     break;
                 case EVENT_RELEASE_ABERRATIONS:
                     if (_releasedAberrationsCount < 6)
                     {
                         me->MakeInterruptable(true);
-                        DoCastAOE(SPELL_RELEASE_ABERRATIONS);
+                        if (IsCastDelayed(DoCastAOE(SPELL_RELEASE_ABERRATIONS)))
+                        {
+                            me->MakeInterruptable(me->HasUnitState(UNIT_STATE_CASTING)); // a running Arcane Storm stays interruptable
+                            events.Repeat(500ms);
+                            break;
+                        }
                         events.Repeat(17s, 18s);
                     }
                     break;
                 case EVENT_FACE_TO_CAULDRON:
+                {
+                    // The abilities of the last vial end here, the berserk timer does not. It may already be overdue when he was casting
+                    uint32 const now = events.GetTimer();
+                    uint32 const berserkTime = events.GetNextEventTime(EVENT_BERSERK);
                     events.Reset();
+                    if (berserkTime)
+                        events.ScheduleEvent(EVENT_BERSERK, Milliseconds(berserkTime > now ? berserkTime - now : 1));
+
                     if (Creature* cauldron = instance->GetCreature(DATA_CAULDRON_TRIGGER))
                     {
                         me->AttackStop();
@@ -503,6 +527,7 @@ struct boss_maloriak : public BossAI
                         events.ScheduleEvent(EVENT_THROW_VIAL, 1s + 300ms, 0, PHASE_ONE);
                     }
                     break;
+                }
                 case EVENT_THROW_VIAL:
                     if (_currentVial != VIAL_BLACK)
                     {
@@ -544,7 +569,7 @@ struct boss_maloriak : public BossAI
                             break;
                         }
                     }
-                    events.Repeat(14s + 500ms);
+                    events.Repeat(9s, 11s);
                     break;
                 case EVENT_SCORCHING_BLAST:
                     if (IsCastDelayed(DoCastVictim(SPELL_SCORCHING_BLAST)))
@@ -557,12 +582,22 @@ struct boss_maloriak : public BossAI
                 case EVENT_BITING_CHILL:
                     // The spell has a range of only 10 yards and is aimed at a destination: the combat reach of the target does not count
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit const* unit) { return unit->IsPlayer() && me->GetExactDist(unit) <= 10.0f; }))
-                        DoCast(target, SPELL_BITING_CHILL);
-                    events.Repeat(11s);
+                    {
+                        if (IsCastDelayed(DoCast(target, SPELL_BITING_CHILL)))
+                        {
+                            events.Repeat(500ms);
+                            break;
+                        }
+                    }
+                    events.Repeat(10s, 11s);
                     break;
                 case EVENT_FLASH_FREEZE:
-                    DoCastAOE(SPELL_FLASH_FREEZE_TARGETING);
-                    events.Repeat(19s);
+                    if (IsCastDelayed(DoCastAOE(SPELL_FLASH_FREEZE_TARGETING)))
+                    {
+                        events.Repeat(500ms);
+                        break;
+                    }
+                    events.Repeat(15s);
                     break;
                 case EVENT_ENTER_PHASE_TWO:
                     me->AttackStop();
@@ -585,6 +620,7 @@ struct boss_maloriak : public BossAI
                     events.ScheduleEvent(EVENT_MAGMA_JETS, 3s + 500ms, 0, PHASE_TWO);
                     events.ScheduleEvent(EVENT_ACID_NOVA, 8s + 400ms, 0, PHASE_TWO);
                     events.ScheduleEvent(EVENT_ABSOLUTE_ZERO, 8s + 400ms, 0, PHASE_TWO);
+                    events.ScheduleEvent(EVENT_REMEDY, 14s, 17s, 0, PHASE_TWO);
                     break;
                 case EVENT_MAGMA_JETS:
                     DoCastAOE(SPELL_MAGMA_JETS_SCRIPT_EFFECT);
@@ -592,7 +628,7 @@ struct boss_maloriak : public BossAI
                     break;
                 case EVENT_ACID_NOVA:
                     DoCastAOE(SPELL_ACID_NOVA);
-                    events.Repeat(20s);
+                    events.Repeat(30s);
                     break;
                 case EVENT_ABSOLUTE_ZERO:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 60.0f, true))
@@ -610,6 +646,9 @@ struct boss_maloriak : public BossAI
                     break;
                 case EVENT_VILE_SWILL:
                     DoCastSelf(SPELL_VILE_SWILL);
+                    break;
+                case EVENT_BERSERK:
+                    DoCastSelf(SPELL_BERSERK, true);
                     break;
                 default:
                     break;

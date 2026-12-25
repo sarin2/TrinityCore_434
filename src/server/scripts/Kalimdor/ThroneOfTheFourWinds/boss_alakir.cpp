@@ -112,7 +112,7 @@ enum Texts
     SAY_CONCLAVE_OF_WIND_DEFEATED   = 0,
     SAY_AGGRO                       = 1,
     SAY_ANNOUNCE_WIND_BURST         = 2,
-    SAY_SQUALL_LINE                 = 3,
+    SAY_WIND_BURST                  = 3,
     SAY_PHASE_TWO                   = 4,
     SAY_SUMMON_STORMLING            = 5,
     SAY_PHASE_THREE                 = 6,
@@ -206,6 +206,8 @@ class RelentlessStormTeleportEvent : public BasicEvent
 };
 
 Position const SquallLineDistanceReferencePos       = { -13.16094f, 780.8931f, 191.1842f };
+float const SquallLineVelocity                      = 11.0f; // about 13 degrees per second
+Milliseconds const SquallLineDuration               = 30s;   // one round around the platform
 Position const LightningCloudBottomPos              = { -49.84375f, 815.3073f, 166.7302f };
 Position const RelentlessStormSummonPositions[] =
 {
@@ -321,7 +323,7 @@ struct boss_alakir : public BossAI
         events.SetPhase(PHASE_ONE);
         events.ScheduleEvent(EVENT_WIND_BURST, 23s, 0, PHASE_ONE);
         events.ScheduleEvent(EVENT_LIGHTNING_STRIKE, 9s, 0, PHASE_ONE);
-        events.ScheduleEvent(EVENT_ICE_STORM, 5s, 0, PHASE_ONE);
+        events.ScheduleEvent(EVENT_ICE_STORM, 6s, 0, PHASE_ONE);
         events.ScheduleEvent(EVENT_SQUALL_LINE, 10s);
         events.ScheduleEvent(EVENT_BERSERK, 10min);
 
@@ -424,7 +426,7 @@ struct boss_alakir : public BossAI
             events.ScheduleEvent(EVENT_WIND_BURST_PERIODIC, 6s, 0, PHASE_THREE);
             events.ScheduleEvent(EVENT_LIGHTNING_ROD_PERIODIC, 6s, 0, PHASE_THREE);
             events.ScheduleEvent(EVENT_EYE_OF_THE_STORM, 7s, 0, PHASE_THREE);
-            events.ScheduleEvent(EVENT_LIGHTNING_CLOUDS_PERIODIC, 26s, 0, PHASE_THREE);
+            events.ScheduleEvent(EVENT_LIGHTNING_CLOUDS_PERIODIC, 16s, 0, PHASE_THREE);
 
             if (IsHeroic())
                 events.ScheduleEvent(EVENT_LIGHTNING_PERIODIC, 6s, 0, PHASE_THREE);
@@ -473,7 +475,8 @@ struct boss_alakir : public BossAI
                 break;
             case NPC_SQUALL_LINE_VEHICLE_SW:
                 DoCastSelf(SPELL_SQUALL_LINE_SCRIPT);
-                summon->GetMotionMaster()->MoveCirclePath(me->GetPositionX(), me->GetPositionY(), SquallLineDistanceReferencePos.GetPositionZ(), me->GetExactDist2d(SquallLineDistanceReferencePos), true, 11);
+                summon->GetMotionMaster()->MoveCirclePath(me->GetPositionX(), me->GetPositionY(), SquallLineDistanceReferencePos.GetPositionZ(), me->GetExactDist2d(SquallLineDistanceReferencePos), true, 11, SquallLineVelocity);
+                summon->DespawnOrUnsummon(SquallLineDuration);
                 // Delay the spell cast by 100ms to give the core time to place the accessories into the seats for the following spellscript to take effect
                 summon->m_Events.AddEventAtOffset([summon]()
                 {
@@ -482,7 +485,8 @@ struct boss_alakir : public BossAI
                 break;
             case NPC_SQUALL_LINE_VEHICLE_SE:
                 DoCastSelf(SPELL_SQUALL_LINE_SCRIPT);
-                summon->GetMotionMaster()->MoveCirclePath(me->GetPositionX(), me->GetPositionY(), SquallLineDistanceReferencePos.GetPositionZ(), me->GetExactDist2d(SquallLineDistanceReferencePos), false, 11);
+                summon->GetMotionMaster()->MoveCirclePath(me->GetPositionX(), me->GetPositionY(), SquallLineDistanceReferencePos.GetPositionZ(), me->GetExactDist2d(SquallLineDistanceReferencePos), false, 11, SquallLineVelocity);
+                summon->DespawnOrUnsummon(SquallLineDuration);
                 summon->m_Events.AddEventAtOffset([summon]()
                 {
                     summon->CastSpell(summon, SPELL_SQUALL_LINE_FORCE_CAST);
@@ -522,6 +526,12 @@ struct boss_alakir : public BossAI
             default:
                 break;
         }
+    }
+
+    void OnSpellCastFinished(SpellInfo const* spell, SpellFinishReason reason) override
+    {
+        if (reason == SPELL_FINISHED_SUCCESSFUL_CAST && events.IsInPhase(PHASE_ONE) && spell->Id == sSpellMgr->GetSpellIdForDifficulty(SPELL_WIND_BURST, me))
+            Talk(SAY_WIND_BURST);
     }
 
     ObjectGuid GetGUID(int32 type) const override
@@ -564,15 +574,12 @@ struct boss_alakir : public BossAI
                 case EVENT_ICE_STORM:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 70.0f, true))
                         DoCast(target, SPELL_ICE_STORM);
-                    events.Repeat(16s);
+                    events.Repeat(25s, 27s);
                     break;
                 case EVENT_SQUALL_LINE:
-                    if (events.IsInPhase(PHASE_ONE))
-                        Talk(SAY_SQUALL_LINE);
-
                     DoCastSelf(_useLeftSquallLineSpell ? SPELL_SQUALL_LINE_BACK_LEFT : SPELL_SQUALL_LINE_BACK_RIGHT);
                     _useLeftSquallLineSpell = !_useLeftSquallLineSpell;
-                    events.Repeat(31s);
+                    events.Repeat(events.IsInPhase(PHASE_TWO) ? 22s + 500ms : 31s);
                     break;
                 case EVENT_SUMMON_STORMLING:
                     Talk(SAY_SUMMON_STORMLING);

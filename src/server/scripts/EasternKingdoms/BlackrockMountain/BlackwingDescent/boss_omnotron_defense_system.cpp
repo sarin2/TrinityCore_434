@@ -49,6 +49,7 @@ enum Spells
     SPELL_SHARED_HEALTH                         = 79920,
     SPELL_SHUTTING_DOWN                         = 78746,
     SPELL_INVISIBILITY_AND_STEALTH_DETECTION    = 67236,
+    SPELL_BERSERK                               = 26662,
 
     // Electron
     SPELL_ELECTRICAL_DISCHARGE_TRIGGER          = 95499,
@@ -131,6 +132,7 @@ enum Events
     EVENT_LINK_GOLEM_HEALTH = 1,
     EVENT_POWER_UP_FIRST_GOLEM,
     EVENT_TALK_ACTIVATED_GOLEM,
+    EVENT_BERSERK,
 
     // Omnotron Defense System
 
@@ -311,7 +313,10 @@ struct boss_omnotron_defense_system : public BossAI
                 instance->DoUpdateWorldState(WORLD_STATE_ID_FLAMETHROWER, 0);
 
                 if (IsHeroic())
+                {
                     DoSummon(NPC_LORD_VICTOR_NEFARIUS_OMNOTRON, LordVictorNefariusSummonPosition, 0, TEMPSUMMON_MANUAL_DESPAWN);
+                    events.ScheduleEvent(EVENT_BERSERK, 10min);
+                }
 
                 for (ObjectGuid guid : _golemGuidVector)
                     if (Creature* golem = ObjectAccessor::GetCreature(*me, guid))
@@ -376,6 +381,11 @@ struct boss_omnotron_defense_system : public BossAI
                     break;
                 case EVENT_TALK_ACTIVATED_GOLEM:
                     Talk(_golemInfoMap[_activatedGolemEntry].ActivateTextId);
+                    break;
+                case EVENT_BERSERK:
+                    for (ObjectGuid guid : _golemGuidVector)
+                        if (Creature* golem = ObjectAccessor::GetCreature(*me, guid))
+                            golem->CastSpell(golem, SPELL_BERSERK, true);
                     break;
                 default:
                     break;
@@ -488,7 +498,10 @@ struct npc_omnotron_electron : public ScriptedAI
     {
         if (spell->Id == SPELL_ACTIVATED)
         {
-            _events.ScheduleEvent(EVENT_LIGHTNING_CONDUCTOR, 16s);
+            if (IsHeroic())
+                _events.ScheduleEvent(EVENT_LIGHTNING_CONDUCTOR, 16s);
+            else
+                _events.ScheduleEvent(EVENT_LIGHTNING_CONDUCTOR, 11s, 13s + 500ms);
             _events.ScheduleEvent(EVENT_ELECTRICAL_DISCHARGE, 6s);
             _events.ScheduleEvent(EVENT_UNSTABLE_SHIELD, IsHeroic() ? 40s : 50s);
         }
@@ -521,7 +534,7 @@ struct npc_omnotron_electron : public ScriptedAI
                     {
                         Talk(SAY_ANNOUNCE_ABILITY_1, target);
                         DoCast(target, SPELL_LIGHTNING_CONDUCTOR);
-                        _events.Repeat(21s);
+                        _events.Repeat(IsHeroic() ? 21s : 25s);
                     }
                     break;
                 case EVENT_ELECTRICAL_DISCHARGE:
@@ -549,7 +562,7 @@ private:
 
 struct npc_omnotron_magmatron : public ScriptedAI
 {
-    npc_omnotron_magmatron(Creature* creature) : ScriptedAI(creature), _instance(me->GetInstanceScript())
+    npc_omnotron_magmatron(Creature* creature) : ScriptedAI(creature), _instance(me->GetInstanceScript()), _incinerationCount(0)
     {
         Initialize();
     }
@@ -631,9 +644,10 @@ struct npc_omnotron_magmatron : public ScriptedAI
     {
         if (spell->Id == SPELL_ACTIVATED)
         {
+            _incinerationCount = 0;
             _events.ScheduleEvent(EVENT_INCINERATION_SECURITY_MEASURE, 10s + 500ms);
             _events.ScheduleEvent(EVENT_ACQUIRING_TARGET, 21s);
-            _events.ScheduleEvent(EVENT_BARRIER, IsHeroic() ? 40s : 50s);
+            _events.ScheduleEvent(EVENT_BARRIER, IsHeroic() ? 44s : 50s);
         }
     }
 
@@ -666,11 +680,12 @@ struct npc_omnotron_magmatron : public ScriptedAI
             {
                 case EVENT_INCINERATION_SECURITY_MEASURE:
                     DoCastAOE(SPELL_INCINERATION_SECURITY_MEASURE);
-                    _events.Repeat(26s + 500ms);
+                    ++_incinerationCount;
+                    _events.Repeat(_incinerationCount == 2 ? 31s + 500ms : 26s + 500ms); // the third cast only happens on normal difficulty
                     break;
                 case EVENT_ACQUIRING_TARGET:
                     DoCastAOE(SPELL_ACQUIRING_TARGET, true);
-                    _events.Repeat(26s);
+                    _events.Repeat(IsHeroic() ? 26s : 40s);
                     break;
                 case EVENT_BARRIER:
                     DoCastSelf(SPELL_BARRIER);
@@ -688,6 +703,7 @@ struct npc_omnotron_magmatron : public ScriptedAI
 private:
     EventMap _events;
     InstanceScript* _instance;
+    uint8 _incinerationCount;
 };
 
 struct npc_omnotron_toxitron : public ScriptedAI
@@ -774,9 +790,9 @@ struct npc_omnotron_toxitron : public ScriptedAI
     {
         if (spell->Id == SPELL_ACTIVATED)
         {
-            _events.ScheduleEvent(EVENT_CHEMICAL_BOMB, 27s);
-            _events.ScheduleEvent(EVENT_POISON_PROTOCOL, 16s);
-            _events.ScheduleEvent(EVENT_POISON_SOAKED_SHELL, IsHeroic() ? 30s : 40s);
+            _events.ScheduleEvent(EVENT_CHEMICAL_BOMB, IsHeroic() ? 27s : 11s);
+            _events.ScheduleEvent(EVENT_POISON_PROTOCOL, IsHeroic() ? 16s : 21s + 500ms);
+            _events.ScheduleEvent(EVENT_POISON_SOAKED_SHELL, IsHeroic() ? 30s : 50s);
         }
     }
 
@@ -796,12 +812,20 @@ struct npc_omnotron_toxitron : public ScriptedAI
             {
                 case EVENT_CHEMICAL_BOMB:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0, true))
-                        DoCast(target, SPELL_CHEMICAL_BOMB);
+                    {
+                        // Poison Protocol shares its category cooldown: try again instead of losing the cast
+                        if (DoCast(target, SPELL_CHEMICAL_BOMB) == SPELL_FAILED_NOT_READY)
+                        {
+                            _events.Repeat(500ms);
+                            break;
+                        }
+                    }
                     _events.Repeat(30s);
                     break;
                 case EVENT_POISON_PROTOCOL:
                     me->StopMoving();
                     DoCastSelf(SPELL_POISON_PROTOCOL);
+                    _events.Repeat(IsHeroic() ? 25s : 45s);
                     break;
                 case EVENT_POISON_SOAKED_SHELL:
                     DoCastSelf(SPELL_POISON_SOAKED_SHELL);
@@ -908,7 +932,7 @@ struct npc_omnotron_arcanotron : public ScriptedAI
     {
         if (spell->Id == SPELL_ACTIVATED)
         {
-            _events.ScheduleEvent(EVENT_POWER_GENERATOR, 16s);
+            _events.ScheduleEvent(EVENT_POWER_GENERATOR, IsHeroic() ? 16s : 14s);
             _events.ScheduleEvent(EVENT_ARCANE_ANNIHILATION, 3s + 300ms);
             _events.ScheduleEvent(EVENT_POWER_CONVERSION, IsHeroic() ? 40s : 50s);
         }
@@ -943,7 +967,7 @@ struct npc_omnotron_arcanotron : public ScriptedAI
             {
                 case EVENT_POWER_GENERATOR:
                     DoCastAOE(SPELL_POWER_GENERATOR);
-                    _events.Repeat(20s);
+                    _events.Repeat(IsHeroic() ? 20s : 30s);
                     break;
                 case EVENT_ARCANE_ANNIHILATION:
                     me->MakeInterruptable(true);
@@ -994,23 +1018,22 @@ struct npc_lord_victor_nefarius_omnotron : public PassiveAI
             return;
 
         // Lord Victor Nefarius only manipulates the abilities of longest active golem at a time
-        if (!_abilitiesOnCooldown)
+        switch (summon->GetEntry())
         {
-            switch (summon->GetEntry())
-            {
-                case NPC_CHEMICAL_CLOUD:
-                    _events.ScheduleEvent(EVENT_TELEPORT_INTO_CHEMICAL_CLOUD, 2s);
-                    _abilitiesOnCooldown = true;
-                    _events.ScheduleEvent(EVENT_CLEAR_ABILITY_COOLDOWN, 30s);
+            case NPC_CHEMICAL_CLOUD:
+                if (_abilitiesOnCooldown)
                     break;
-                case NPC_POWER_GENERATOR:
-                    _events.ScheduleEvent(EVENT_OVERCHARGE, 10s);
-                    _abilitiesOnCooldown = true;
-                    _events.ScheduleEvent(EVENT_CLEAR_ABILITY_COOLDOWN, 30s);
-                    break;
-                default:
-                    break;
-            }
+
+                _events.ScheduleEvent(EVENT_TELEPORT_INTO_CHEMICAL_CLOUD, 2s);
+                _abilitiesOnCooldown = true;
+                _events.ScheduleEvent(EVENT_CLEAR_ABILITY_COOLDOWN, 30s);
+                break;
+            case NPC_POWER_GENERATOR:
+                // His cooldown may still end while the generator is active, so it is checked when he acts
+                _events.RescheduleEvent(EVENT_OVERCHARGE, 8s, 10s);
+                break;
+            default:
+                break;
         }
     }
 
@@ -1077,6 +1100,11 @@ struct npc_lord_victor_nefarius_omnotron : public PassiveAI
                     Talk(SAY_ROOT_PLAYER_IN_PLACE);
                     break;
                 case EVENT_OVERCHARGE:
+                    if (_abilitiesOnCooldown)
+                        break;
+
+                    _abilitiesOnCooldown = true;
+                    _events.ScheduleEvent(EVENT_CLEAR_ABILITY_COOLDOWN, 30s);
                     DoCastAOE(SPELL_OVERCHARGE);
                     _events.ScheduleEvent(EVENT_TALK_OVERCHARGE_POWER_GENERATOR, 5s + 400ms);
                     break;

@@ -40,23 +40,24 @@ enum Texts
     SAY_AGGRO                   = 0,
     SAY_SLAY                    = 1,
     SAY_SUMMON_WHELPS           = 2,
-    SAY_FLAME_BREATH            = 3,
     SAY_PHASE_TWO               = 4,
-    SAY_MANA_BARRIER            = 5,
-    SAY_HARNESS_EGGS            = 6,
+    SAY_HARNESS_EGGS            = 5,
     SAY_ANNOUNCE_HARNESS_EGGS   = 7,
-    SAY_SUMMON_BROOD            = 8,
     SAY_PHASE_THREE             = 9,
     SAY_DEATH                   = 10,
 
     // Calen
     SAY_CALEN_APPEAR            = 0,
     SAY_CALEN_DUEL              = 1,
-    SAY_CALEN_FIERY_RESOLVE     = 2,
     SAY_CALEN_LOW_POWER         = 3,
     SAY_CALEN_WINNING           = 4,
     SAY_CALEN_SACRIFICE         = 5,
-    SAY_CALEN_DEFEATED          = 6
+    SAY_CALEN_DEFEATED          = 6,
+
+    // Twilight Whelp
+    SAY_WHELP_DIED              = 0,
+    SAY_WHELP_REVIVED           = 1,
+    SAY_WHELP_DISINTEGRATED     = 2
 };
 
 enum Spells
@@ -119,11 +120,14 @@ enum Events
     EVENT_TWILIGHT_SLICER,
     EVENT_SUMMON_WHELPS,
     EVENT_CHECK_MELEE_RANGE,
+    EVENT_CALEN_APPEAR,
+    EVENT_CALEN_WINNING,
     EVENT_TWILIGHT_EXTINCTION,
     EVENT_TWILIGHT_EXTINCTION_DAMAGE,
     EVENT_MANA_BARRIER,
     EVENT_START_DUEL,
     EVENT_DUEL_TICK,
+    EVENT_HARNESS_EGGS,
     EVENT_DROP_CARAPACES,
     EVENT_RESTORE_CARAPACES,
     EVENT_SUMMON_BROOD,
@@ -131,7 +135,7 @@ enum Events
     EVENT_ENGAGE_PHASE_THREE,
 
     // Calen
-    EVENT_CALEN_TALK_FIERY_RESOLVE,
+    EVENT_CALEN_SACRIFICE,
     EVENT_CALEN_ESSENCE_OF_THE_RED,
     EVENT_CALEN_DIE,
 
@@ -141,6 +145,7 @@ enum Events
 
     // Twilight Whelp
     EVENT_TWILIGHT_SPIT,
+    EVENT_DISINTEGRATE,
 
     // Twilight Essence
     EVENT_GROW,
@@ -240,7 +245,6 @@ float constexpr WrackDamageIncrease         = 1.3f;
 float constexpr ManaBarrierBaseCost         = 1.5f;
 float constexpr ManaBarrierHealingCost      = 2.0f;     // Mana for every percent of restored health
 float constexpr EggManaRestore              = 2.0f;     // For every egg
-float constexpr HarnessEggsManaLimit        = 10.0f;
 float constexpr CalenBeamCost               = 1.5f;
 float constexpr CalenHealthBurn             = 2.0f;
 float constexpr CalenManaGain               = 3.0f;
@@ -289,7 +293,6 @@ struct boss_sinestra final : public BossAI
 
     void Initialize()
     {
-        _harnessingEggs = false;
         _carapacesDropped = false;
         _duelLost = false;
         _duelProgress = DuelStartProgress;
@@ -380,8 +383,6 @@ struct boss_sinestra final : public BossAI
                     break;
                 }
                 case EVENT_FLAME_BREATH:
-                    if (roll_chance_i(50))
-                        Talk(SAY_FLAME_BREATH);
                     DoCastAOE(SPELL_FLAME_BREATH);
                     events.Repeat(21s, 23s);
                     break;
@@ -401,6 +402,14 @@ struct boss_sinestra final : public BossAI
                     else
                         events.Repeat(1s);
                     break;
+                case EVENT_CALEN_APPEAR:
+                    if (Creature* calen = instance->GetCreature(DATA_CALEN))
+                        calen->AI()->DoAction(ACTION_CALEN_APPEAR);
+                    break;
+                case EVENT_CALEN_WINNING:
+                    if (Creature* calen = instance->GetCreature(DATA_CALEN))
+                        calen->AI()->DoAction(ACTION_CALEN_WINNING);
+                    break;
                 case EVENT_TWILIGHT_EXTINCTION:
                     DoCastSelf(SPELL_TWILIGHT_EXTINCTION);
                     events.ScheduleEvent(EVENT_TWILIGHT_EXTINCTION_DAMAGE, 15s + 750ms, 0, PHASE_TWO);
@@ -411,7 +420,6 @@ struct boss_sinestra final : public BossAI
                     events.ScheduleEvent(EVENT_MANA_BARRIER, 2s, 0, PHASE_TWO);
                     break;
                 case EVENT_MANA_BARRIER:
-                    Talk(SAY_MANA_BARRIER);
                     me->SetFullPower(POWER_MANA);
                     DoCastSelf(SPELL_MANA_BARRIER);
                     if (Creature* calen = instance->GetCreature(DATA_CALEN))
@@ -433,6 +441,14 @@ struct boss_sinestra final : public BossAI
                     if (UpdateDuel())
                         events.Repeat(1s);
                     break;
+                case EVENT_HARNESS_EGGS:
+                    Talk(SAY_HARNESS_EGGS);
+                    Talk(SAY_ANNOUNCE_HARNESS_EGGS);
+                    events.ScheduleEvent(EVENT_DROP_CARAPACES, 4s + 500ms, 0, PHASE_TWO);
+                    events.ScheduleEvent(EVENT_CALEN_WINNING, 14s, 0, PHASE_TWO);
+                    events.ScheduleEvent(EVENT_CALEN_WINNING, 54s, 0, PHASE_TWO);
+                    events.Repeat(1min);
+                    break;
                 case EVENT_DROP_CARAPACES:
                     _carapacesDropped = true;
                     DoHelperAction(NPC_PULSING_TWILIGHT_EGG, ACTION_DROP_CARAPACE);
@@ -440,7 +456,6 @@ struct boss_sinestra final : public BossAI
                     break;
                 case EVENT_RESTORE_CARAPACES:
                     _carapacesDropped = false;
-                    _harnessingEggs = false;
                     DoHelperAction(NPC_PULSING_TWILIGHT_EGG, ACTION_RESTORE_CARAPACE);
                     break;
                 case EVENT_SUMMON_BROOD:
@@ -472,11 +487,13 @@ struct boss_sinestra final : public BossAI
 private:
     void ScheduleCombatEvents(uint8 phase)
     {
+        // The third phase starts 5 seconds after her announcement
+        bool isPhaseThree = phase == PHASE_THREE;
         events.ScheduleEvent(EVENT_CHECK_MELEE_RANGE, 3s, 0, phase);
         events.ScheduleEvent(EVENT_WRACK, 15s, 0, phase);
-        events.ScheduleEvent(EVENT_SUMMON_WHELPS, 16s, 0, phase);
-        events.ScheduleEvent(EVENT_FLAME_BREATH, 21s, 0, phase);
-        events.ScheduleEvent(EVENT_TWILIGHT_SLICER, 29s, 0, phase);
+        events.ScheduleEvent(EVENT_SUMMON_WHELPS, isPhaseThree ? 45s : 16s, 0, phase);
+        events.ScheduleEvent(EVENT_FLAME_BREATH, isPhaseThree ? 18s : 21s, 0, phase);
+        events.ScheduleEvent(EVENT_TWILIGHT_SLICER, isPhaseThree ? 26s : 29s, 0, phase);
     }
 
     void EnterPhaseTwo()
@@ -489,10 +506,10 @@ private:
         summons.DespawnEntry(NPC_SHADOW_ORB);
         Talk(SAY_PHASE_TWO);
 
-        if (Creature* calen = instance->GetCreature(DATA_CALEN))
-            calen->AI()->DoAction(ACTION_CALEN_APPEAR);
-
-        events.ScheduleEvent(EVENT_TWILIGHT_EXTINCTION, 1s, 0, PHASE_TWO);
+        events.ScheduleEvent(EVENT_TWILIGHT_EXTINCTION, 10s, 0, PHASE_TWO);
+        events.ScheduleEvent(EVENT_CALEN_APPEAR, 15s, 0, PHASE_TWO);
+        events.ScheduleEvent(EVENT_CALEN_WINNING, 53s + 500ms, 0, PHASE_TWO);
+        events.ScheduleEvent(EVENT_HARNESS_EGGS, 59s + 500ms, 0, PHASE_TWO);
     }
 
     void EnterPhaseThree()
@@ -523,14 +540,6 @@ private:
 
         if (_carapacesDropped)
             ModifyManaByPct(me, EggManaRestore * GetLivingEggs().size());
-        else if (!_harnessingEggs && GetManaPct(me) <= HarnessEggsManaLimit)
-        {
-            _harnessingEggs = true;
-            Talk(SAY_HARNESS_EGGS);
-            Talk(SAY_ANNOUNCE_HARNESS_EGGS);
-            calen->AI()->DoAction(ACTION_CALEN_WINNING);
-            events.ScheduleEvent(EVENT_DROP_CARAPACES, 4s, 0, PHASE_TWO);
-        }
 
         // The one with more mana pushes the beam of the opponent back
         _duelProgress -= (GetManaPct(calen) - GetManaPct(me)) * DuelProgressPerManaPercent;
@@ -559,6 +568,8 @@ private:
 
         me->InterruptNonMeleeSpells(false);
         events.CancelEvent(EVENT_SUMMON_BROOD);
+        events.CancelEvent(EVENT_HARNESS_EGGS);
+        events.CancelEvent(EVENT_CALEN_WINNING);
         events.ScheduleEvent(EVENT_DUEL_LOST, 2s, 0, PHASE_TWO);
     }
 
@@ -623,8 +634,6 @@ private:
 
     void SummonTwilightBrood()
     {
-        Talk(SAY_SUMMON_BROOD);
-
         // One Spitecaller appears on the ledge in front of every egg
         for (Creature* egg : GetLivingEggs())
         {
@@ -690,7 +699,6 @@ private:
         }
     }
 
-    bool _harnessingEggs;
     bool _carapacesDropped;
     bool _duelLost;
     float _duelProgress;
@@ -759,15 +767,13 @@ struct npc_sinestra_calen final : public ScriptedAI
                 DoCastSelf(SPELL_FIERY_RESOLVE, true);
                 if (Creature* channelTarget = _instance->GetCreature(DATA_SINESTRA_CHANNEL_TARGET))
                     DoCast(channelTarget, SPELL_FIERY_RESOLVE_BEAM);
-                _events.ScheduleEvent(EVENT_CALEN_TALK_FIERY_RESOLVE, 10s);
                 break;
             case ACTION_CALEN_WINNING:
                 Talk(SAY_CALEN_WINNING);
                 break;
             case ACTION_CALEN_SACRIFICE:
                 StopDuel();
-                Talk(SAY_CALEN_SACRIFICE);
-                _events.ScheduleEvent(EVENT_CALEN_ESSENCE_OF_THE_RED, 3s);
+                _events.ScheduleEvent(EVENT_CALEN_SACRIFICE, 13s);
                 break;
             case ACTION_CALEN_DEFEATED:
                 StopDuel();
@@ -793,8 +799,9 @@ struct npc_sinestra_calen final : public ScriptedAI
         {
             switch (eventId)
             {
-                case EVENT_CALEN_TALK_FIERY_RESOLVE:
-                    Talk(SAY_CALEN_FIERY_RESOLVE);
+                case EVENT_CALEN_SACRIFICE:
+                    Talk(SAY_CALEN_SACRIFICE);
+                    _events.ScheduleEvent(EVENT_CALEN_ESSENCE_OF_THE_RED, 11s);
                     break;
                 case EVENT_CALEN_ESSENCE_OF_THE_RED:
                     DoCastAOE(SPELL_ESSENCE_OF_THE_RED, true);
@@ -1052,12 +1059,13 @@ struct npc_sinestra_twilight_whelp final : public ScriptedAI
         me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
         me->SetImmuneToPC(false);
         me->SetFullHealth();
+        Talk(SAY_WHELP_REVIVED);
         StartAttacking();
     }
 
     void UpdateAI(uint32 diff) override
     {
-        if (_isDead || !UpdateVictim())
+        if (!_isDead && !UpdateVictim())
             return;
 
         _events.Update(diff);
@@ -1070,12 +1078,17 @@ struct npc_sinestra_twilight_whelp final : public ScriptedAI
                     DoCastVictim(SPELL_TWILIGHT_SPIT);
                     _events.Repeat(5s, 7s);
                     break;
+                case EVENT_DISINTEGRATE:
+                    Talk(SAY_WHELP_DISINTEGRATED);
+                    me->DespawnOrUnsummon();
+                    return;
                 default:
                     break;
             }
         }
 
-        DoMeleeAttackIfReady();
+        if (!_isDead)
+            DoMeleeAttackIfReady();
     }
 
 private:
@@ -1087,11 +1100,13 @@ private:
         _events.ScheduleEvent(EVENT_TWILIGHT_SPIT, 3s, 6s);
     }
 
-    // The whelps are leaking their essence when they die and can be revived by the essence of their siblings
+    // The whelps are leaking their essence when they die and can be revived by the essence of their siblings until their corpse disintegrates
     void FakeDeath()
     {
         _isDead = true;
         _events.Reset();
+        _events.ScheduleEvent(EVENT_DISINTEGRATE, 10s);
+        Talk(SAY_WHELP_DIED);
         me->SetHealth(1);
         me->InterruptNonMeleeSpells(false);
         me->RemoveAllAuras();

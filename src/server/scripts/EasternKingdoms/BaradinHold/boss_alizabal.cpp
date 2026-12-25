@@ -83,7 +83,7 @@ struct boss_alizabal : public BossAI
         events.ScheduleEvent(EVENT_SEETHING_HATE, 9s + 500ms);
         events.ScheduleEvent(EVENT_SKEWER, 18s);
         events.ScheduleEvent(EVENT_BLADE_DANCE, 27s + 500ms);
-        events.ScheduleEvent(EVENT_BERSERK, 10min);
+        events.ScheduleEvent(EVENT_BERSERK, 5min);
     }
 
     void JustDied(Unit* /*killer*/) override
@@ -197,10 +197,16 @@ private:
 
     void ScheduleEvents()
     {
-        events.ScheduleEvent(EVENT_SKEWER, 23s);
-        events.ScheduleEvent(EVENT_SEETHING_HATE, 31s + 400ms);
-        events.ScheduleEvent(EVENT_SKEWER, 43s + 400ms);
-        events.ScheduleEvent(EVENT_SEETHING_HATE, 51s + 800ms);
+        // Both abilities alternate, which one comes first is random
+        uint32 firstEvent = EVENT_SKEWER;
+        uint32 secondEvent = EVENT_SEETHING_HATE;
+        if (roll_chance_i(50))
+            std::swap(firstEvent, secondEvent);
+
+        events.ScheduleEvent(firstEvent, 23s);
+        events.ScheduleEvent(secondEvent, 31s + 400ms);
+        events.ScheduleEvent(firstEvent, 43s + 400ms);
+        events.ScheduleEvent(secondEvent, 51s + 800ms);
     }
 };
 
