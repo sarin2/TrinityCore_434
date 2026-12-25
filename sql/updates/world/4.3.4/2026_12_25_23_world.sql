@@ -1,0 +1,422 @@
+-- Shimmering Expanse: the three visions of the Naz'jar Battlemaiden
+-- Quests 25760/25957, 25755/25966, 25626/26135 and the quests inside the visions (25619, 25620, 25637, 25658, 25659, 25858, 25859, 25861, 25862, 25863, 26191, 25629, 25860, 25896, 25951)
+-- Spells, vehicles, phases 170 to 172 and the places of the time focus come from the client, the quest markers give the places of the quest givers, other places come from map pins of a public web database (web pins, accurate to 2 to 5 yards)
+-- Every place that is marked as estimate was chosen inside the marked area of the quest; the order of the abilities is an estimate, too
+
+-- The player rides an invisible seat of the Battlemaiden
+UPDATE `creature_template` SET `VehicleId`=694, `ScriptName`='npc_vashjir_battlemaiden' WHERE `entry`=39584;
+UPDATE `creature_template` SET `VehicleId`=812, `ScriptName`='npc_vashjir_battlemaiden' WHERE `entry`=41225;
+UPDATE `creature_template` SET `VehicleId`=848, `ScriptName`='npc_vashjir_battlemaiden' WHERE `entry`=41986;
+UPDATE `creature_template` SET `spell1`=75678, `spell2`=75684, `spell3`=75698, `spell4`=76664, `spell5`=77001 WHERE `entry` IN (39584, 41225, 41986);
+
+UPDATE `creature_template` SET `ScriptName`='npc_vashjir_fathom_stalker_azjentus' WHERE `entry`=40978;
+UPDATE `creature_template` SET `ScriptName`='npc_vashjir_fathom_lord_zinjatar' WHERE `entry`=41049;
+UPDATE `creature_template` SET `ScriptName`='npc_vashjir_lady_sirakess' WHERE `entry`=41456;
+UPDATE `creature_template` SET `ScriptName`='npc_vashjir_overseer_idrakess' WHERE `entry`=41455;
+UPDATE `creature_template` SET `ScriptName`='npc_vashjir_executioner_verathress' WHERE `entry`=41457;
+UPDATE `creature_template` SET `ScriptName`='npc_vashjir_called_to_the_ritual' WHERE `entry` IN (41985, 41980);
+UPDATE `creature_template` SET `ScriptName`='npc_vashjir_nazjar_honor_guard' WHERE `entry`=41999;
+UPDATE `creature_template` SET `ScriptName`='npc_vashjir_lady_nazjar' WHERE `entry`=42077;
+UPDATE `creature_template` SET `ScriptName`='npc_vashjir_defend_the_bridge' WHERE `entry`=42135;
+UPDATE `creature_template` SET `ScriptName`='npc_vashjir_temple_time_focus' WHERE `entry`=41484;
+
+DELETE FROM `spell_script_names` WHERE `spell_id` IN (77292, 73974, 77565, 78264, 75685, 75698, 76664, 77001);
+INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
+(77292, 'spell_vashjir_blade_of_the_battlemaiden'),
+(73974, 'spell_vashjir_battlemaiden_vision'),
+(77565, 'spell_vashjir_battlemaiden_vision'),
+(78264, 'spell_vashjir_battlemaiden_vision'),
+(75685, 'spell_vashjir_battlemaiden_impaling_pull'),
+(75698, 'spell_vashjir_battlemaiden_spinning_trident'),
+(76664, 'spell_vashjir_battlemaiden_frenzied_rush'),
+(77001, 'spell_vashjir_battlemaiden_soul_feast');
+
+-- Varkul and the bunny of the wards
+UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry` IN (41115, 46465);
+DELETE FROM `smart_scripts` WHERE `entryorguid` IN (41115, 46465) AND `source_type`=0;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(41115, 0, 0, 0, 4, 0, 100, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 'Varkul the Unrelenting - On Aggro - Say Line 0'),
+(41115, 0, 1, 0, 6, 0, 100, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 'Varkul the Unrelenting - On Death - Say Line 1'),
+(46465, 0, 0, 0, 54, 0, 100, 0, 0, 0, 0, 0, 0, 41, 60000, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 'Nar''shola Ward Bunny - On Just Summoned - Despawn In 60000 ms');
+
+-- Order of the quests inside the visions (estimate from the quest texts)
+UPDATE `quest_template_addon` SET `PrevQuestID`=25858 WHERE `ID` IN (25861, 25862);
+UPDATE `quest_template_addon` SET `PrevQuestID`=25863 WHERE `ID`=26191;
+UPDATE `quest_template_addon` SET `NextQuestID`=25860, `ExclusiveGroup`=-25629 WHERE `ID` IN (25629, 25896);
+UPDATE `quest_template_addon` SET `PrevQuestID`=25629 WHERE `ID`=25860;
+
+-- Dialogue options
+UPDATE `gossip_menu_option` SET `OptionType`=1, `OptionNpcflag`=1 WHERE `MenuID` IN (11516, 11571, 11572) AND `OptionID`=0;
+
+DELETE FROM `creature_text` WHERE `CreatureID` IN (39584, 40978, 41049, 41115, 41455, 41456, 41457, 41980, 41985, 41986, 41999, 42077);
+INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
+(40978, 0, 0, 'I could hear the sound of your trident breaking from the gardens! The skulls of these Kvaldir are as strong as rock.', 12, 0, 100, 0, 0, 0, 41013, 0, 'Azjentus'),
+(40978, 1, 0, 'Indeed. I doubt much would.', 12, 0, 100, 0, 0, 0, 41016, 0, 'Azjentus'),
+(39584, 0, 0, 'A single prong. Hardly enough to stop me from slaughtering hundreds more.', 12, 0, 100, 0, 0, 0, 41014, 0, 'Naz''jar Battlemaiden'),
+(41986, 0, 0, 'Return to the temple immediately. The ritual will begin soon.', 12, 0, 100, 0, 0, 0, 41779, 0, 'Naz''jar Battlemaiden - relieves an Honor Guard'),
+(41986, 0, 1, 'The Lady has requested you back at the temple, Honor Guard.', 12, 0, 100, 0, 0, 0, 41780, 0, 'Naz''jar Battlemaiden - relieves an Honor Guard'),
+(41986, 0, 2, 'You''re relieved, Honor Guard. Return to the temple.', 12, 0, 100, 0, 0, 0, 41781, 0, 'Naz''jar Battlemaiden - relieves an Honor Guard'),
+(41986, 0, 3, 'Back to the temple. I will pick up the slack here.', 12, 0, 100, 0, 0, 0, 41782, 0, 'Naz''jar Battlemaiden - relieves an Honor Guard'),
+(41986, 0, 4, 'The Lady has sent word for your return to the temple. Do not delay.', 12, 0, 100, 0, 0, 0, 41783, 0, 'Naz''jar Battlemaiden - relieves an Honor Guard'),
+(41986, 0, 5, 'The priestesses will require your aid soon. The Lady requests your return.', 12, 0, 100, 0, 0, 0, 41784, 0, 'Naz''jar Battlemaiden - relieves an Honor Guard'),
+(41986, 0, 6, 'Fall back for the ritual. Our Lady awaits.', 12, 0, 100, 0, 0, 0, 41785, 0, 'Naz''jar Battlemaiden - relieves an Honor Guard'),
+(41986, 0, 7, 'The Mistress of the Tides will need your defense back at the temple. Make your way there immediately.', 12, 0, 100, 0, 0, 0, 41786, 0, 'Naz''jar Battlemaiden - relieves an Honor Guard'),
+(41049, 0, 0, 'The city has been routed. The Azsh''ir cry your name as a victory call. You''ve earned much respect this day.', 12, 0, 100, 0, 0, 0, 41393, 0, 'Zin''jatar'),
+(41049, 1, 0, 'I''d not expected the city to be taken so quickly. It seems we''ll have much time to prepare for the invasion.', 12, 0, 100, 0, 0, 0, 41394, 0, 'Zin''jatar'),
+(41049, 2, 0, 'You will have some of my best men, do not worry Battlemaiden. Return to us quickly - I am eager to begin hunting the Tidehunter.', 12, 0, 100, 0, 0, 0, 41458, 0, 'Zin''jatar'),
+(41049, 3, 0, 'Fathom-Lord Zin''jatar has entered the battle!', 41, 0, 100, 0, 0, 0, 46486, 0, 'Zin''jatar - joins the battle on the bridge'),
+(41456, 0, 0, 'The summoning incantations have been prepared, but we were depending on the Crucible of Nazsharin to draw power for our spell. The artifact must be recovered.', 12, 0, 100, 0, 0, 0, 41395, 0, 'Lady Sira''kess'),
+(41456, 1, 0, 'I will send some of my priestesses to aid you. Find the artifact quickly so that I can begin summoning our allies for the battles to come.', 12, 0, 100, 0, 0, 0, 41457, 0, 'Lady Sira''kess'),
+(41456, 2, 0, 'The Kvaldir have returned to take the city back from us, Battlemaiden. They will need you outside.', 12, 0, 100, 0, 0, 0, 43361, 0, 'Lady Sira''kess'),
+(41456, 3, 0, 'Stand fast! The ritual is almost complete.', 14, 0, 100, 0, 0, 0, 43331, 0, 'Lady Sira''kess'),
+(41455, 0, 0, 'You shall have your reinforcements, Battlemaiden. I had already intended to collect Kvaldir to labor in Nespirah, so your timing is opportune.', 12, 0, 100, 0, 0, 0, 41459, 0, 'Overseer Idra''kess'),
+(41457, 0, 0, 'On your knees!', 12, 0, 100, 0, 0, 0, 41461, 0, 'Executioner Verathress'),
+(41457, 1, 0, 'Let this be a lesson to all Kvaldir. You are weak! Facing Azshara brings only death.', 12, 0, 100, 0, 0, 0, 41468, 0, 'Executioner Verathress'),
+(41457, 2, 0, 'Slink back to your pathetic mist. Return and we will slaughter every last one of you.', 14, 0, 100, 0, 0, 0, 41469, 0, 'Executioner Verathress'),
+(41985, 0, 0, 'I will head there immediately Battlemaiden. Thank you.', 12, 0, 100, 0, 0, 0, 41789, 0, 'Sira''kess Tide Priestess'),
+(41985, 0, 1, 'I hope that you will grace our defense with your trident. The Kvaldir numbers are still increasing.', 12, 0, 100, 0, 0, 0, 41792, 0, 'Sira''kess Tide Priestess'),
+(41985, 0, 2, 'You do me an honor by delivering this message, Battlemaiden.', 12, 0, 100, 0, 0, 0, 41793, 0, 'Sira''kess Tide Priestess'),
+(41985, 0, 3, 'For her grace, Lady Naz''jar.', 12, 0, 100, 0, 0, 0, 41794, 0, 'Sira''kess Tide Priestess'),
+(41985, 0, 4, 'I will find the Mistress of the Tides immediately. Thank you for delivering this message, Battlemaiden.', 12, 0, 100, 0, 0, 0, 41795, 0, 'Sira''kess Tide Priestess'),
+(41985, 0, 5, 'I see. Thank you for informing me personally, Battlemaiden.', 12, 0, 100, 0, 0, 0, 41796, 0, 'Sira''kess Tide Priestess'),
+(41980, 0, 0, 'Of course. I will finish shortly and meet the Mistress at the temple. Thank you, Battlemaiden.', 12, 0, 100, 0, 0, 0, 41799, 0, 'Fathom-Caller Azrajar'),
+(41999, 0, 0, 'In Azshara''s name.', 12, 0, 100, 0, 0, 0, 41790, 0, 'Naz''jar Honor Guard'),
+(41999, 0, 1, 'The Tidehunter will fall.', 12, 0, 100, 0, 0, 0, 41791, 0, 'Naz''jar Honor Guard'),
+(41999, 0, 2, 'As you say, my lady.', 12, 0, 100, 0, 0, 0, 41800, 0, 'Naz''jar Honor Guard'),
+(41999, 0, 3, 'At once, my lady.', 12, 0, 100, 0, 0, 0, 41801, 0, 'Naz''jar Honor Guard'),
+(41999, 0, 4, 'By your order.', 12, 0, 100, 0, 0, 0, 41802, 0, 'Naz''jar Honor Guard'),
+(42077, 0, 0, 'Cut them down, Battlemaiden!', 14, 0, 100, 0, 0, 0, 43332, 0, 'Lady Naz''jar - bridge'),
+(42077, 0, 1, 'Hold them back! Keep them away from the temple!', 14, 0, 100, 0, 0, 0, 43334, 0, 'Lady Naz''jar - bridge'),
+(42077, 1, 0, 'Our allies have arrived! Push them back over the edge, my brethren.', 14, 0, 100, 0, 0, 0, 42165, 0, 'Lady Naz''jar - bridge'),
+(42077, 2, 0, 'We are victorious.  In Azshara''s name!', 14, 0, 100, 0, 0, 0, 42168, 0, 'Lady Naz''jar - bridge'),
+(42077, 3, 0, 'My Battlemaiden, once again you have earned my respect, and the respect of all our people.', 12, 0, 100, 0, 0, 0, 42169, 0, 'Lady Naz''jar - bridge'),
+(42077, 4, 0, 'You have surpassed your title. You are a Battlemaiden no longer. Take your new crown, Nar''jira, champion of Azshara.', 12, 0, 100, 0, 0, 0, 42170, 0, 'Lady Naz''jar - bridge'),
+(42077, 5, 0, 'With the summoning complete and the armies of Azshara gathering for war, Neptulon the Tidehunter will soon fall.', 12, 0, 100, 0, 0, 0, 42171, 0, 'Lady Naz''jar - bridge'),
+(41115, 0, 0, 'Choke upon the sands of the Kvaldir!', 14, 0, 100, 0, 0, 0, 43380, 0, 'Varkul - aggro (estimate)'),
+(41115, 1, 0, 'Kvaldir never die... this city is ours...', 14, 0, 100, 0, 0, 0, 43371, 0, 'Varkul - death (estimate)');
+
+-- Phases: 170 and 171 come from the vision spells, 172 to 195 depend on the third vision
+DELETE FROM `phase_area` WHERE `AreaId`=5144 AND `PhaseId` IN (172, 193, 194, 195);
+INSERT INTO `phase_area` (`AreaId`, `PhaseId`, `Comment`) VALUES
+(5144, 172, 'Shimmering Expanse - Battlemaiden Vision 3'),
+(5144, 193, 'Shimmering Expanse - Battlemaiden Vision 3 - Lady Naz''jar at the temple'),
+(5144, 194, 'Shimmering Expanse - Battlemaiden Vision 3 - Defense of the bridge'),
+(5144, 195, 'Shimmering Expanse - Battlemaiden Vision 3 - Defense of the temple');
+
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=13 AND `SourceEntry` IN (77292, 73974, 77565, 78264, 86556);
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=15 AND `SourceGroup` IN (11516, 11571, 11572);
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=26 AND `SourceGroup` IN (172, 193, 194, 195) AND `SourceEntry`=5144;
+INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
+(13, 1, 77292, 0, 0, 31, 0, 3, 41160, 0, 0, 0, 0, '', 'Blade of the Naz''jar Battlemaiden - Target Battlemaiden Transform Controller'),
+(13, 1, 77292, 0, 1, 31, 0, 3, 41436, 0, 0, 0, 0, '', 'Blade of the Naz''jar Battlemaiden - Target Battlemaiden Transform Controller'),
+(13, 1, 77292, 0, 2, 31, 0, 3, 41484, 0, 0, 0, 0, '', 'Blade of the Naz''jar Battlemaiden - Target Battlemaiden Transform Controller'),
+(13, 1, 73974, 0, 0, 31, 0, 3, 41160, 0, 0, 0, 0, '', 'Naz''jar Battlemaiden - Summon at the Battlemaiden Transform Controller'),
+(13, 1, 77565, 0, 0, 31, 0, 3, 41436, 0, 0, 0, 0, '', 'Naz''jar Battlemaiden - Summon at the Battlemaiden Transform Controller'),
+(13, 1, 78264, 0, 0, 31, 0, 3, 41484, 0, 0, 0, 0, '', 'Naz''jar Battlemaiden - Summon at the Battlemaiden Transform Controller'),
+(13, 1, 86556, 0, 0, 31, 0, 3, 41155, 0, 0, 0, 0, '', 'Summon Nar''shola Ward - Summon at the Elven Device Bunny'),
+(15, 11516, 0, 0, 0, 9, 0, 25858, 0, 0, 0, 0, 0, '', 'Overseer Idra''kess - Option if By Her Lady''s Word is taken'),
+(15, 11571, 0, 0, 0, 9, 0, 25896, 0, 0, 0, 0, 0, '', 'Sira''kess Tide Priestess - Option if Devout Assembly is taken'),
+(15, 11572, 0, 0, 0, 9, 0, 25896, 0, 0, 0, 0, 0, '', 'Fathom-Caller Azrajar - Option if Devout Assembly is taken'),
+(26, 172, 5144, 0, 0, 1, 0, 78264, 2, 0, 0, 0, 0, '', 'Shimmering Expanse - Vision 3 - if the player is the Battlemaiden'),
+(26, 193, 5144, 0, 0, 1, 0, 78264, 2, 0, 0, 0, 0, '', 'Shimmering Expanse - Vision 3 - if the player is the Battlemaiden'),
+(26, 193, 5144, 0, 0, 47, 0, 25951, 1, 0, 0, 0, 0, '', 'Shimmering Expanse - Vision 3 - if Final Judgement was not taken yet'),
+(26, 194, 5144, 0, 0, 1, 0, 78264, 2, 0, 0, 0, 0, '', 'Shimmering Expanse - Vision 3 - if the player is the Battlemaiden'),
+(26, 194, 5144, 0, 0, 47, 0, 25951, 74, 0, 0, 0, 0, '', 'Shimmering Expanse - Vision 3 - if Final Judgement is taken, complete or rewarded'),
+(26, 195, 5144, 0, 0, 1, 0, 78264, 2, 0, 0, 0, 0, '', 'Shimmering Expanse - Vision 3 - if the player is the Battlemaiden'),
+(26, 195, 5144, 0, 0, 47, 0, 25860, 10, 0, 0, 0, 0, '', 'Shimmering Expanse - Vision 3 - if At All Costs is taken or complete');
+
+DELETE FROM `creature` WHERE `guid` BETWEEN 400400 AND 400689;
+INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `PhaseId`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `MovementType`, `npcflag`, `unit_flags`, `unit_flags2`) VALUES
+-- Vision 1, phase 170
+(400400, 40978, 0, 5144, 4967, 1, 170, -7190, 4714, -595.9, 2.6, 30, 0, 0, NULL, 768, NULL),
+(400401, 39602, 0, 5144, 4967, 1, 170, -7120, 4672.9, -606.2, 1.7, 60, 4, 1, NULL, 0, 2048),
+(400402, 39602, 0, 5144, 4967, 1, 170, -7107.8, 4727.8, -608, 5.2, 60, 4, 1, NULL, 0, 2048),
+(400403, 39602, 0, 5144, 4967, 1, 170, -7119, 4690.8, -606.2, 1, 60, 4, 1, NULL, 0, 2048),
+(400404, 39602, 0, 5144, 4967, 1, 170, -7110.5, 4755.2, -606.2, 4, 60, 4, 1, NULL, 0, 2048),
+(400405, 39602, 0, 5144, 4967, 1, 170, -7124.1, 4735.8, -606.4, 3.8, 60, 4, 1, NULL, 0, 2048),
+(400406, 39602, 0, 5144, 4967, 1, 170, -7135.3, 4771.1, -606.2, 4.7, 60, 4, 1, NULL, 0, 2048),
+(400407, 39602, 0, 5144, 4967, 1, 170, -7144.2, 4763.2, -606, 4.9, 60, 4, 1, NULL, 0, 2048),
+(400408, 39602, 0, 5144, 4967, 1, 170, -7159, 4762.5, -606.2, 5.2, 60, 4, 1, NULL, 0, 2048),
+(400409, 39602, 0, 5144, 4967, 1, 170, -7149, 4704, -606.2, 5.7, 60, 4, 1, NULL, 0, 2048),
+(400410, 39602, 0, 5144, 4967, 1, 170, -7139.7, 4677.1, -605.9, 0.1, 60, 4, 1, NULL, 0, 2048),
+-- web pins
+(400411, 39602, 0, 5144, 4967, 1, 170, -7092, 4797, -606.3, 0, 60, 4, 1, NULL, 0, 2048),
+(400412, 39602, 0, 5144, 5089, 1, 170, -7005, 4778, -602.6, 1.4, 60, 4, 1, NULL, 0, 2048),
+(400413, 39602, 0, 5144, 4967, 1, 170, -7054, 4719, -606.6, 2.8, 60, 4, 1, NULL, 0, 2048),
+(400414, 39602, 0, 5144, 4967, 1, 170, -7092, 4719, -608.1, 4.2, 60, 4, 1, NULL, 0, 2048),
+(400415, 39602, 0, 5144, 4967, 1, 170, -7060, 4705, -607.4, 5.6, 60, 4, 1, NULL, 0, 2048),
+(400416, 39602, 0, 5144, 4967, 1, 170, -6982, 4700, -606.3, 0.8, 60, 4, 1, NULL, 0, 2048),
+(400417, 39602, 0, 5144, 4967, 1, 170, -7021, 4681, -606.1, 2.2, 60, 4, 1, NULL, 0, 2048),
+(400418, 39602, 0, 5144, 4967, 1, 170, -6872, 4661, -606.3, 3.6, 60, 4, 1, NULL, 0, 2048),
+-- estimate: inside the marked area of the quest
+(400419, 39602, 0, 5144, 5144, 1, 170, -6957, 4600, -605.4, 2.2, 60, 4, 1, NULL, 0, 2048),
+(400420, 39602, 0, 5144, 5144, 1, 170, -6880, 4600, -604.6, 2.5, 60, 4, 1, NULL, 0, 2048),
+(400421, 39602, 0, 5144, 4967, 1, 170, -6990, 4860, -608.1, 3.7, 60, 4, 1, NULL, 0, 2048),
+(400422, 39602, 0, 5144, 5089, 1, 170, -7026, 4800, -608.1, 3.3, 60, 4, 1, NULL, 0, 2048),
+(400423, 39602, 0, 5144, 4967, 1, 170, -7090, 4850, -607.9, 3.9, 60, 4, 1, NULL, 0, 2048),
+(400424, 40640, 0, 5144, 5089, 1, 170, -6663, 4770, -606.3, 3.14, 30, 0, 0, NULL, 832, NULL),
+(400425, 41050, 0, 5144, 5090, 1, 170, -7264, 4868, -426.7, 5.5, 30, 0, 0, NULL, 832, NULL),
+(400426, 41050, 0, 5144, 5089, 1, 170, -6651, 4791, -606.3, 3.6, 30, 0, 0, NULL, 832, NULL),
+-- the first six from web pins, the others are estimates inside the marked area
+(400427, 41108, 0, 5144, 4967, 1, 170, -6536, 5166, -426.8, 0, 60, 5, 1, NULL, NULL, NULL),
+(400428, 41108, 0, 5144, 4967, 1, 170, -6594, 5059, -426.3, 1.3, 60, 5, 1, NULL, NULL, NULL),
+(400429, 41108, 0, 5144, 4967, 1, 170, -6510, 5040, -426.4, 2.6, 60, 5, 1, NULL, NULL, NULL),
+(400430, 41108, 0, 5144, 5090, 1, 170, -6640, 5001, -426.6, 3.9, 60, 5, 1, NULL, NULL, NULL),
+(400431, 41108, 0, 5144, 5090, 1, 170, -6750, 4981, -425.5, 5.2, 60, 5, 1, NULL, NULL, NULL),
+(400432, 41108, 0, 5144, 4967, 1, 170, -6536, 4957, -426.8, 0.3, 60, 5, 1, NULL, NULL, NULL),
+(400433, 41108, 0, 5144, 5090, 1, 170, -6551, 4798, -427.1, 0, 60, 5, 1, NULL, NULL, NULL),
+(400434, 41108, 0, 5144, 5090, 1, 170, -6530, 4830, -427.1, 1.3, 60, 5, 1, NULL, NULL, NULL),
+(400435, 41108, 0, 5144, 5090, 1, 170, -6490, 4900, -427.1, 2.6, 60, 5, 1, NULL, NULL, NULL),
+(400436, 41108, 0, 5144, 4967, 1, 170, -6468, 4927, -426, 3.9, 60, 5, 1, NULL, NULL, NULL),
+(400437, 41108, 0, 5144, 4967, 1, 170, -6468, 5070, -426, 5.2, 60, 5, 1, NULL, NULL, NULL),
+(400438, 41108, 0, 5144, 4967, 1, 170, -6490, 5100, -425.9, 0.3, 60, 5, 1, NULL, NULL, NULL),
+(400439, 41108, 0, 5144, 4967, 1, 170, -6560, 5200, -426.9, 1.6, 60, 5, 1, NULL, NULL, NULL),
+(400440, 41108, 0, 5144, 5090, 1, 170, -6639, 5250, -423, 2.9, 60, 5, 1, NULL, NULL, NULL),
+(400441, 41108, 0, 5144, 5090, 1, 170, -7251, 4716, -426.7, 4.2, 60, 5, 1, NULL, NULL, NULL),
+(400442, 41108, 0, 5144, 5090, 1, 170, -7260, 4760, -426.7, 5.5, 60, 5, 1, NULL, NULL, NULL),
+(400443, 41108, 0, 5144, 5090, 1, 170, -7289, 4805, -426.7, 0.6, 60, 5, 1, NULL, NULL, NULL),
+(400444, 41108, 0, 5144, 5090, 1, 170, -7310, 4980, -426.7, 1.9, 60, 5, 1, NULL, NULL, NULL),
+(400445, 41108, 0, 5144, 5090, 1, 170, -7300, 5050, -426.7, 3.2, 60, 5, 1, NULL, NULL, NULL),
+(400446, 41108, 0, 5144, 5090, 1, 170, -7300, 5120, -426.7, 4.5, 60, 5, 1, NULL, NULL, NULL),
+(400447, 41108, 0, 5144, 5090, 1, 170, -7300, 5190, -426.7, 5.8, 60, 5, 1, NULL, NULL, NULL),
+(400448, 41108, 0, 5144, 4967, 1, 170, -7340, 4990, -443.4, 0.9, 60, 5, 1, NULL, NULL, NULL),
+(400449, 41108, 0, 5144, 4967, 1, 170, -7400, 5050, -443.4, 2.2, 60, 5, 1, NULL, NULL, NULL),
+(400450, 41108, 0, 5144, 4967, 1, 170, -7450, 5100, -443.4, 3.5, 60, 5, 1, NULL, NULL, NULL),
+(400451, 41108, 0, 5144, 5090, 1, 170, -7500, 5020, -426.7, 4.8, 60, 5, 1, NULL, NULL, NULL),
+(400452, 41108, 0, 5144, 5090, 1, 170, -7500, 5150, -426.7, 6.1, 60, 5, 1, NULL, NULL, NULL),
+(400453, 41108, 0, 5144, 5090, 1, 170, -7480, 5201, -426.7, 1.2, 60, 5, 1, NULL, NULL, NULL),
+(400454, 41108, 0, 5144, 5090, 1, 170, -7259, 4719, -426.7, 0, 60, 5, 1, NULL, NULL, NULL),
+(400455, 41108, 0, 5144, 5090, 1, 170, -7268, 4763, -426.7, 1.7, 60, 5, 1, NULL, NULL, NULL),
+(400456, 41108, 0, 5144, 5090, 1, 170, -7297, 4808, -426.7, 3.4, 60, 5, 1, NULL, NULL, NULL),
+(400457, 41108, 0, 5144, 5090, 1, 170, -7318, 4983, -426.7, 5.1, 60, 5, 1, NULL, NULL, NULL),
+(400458, 41108, 0, 5144, 5090, 1, 170, -7308, 5053, -426.7, 0.6, 60, 5, 1, NULL, NULL, NULL),
+(400459, 41108, 0, 5144, 5090, 1, 170, -7308, 5123, -426.7, 2.3, 60, 5, 1, NULL, NULL, NULL),
+(400460, 41108, 0, 5144, 5090, 1, 170, -7308, 5193, -426.7, 4, 60, 5, 1, NULL, NULL, NULL),
+(400461, 41108, 0, 5144, 4967, 1, 170, -7348, 4993, -443.4, 5.7, 60, 5, 1, NULL, NULL, NULL),
+(400462, 41108, 0, 5144, 4967, 1, 170, -7408, 5053, -443.4, 1.2, 60, 5, 1, NULL, NULL, NULL),
+(400463, 41108, 0, 5144, 4967, 1, 170, -7458, 5103, -443.4, 2.9, 60, 5, 1, NULL, NULL, NULL),
+(400464, 41108, 0, 5144, 5090, 1, 170, -7508, 5023, -426.7, 4.6, 60, 5, 1, NULL, NULL, NULL),
+(400465, 41108, 0, 5144, 5090, 1, 170, -7508, 5153, -426.7, 0.1, 60, 5, 1, NULL, NULL, NULL),
+(400466, 41108, 0, 5144, 5090, 1, 170, -7488, 5204, -426.7, 1.8, 60, 5, 1, NULL, NULL, NULL),
+(400467, 41049, 0, 5144, 5090, 1, 170, -7300, 4914, -426.7, 1.5, 30, 0, 0, NULL, 832, NULL),
+(400468, 41115, 0, 5144, 5090, 1, 170, -7297, 5296, -426.7, 4.7, 60, 0, 0, NULL, NULL, NULL),
+-- web pins: the wards
+(400469, 41155, 0, 5144, 5090, 1, 170, -7108, 5214, -426.7, 0, 60, 0, 0, NULL, NULL, NULL),
+(400470, 41155, 0, 5144, 5090, 1, 170, -6840, 5209, -426.7, 0, 60, 0, 0, NULL, NULL, NULL),
+(400471, 41155, 0, 5144, 5090, 1, 170, -6968, 5209, -426.9, 0, 60, 0, 0, NULL, NULL, NULL),
+(400472, 41155, 0, 5144, 4967, 1, 170, -6536, 5170, -426.8, 0, 60, 0, 0, NULL, NULL, NULL),
+(400473, 41155, 0, 5144, 5090, 1, 170, -7154, 5166, -426.7, 0, 60, 0, 0, NULL, NULL, NULL),
+(400474, 41155, 0, 5144, 4967, 1, 170, -6486, 5161, -426, 0, 60, 0, 0, NULL, NULL, NULL),
+(400475, 41155, 0, 5144, 5090, 1, 170, -7044, 5151, -426.7, 0, 60, 0, 0, NULL, NULL, NULL),
+(400476, 41155, 0, 5144, 5090, 1, 170, -6659, 5141, -426.6, 0, 60, 0, 0, NULL, NULL, NULL),
+(400477, 41155, 0, 5144, 5090, 1, 170, -7464, 5122, -426.7, 0, 60, 0, 0, NULL, NULL, NULL),
+(400478, 41155, 0, 5144, 5090, 1, 170, -7141, 5054, -426.7, 0, 60, 0, 0, NULL, NULL, NULL),
+(400479, 41155, 0, 5144, 5090, 1, 170, -7100, 5025, -426.7, 0, 60, 0, 0, NULL, NULL, NULL),
+(400480, 41155, 0, 5144, 4967, 1, 170, -6517, 5015, -426.6, 0, 60, 0, 0, NULL, NULL, NULL),
+(400481, 41155, 0, 5144, 5090, 1, 170, -7464, 5015, -426.7, 0, 60, 0, 0, NULL, NULL, NULL),
+(400482, 41155, 0, 5144, 5090, 1, 170, -6633, 5008, -426.9, 0, 60, 0, 0, NULL, NULL, NULL),
+(400483, 41155, 0, 5144, 5090, 1, 170, -6840, 5001, -426.4, 0, 60, 0, 0, NULL, NULL, NULL),
+(400484, 41155, 0, 5144, 4967, 1, 170, -6475, 4976, -426, 0, 60, 0, 0, NULL, NULL, NULL),
+(400485, 41155, 0, 5144, 5090, 1, 170, -7162, 4967, -426.7, 0, 60, 0, 0, NULL, NULL, NULL),
+(400486, 41155, 0, 5144, 5090, 1, 170, -7194, 4938, -426.7, 0, 60, 0, 0, NULL, NULL, NULL),
+(400487, 41155, 0, 5144, 5090, 1, 170, -6711, 4928, -426.7, 0, 60, 0, 0, NULL, NULL, NULL),
+(400488, 41155, 0, 5144, 5090, 1, 170, -7322, 4928, -426.7, 0, 60, 0, 0, NULL, NULL, NULL),
+(400489, 41155, 0, 5144, 5090, 1, 170, -6518, 4877, -427.1, 0, 60, 0, 0, NULL, NULL, NULL),
+(400490, 41155, 0, 5144, 5090, 1, 170, -7412, 4875, -426.7, 0, 60, 0, 0, NULL, NULL, NULL),
+(400491, 41155, 0, 5144, 5090, 1, 170, -7262, 4850, -426.7, 0, 60, 0, 0, NULL, NULL, NULL),
+(400492, 41155, 0, 5144, 5090, 1, 170, -6583, 4829, -427.1, 0, 60, 0, 0, NULL, NULL, NULL),
+(400493, 41155, 0, 5144, 5090, 1, 170, -7326, 4814, -426.7, 0, 60, 0, 0, NULL, NULL, NULL),
+(400494, 41155, 0, 5144, 5090, 1, 170, -7277, 4719, -426.7, 0, 60, 0, 0, NULL, NULL, NULL),
+-- Vision 2, phase 171; web pins: Lady Naz''jar at the time focus and the Honor Guard at the ridge
+(400495, 42076, 0, 5144, 5090, 1, 171, -7291, 5272, -426.7, 3.14, 30, 0, 0, NULL, 832, NULL),
+(400496, 42076, 0, 5144, 4966, 1, 171, -7312, 4432, -276.6, 1.5, 30, 0, 0, NULL, 832, NULL),
+(400497, 42074, 0, 5144, 4966, 1, 171, -7328, 4441, -276.6, 1, 30, 0, 0, NULL, 832, NULL),
+(400498, 41476, 0, 5144, 4966, 1, 171, -7299, 4438, -276.6, 1.7, 30, 0, 0, NULL, 832, NULL),
+(400499, 41049, 0, 5144, 5090, 1, 171, -7300, 4914, -426.7, 1.5, 30, 0, 0, 3, 832, NULL),
+(400500, 41456, 0, 5144, 5090, 1, 171, -7289, 4805, -426.7, 1.6, 30, 0, 0, 3, 832, NULL),
+(400501, 41455, 0, 5144, 5090, 1, 171, -7251, 4716, -426.7, 2, 30, 0, 0, 3, 832, NULL),
+(400502, 41457, 0, 5144, 4966, 1, 171, -7510, 3909, -218.1, 1.2, 30, 0, 0, NULL, 832, NULL),
+-- estimate: the Kvaldir stand at the places where they still stand today
+(400503, 41105, 0, 5144, 4966, 1, 171, -7505.8, 3843.2, -213.2, 0, 60, 5, 1, NULL, NULL, NULL),
+(400504, 41105, 0, 5144, 4966, 1, 171, -7534.5, 3863.5, -213.7, 1.7, 60, 5, 1, NULL, NULL, NULL),
+(400505, 41105, 0, 5144, 4966, 1, 171, -7614.6, 3879.4, -209.5, 3.4, 60, 5, 1, NULL, NULL, NULL),
+(400506, 41105, 0, 5144, 4966, 1, 171, -7625.5, 3907.8, -200.2, 5.1, 60, 5, 1, NULL, NULL, NULL),
+(400507, 41105, 0, 5144, 4966, 1, 171, -7611.3, 3936, -211.8, 0.6, 60, 5, 1, NULL, NULL, NULL),
+(400508, 41105, 0, 5144, 4966, 1, 171, -7541.8, 3941.1, -215.9, 2.3, 60, 5, 1, NULL, NULL, NULL),
+(400509, 41105, 0, 5144, 4966, 1, 171, -7664.4, 3942.2, -211.8, 4, 60, 5, 1, NULL, NULL, NULL),
+(400510, 41105, 0, 5144, 4966, 1, 171, -7534.8, 3953.7, -216.1, 5.7, 60, 5, 1, NULL, NULL, NULL),
+(400511, 41105, 0, 5144, 4966, 1, 171, -7602, 3980.1, -218.1, 1.2, 60, 5, 1, NULL, NULL, NULL),
+(400512, 41105, 0, 5144, 4966, 1, 171, -7540.4, 3984.1, -216.2, 2.9, 60, 5, 1, NULL, NULL, NULL),
+(400513, 41105, 0, 5144, 4966, 1, 171, -7472.8, 3995.7, -220, 4.6, 60, 5, 1, NULL, NULL, NULL),
+(400514, 41105, 0, 5144, 4966, 1, 171, -7513.2, 3998.9, -210.2, 0.1, 60, 5, 1, NULL, NULL, NULL),
+(400515, 41105, 0, 5144, 4966, 1, 171, -7516.2, 4043.7, -201.3, 1.8, 60, 5, 1, NULL, NULL, NULL),
+(400516, 41105, 0, 5144, 4966, 1, 171, -7551.8, 4079.6, -198.2, 3.5, 60, 5, 1, NULL, NULL, NULL),
+(400517, 41105, 0, 5144, 4966, 1, 171, -7423.4, 4081.7, -237.6, 5.2, 60, 5, 1, NULL, NULL, NULL),
+(400518, 41105, 0, 5144, 4966, 1, 171, -7348.5, 4088.1, -248.5, 0.7, 60, 5, 1, NULL, NULL, NULL),
+(400519, 41105, 0, 5144, 4966, 1, 171, -7320, 4102.7, -254.4, 2.4, 60, 5, 1, NULL, NULL, NULL),
+(400520, 41105, 0, 5144, 4966, 1, 171, -7408.8, 4108.5, -240.9, 4.1, 60, 5, 1, NULL, NULL, NULL),
+(400521, 41105, 0, 5144, 4966, 1, 171, -7440.5, 4124, -238.5, 5.8, 60, 5, 1, NULL, NULL, NULL),
+(400522, 41105, 0, 5144, 4966, 1, 171, -7466.8, 4134.7, -233.9, 1.3, 60, 5, 1, NULL, NULL, NULL),
+(400523, 41105, 0, 5144, 4966, 1, 171, -7531.4, 4141.9, -236.8, 3, 60, 5, 1, NULL, NULL, NULL),
+(400524, 41105, 0, 5144, 4966, 1, 171, -7416.9, 4174.1, -249.1, 4.7, 60, 5, 1, NULL, NULL, NULL),
+(400525, 41105, 0, 5144, 4966, 1, 171, -7362.5, 4185, -256.7, 0.2, 60, 5, 1, NULL, NULL, NULL),
+(400526, 41105, 0, 5144, 4966, 1, 171, -7527.3, 4195.8, -238.3, 1.9, 60, 5, 1, NULL, NULL, NULL),
+(400527, 41105, 0, 5144, 4966, 1, 171, -7389.3, 4201.9, -254.9, 3.6, 60, 5, 1, NULL, NULL, NULL),
+(400528, 41105, 0, 5144, 4966, 1, 171, -7436.5, 4217.6, -252.9, 5.3, 60, 5, 1, NULL, NULL, NULL),
+(400529, 41105, 0, 5144, 4966, 1, 171, -7493.5, 4225.4, -237.8, 0.8, 60, 5, 1, NULL, NULL, NULL),
+(400530, 41105, 0, 5144, 4966, 1, 171, -7457.9, 4239.2, -238.4, 2.5, 60, 5, 1, NULL, NULL, NULL),
+(400531, 41105, 0, 5144, 4966, 1, 171, -7376.5, 4254.9, -265.5, 4.2, 60, 5, 1, NULL, NULL, NULL),
+(400532, 41105, 0, 5144, 4966, 1, 171, -7326.6, 4358, -272.9, 5.9, 60, 5, 1, NULL, NULL, NULL),
+(400533, 41105, 0, 5144, 4966, 1, 171, -7350.8, 4369, -268.1, 1.4, 60, 5, 1, NULL, NULL, NULL),
+-- the first two from web pins, the other two are estimates
+(400534, 41537, 0, 5144, 4966, 1, 171, -7551, 3973, -206.6, 5.3, 60, 0, 0, NULL, NULL, NULL),
+(400535, 41537, 0, 5144, 4966, 1, 171, -7551, 3846, -202.8, 1, 60, 0, 0, NULL, NULL, NULL),
+(400536, 41537, 0, 5144, 4966, 1, 171, -7561, 3788.3, -200.3, 0.8, 60, 0, 0, NULL, NULL, NULL),
+(400537, 41537, 0, 5144, 4966, 1, 171, -7437.1, 3950.6, -226.3, 3.4, 60, 0, 0, NULL, NULL, NULL),
+-- Vision 3, phase 172 and the steps 193 to 195
+(400538, 41456, 0, 5144, 5124, 1, 172, -7275, 5075, -271.8, 0, 30, 0, 0, NULL, 832, NULL),
+(400539, 42077, 0, 5144, 4968, 1, 193, -7188, 5080, -276.4, 0, 30, 0, 0, NULL, 832, NULL),
+(400540, 41980, 0, 5144, 5090, 1, 172, -6727, 5077, -312.7, 3.14, 30, 0, 0, NULL, NULL, NULL),
+-- web pins: the priestesses and the Honor Guard; every guard has an opponent in front of him
+(400541, 41985, 0, 5144, 4968, 1, 172, -7254, 5175, -284.9, 0, 30, 0, 0, NULL, NULL, NULL),
+(400542, 41985, 0, 5144, 4968, 1, 172, -7345, 5175, -285, 1.9, 30, 0, 0, NULL, NULL, NULL),
+(400543, 41985, 0, 5144, 4968, 1, 172, -7474, 5175, -282.7, 3.8, 30, 0, 0, NULL, NULL, NULL),
+(400544, 41985, 0, 5144, 4968, 1, 172, -7202, 5156, -284.6, 5.7, 30, 0, 0, NULL, NULL, NULL),
+(400545, 41985, 0, 5144, 4968, 1, 172, -7299, 5146, -266.1, 1.4, 30, 0, 0, NULL, NULL, NULL),
+(400546, 41985, 0, 5144, 5090, 1, 172, -6911, 5059, -287.5, 3.3, 30, 0, 0, NULL, NULL, NULL),
+(400547, 41985, 0, 5144, 4968, 1, 172, -7299, 5005, -266.1, 5.2, 30, 0, 0, NULL, NULL, NULL),
+(400548, 41985, 0, 5144, 4968, 1, 172, -7202, 4991, -267.1, 0.9, 30, 0, 0, NULL, NULL, NULL),
+(400549, 41985, 0, 5144, 4968, 1, 172, -7351, 4981, -285, 2.8, 30, 0, 0, NULL, NULL, NULL),
+(400550, 41985, 0, 5144, 4968, 1, 172, -7254, 4972, -284.8, 4.7, 30, 0, 0, NULL, NULL, NULL),
+(400551, 41985, 0, 5144, 4968, 1, 172, -7474, 4972, -282.7, 0.4, 30, 0, 0, NULL, NULL, NULL),
+(400552, 41985, 0, 5144, 4968, 1, 172, -7396, 4904, -282.7, 2.3, 30, 0, 0, NULL, NULL, NULL),
+(400553, 41985, 0, 5144, 4968, 1, 172, -7370, 5078, -267.8, 4.2, 30, 0, 0, NULL, NULL, NULL),
+(400554, 41999, 0, 5144, 4968, 1, 172, -7163, 5224, -284.8, 0, 30, 0, 0, NULL, NULL, NULL),
+(400555, 41999, 0, 5144, 4968, 1, 172, -7267, 5214, -284.8, 0, 30, 0, 0, NULL, NULL, NULL),
+(400556, 41999, 0, 5144, 4968, 1, 172, -7202, 5127, -284.9, 0, 30, 0, 0, NULL, NULL, NULL),
+(400557, 41999, 0, 5144, 4968, 1, 172, -7118, 5117, -284.9, 0, 30, 0, 0, NULL, NULL, NULL),
+(400558, 41999, 0, 5144, 4968, 1, 172, -7118, 5059, -285, 0, 30, 0, 0, NULL, NULL, NULL),
+(400559, 41999, 0, 5144, 4968, 1, 172, -7377, 5040, -267.8, 0, 30, 0, 0, NULL, NULL, NULL),
+(400560, 41999, 0, 5144, 4968, 1, 172, -7487, 5040, -285, 0, 30, 0, 0, NULL, NULL, NULL),
+(400561, 41999, 0, 5144, 4968, 1, 172, -7196, 5030, -284.8, 0, 30, 0, 0, NULL, NULL, NULL),
+(400562, 41999, 0, 5144, 4968, 1, 172, -7248, 5020, -267.8, 0, 30, 0, 0, NULL, NULL, NULL),
+(400563, 41999, 0, 5144, 4968, 1, 172, -7086, 5010, -284.9, 0, 30, 0, 0, NULL, NULL, NULL),
+(400564, 41999, 0, 5144, 4968, 1, 172, -7144, 5010, -284.6, 0, 30, 0, 0, NULL, NULL, NULL),
+(400565, 41999, 0, 5144, 4968, 1, 172, -7377, 4962, -285, 0, 30, 0, 0, NULL, NULL, NULL),
+(400566, 41999, 0, 5144, 4968, 1, 172, -7183, 4943, -284.7, 0, 30, 0, 0, NULL, NULL, NULL),
+(400567, 41999, 0, 5144, 4968, 1, 172, -7248, 4923, -284.6, 0, 30, 0, 0, NULL, NULL, NULL),
+(400568, 41999, 0, 5144, 4968, 1, 172, -7345, 4923, -285, 0, 30, 0, 0, NULL, NULL, NULL),
+(400569, 41994, 0, 5144, 4968, 1, 172, -7159.5, 5224, -284.8, 3.14, 40, 0, 0, NULL, NULL, NULL),
+(400570, 41995, 0, 5144, 4968, 1, 172, -7263.5, 5214, -284.8, 3.14, 40, 0, 0, NULL, NULL, NULL),
+(400571, 42060, 0, 5144, 4968, 1, 172, -7198.5, 5127, -284.9, 3.14, 40, 0, 0, NULL, NULL, NULL),
+(400572, 42061, 0, 5144, 4968, 1, 172, -7114.5, 5117, -284.9, 3.14, 40, 0, 0, NULL, NULL, NULL),
+(400573, 42062, 0, 5144, 4968, 1, 172, -7114.5, 5059, -285, 3.14, 40, 0, 0, NULL, NULL, NULL),
+(400574, 41994, 0, 5144, 4968, 1, 172, -7373.5, 5040, -267.8, 3.14, 40, 0, 0, NULL, NULL, NULL),
+(400575, 41995, 0, 5144, 4968, 1, 172, -7483.5, 5040, -285, 3.14, 40, 0, 0, NULL, NULL, NULL),
+(400576, 42060, 0, 5144, 4968, 1, 172, -7192.5, 5030, -284.8, 3.14, 40, 0, 0, NULL, NULL, NULL),
+(400577, 42061, 0, 5144, 4968, 1, 172, -7244.5, 5020, -267.8, 3.14, 40, 0, 0, NULL, NULL, NULL),
+(400578, 42062, 0, 5144, 4968, 1, 172, -7082.5, 5010, -284.9, 3.14, 40, 0, 0, NULL, NULL, NULL),
+(400579, 41994, 0, 5144, 4968, 1, 172, -7140.5, 5010, -284.6, 3.14, 40, 0, 0, NULL, NULL, NULL),
+(400580, 41995, 0, 5144, 4968, 1, 172, -7373.5, 4962, -285, 3.14, 40, 0, 0, NULL, NULL, NULL),
+(400581, 42060, 0, 5144, 4968, 1, 172, -7179.5, 4943, -284.7, 3.14, 40, 0, 0, NULL, NULL, NULL),
+(400582, 42061, 0, 5144, 4968, 1, 172, -7244.5, 4923, -284.6, 3.14, 40, 0, 0, NULL, NULL, NULL),
+(400583, 42062, 0, 5144, 4968, 1, 172, -7341.5, 4923, -285, 3.14, 40, 0, 0, NULL, NULL, NULL),
+-- the first nine from web pins, the others are estimates inside the temple
+(400584, 42057, 0, 5144, 4968, 1, 195, -7312, 5156, -264.9, 0, 30, 3, 1, NULL, 0, NULL),
+(400585, 42057, 0, 5144, 5124, 1, 195, -7280, 5107, -270, 1.1, 30, 3, 1, NULL, 0, NULL),
+(400586, 42057, 0, 5144, 4968, 1, 195, -7377, 5098, -267.8, 2.2, 30, 3, 1, NULL, 0, NULL),
+(400587, 42057, 0, 5144, 4968, 1, 195, -7222, 5078, -267.8, 3.3, 30, 3, 1, NULL, 0, NULL),
+(400588, 42057, 0, 5144, 5124, 1, 195, -7248, 5078, -268, 4.4, 30, 3, 1, NULL, 0, NULL),
+(400589, 42057, 0, 5144, 5124, 1, 195, -7293, 5069, -272, 5.5, 30, 3, 1, NULL, 0, NULL),
+(400590, 42057, 0, 5144, 5124, 1, 195, -7338, 5069, -268.5, 0.4, 30, 3, 1, NULL, 0, NULL),
+(400591, 42057, 0, 5144, 5124, 1, 195, -7312, 5059, -272, 1.5, 30, 3, 1, NULL, 0, NULL),
+(400592, 42057, 0, 5144, 5124, 1, 195, -7280, 5049, -270.7, 2.6, 30, 3, 1, NULL, 0, NULL),
+(400593, 42057, 0, 5144, 5124, 1, 195, -7330, 5045, -268.2, 3.7, 30, 3, 1, NULL, 0, NULL),
+(400594, 42057, 0, 5144, 5124, 1, 195, -7315, 5030, -268.2, 4.8, 30, 3, 1, NULL, 0, NULL),
+(400595, 42057, 0, 5144, 5124, 1, 195, -7300, 5030, -268.3, 5.9, 30, 3, 1, NULL, 0, NULL),
+(400596, 42057, 0, 5144, 5124, 1, 195, -7270, 5030, -268.4, 0.8, 30, 3, 1, NULL, 0, NULL),
+(400597, 42057, 0, 5144, 5124, 1, 195, -7255, 5045, -268.1, 1.9, 30, 3, 1, NULL, 0, NULL),
+(400598, 42057, 0, 5144, 5124, 1, 195, -7255, 5060, -268.1, 3, 30, 3, 1, NULL, 0, NULL),
+(400599, 42057, 0, 5144, 5124, 1, 195, -7255, 5090, -268.1, 4.1, 30, 3, 1, NULL, 0, NULL),
+(400600, 42057, 0, 5144, 5124, 1, 195, -7255, 5105, -267.9, 5.2, 30, 3, 1, NULL, 0, NULL),
+(400601, 42057, 0, 5144, 5124, 1, 195, -7270, 5120, -267.9, 0.1, 30, 3, 1, NULL, 0, NULL),
+(400602, 42057, 0, 5144, 5124, 1, 195, -7285, 5120, -268, 1.2, 30, 3, 1, NULL, 0, NULL),
+(400603, 42057, 0, 5144, 5124, 1, 195, -7300, 5120, -267.9, 2.3, 30, 3, 1, NULL, 0, NULL),
+(400604, 42057, 0, 5144, 5124, 1, 195, -7315, 5120, -267.8, 3.4, 30, 3, 1, NULL, 0, NULL),
+(400605, 42057, 0, 5144, 5124, 1, 195, -7330, 5105, -268, 4.5, 30, 3, 1, NULL, 0, NULL),
+(400606, 42057, 0, 5144, 5124, 1, 195, -7330, 5090, -269.3, 5.6, 30, 3, 1, NULL, 0, NULL),
+(400607, 42057, 0, 5144, 5124, 1, 195, -7345, 5090, -268, 0.5, 30, 3, 1, NULL, 0, NULL),
+(400608, 42057, 0, 5144, 5124, 1, 195, -7315, 5105, -270.1, 1.6, 30, 3, 1, NULL, 0, NULL),
+(400609, 42057, 0, 5144, 4968, 1, 195, -7225, 5060, -267.8, 2.7, 30, 3, 1, NULL, 0, NULL),
+(400610, 42057, 0, 5144, 4968, 1, 195, -7225, 5090, -267.8, 3.8, 30, 3, 1, NULL, 0, NULL),
+-- web pins: Lady Naz''jar and the Kvaldir on the way to the bridge; estimate: Zin''jatar at her side
+(400611, 42060, 0, 5144, 4968, 1, 194, -7296, 4865, -285, 4.7, 60, 4, 1, NULL, NULL, NULL),
+(400612, 42060, 0, 5144, 4968, 1, 194, -7296, 4826, -285, 4.7, 60, 4, 1, NULL, NULL, NULL),
+(400613, 42060, 0, 5144, 4968, 1, 194, -7296, 4790, -285, 4.7, 60, 4, 1, NULL, NULL, NULL),
+(400614, 42077, 0, 5144, 4968, 1, 194, -7295, 4620, -285, 4.7, 30, 0, 0, NULL, 832, NULL),
+(400615, 41049, 0, 5144, 4968, 1, 194, -7282, 4624, -285, 4.7, 30, 0, 0, NULL, 832, NULL),
+(400616, 42135, 0, 5144, 4968, 1, 194, -7288, 4640, -285, 4.7, 30, 0, 0, NULL, 33555200, NULL);
+
+-- The living Kvaldir Marauders do not wear the auras of the corpses that lie there today
+DELETE FROM `creature_addon` WHERE `guid` BETWEEN 400400 AND 400689;
+INSERT INTO `creature_addon` (`guid`, `SheathState`, `auras`) VALUES
+(400401, 1, ''),
+(400402, 1, ''),
+(400403, 1, ''),
+(400404, 1, ''),
+(400405, 1, ''),
+(400406, 1, ''),
+(400407, 1, ''),
+(400408, 1, ''),
+(400409, 1, ''),
+(400410, 1, ''),
+(400411, 1, ''),
+(400412, 1, ''),
+(400413, 1, ''),
+(400414, 1, ''),
+(400415, 1, ''),
+(400416, 1, ''),
+(400417, 1, ''),
+(400418, 1, ''),
+(400419, 1, ''),
+(400420, 1, ''),
+(400421, 1, ''),
+(400422, 1, ''),
+(400423, 1, '');
+
+DELETE FROM `gameobject` WHERE `guid` BETWEEN 241900 AND 241999;
+INSERT INTO `gameobject` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `PhaseId`, `position_x`, `position_y`, `position_z`, `orientation`, `rotation2`, `rotation3`, `spawntimesecs`, `animprogress`, `state`) VALUES
+-- Time focus of the three visions
+(241900, 202699, 0, 5144, 4967, 1, 169, -7193.88, 4717.12, -595.9, 0, 0, 1, 30, 255, 1),
+(241901, 202699, 0, 5144, 5090, 1, 169, -7299.18, 5271.07, -426.7, 0, 0, 1, 30, 255, 1),
+(241902, 202699, 0, 5144, 5124, 1, 169, -7263.79, 5071.66, -243.4, 0, 0, 1, 30, 255, 1),
+-- web pins: the wards of the first vision
+(241903, 203185, 0, 5144, 4967, 1, 170, -7108, 5214, -426.7, 0, 0, 1, 60, 255, 1),
+(241904, 203185, 0, 5144, 4967, 1, 170, -6840, 5209, -426.7, 0, 0, 1, 60, 255, 1),
+(241905, 203185, 0, 5144, 4967, 1, 170, -6968, 5209, -426.9, 0, 0, 1, 60, 255, 1),
+(241906, 203185, 0, 5144, 4967, 1, 170, -6536, 5170, -426.8, 0, 0, 1, 60, 255, 1),
+(241907, 203185, 0, 5144, 4967, 1, 170, -7154, 5166, -426.7, 0, 0, 1, 60, 255, 1),
+(241908, 203185, 0, 5144, 4967, 1, 170, -6486, 5161, -426, 0, 0, 1, 60, 255, 1),
+(241909, 203185, 0, 5144, 4967, 1, 170, -7044, 5151, -426.7, 0, 0, 1, 60, 255, 1),
+(241910, 203185, 0, 5144, 4967, 1, 170, -6659, 5141, -426.6, 0, 0, 1, 60, 255, 1),
+(241911, 203185, 0, 5144, 4967, 1, 170, -7464, 5122, -426.7, 0, 0, 1, 60, 255, 1),
+(241912, 203185, 0, 5144, 4967, 1, 170, -7141, 5054, -426.7, 0, 0, 1, 60, 255, 1),
+(241913, 203185, 0, 5144, 4967, 1, 170, -7100, 5025, -426.7, 0, 0, 1, 60, 255, 1),
+(241914, 203185, 0, 5144, 4967, 1, 170, -6517, 5015, -426.6, 0, 0, 1, 60, 255, 1),
+(241915, 203185, 0, 5144, 4967, 1, 170, -7464, 5015, -426.7, 0, 0, 1, 60, 255, 1),
+(241916, 203185, 0, 5144, 4967, 1, 170, -6633, 5008, -426.9, 0, 0, 1, 60, 255, 1),
+(241917, 203185, 0, 5144, 4967, 1, 170, -6840, 5001, -426.4, 0, 0, 1, 60, 255, 1),
+(241918, 203185, 0, 5144, 4967, 1, 170, -6475, 4976, -426, 0, 0, 1, 60, 255, 1),
+(241919, 203185, 0, 5144, 4967, 1, 170, -7162, 4967, -426.7, 0, 0, 1, 60, 255, 1),
+(241920, 203185, 0, 5144, 4967, 1, 170, -7194, 4938, -426.7, 0, 0, 1, 60, 255, 1),
+(241921, 203185, 0, 5144, 4967, 1, 170, -6711, 4928, -426.7, 0, 0, 1, 60, 255, 1),
+(241922, 203185, 0, 5144, 4967, 1, 170, -7322, 4928, -426.7, 0, 0, 1, 60, 255, 1),
+(241923, 203185, 0, 5144, 4967, 1, 170, -6518, 4877, -427.1, 0, 0, 1, 60, 255, 1),
+(241924, 203185, 0, 5144, 4967, 1, 170, -7412, 4875, -426.7, 0, 0, 1, 60, 255, 1),
+(241925, 203185, 0, 5144, 4967, 1, 170, -7262, 4850, -426.7, 0, 0, 1, 60, 255, 1),
+(241926, 203185, 0, 5144, 4967, 1, 170, -6583, 4829, -427.1, 0, 0, 1, 60, 255, 1),
+(241927, 203185, 0, 5144, 4967, 1, 170, -7326, 4814, -426.7, 0, 0, 1, 60, 255, 1),
+(241928, 203185, 0, 5144, 4967, 1, 170, -7277, 4719, -426.7, 0, 0, 1, 60, 255, 1),
+-- The crucible in the hands of the Kvaldir and in the temple
+(241929, 203305, 0, 5144, 4966, 1, 171, -7665, 3905, -196.2, 0, 0, 1, 30, 255, 1),
+(241930, 203432, 0, 5144, 5124, 1, 172, -7296.98, 5075.46, -270.21, 0, 0, 1, 30, 255, 1);
