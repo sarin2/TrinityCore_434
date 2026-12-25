@@ -270,13 +270,16 @@ void Vehicle::RemoveAllPassengers()
         /// Update vehicle pointer in every pending join event - Abort may be called after vehicle is deleted
         Vehicle* eventVehicle = _status != STATUS_UNINSTALLING ? this : nullptr;
 
-        while (!_pendingJoinEvents.empty())
+        for (VehicleJoinEvent* e : _pendingJoinEvents)
         {
-            VehicleJoinEvent* e = _pendingJoinEvents.front();
-            e->ScheduleAbort();
+            if (!e->IsAbortScheduled())
+                e->ScheduleAbort();
             e->Target = eventVehicle;
-            _pendingJoinEvents.pop_front();
         }
+
+        /// The events stay registered until they are aborted, unless there is no vehicle left to unregister them from
+        if (!eventVehicle)
+            _pendingJoinEvents.clear();
     }
 
     // Passengers always cast an aura with SPELL_AURA_CONTROL_VEHICLE on the vehicle
@@ -480,6 +483,7 @@ bool Vehicle::AddVehiclePassenger(Unit* unit, int8 seatId)
     SeatMap::iterator seat;
     VehicleJoinEvent* e = new VehicleJoinEvent(this, unit);
     unit->m_Events.AddEvent(e, unit->m_Events.CalculateTime(0));
+    _pendingJoinEvents.push_back(e);
 
     if (seatId < 0) // no specific seat requirement
     {
@@ -494,7 +498,6 @@ bool Vehicle::AddVehiclePassenger(Unit* unit, int8 seatId)
         }
 
         e->Seat = seat;
-        _pendingJoinEvents.push_back(e);
     }
     else
     {
@@ -506,7 +509,6 @@ bool Vehicle::AddVehiclePassenger(Unit* unit, int8 seatId)
         }
 
         e->Seat = seat;
-        _pendingJoinEvents.push_back(e);
         if (!seat->second.IsEmpty())
         {
             Unit* passenger = ObjectAccessor::GetUnit(*GetBase(), seat->second.Passenger.Guid);
@@ -802,16 +804,10 @@ void Vehicle::RemovePendingEvent(VehicleJoinEvent* e)
 
 void Vehicle::RemovePendingEventsForSeat(int8 seatId)
 {
-    for (PendingJoinEventContainer::iterator itr = _pendingJoinEvents.begin(); itr != _pendingJoinEvents.end();)
-    {
-        if ((*itr)->Seat->first == seatId)
-        {
-            (*itr)->ScheduleAbort();
-            _pendingJoinEvents.erase(itr++);
-        }
-        else
-            ++itr;
-    }
+    // The event stays registered until it is aborted: the vehicle can be deleted before that and has to tell the event
+    for (VehicleJoinEvent* e : _pendingJoinEvents)
+        if (!e->IsAbortScheduled() && e->Seat != Seats.end() && e->Seat->first == seatId)
+            e->ScheduleAbort();
 }
 
 /**
@@ -827,23 +823,16 @@ void Vehicle::RemovePendingEventsForSeat(int8 seatId)
 
 void Vehicle::RemovePendingEventsForPassenger(Unit* passenger)
 {
-    for (PendingJoinEventContainer::iterator itr = _pendingJoinEvents.begin(); itr != _pendingJoinEvents.end();)
-    {
-        if ((*itr)->Passenger == passenger)
-        {
-            (*itr)->ScheduleAbort();
-            _pendingJoinEvents.erase(itr++);
-        }
-        else
-            ++itr;
-    }
+    for (VehicleJoinEvent* e : _pendingJoinEvents)
+        if (!e->IsAbortScheduled() && e->Passenger == passenger)
+            e->ScheduleAbort();
 }
 
 bool Vehicle::HasPendingEventForSeat(int8 seatId) const
 {
     for (PendingJoinEventContainer::const_iterator itr = _pendingJoinEvents.begin(); itr != _pendingJoinEvents.end(); ++itr)
     {
-        if ((*itr)->Seat->first == seatId)
+        if (!(*itr)->IsAbortScheduled() && (*itr)->Seat != Seats.end() && (*itr)->Seat->first == seatId)
             return true;
     }
     return false;
@@ -878,6 +867,9 @@ bool VehicleJoinEvent::Execute(uint64, uint32)
 
     AuraApplication const* aurApp = (*itr)->GetBase()->GetApplicationOfTarget(Target->GetBase()->GetGUID());
     ASSERT(aurApp && !aurApp->GetRemoveMode().HasAnyFlag());
+
+    // This event is deleted after its execution
+    Target->RemovePendingEvent(this);
 
     Target->RemovePendingEventsForSeat(Seat->first);
     Target->RemovePendingEventsForPassenger(Passenger);
@@ -1016,7 +1008,7 @@ void VehicleJoinEvent::Abort(uint64)
     if (Target)
     {
         TC_LOG_DEBUG("entities.vehicle", "Passenger GuidLow: %u, Entry: %u, board on vehicle GuidLow: %u, Entry: %u SeatId: %d cancelled",
-            Passenger->GetGUID().GetCounter(), Passenger->GetEntry(), Target->GetBase()->GetGUID().GetCounter(), Target->GetBase()->GetEntry(), (int32)Seat->first);
+            Passenger->GetGUID().GetCounter(), Passenger->GetEntry(), Target->GetBase()->GetGUID().GetCounter(), Target->GetBase()->GetEntry(), Seat != Target->Seats.end() ? (int32)Seat->first : -1);
 
         /// Remove the pending event when Abort was called on the event directly
         Target->RemovePendingEvent(this);
@@ -1027,8 +1019,8 @@ void VehicleJoinEvent::Abort(uint64)
         Target->GetBase()->RemoveAurasByType(SPELL_AURA_CONTROL_VEHICLE, Passenger->GetGUID());
     }
     else
-        TC_LOG_DEBUG("entities.vehicle", "Passenger GuidLow: %u, Entry: %u, board on uninstalled vehicle SeatId: %d cancelled",
-            Passenger->GetGUID().GetCounter(), Passenger->GetEntry(), (int32)Seat->first);
+        TC_LOG_DEBUG("entities.vehicle", "Passenger GuidLow: %u, Entry: %u, board on uninstalled vehicle cancelled",
+            Passenger->GetGUID().GetCounter(), Passenger->GetEntry());
 
     if (Passenger->IsInWorld() && Passenger->HasUnitTypeMask(UNIT_MASK_ACCESSORY))
         Passenger->ToCreature()->DespawnOrUnsummon();
