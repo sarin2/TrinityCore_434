@@ -23,6 +23,7 @@
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 
 namespace TolBarad
 {
@@ -96,33 +97,63 @@ class npc_tb_spirit_guide : public CreatureScript
         }
 };
 
-// 85123 - Siege Cannon - selects random target
-class spell_siege_cannon : public SpellScriptLoader
+// Siege mode needs a spire within 60 yards, the targets on it are up to 100 yards above the vehicle
+constexpr float SiegeCannonRange = 150.0f;
+
+// 85122 - Siege Cannon
+class spell_tb_siege_cannon : public SpellScript
 {
-public:
-    spell_siege_cannon() : SpellScriptLoader("spell_siege_cannon") { }
-
-    class spell_siege_cannon_SpellScript : public SpellScript
+    bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        void SelectRandomTarget(std::list<WorldObject*>& targets)
-        {
-            if (targets.empty())
-                return;
+        return ValidateSpellInfo({ SPELL_DEPLOY_SIEGE_MODE, SPELL_SIEGE_CANNON_MISSILE });
+    }
 
-            WorldObject* target = Trinity::Containers::SelectRandomContainerElement(targets);
-            targets.clear();
-            targets.push_back(target);
+    // The spell itself has no usable destination, the missile has to be sent to one of the targets on the nearby spire
+    void HandleLaunch(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+
+        Creature* turret = GetCaster() ? GetCaster()->ToCreature() : nullptr;
+        if (!turret)
+            return;
+
+        // The turret is a wild summon, so it does not vanish on its own when the siege engine is destroyed or leaves siege mode
+        Unit* siegeEngine = turret->IsSummon() ? turret->ToTempSummon()->GetSummoner() : nullptr;
+        if (!siegeEngine || !siegeEngine->IsAlive() || !siegeEngine->HasAura(SPELL_DEPLOY_SIEGE_MODE))
+        {
+            turret->DespawnOrUnsummon(1ms);
+            return;
         }
 
-        void Register() override
-        {
-            OnObjectAreaTargetSelect.Register(&spell_siege_cannon_SpellScript::SelectRandomTarget, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
-        }
-    };
+        std::vector<Creature*> targets;
+        turret->GetCreatureListWithEntryInGrid(targets, NPC_TOWER_CANNON_TARGET, SiegeCannonRange);
+        if (targets.empty())
+            return;
 
-    SpellScript* GetSpellScript() const override
+        turret->CastSpell(Trinity::Containers::SelectRandomContainerElement(targets)->GetPosition(), SPELL_SIEGE_CANNON_MISSILE, true);
+    }
+
+    void Register() override
     {
-        return new spell_siege_cannon_SpellScript();
+        OnEffectLaunch.Register(&spell_tb_siege_cannon::HandleLaunch, EFFECT_1, SPELL_EFFECT_TRIGGER_SPELL);
+    }
+};
+
+// 85125 - Siege Cannon
+class spell_tb_siege_cannon_damage : public SpellScript
+{
+    // Only the map cells around the impact are searched, the origin of the spire can be in another one although the spire was hit
+    void AddSpire(std::list<WorldObject*>& targets)
+    {
+        for (uint32 entry : { GO_WEST_SPIRE, GO_EAST_SPIRE, GO_SOUTH_SPIRE })
+            if (GameObject* spire = GetCaster()->FindNearestGameObject(entry, SiegeCannonRange))
+                if (std::find(targets.begin(), targets.end(), spire) == targets.end())
+                    targets.push_back(spire);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_tb_siege_cannon_damage::AddSpire, EFFECT_0, TARGET_GAMEOBJECT_DEST_AREA);
     }
 };
 
@@ -155,6 +186,7 @@ void AddSC_tol_barad()
 {
     using namespace TolBarad;
     new npc_tb_spirit_guide();
-    new spell_siege_cannon();
+    RegisterSpellScript(spell_tb_siege_cannon);
+    RegisterSpellScript(spell_tb_siege_cannon_damage);
     RegisterSpellScript(spell_tb_scrap_master_summon);
 }

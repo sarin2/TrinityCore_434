@@ -821,9 +821,10 @@ void BattlefieldTB::ProcessEvent(WorldObject* obj, uint32 eventId, WorldObject* 
             return;
     }
 
-    if (go->GetDestructibleState() == GO_DESTRUCTIBLE_DAMAGED)
+    // The events are sent before the destructible state changes, and there is one more for every single hit
+    if (eventId == go->GetGOInfo()->building.damagedEvent)
         TowerDamaged(towerId);
-    else if (go->GetDestructibleState() == GO_DESTRUCTIBLE_DESTROYED)
+    else if (eventId == go->GetGOInfo()->building.destroyedEvent)
         TowerDestroyed(towerId);
 }
 
@@ -860,10 +861,15 @@ void BattlefieldTB::TowerDestroyed(TBTowerId tbTowerId)
     sWorldStateMgr->SetValue(TBTowers[tbTowerId].wsDamaged[GetDefenderTeam()], 0, false, m_Map);
     sWorldStateMgr->SetValue(TBTowers[tbTowerId].wsDestroyed, 1, false, m_Map);
 
-    // Attack bonus buff
+    // Attack bonus buff, one stack per destroyed tower (the cast adds its stacks to the ones that are already there)
     for (ObjectGuid const& guid : m_PlayersInWar[GetAttackerTeam()])
+    {
         if (Player* player = ObjectAccessor::FindPlayer(guid))
+        {
+            player->RemoveAurasDueToSpell(SPELL_TOWER_ATTACK_BONUS);
             player->CastSpell(player, SPELL_TOWER_ATTACK_BONUS, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_AURA_STACK, towersDestroyed));
+        }
+    }
 
     // Honor reward
     TeamCastSpell(GetAttackerTeam(), SPELL_REWARD_TOWER_DESTROYED);
