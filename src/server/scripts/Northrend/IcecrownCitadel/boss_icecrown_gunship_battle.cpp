@@ -855,7 +855,7 @@ class npc_high_overlord_saurfang_igb : public CreatureScript
                 _controller.SetTransport(dynamic_cast<Transport*>(creature->GetTransport()));
                 me->setRegeneratingHealth(false);
                 me->m_CombatDistance = 70.0f;
-                _firstMageCooldown = GameTime::GetGameTime() + 60;
+                _firstMageCooldown = GameTime::GetGameTime() + 44;
                 _axethrowersYellCooldown = time_t(0);
                 _rocketeersYellCooldown = time_t(0);
             }
@@ -865,7 +865,7 @@ class npc_high_overlord_saurfang_igb : public CreatureScript
                 ScriptedAI::InitializeAI();
 
                 _events.Reset();
-                _firstMageCooldown = GameTime::GetGameTime() + 60;
+                _firstMageCooldown = GameTime::GetGameTime() + 44;
                 _axethrowersYellCooldown = time_t(0);
                 _rocketeersYellCooldown = time_t(0);
             }
@@ -929,7 +929,7 @@ class npc_high_overlord_saurfang_igb : public CreatureScript
                 else if (action == ACTION_SPAWN_ALL_ADDS)
                 {
                     me->SetReactState(REACT_AGGRESSIVE);
-                    _events.ScheduleEvent(EVENT_ADDS, 12000);
+                    _events.ScheduleEvent(EVENT_ADDS, urand(4000, 12000));
                     _events.ScheduleEvent(EVENT_CHECK_RIFLEMAN, 13000);
                     _events.ScheduleEvent(EVENT_CHECK_MORTAR, 13000);
                     if (Is25ManRaid())
@@ -971,9 +971,9 @@ class npc_high_overlord_saurfang_igb : public CreatureScript
                 _events.SetPhase(PHASE_INTRO);
                 _events.ScheduleEvent(EVENT_INTRO_H_1, 5000, 0, PHASE_INTRO);
                 _events.ScheduleEvent(EVENT_INTRO_H_2, 16000, 0, PHASE_INTRO);
-                _events.ScheduleEvent(EVENT_INTRO_SUMMON_SKYBREAKER, 24600, 0, PHASE_INTRO);
+                _events.ScheduleEvent(EVENT_INTRO_SUMMON_SKYBREAKER, 31600, 0, PHASE_INTRO);
                 _events.ScheduleEvent(EVENT_INTRO_H_3, 29600, 0, PHASE_INTRO);
-                _events.ScheduleEvent(EVENT_INTRO_H_4, 39200, 0, PHASE_INTRO);
+                _events.ScheduleEvent(EVENT_INTRO_H_4, 51000, 0, PHASE_INTRO);
                 return false;
             }
 
@@ -1124,7 +1124,7 @@ class npc_muradin_bronzebeard_igb : public CreatureScript
                 _controller.SetTransport(dynamic_cast<Transport*>(creature->GetTransport()));
                 me->setRegeneratingHealth(false);
                 me->m_CombatDistance = 70.0f;
-                _firstMageCooldown = GameTime::GetGameTime() + 60;
+                _firstMageCooldown = GameTime::GetGameTime() + 44;
                 _riflemanYellCooldown = time_t(0);
                 _mortarYellCooldown = time_t(0);
             }
@@ -1134,7 +1134,7 @@ class npc_muradin_bronzebeard_igb : public CreatureScript
                 ScriptedAI::InitializeAI();
 
                 _events.Reset();
-                _firstMageCooldown = GameTime::GetGameTime() + 60;
+                _firstMageCooldown = GameTime::GetGameTime() + 44;
                 _riflemanYellCooldown = time_t(0);
                 _mortarYellCooldown = time_t(0);
             }
@@ -1198,7 +1198,7 @@ class npc_muradin_bronzebeard_igb : public CreatureScript
                 else if (action == ACTION_SPAWN_ALL_ADDS)
                 {
                     me->SetReactState(REACT_AGGRESSIVE);
-                    _events.ScheduleEvent(EVENT_ADDS, 12000);
+                    _events.ScheduleEvent(EVENT_ADDS, urand(4000, 12000));
                     _events.ScheduleEvent(EVENT_CHECK_RIFLEMAN, 13000);
                     _events.ScheduleEvent(EVENT_CHECK_MORTAR, 13000);
                     if (Is25ManRaid())
@@ -1240,10 +1240,10 @@ class npc_muradin_bronzebeard_igb : public CreatureScript
                 _events.SetPhase(PHASE_INTRO);
                 _events.ScheduleEvent(EVENT_INTRO_A_1, 5000);
                 _events.ScheduleEvent(EVENT_INTRO_A_2, 10000, 0, PHASE_INTRO);
-                _events.ScheduleEvent(EVENT_INTRO_SUMMON_ORGRIMS_HAMMER, 28000, 0, PHASE_INTRO);
-                _events.ScheduleEvent(EVENT_INTRO_A_3, 33000, 0, PHASE_INTRO);
-                _events.ScheduleEvent(EVENT_INTRO_A_4, 39000, 0, PHASE_INTRO);
-                _events.ScheduleEvent(EVENT_INTRO_A_5, 45000, 0, PHASE_INTRO);
+                _events.ScheduleEvent(EVENT_INTRO_SUMMON_ORGRIMS_HAMMER, 25000, 0, PHASE_INTRO);
+                _events.ScheduleEvent(EVENT_INTRO_A_3, 30000, 0, PHASE_INTRO);
+                _events.ScheduleEvent(EVENT_INTRO_A_4, 36000, 0, PHASE_INTRO);
+                _events.ScheduleEvent(EVENT_INTRO_A_5, 42500, 0, PHASE_INTRO);
                 return false;
             }
 

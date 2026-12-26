@@ -17,6 +17,7 @@
 
 #include "ScriptMgr.h"
 #include "Containers.h"
+#include "GameObject.h"
 #include "icecrown_citadel.h"
 #include "InstanceScript.h"
 #include "Map.h"
@@ -27,6 +28,9 @@
 #include "ScriptedGossip.h"
 #include "SpellAuras.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
+#include "Transport.h"
+#include "TransportMgr.h"
 
 namespace IcecrownCitadel::DeathbringerSaurfang
 {
@@ -65,12 +69,13 @@ enum ScriptTexts
     SAY_OUTRO_HORDE_2               = 12,
     SAY_OUTRO_HORDE_3               = 13,
     SAY_OUTRO_HORDE_4               = 14,
+    EMOTE_OUTRO_ALLIANCE_NOD        = 19,
 
     // Muradin Bronzebeard
     SAY_INTRO_ALLIANCE_1            = 0,
     SAY_INTRO_ALLIANCE_4            = 1,
     SAY_INTRO_ALLIANCE_5            = 2,
-    SAY_OUTRO_ALLIANCE_1            = 3, /// @todo ALLIANCE OUTRO
+    SAY_OUTRO_ALLIANCE_1            = 3,
     SAY_OUTRO_ALLIANCE_2            = 4,
     SAY_OUTRO_ALLIANCE_3            = 5,
     SAY_OUTRO_ALLIANCE_4            = 6,
@@ -84,6 +89,7 @@ enum ScriptTexts
     // Lady Jaina Proudmoore
     SAY_OUTRO_ALLIANCE_17           = 0,
     SAY_OUTRO_ALLIANCE_19           = 1,
+    EMOTE_OUTRO_ALLIANCE_SMILE      = 2,
 
     // King Varian Wrynn
     SAY_OUTRO_ALLIANCE_11           = 0,
@@ -121,7 +127,8 @@ enum Spells
     SPELL_RIDE_VEHICLE                        = 70640, // Outro
     SPELL_ACHIEVEMENT                         = 72928,
     SPELL_REMOVE_MARKS_OF_THE_FALLEN_CHAMPION = 72257,
-    SPELL_PERMANENT_FEIGN_DEATH               = 70628
+    SPELL_PERMANENT_FEIGN_DEATH               = 70628,
+    SPELL_TELEPORT_VISUAL                     = 51347
 };
 
 // Helper to get id of the aura on different modes (HasAura(baseId) wont work)
@@ -186,6 +193,28 @@ enum EventTypes
     EVENT_OUTRO_HORDE_6         = 49,
     EVENT_OUTRO_HORDE_7         = 50,
     EVENT_OUTRO_HORDE_8         = 51,
+
+    // Steps of the Alliance outro without a line of their own
+    EVENT_OUTRO_LOOK_OUT        = 53,
+    EVENT_OUTRO_MEET            = 54,
+    EVENT_OUTRO_ON_BOARD        = 55,
+    EVENT_OUTRO_APPROACH        = 56,
+    EVENT_OUTRO_RETURN          = 57,
+    EVENT_OUTRO_NOD             = 58,
+    EVENT_OUTRO_BOARD           = 59,
+    EVENT_OUTRO_DEPART          = 60,
+    EVENT_OUTRO_SMILE           = 61,
+    EVENT_OUTRO_LEAVE           = 62,
+    EVENT_OUTRO_DECK            = 63,
+    EVENT_OUTRO_REMOVE_ZEPPELIN = 64,
+
+    // Camp on the rise, both factions
+    EVENT_CAMP_TELEPORTERS      = 65,
+    EVENT_CAMP_WORKERS          = 66,
+    EVENT_CAMP_WORK             = 67,
+    EVENT_CAMP_BUILD            = 68,
+    EVENT_CAMP_VENDORS          = 69,
+    EVENT_CAMP_FACING           = 70
 };
 
 enum Phases
@@ -222,6 +251,7 @@ enum MovePoints
     POINT_CHOKE             = 3781303,
     POINT_CORPSE            = 3781304,
     POINT_FINAL             = 3781305,
+    POINT_OUTRO             = 3781306,
     POINT_EXIT              = 5,        // waypoint id
 };
 
@@ -249,6 +279,214 @@ Position const chokePos[6] =
 };
 
 Position const finalPos = {-563.7552f, 2211.328f, 538.7848f, 0.0f};
+
+// Alliance outro
+Position const lookOutPos = {-524.0f, 2228.0f, 539.2920f, 1.57f};
+Position const muradinPos = {-529.0f, 2221.0f, 539.2920f, 0.54f};
+Position const zeppelinDeckPos = {5.1f, 14.0f, -17.6f, 0.0f}; // relative to the zeppelin
+Position const zeppelinRailPos = {-521.8f, 2238.2f, 539.3740f, 4.71f};
+Position const overlordPos = {-524.0f, 2224.0f, 539.2920f, 3.68f};
+Position const portalPos = {-535.0f, 2226.0f, 539.2920f, 5.90f};
+Position const varianPos = {-530.5f, 2225.5f, 539.2920f, 6.05f};
+Position const jainaPos = {-532.5f, 2227.5f, 539.2920f, 6.05f};
+
+uint32 const OUTRO_MARINES = 5;
+Position const marinePos[OUTRO_MARINES] =
+{
+    {-531.6f, 2219.5f, 539.2920f, 0.54f},
+    {-533.4f, 2222.5f, 539.2920f, 0.54f},
+    {-529.8f, 2216.5f, 539.2920f, 0.54f},
+    {-528.0f, 2213.5f, 539.2920f, 0.54f},
+    {-534.5f, 2218.0f, 539.2920f, 0.54f}
+};
+
+// Muradin and his marines take their post at the edge of the rise
+Position const muradinDeckPos = {-561.0f, 2211.3f, 539.2910f, 0.0f};
+Position const marineDeckPos[OUTRO_MARINES] =
+{
+    {-562.0f, 2207.2f, 539.2910f, 0.0f},
+    {-562.0f, 2209.6f, 539.2910f, 0.0f},
+    {-562.0f, 2213.2f, 539.2910f, 0.0f},
+    {-562.0f, 2215.4f, 539.2910f, 0.0f},
+    {-563.5f, 2211.4f, 539.2910f, 0.0f}
+};
+
+// Camp on the rise
+uint32 const CAMP_WORKERS = 2;
+float const CAMP_WORKER_SPEED = 2.5f;
+
+Position const campTeleporterPos[CAMP_WORKERS] =
+{
+    {-562.5f, 2220.5f, 539.2910f, 0.0f},
+    {-562.5f, 2202.5f, 539.2910f, 0.0f}
+};
+
+Position const campWorkerPos[CAMP_WORKERS] =
+{
+    {-528.0f, 2231.5f, 539.2920f, 2.36f},
+    {-523.5f, 2236.0f, 539.2920f, 2.36f}
+};
+
+struct CampSpawn
+{
+    uint32 Entry;
+    Position Pos;
+};
+
+uint32 const CAMP_VENDORS = 2;
+
+struct CampTemplate
+{
+    uint32 Teleporter;
+    uint32 Worker;
+    CampSpawn Vendors[CAMP_VENDORS];
+    std::vector<CampSpawn> Objects;
+};
+
+CampTemplate const allianceCamp =
+{
+    GO_ALLIANCE_TELEPORTER_SE, NPC_SE_ALLIANCE_MASON,
+    {
+        { NPC_SE_BRAZIE_GETZ,      {-526.4f, 2232.4f, 539.2920f, 5.50f} },
+        { NPC_SE_SHELY_STEELBOWELS,{-522.0f, 2236.4f, 539.2920f, 5.50f} }
+    },
+    {
+        { GO_ALLIANCE_TENT_SE,     {-529.0f, 2235.0f, 539.2920f, 5.50f} },
+        { GO_ALLIANCE_TENT_SE,     {-524.8f, 2239.2f, 539.2920f, 5.50f} },
+        { GO_ALLIANCE_BANNER_SE,   {-528.7f, 2238.9f, 539.2920f, 5.50f} },
+        { GO_FORGE_SE,             {-521.3f, 2242.7f, 539.2920f, 4.71f} },
+        { GO_ANVIL_SE,             {-519.6f, 2240.6f, 539.2920f, 5.50f} }
+    }
+};
+
+CampTemplate const hordeCamp =
+{
+    GO_HORDE_TELEPORTER_SE, NPC_SE_WARSONG_PEON,
+    {
+        { NPC_SE_CANDITH_TOMAS,    {-527.0f, 2229.0f, 539.2920f, 5.50f} },
+        { NPC_SE_MORGAN_DAYBLAZE,  {-520.3f, 2235.8f, 539.2920f, 5.50f} }
+    },
+    {
+        { GO_HORDE_TENT_1_SE,      {-531.0f, 2233.0f, 539.2920f, 5.50f} },
+        { GO_HORDE_TENT_2_SE,      {-524.5f, 2240.0f, 539.2920f, 5.50f} },
+        { GO_FORGE_SE,             {-519.0f, 2244.0f, 539.2920f, 4.71f} },
+        { GO_ANVIL_SE,             {-517.3f, 2242.0f, 539.2920f, 5.50f} }
+    }
+};
+
+// Two workers come out of teleporters at the edge of the rise, build a camp and leave, then the vendors arrive
+class RiseCamp
+{
+    public:
+        RiseCamp(Creature* owner, CampTemplate const& camp) : _owner(owner), _camp(camp) { }
+
+        void Start()
+        {
+            _owner->setActive(true);
+            _events.ScheduleEvent(EVENT_CAMP_TELEPORTERS, 7000);
+            _events.ScheduleEvent(EVENT_CAMP_WORKERS, 8500);
+            _events.ScheduleEvent(EVENT_CAMP_WORK, 29500);
+            _events.ScheduleEvent(EVENT_CAMP_BUILD, 40500);
+            _events.ScheduleEvent(EVENT_CAMP_VENDORS, 48000);
+            _events.ScheduleEvent(EVENT_CAMP_FACING, 71000);
+        }
+
+        // The raid comes back after the kill. The camp lies in another grid than its owner and may still be there
+        void SummonFinished()
+        {
+            if (!_owner->FindNearestGameObject(_camp.Teleporter, 100.0f))
+                SummonTeleporters();
+
+            if (!_owner->FindNearestGameObject(_camp.Objects.front().Entry, 100.0f))
+                SummonObjects();
+
+            for (CampSpawn const& vendor : _camp.Vendors)
+                if (!_owner->FindNearestCreature(vendor.Entry, 100.0f))
+                    _owner->SummonCreature(vendor.Entry, vendor.Pos);
+        }
+
+        void Update(uint32 diff)
+        {
+            _events.Update(diff);
+            while (uint32 eventId = _events.ExecuteEvent())
+            {
+                switch (eventId)
+                {
+                    case EVENT_CAMP_TELEPORTERS:
+                        SummonTeleporters();
+                        break;
+                    case EVENT_CAMP_WORKERS:
+                        for (uint32 i = 0; i < CAMP_WORKERS; ++i)
+                            if (Creature* worker = _owner->SummonCreature(_camp.Worker, campTeleporterPos[i], TEMPSUMMON_TIMED_DESPAWN, 60000))
+                            {
+                                _workerGUIDs[i] = worker->GetGUID();
+                                worker->SetWalk(true);
+                                worker->GetMotionMaster()->MovePoint(POINT_OUTRO, campWorkerPos[i], true, CAMP_WORKER_SPEED);
+                            }
+                        break;
+                    case EVENT_CAMP_WORK:
+                        for (uint32 i = 0; i < CAMP_WORKERS; ++i)
+                            if (Creature* worker = ObjectAccessor::GetCreature(*_owner, _workerGUIDs[i]))
+                            {
+                                worker->SetFacingTo(campWorkerPos[i].GetOrientation());
+                                worker->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_WORK);
+                            }
+                        break;
+                    case EVENT_CAMP_BUILD:
+                        SummonObjects();
+                        for (uint32 i = 0; i < CAMP_WORKERS; ++i)
+                            if (Creature* worker = ObjectAccessor::GetCreature(*_owner, _workerGUIDs[i]))
+                            {
+                                worker->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_ONESHOT_NONE);
+                                worker->SetWalk(false);
+                                worker->GetMotionMaster()->MovePoint(POINT_OUTRO, campTeleporterPos[i]);
+                                worker->DespawnOrUnsummon(7000);
+                            }
+                        break;
+                    case EVENT_CAMP_VENDORS:
+                        for (uint32 i = 0; i < CAMP_VENDORS; ++i)
+                            if (Creature* vendor = _owner->SummonCreature(_camp.Vendors[i].Entry, campTeleporterPos[i]))
+                            {
+                                _vendorGUIDs[i] = vendor->GetGUID();
+                                vendor->SetHomePosition(_camp.Vendors[i].Pos);
+                                vendor->SetWalk(true);
+                                vendor->GetMotionMaster()->MovePoint(POINT_OUTRO, _camp.Vendors[i].Pos);
+                            }
+                        break;
+                    case EVENT_CAMP_FACING:
+                        for (uint32 i = 0; i < CAMP_VENDORS; ++i)
+                            if (Creature* vendor = ObjectAccessor::GetCreature(*_owner, _vendorGUIDs[i]))
+                                vendor->SetFacingTo(_camp.Vendors[i].Pos.GetOrientation());
+                        _owner->setActive(false);
+                        break;
+                }
+            }
+        }
+
+    private:
+        void SummonObject(uint32 entry, Position const& pos)
+        {
+            _owner->SummonGameObject(entry, pos, QuaternionData::fromEulerAnglesZYX(pos.GetOrientation(), 0.0f, 0.0f), 0);
+        }
+
+        void SummonTeleporters()
+        {
+            for (Position const& pos : campTeleporterPos)
+                SummonObject(_camp.Teleporter, pos);
+        }
+
+        void SummonObjects()
+        {
+            for (CampSpawn const& object : _camp.Objects)
+                SummonObject(object.Entry, object.Pos);
+        }
+
+        Creature* _owner;
+        CampTemplate const& _camp;
+        EventMap _events;
+        ObjectGuid _workerGUIDs[CAMP_WORKERS];
+        ObjectGuid _vendorGUIDs[CAMP_VENDORS];
+};
 
 class boss_deathbringer_saurfang : public CreatureScript
 {
@@ -281,6 +519,19 @@ class boss_deathbringer_saurfang : public CreatureScript
                 me->RemoveAurasDueToSpell(SPELL_FRENZY);
             }
 
+            void JustAppeared() override
+            {
+                BossAI::JustAppeared();
+                ResetBloodPower(); // creatures get full power after Reset() when they are created
+            }
+
+            void ResetBloodPower()
+            {
+                me->SetPower(POWER_ENERGY, 0);
+                if (Aura* bloodPower = me->GetAura(SPELL_BLOOD_POWER))
+                    bloodPower->RecalculateAmountOfEffects();
+            }
+
             void JustEngagedWith(Unit* who) override
             {
                 if (_dead)
@@ -310,13 +561,14 @@ class boss_deathbringer_saurfang : public CreatureScript
                 _introDone = true;
 
                 Talk(SAY_AGGRO);
-                events.ScheduleEvent(EVENT_SUMMON_BLOOD_BEAST, 30000, 0, PHASE_COMBAT);
+                events.ScheduleEvent(EVENT_SUMMON_BLOOD_BEAST, 40000, 0, PHASE_COMBAT);
                 events.ScheduleEvent(EVENT_BERSERK, IsHeroic() ? 360000 : 480000, 0, PHASE_COMBAT);
                 events.ScheduleEvent(EVENT_BOILING_BLOOD, 15500, 0, PHASE_COMBAT);
                 events.ScheduleEvent(EVENT_BLOOD_NOVA, 17000, 0, PHASE_COMBAT);
                 events.ScheduleEvent(EVENT_RUNE_OF_BLOOD, 20000, 0, PHASE_COMBAT);
 
                 _fallenChampionCastCount = 0;
+                ResetBloodPower();
                 instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_MARK_OF_THE_FALLEN_CHAMPION);
                 instance->SetBossState(DATA_DEATHBRINGER_SAURFANG, IN_PROGRESS);
             }
@@ -381,6 +633,10 @@ class boss_deathbringer_saurfang : public CreatureScript
                     Talk(SAY_DEATH);
                     DoCastSelf(SPELL_REPUTATION_BOSS_KILL, true);
                     DoCastSelf(SPELL_PERMANENT_FEIGN_DEATH);
+
+                    // his body lies here until the outro is over, he must not come back if the instance unloads before
+                    me->SetRespawnTime(me->GetRespawnDelay());
+                    me->SaveRespawnTime();
 
                     if (Creature* creature = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_SAURFANG_EVENT_NPC)))
                         creature->AI()->DoAction(ACTION_START_OUTRO);
@@ -564,10 +820,10 @@ class boss_deathbringer_saurfang : public CreatureScript
                         me->SetHomePosition(deathbringerPos.GetPositionX(), deathbringerPos.GetPositionY(), deathbringerPos.GetPositionZ(), me->GetOrientation());
                         me->GetMotionMaster()->MovePoint(POINT_SAURFANG, deathbringerPos.GetPositionX(), deathbringerPos.GetPositionY(), deathbringerPos.GetPositionZ());
 
-                        events.ScheduleEvent(EVENT_INTRO_ALLIANCE_2, 2500, 0, PHASE_INTRO_A);
-                        events.ScheduleEvent(EVENT_INTRO_ALLIANCE_3, 20000, 0, PHASE_INTRO_A);
+                        events.ScheduleEvent(EVENT_INTRO_ALLIANCE_2, 2000, 0, PHASE_INTRO_A);
+                        events.ScheduleEvent(EVENT_INTRO_ALLIANCE_3, 19000, 0, PHASE_INTRO_A);
 
-                        events.ScheduleEvent(EVENT_INTRO_HORDE_2, 5000, 0, PHASE_INTRO_H);
+                        events.ScheduleEvent(EVENT_INTRO_HORDE_2, 4300, 0, PHASE_INTRO_H);
                         break;
                     }
                     case ACTION_CONTINUE_INTRO:
@@ -575,12 +831,12 @@ class boss_deathbringer_saurfang : public CreatureScript
                         if (_introDone)
                             return;
 
-                        events.ScheduleEvent(EVENT_INTRO_ALLIANCE_6, 6500+500, 0, PHASE_INTRO_A);
-                        events.ScheduleEvent(EVENT_INTRO_FINISH, 8000, 0, PHASE_INTRO_A);
+                        events.ScheduleEvent(EVENT_INTRO_ALLIANCE_6, 12500, 0, PHASE_INTRO_A);
+                        events.ScheduleEvent(EVENT_INTRO_FINISH, 17500, 0, PHASE_INTRO_A);
 
-                        events.ScheduleEvent(EVENT_INTRO_HORDE_4, 6500, 0, PHASE_INTRO_H);
-                        events.ScheduleEvent(EVENT_INTRO_HORDE_9, 46700+1000+500, 0, PHASE_INTRO_H);
-                        events.ScheduleEvent(EVENT_INTRO_FINISH,  46700+1000+8000, 0, PHASE_INTRO_H);
+                        events.ScheduleEvent(EVENT_INTRO_HORDE_4, 8000, 0, PHASE_INTRO_H);
+                        events.ScheduleEvent(EVENT_INTRO_HORDE_9, 58000, 0, PHASE_INTRO_H);
+                        events.ScheduleEvent(EVENT_INTRO_FINISH, 68000, 0, PHASE_INTRO_H);
                         break;
                     }
                     case ACTION_MARK_OF_THE_FALLEN_CHAMPION:
@@ -589,9 +845,7 @@ class boss_deathbringer_saurfang : public CreatureScript
                         {
                             ++_fallenChampionCastCount;
                             DoCast(target, SPELL_MARK_OF_THE_FALLEN_CHAMPION);
-                            me->SetPower(POWER_ENERGY, 0);
-                            if (Aura* bloodPower = me->GetAura(SPELL_BLOOD_POWER))
-                                bloodPower->RecalculateAmountOfEffects();
+                            ResetBloodPower();
                         }
                         break;
                     }
@@ -625,6 +879,13 @@ class boss_deathbringer_saurfang : public CreatureScript
 
 uint32 const boss_deathbringer_saurfang::boss_deathbringer_saurfangAI::FightWonValue = 100000;
 
+static void CarryBody(Creature* deathbringer, Creature* highOverlord)
+{
+    deathbringer->CastSpell(highOverlord, SPELL_RIDE_VEHICLE, true);  // for the packet logs.
+    deathbringer->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+    deathbringer->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_DROWNED);
+}
+
 class npc_high_overlord_saurfang_icc : public CreatureScript
 {
     public:
@@ -632,7 +893,7 @@ class npc_high_overlord_saurfang_icc : public CreatureScript
 
         struct npc_high_overlord_saurfangAI : public ScriptedAI
         {
-            npc_high_overlord_saurfangAI(Creature* creature) : ScriptedAI(creature)
+            npc_high_overlord_saurfangAI(Creature* creature) : ScriptedAI(creature), _camp(creature, hordeCamp)
             {
                 ASSERT(creature->GetVehicleKit());
                 _instance = me->GetInstanceScript();
@@ -641,6 +902,31 @@ class npc_high_overlord_saurfang_icc : public CreatureScript
             void Reset() override
             {
                 _events.Reset();
+            }
+
+            void JustAppeared() override
+            {
+                ScriptedAI::JustAppeared();
+
+                // he also stands at Light's Hammer and comes to the rise in the outro of the Alliance
+                if (!me->IsSummon() && me->GetPositionX() < -400.0f && _instance->GetBossState(DATA_DEATHBRINGER_SAURFANG) == DONE)
+                {
+                    GuardBroadcast([](Creature* guard)
+                    {
+                        if (!guard->IsSummon())
+                            guard->DespawnOrUnsummon();
+                    });
+                    Leave();
+                    _camp.SummonFinished();
+                }
+            }
+
+            // Nobody sees him any more, but the camp belongs to him
+            void Leave()
+            {
+                me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+                me->SetVisible(false);
             }
 
             bool GossipSelect(Player* player, uint32 menuId, uint32 /*gossipListId*/) override
@@ -681,7 +967,7 @@ class npc_high_overlord_saurfang_icc : public CreatureScript
                         me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
                         Talk(SAY_INTRO_HORDE_1);
                         _events.SetPhase(PHASE_INTRO_H);
-                        _events.ScheduleEvent(EVENT_INTRO_HORDE_3, 18500, 0, PHASE_INTRO_H);
+                        _events.ScheduleEvent(EVENT_INTRO_HORDE_3, 23000, 0, PHASE_INTRO_H);
                         _instance->HandleGameObject(_instance->GetGuidData(GO_SAURFANG_S_DOOR), true);
                         if (Creature* deathbringer = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_DEATHBRINGER_SAURFANG)))
                             deathbringer->AI()->DoAction(PHASE_INTRO_H);
@@ -690,11 +976,9 @@ class npc_high_overlord_saurfang_icc : public CreatureScript
                     case ACTION_START_OUTRO:
                     {
                         me->RemoveAurasDueToSpell(SPELL_GRIP_OF_AGONY);
-                        Talk(SAY_OUTRO_HORDE_1);
-                        _events.ScheduleEvent(EVENT_OUTRO_HORDE_2, 10000);   // say
-                        _events.ScheduleEvent(EVENT_OUTRO_HORDE_3, 18000);   // say
-                        _events.ScheduleEvent(EVENT_OUTRO_HORDE_4, 24000);   // cast
-                        _events.ScheduleEvent(EVENT_OUTRO_HORDE_5, 30000);   // move
+                        me->setActive(true);
+                        _events.ScheduleEvent(EVENT_OUTRO_HORDE_1, 9000);    // say
+                        _events.ScheduleEvent(EVENT_OUTRO_HORDE_2, 20000);   // move
                         me->SetDisableGravity(false);
                         me->GetMotionMaster()->MoveFall();
                         GuardBroadcast([](Creature* guard)
@@ -735,27 +1019,23 @@ class npc_high_overlord_saurfang_icc : public CreatureScript
                         case POINT_FIRST_STEP:
                             me->SetWalk(false);
                             Talk(SAY_INTRO_HORDE_3);
-                            _events.ScheduleEvent(EVENT_INTRO_HORDE_5, 15500, 0, PHASE_INTRO_H);
-                            _events.ScheduleEvent(EVENT_INTRO_HORDE_6, 29500, 0, PHASE_INTRO_H);
-                            _events.ScheduleEvent(EVENT_INTRO_HORDE_7, 43800, 0, PHASE_INTRO_H);
-                            _events.ScheduleEvent(EVENT_INTRO_HORDE_8, 47000, 0, PHASE_INTRO_H);
+                            _events.ScheduleEvent(EVENT_INTRO_HORDE_5, 18000, 0, PHASE_INTRO_H);
+                            _events.ScheduleEvent(EVENT_INTRO_HORDE_6, 35000, 0, PHASE_INTRO_H);
+                            _events.ScheduleEvent(EVENT_INTRO_HORDE_7, 51000, 0, PHASE_INTRO_H);
+                            _events.ScheduleEvent(EVENT_INTRO_HORDE_8, 56000, 0, PHASE_INTRO_H);
                             if (Creature* deathbringer = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_DEATHBRINGER_SAURFANG)))
                                 deathbringer->AI()->DoAction(ACTION_CONTINUE_INTRO);
                             break;
                         case POINT_CORPSE:
                             if (Creature* deathbringer = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_DEATHBRINGER_SAURFANG)))
-                            {
-                                deathbringer->CastSpell(me, SPELL_RIDE_VEHICLE, true);  // for the packet logs.
-                                deathbringer->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-                                deathbringer->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_DROWNED);
-                            }
-                            _events.ScheduleEvent(EVENT_OUTRO_HORDE_5, 1000);    // move
-                            _events.ScheduleEvent(EVENT_OUTRO_HORDE_6, 4000);    // say
-                            break;
-                        case POINT_FINAL:
-                            if (Creature* deathbringer = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_DEATHBRINGER_SAURFANG)))
-                                deathbringer->DespawnOrUnsummon();
-                            me->DespawnOrUnsummon();
+                                me->SetFacingToObject(deathbringer);
+                            me->SetStandState(UNIT_STAND_STATE_KNEEL);
+                            Talk(SAY_OUTRO_HORDE_2);
+                            _events.ScheduleEvent(EVENT_OUTRO_HORDE_3, 10000);   // say
+                            _events.ScheduleEvent(EVENT_OUTRO_HORDE_4, 18000);   // cast
+                            _events.ScheduleEvent(EVENT_OUTRO_HORDE_5, 20000);   // move
+                            _events.ScheduleEvent(EVENT_OUTRO_HORDE_6, 44000);   // say
+                            _events.ScheduleEvent(EVENT_OUTRO_HORDE_7, 50000);   // leave
                             break;
                         default:
                             break;
@@ -799,15 +1079,10 @@ class npc_high_overlord_saurfang_icc : public CreatureScript
                             });
                             me->GetMotionMaster()->MoveCharge(chargePos[0].GetPositionX(), chargePos[0].GetPositionY(), chargePos[0].GetPositionZ(), 8.5f, POINT_CHARGE);
                             break;
-                        case EVENT_OUTRO_HORDE_2:   // say
-                            if (Creature* deathbringer = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_DEATHBRINGER_SAURFANG)))
-                                me->SetFacingToObject(deathbringer);
-                            Talk(SAY_OUTRO_HORDE_2);
+                        case EVENT_OUTRO_HORDE_1:   // say
+                            Talk(SAY_OUTRO_HORDE_1);
                             break;
-                        case EVENT_OUTRO_HORDE_3:   // say
-                            Talk(SAY_OUTRO_HORDE_3);
-                            break;
-                        case EVENT_OUTRO_HORDE_4:   // move
+                        case EVENT_OUTRO_HORDE_2:   // move
                             if (Creature* deathbringer = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_DEATHBRINGER_SAURFANG)))
                             {
                                 float x, y, z;
@@ -816,19 +1091,36 @@ class npc_high_overlord_saurfang_icc : public CreatureScript
                                 me->GetMotionMaster()->MovePoint(POINT_CORPSE, x, y, z);
                             }
                             break;
+                        case EVENT_OUTRO_HORDE_3:   // say
+                            Talk(SAY_OUTRO_HORDE_3);
+                            break;
+                        case EVENT_OUTRO_HORDE_4:   // cast
+                            me->SetStandState(UNIT_STAND_STATE_STAND);
+                            if (Creature* deathbringer = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_DEATHBRINGER_SAURFANG)))
+                                CarryBody(deathbringer, me);
+                            break;
                         case EVENT_OUTRO_HORDE_5:   // move
                             me->GetMotionMaster()->MovePoint(POINT_FINAL, finalPos);
                             break;
                         case EVENT_OUTRO_HORDE_6:   // say
                             Talk(SAY_OUTRO_HORDE_4);
                             break;
+                        case EVENT_OUTRO_HORDE_7:   // leave
+                            if (Creature* deathbringer = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_DEATHBRINGER_SAURFANG)))
+                                deathbringer->DespawnOrUnsummon();
+                            Leave();
+                            _camp.Start();
+                            break;
                     }
                 }
+
+                _camp.Update(diff);
             }
 
         private:
             EventMap _events;
             InstanceScript* _instance;
+            RiseCamp _camp;
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -844,7 +1136,7 @@ class npc_muradin_bronzebeard_icc : public CreatureScript
 
         struct npc_muradin_bronzebeard_iccAI : public ScriptedAI
         {
-            npc_muradin_bronzebeard_iccAI(Creature* creature) : ScriptedAI(creature)
+            npc_muradin_bronzebeard_iccAI(Creature* creature) : ScriptedAI(creature), _camp(creature, allianceCamp)
             {
                 _instance = me->GetInstanceScript();
             }
@@ -852,6 +1144,29 @@ class npc_muradin_bronzebeard_icc : public CreatureScript
             void Reset() override
             {
                 _events.Reset();
+            }
+
+            void JustAppeared() override
+            {
+                ScriptedAI::JustAppeared();
+
+                // the raid comes back after the kill
+                if (me->GetPositionX() < -400.0f && _instance->GetBossState(DATA_DEATHBRINGER_SAURFANG) == DONE)
+                {
+                    me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                    me->SetHomePosition(muradinDeckPos);
+                    me->NearTeleportTo(muradinDeckPos);
+                    GuardBroadcast([](Creature* guard)
+                    {
+                        if (!guard->IsSummon())
+                            guard->DespawnOrUnsummon();
+                    });
+
+                    if (!me->FindNearestCreature(NPC_SE_SKYBREAKER_MARINE, 100.0f))
+                        for (Position const& pos : marineDeckPos)
+                            me->SummonCreature(NPC_SE_SKYBREAKER_MARINE, pos);
+                    _camp.SummonFinished();
+                }
             }
 
             bool GossipSelect(Player* player, uint32 menuId, uint32 /*gossipListId*/) override
@@ -892,7 +1207,7 @@ class npc_muradin_bronzebeard_icc : public CreatureScript
 
                         me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
                         Talk(SAY_INTRO_ALLIANCE_1);
-                        _events.ScheduleEvent(EVENT_INTRO_ALLIANCE_4, 2500+17500+9500, 0, PHASE_INTRO_A);
+                        _events.ScheduleEvent(EVENT_INTRO_ALLIANCE_4, 25000, 0, PHASE_INTRO_A);
                         _instance->HandleGameObject(_instance->GetGuidData(GO_SAURFANG_S_DOOR), true);
                         if (Creature* deathbringer = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_DEATHBRINGER_SAURFANG)))
                             deathbringer->AI()->DoAction(PHASE_INTRO_A);
@@ -901,7 +1216,7 @@ class npc_muradin_bronzebeard_icc : public CreatureScript
                     case ACTION_START_OUTRO:
                     {
                         me->RemoveAurasDueToSpell(SPELL_GRIP_OF_AGONY);
-                        Talk(SAY_OUTRO_ALLIANCE_1);
+                        me->setActive(true);
                         me->SetDisableGravity(false);
                         me->GetMotionMaster()->MoveFall();
                         GuardBroadcast([](Creature* guard)
@@ -909,9 +1224,40 @@ class npc_muradin_bronzebeard_icc : public CreatureScript
                             guard->AI()->DoAction(ACTION_DESPAWN);
                         });
 
-                        // temp until outro fully done - to put deathbringer on respawn timer (until next reset)
-                        if (Creature* deathbringer = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_DEATHBRINGER_SAURFANG)))
-                            deathbringer->DespawnOrUnsummon(5000);
+                        _events.Reset();
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_4, 3500);    // zeppelin
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_1, 6000);    // say
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_2, 17000);   // say
+                        _events.ScheduleEvent(EVENT_OUTRO_LOOK_OUT, 19000);     // move
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_3, 26500);   // say
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_5, 42000);   // say
+                        _events.ScheduleEvent(EVENT_OUTRO_ON_BOARD, 44500);
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_6, 57000);   // jump
+                        _events.ScheduleEvent(EVENT_OUTRO_MEET, 58500);         // move
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_7, 65000);   // say
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_8, 74000);   // say
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_9, 84000);   // say
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_10, 94000);  // portal
+                        _events.ScheduleEvent(EVENT_OUTRO_APPROACH, 97000);
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_11, 100500); // say
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_12, 103000); // move
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_13, 126500); // say
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_14, 132000); // cast
+                        _events.ScheduleEvent(EVENT_OUTRO_RETURN, 133000);      // move
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_15, 148000); // say
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_16, 157500); // say
+                        _events.ScheduleEvent(EVENT_OUTRO_NOD, 178000);
+                        _events.ScheduleEvent(EVENT_OUTRO_BOARD, 180000);       // move
+                        _events.ScheduleEvent(EVENT_OUTRO_DEPART, 188000);
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_17, 189000); // say
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_18, 193500); // say
+                        _events.ScheduleEvent(EVENT_OUTRO_SMILE, 200000);
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_19, 202500); // say
+                        _events.ScheduleEvent(EVENT_OUTRO_REMOVE_ZEPPELIN, 208000);
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_20, 212000); // say
+                        _events.ScheduleEvent(EVENT_OUTRO_ALLIANCE_21, 225500); // say
+                        _events.ScheduleEvent(EVENT_OUTRO_LEAVE, 231000);
+                        _events.ScheduleEvent(EVENT_OUTRO_DECK, 238000);
                         break;
                     }
                     case ACTION_INTERRUPT_INTRO:
@@ -939,7 +1285,7 @@ class npc_muradin_bronzebeard_icc : public CreatureScript
                 {
                     me->SetWalk(false);
                     Talk(SAY_INTRO_ALLIANCE_4);
-                    _events.ScheduleEvent(EVENT_INTRO_ALLIANCE_5, 5000, 0, PHASE_INTRO_A);
+                    _events.ScheduleEvent(EVENT_INTRO_ALLIANCE_5, 7000, 0, PHASE_INTRO_A);
                     if (Creature* deathbringer = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_DEATHBRINGER_SAURFANG)))
                         deathbringer->AI()->DoAction(ACTION_CONTINUE_INTRO);
                 }
@@ -972,13 +1318,253 @@ class npc_muradin_bronzebeard_icc : public CreatureScript
                             });
                             me->GetMotionMaster()->MoveCharge(chargePos[0].GetPositionX(), chargePos[0].GetPositionY(), chargePos[0].GetPositionZ(), 8.5f, POINT_CHARGE);
                             break;
+                        case EVENT_OUTRO_ALLIANCE_1:
+                            Talk(SAY_OUTRO_ALLIANCE_1);
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_2:
+                            if (Creature* deathbringer = GetDeathbringer())
+                                me->SetFacingToObject(deathbringer);
+                            Talk(SAY_OUTRO_ALLIANCE_2);
+                            break;
+                        case EVENT_OUTRO_LOOK_OUT:
+                            WalkTo(me, lookOutPos);
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_3:
+                            me->SetFacingTo(lookOutPos.GetOrientation());
+                            Talk(SAY_OUTRO_ALLIANCE_3);
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_4:
+                            // the stop on its path is shorter than the talk
+                            if (Transport* zeppelin = sTransportMgr->CreateTransport(GO_ZEPPELIN_HORDE_SE, me->GetMap()))
+                            {
+                                _zeppelinGUID = zeppelin->GetGUID();
+                                zeppelin->EnableMovement(false);
+                            }
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_5:
+                            Talk(SAY_OUTRO_ALLIANCE_5);
+                            WalkTo(me, muradinPos);
+                            for (uint32 i = 0; i < OUTRO_MARINES; ++i)
+                                if (Creature* marine = me->SummonCreature(NPC_SE_SKYBREAKER_MARINE, finalPos))
+                                {
+                                    marine->GetMotionMaster()->MovePoint(POINT_OUTRO, marinePos[i]);
+                                    _marineGUIDs[i] = marine->GetGUID();
+                                }
+                            break;
+                        case EVENT_OUTRO_ON_BOARD:
+                            BoardZeppelin();
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_6:
+                            me->SetFacingTo(muradinPos.GetOrientation());
+                            for (uint32 i = 0; i < OUTRO_MARINES; ++i)
+                                if (Creature* marine = ObjectAccessor::GetCreature(*me, _marineGUIDs[i]))
+                                    marine->SetFacingTo(marinePos[i].GetOrientation());
+
+                            if (Creature* passenger = GetHighOverlord())
+                            {
+                                Position deck = passenger->GetPosition();
+                                passenger->DespawnOrUnsummon();
+                                if (Creature* highOverlord = me->SummonCreature(NPC_SE_HIGH_OVERLORD_SAURFANG, deck))
+                                {
+                                    _highOverlordGUID = highOverlord->GetGUID();
+                                    highOverlord->setActive(true);
+                                    highOverlord->GetMotionMaster()->MoveJump(zeppelinRailPos, 8.0f, 8.0f);
+                                }
+                            }
+                            break;
+                        case EVENT_OUTRO_MEET:
+                            WalkTo(GetHighOverlord(), overlordPos);
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_7:
+                            Talk(SAY_OUTRO_ALLIANCE_7);
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_8:
+                            TalkFor(GetHighOverlord(), SAY_OUTRO_ALLIANCE_8);
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_9:
+                            Talk(SAY_OUTRO_ALLIANCE_9);
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_10:
+                            me->SummonGameObject(GO_PORTAL_TO_STORMWIND_SE, portalPos, QuaternionData::fromEulerAnglesZYX(portalPos.GetOrientation(), 0.0f, 0.0f), 8);
+                            break;
+                        case EVENT_OUTRO_APPROACH:
+                            _varianGUID = SummonFromPortal(NPC_SE_KING_VARIAN_WRYNN, varianPos);
+                            _jainaGUID = SummonFromPortal(NPC_SE_JAINA_PROUDMOORE, jainaPos);
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_11:
+                            TalkFor(GetCreature(_varianGUID), SAY_OUTRO_ALLIANCE_11);
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_12:
+                            if (Creature* deathbringer = GetDeathbringer())
+                                if (Creature* highOverlord = GetHighOverlord())
+                                {
+                                    Position corpse;
+                                    deathbringer->GetClosePoint(corpse.m_positionX, corpse.m_positionY, corpse.m_positionZ, deathbringer->GetCombatReach());
+                                    WalkTo(highOverlord, corpse);
+                                }
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_13:
+                            if (Creature* highOverlord = GetHighOverlord())
+                            {
+                                if (Creature* deathbringer = GetDeathbringer())
+                                    highOverlord->SetFacingToObject(deathbringer);
+                                highOverlord->SetStandState(UNIT_STAND_STATE_KNEEL);
+                                highOverlord->AI()->Talk(SAY_OUTRO_ALLIANCE_13);
+                            }
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_14:
+                            if (Creature* highOverlord = GetHighOverlord())
+                            {
+                                highOverlord->SetStandState(UNIT_STAND_STATE_STAND);
+                                if (Creature* deathbringer = GetDeathbringer())
+                                    CarryBody(deathbringer, highOverlord);
+                            }
+                            break;
+                        case EVENT_OUTRO_RETURN:
+                            WalkTo(GetHighOverlord(), overlordPos);
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_15:
+                            if (Creature* highOverlord = GetHighOverlord())
+                            {
+                                if (Creature* varian = GetCreature(_varianGUID))
+                                    highOverlord->SetFacingToObject(varian);
+                                highOverlord->AI()->Talk(SAY_OUTRO_ALLIANCE_15);
+                            }
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_16:
+                            TalkFor(GetCreature(_varianGUID), SAY_OUTRO_ALLIANCE_16);
+                            break;
+                        case EVENT_OUTRO_NOD:
+                            TalkFor(GetHighOverlord(), EMOTE_OUTRO_ALLIANCE_NOD);
+                            break;
+                        case EVENT_OUTRO_BOARD:
+                            WalkTo(GetHighOverlord(), zeppelinRailPos);
+                            break;
+                        case EVENT_OUTRO_DEPART:
+                            if (Creature* deathbringer = GetDeathbringer())
+                                deathbringer->DespawnOrUnsummon();
+                            if (Creature* highOverlord = GetHighOverlord())
+                                highOverlord->DespawnOrUnsummon();
+                            BoardZeppelin();
+                            if (Transport* zeppelin = ObjectAccessor::GetTransport(*me, _zeppelinGUID))
+                                zeppelin->EnableMovement(true);
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_17:
+                            TalkFor(GetCreature(_jainaGUID), SAY_OUTRO_ALLIANCE_17);
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_18:
+                            if (Creature* varian = GetCreature(_varianGUID))
+                            {
+                                if (Creature* jaina = GetCreature(_jainaGUID))
+                                {
+                                    varian->SetFacingToObject(jaina);
+                                    jaina->SetFacingToObject(varian);
+                                }
+                                varian->AI()->Talk(SAY_OUTRO_ALLIANCE_18);
+                            }
+                            break;
+                        case EVENT_OUTRO_SMILE:
+                            TalkFor(GetCreature(_jainaGUID), EMOTE_OUTRO_ALLIANCE_SMILE);
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_19:
+                            TalkFor(GetCreature(_jainaGUID), SAY_OUTRO_ALLIANCE_19);
+                            break;
+                        case EVENT_OUTRO_REMOVE_ZEPPELIN:
+                            if (Transport* zeppelin = ObjectAccessor::GetTransport(*me, _zeppelinGUID))
+                                zeppelin->AddObjectToRemoveList();
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_20:
+                            if (Creature* varian = GetCreature(_varianGUID))
+                            {
+                                varian->SetFacingToObject(me);
+                                me->SetFacingToObject(varian);
+                                varian->AI()->Talk(SAY_OUTRO_ALLIANCE_20);
+                            }
+                            break;
+                        case EVENT_OUTRO_ALLIANCE_21:
+                            Talk(SAY_OUTRO_ALLIANCE_21);
+                            break;
+                        case EVENT_OUTRO_LEAVE:
+                            for (ObjectGuid guid : { _varianGUID, _jainaGUID })
+                                if (Creature* creature = GetCreature(guid))
+                                {
+                                    creature->CastSpell(creature, SPELL_TELEPORT_VISUAL, true);
+                                    creature->DespawnOrUnsummon(500);
+                                }
+                            RunTo(me, muradinDeckPos);
+                            for (uint32 i = 0; i < OUTRO_MARINES; ++i)
+                                RunTo(GetCreature(_marineGUIDs[i]), marineDeckPos[i]);
+                            _camp.Start();
+                            break;
+                        case EVENT_OUTRO_DECK:
+                            me->SetFacingTo(muradinDeckPos.GetOrientation());
+                            for (uint32 i = 0; i < OUTRO_MARINES; ++i)
+                                if (Creature* marine = GetCreature(_marineGUIDs[i]))
+                                    marine->SetFacingTo(marineDeckPos[i].GetOrientation());
+                            break;
                     }
                 }
+
+                _camp.Update(diff);
             }
 
         private:
+            Creature* GetCreature(ObjectGuid guid) const { return ObjectAccessor::GetCreature(*me, guid); }
+            Creature* GetHighOverlord() const { return GetCreature(_highOverlordGUID); }
+            Creature* GetDeathbringer() const { return GetCreature(_instance->GetGuidData(DATA_DEATHBRINGER_SAURFANG)); }
+
+            static void TalkFor(Creature* creature, uint8 textId)
+            {
+                if (creature)
+                    creature->AI()->Talk(textId);
+            }
+
+            static void WalkTo(Creature* creature, Position const& pos)
+            {
+                if (!creature)
+                    return;
+
+                creature->SetWalk(true);
+                creature->GetMotionMaster()->MovePoint(POINT_OUTRO, pos);
+            }
+
+            static void RunTo(Creature* creature, Position const& pos)
+            {
+                if (!creature)
+                    return;
+
+                creature->SetHomePosition(pos);
+                creature->SetWalk(false);
+                creature->GetMotionMaster()->MovePoint(POINT_OUTRO, pos);
+            }
+
+            // The High Overlord is a passenger while he is on the zeppelin
+            void BoardZeppelin()
+            {
+                if (Transport* zeppelin = ObjectAccessor::GetTransport(*me, _zeppelinGUID))
+                    if (Creature* passenger = zeppelin->SummonPassenger(NPC_SE_HIGH_OVERLORD_SAURFANG, zeppelinDeckPos, TEMPSUMMON_MANUAL_DESPAWN))
+                        _highOverlordGUID = passenger->GetGUID();
+            }
+
+            ObjectGuid SummonFromPortal(uint32 entry, Position const& pos)
+            {
+                Creature* creature = me->SummonCreature(entry, portalPos);
+                if (!creature)
+                    return ObjectGuid::Empty;
+
+                creature->setActive(true);
+                WalkTo(creature, pos);
+                return creature->GetGUID();
+            }
+
             EventMap _events;
             InstanceScript* _instance;
+            ObjectGuid _zeppelinGUID;
+            ObjectGuid _highOverlordGUID;
+            ObjectGuid _varianGUID;
+            ObjectGuid _jainaGUID;
+            ObjectGuid _marineGUIDs[OUTRO_MARINES];
+            RiseCamp _camp;
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -1313,9 +1899,7 @@ class spell_deathbringer_boiling_blood : public SpellScriptLoader
                 if (targets.empty())
                     return;
 
-                WorldObject* target = Trinity::Containers::SelectRandomContainerElement(targets);
-                targets.clear();
-                targets.push_back(target);
+                Trinity::Containers::RandomResize(targets, GetCaster()->GetMap()->Is25ManRaid() ? 3 : 1);
             }
 
             void Register() override

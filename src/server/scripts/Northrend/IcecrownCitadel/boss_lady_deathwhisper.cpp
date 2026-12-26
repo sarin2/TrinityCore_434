@@ -136,7 +136,8 @@ enum Groups
 {
     GROUP_INTRO              = 0,
     GROUP_ONE                = 1,
-    GROUP_TWO                = 2
+    GROUP_TWO                = 2,
+    GROUP_WAVES              = 3
 };
 
 enum Actions
@@ -270,7 +271,7 @@ class boss_lady_deathwhisper : public CreatureScript
                         death_and_decay.Repeat(Seconds(22), Seconds(30));
                     });
                     if (GetDifficulty() != RAID_DIFFICULTY_10MAN_NORMAL)
-                        scheduler.Schedule(Seconds(27), [this](TaskContext dominate_mind)
+                        scheduler.Schedule(Seconds(30), [this](TaskContext dominate_mind)
                         {
                             Talk(SAY_DOMINATE_MIND);
                             std::list<Unit*> targets;
@@ -279,13 +280,17 @@ class boss_lady_deathwhisper : public CreatureScript
                                 DoCast(target, SPELL_DOMINATE_MIND);
                             dominate_mind.Repeat(Seconds(40), Seconds(45));
                         });
+                // on heroic the waves keep their rhythm in phase two
+                scheduler.Schedule(Seconds(5), GROUP_WAVES, [this](TaskContext wave)
+                {
+                    if (_phase == PHASE_TWO)
+                        SummonWaveP2();
+                    else
+                        SummonWaveP1();
+                    wave.Repeat(Seconds(IsHeroic() ? 45 : 60));
+                });
                 // phase one only
                 scheduler
-                    .Schedule(Seconds(5), GROUP_ONE, [this](TaskContext wave)
-                    {
-                        SummonWaveP1();
-                        wave.Repeat(Seconds(IsHeroic() ? 45 : 60));
-                    })
                     .Schedule(Seconds(2), GROUP_ONE, [this](TaskContext shadow_bolt)
                     {
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM))
@@ -354,10 +359,10 @@ class boss_lady_deathwhisper : public CreatureScript
                     scheduler.CancelGroup(GROUP_ONE);
 
                     scheduler
-                        .Schedule(Seconds(12), GROUP_TWO, [this](TaskContext frostbolt)
+                        .Schedule(Seconds(8), GROUP_TWO, [this](TaskContext frostbolt)
                         {
                             DoCastVictim(SPELL_FROSTBOLT);
-                            frostbolt.Repeat();
+                            frostbolt.Repeat(Seconds(4), Seconds(7));
                         })
                         .Schedule(Seconds(20), GROUP_TWO, [this](TaskContext frostboldVolley)
                         {
@@ -372,7 +377,7 @@ class boss_lady_deathwhisper : public CreatureScript
                         })
                         .Schedule(Seconds(12), GROUP_TWO, [this](TaskContext summonShade)
                         {
-                            me->CastSpell(nullptr, SPELL_SUMMON_SPIRITS, { SPELLVALUE_MAX_TARGETS, Is25ManRaid() ? 2 : 1 });
+                            me->CastSpell(nullptr, SPELL_SUMMON_SPIRITS, { SPELLVALUE_MAX_TARGETS, Is25ManRaid() ? 3 : 1 });
                             summonShade.Repeat();
                         });
 
@@ -381,12 +386,9 @@ class boss_lady_deathwhisper : public CreatureScript
                     {
                         me->ApplySpellImmune(0, IMMUNITY_STATE, SPELL_AURA_MOD_TAUNT, true);
                         me->ApplySpellImmune(0, IMMUNITY_EFFECT, SPELL_EFFECT_ATTACK_ME, true);
-                        scheduler.Schedule(Seconds(), GROUP_TWO, [this](TaskContext context)
-                        {
-                            SummonWaveP2();
-                            context.Repeat(Seconds(45));
-                        });
                     }
+                    else
+                        scheduler.CancelGroup(GROUP_WAVES);
                 }
             }
 

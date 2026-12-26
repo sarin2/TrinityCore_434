@@ -113,6 +113,35 @@ DoorData const doorData[] =
     {0,                                      0,                          DOOR_TYPE_ROOM }  // END
 };
 
+// Enemy soldiers in the two fights of the own guards on the way to the gunship (spawn ids)
+struct RampartSoldier
+{
+    uint32 SpawnId;
+    Team Raid;
+    uint8 Group;
+};
+
+RampartSoldier const RampartSoldiers[] =
+{
+    { 200896, HORDE,    0 }, // Skybreaker Protector
+    { 200974, HORDE,    0 }, // Skybreaker Assassin
+    { 201032, HORDE,    0 }, // Skybreaker Vicar
+    { 201044, HORDE,    0 }, // Skybreaker Hierophant
+    { 201076, HORDE,    0 }, // Skybreaker Marksman
+    { 201176, HORDE,    0 }, // Skybreaker Dreadblade
+    { 200990, HORDE,    1 }, // Skybreaker Luminary
+    { 201172, HORDE,    1 }, // Skybreaker Summoner
+    { 201055, ALLIANCE, 0 }, // Kor'kron Primalist
+    { 201075, ALLIANCE, 0 }, // Kor'kron Invoker
+    { 201168, ALLIANCE, 0 }, // Kor'kron Vanquisher
+    { 411002, ALLIANCE, 1 }, // Kor'kron Reaver
+    { 411003, ALLIANCE, 1 }, // Kor'kron Templar
+    { 411004, ALLIANCE, 1 }, // Kor'kron Sniper
+    { 411005, ALLIANCE, 1 }  // Kor'kron Necrolyte
+};
+
+uint8 const SAY_RAMPART_FIRST_GROUP_DEAD = 0;
+
 // NPCs spawned at Light's Hammer on Lich King dead
 Position const JainaSpawnPos    = { -48.65278f, 2211.026f, 27.98586f, 3.124139f };
 Position const MuradinSpawnPos  = { -47.34549f, 2208.087f, 27.98586f, 3.106686f };
@@ -166,8 +195,17 @@ class instance_icecrown_citadel : public InstanceMapScript
 
             void OnCreatureCreate(Creature* creature) override
             {
+                for (RampartSoldier const& soldier : RampartSoldiers)
+                    if (soldier.SpawnId == creature->GetSpawnId() && soldier.Raid == TeamInInstance)
+                        RampartSoldierIds[soldier.Group].insert(soldier.SpawnId);
+
                 switch (creature->GetEntry())
                 {
+                    case NPC_SPIRE_FROSTWYRM:
+                        // one on the way of each faction
+                        if ((creature->GetPositionY() < 2211.0f) == (TeamInInstance == HORDE))
+                            SpireFrostwyrmGUID = creature->GetGUID();
+                        break;
                     case NPC_LORD_MARROWGAR:
                         LordMarrowgarGUID = creature->GetGUID();
                         break;
@@ -183,7 +221,9 @@ class instance_icecrown_citadel : public InstanceMapScript
                         break;
                     case NPC_SE_HIGH_OVERLORD_SAURFANG:
                     case NPC_SE_MURADIN_BRONZEBEARD:
-                        DeathbringerSaurfangEventGUID = creature->GetGUID();
+                        // the same npc also stands at Light's Hammer, summons belong to the outro
+                        if (creature->GetPositionX() < -400.0f && !creature->IsSummon())
+                            DeathbringerSaurfangEventGUID = creature->GetGUID();
                         break;
                     case NPC_FESTERGUT:
                         FestergutGUID = creature->GetGUID();
@@ -370,6 +410,17 @@ class instance_icecrown_citadel : public InstanceMapScript
                 Creature* creature = unit->ToCreature();
                 if (!creature)
                     return;
+
+                if (RampartSoldierIds[0].erase(creature->GetSpawnId()) && RampartSoldierIds[0].empty())
+                {
+                    if (Creature* guard = creature->FindNearestCreature(TeamInInstance == HORDE ? NPC_KOR_KRON_PRIMALIST : NPC_SKYBREAKER_HIEROPHANT, 60.0f))
+                        guard->AI()->Talk(SAY_RAMPART_FIRST_GROUP_DEAD);
+                }
+                else if (RampartSoldierIds[1].erase(creature->GetSpawnId()) && RampartSoldierIds[1].empty())
+                {
+                    if (Creature* frostwyrm = instance->GetCreature(SpireFrostwyrmGUID))
+                        frostwyrm->AI()->DoAction(ACTION_FROSTWYRM_ARRIVES);
+                }
 
                 switch (creature->GetEntry())
                 {
@@ -1374,6 +1425,8 @@ class instance_icecrown_citadel : public InstanceMapScript
             Team TeamInInstance;
             uint32 ColdflameJetsState;
             uint32 UpperSpireTeleporterActiveState;
+            std::set<uint32> RampartSoldierIds[2];
+            ObjectGuid SpireFrostwyrmGUID;
             std::set<uint32> FrostwyrmGUIDs;
             std::set<uint32> SpinestalkerTrash;
             std::set<uint32> RimefangTrash;

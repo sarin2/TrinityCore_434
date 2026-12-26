@@ -21,9 +21,11 @@
 #include "GridNotifiersImpl.h"
 #include "icecrown_citadel.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "PassiveAI.h"
+#include "Player.h"
 #include "ScriptedEscortAI.h"
 #include "SmartAI.h"
 #include "SpellAuraEffects.h"
@@ -58,6 +60,13 @@ enum ICCTexts
     SAY_SAURFANG_INTRO_2            = 16,
     SAY_SAURFANG_INTRO_3            = 17,
     SAY_SAURFANG_INTRO_4            = 18,
+
+    // Spire Frostwyrm
+    EMOTE_FROSTWYRM_CRY             = 0,
+
+    // Kor'kron Defender, Skybreaker Protector
+    SAY_RAMPART_THANKS              = 0,
+    SAY_RAMPART_CAPTAIN             = 1,
 
     // Muradin Bronzebeard (at Light's Hammer)
     SAY_MURADIN_INTRO_1             = 13,
@@ -97,6 +106,11 @@ enum ICCTexts
 
 enum ICCSpells
 {
+    // Spire Frostwyrm
+    SPELL_FROSTWYRM_CLEAVE          = 70361,
+    SPELL_FROSTWYRM_BLIZZARD        = 70362,
+    SPELL_FROSTWYRM_FROST_BREATH    = 70116,
+
     // Frost Freeze Trap
     SPELL_COLDFLAME_JETS            = 70460,
 
@@ -239,6 +253,14 @@ enum ICCEventTypes
 
     // Invisible Stalker (Float, Uninteractible, LargeAOI)
     EVENT_SOUL_MISSILE                  = 55,
+
+    // Spire Frostwyrm
+    EVENT_FROSTWYRM_THANKS              = 56,
+    EVENT_FROSTWYRM_CRY                 = 57,
+    EVENT_FROSTWYRM_CAPTAIN             = 58,
+    EVENT_FROSTWYRM_BLIZZARD            = 59,
+    EVENT_FROSTWYRM_CLEAVE              = 60,
+    EVENT_FROSTWYRM_FROST_BREATH        = 61,
 };
 
 enum ICCDataTypes
@@ -420,35 +442,35 @@ class npc_highlord_tirion_fordring_lh : public CreatureScript
 
                         Talk(SAY_TIRION_INTRO_1);
                         _events.ScheduleEvent(EVENT_TIRION_INTRO_2, 4000);
-                        _events.ScheduleEvent(EVENT_TIRION_INTRO_3, 14000);
-                        _events.ScheduleEvent(EVENT_TIRION_INTRO_4, 18000);
-                        _events.ScheduleEvent(EVENT_TIRION_INTRO_5, 31000);
-                        _events.ScheduleEvent(EVENT_LK_INTRO_1, 35000);
-                        _events.ScheduleEvent(EVENT_TIRION_INTRO_6, 51000);
-                        _events.ScheduleEvent(EVENT_LK_INTRO_2, 58000);
-                        _events.ScheduleEvent(EVENT_LK_INTRO_3, 74000);
-                        _events.ScheduleEvent(EVENT_LK_INTRO_4, 86000);
-                        _events.ScheduleEvent(EVENT_BOLVAR_INTRO_1, 100000);
-                        _events.ScheduleEvent(EVENT_LK_INTRO_5, 108000);
+                        _events.ScheduleEvent(EVENT_TIRION_INTRO_3, 15500);
+                        _events.ScheduleEvent(EVENT_TIRION_INTRO_4, 19500);
+                        _events.ScheduleEvent(EVENT_TIRION_INTRO_5, 33000);
+                        _events.ScheduleEvent(EVENT_LK_INTRO_1, 37500);
+                        _events.ScheduleEvent(EVENT_TIRION_INTRO_6, 54000);
+                        _events.ScheduleEvent(EVENT_LK_INTRO_2, 62500);
+                        _events.ScheduleEvent(EVENT_LK_INTRO_3, 82000);
+                        _events.ScheduleEvent(EVENT_LK_INTRO_4, 96500);
+                        _events.ScheduleEvent(EVENT_BOLVAR_INTRO_1, 113500);
+                        _events.ScheduleEvent(EVENT_LK_INTRO_5, 120000);
 
                         if (_instance->GetData(DATA_TEAM_IN_INSTANCE) == HORDE)
                         {
-                            _events.ScheduleEvent(EVENT_SAURFANG_INTRO_1, 120000);
-                            _events.ScheduleEvent(EVENT_TIRION_INTRO_H_7, 129000);
-                            _events.ScheduleEvent(EVENT_SAURFANG_INTRO_2, 139000);
-                            _events.ScheduleEvent(EVENT_SAURFANG_INTRO_3, 150000);
-                            _events.ScheduleEvent(EVENT_SAURFANG_INTRO_4, 162000);
-                            _events.ScheduleEvent(EVENT_SAURFANG_RUN, 170000);
+                            _events.ScheduleEvent(EVENT_SAURFANG_INTRO_1, 133500);
+                            _events.ScheduleEvent(EVENT_TIRION_INTRO_H_7, 143000);
+                            _events.ScheduleEvent(EVENT_SAURFANG_INTRO_2, 153000);
+                            _events.ScheduleEvent(EVENT_SAURFANG_INTRO_3, 165500);
+                            _events.ScheduleEvent(EVENT_SAURFANG_INTRO_4, 179000);
+                            _events.ScheduleEvent(EVENT_SAURFANG_RUN, 187000);
                         }
                         else
                         {
-                            _events.ScheduleEvent(EVENT_MURADIN_INTRO_1, 120000);
-                            _events.ScheduleEvent(EVENT_MURADIN_INTRO_2, 124000);
-                            _events.ScheduleEvent(EVENT_MURADIN_INTRO_3, 127000);
-                            _events.ScheduleEvent(EVENT_TIRION_INTRO_A_7, 136000);
-                            _events.ScheduleEvent(EVENT_MURADIN_INTRO_4, 144000);
-                            _events.ScheduleEvent(EVENT_MURADIN_INTRO_5, 151000);
-                            _events.ScheduleEvent(EVENT_MURADIN_RUN, 157000);
+                            _events.ScheduleEvent(EVENT_MURADIN_INTRO_1, 133500);
+                            _events.ScheduleEvent(EVENT_MURADIN_INTRO_2, 137500);
+                            _events.ScheduleEvent(EVENT_MURADIN_INTRO_3, 140500);
+                            _events.ScheduleEvent(EVENT_TIRION_INTRO_A_7, 149500);
+                            _events.ScheduleEvent(EVENT_MURADIN_INTRO_4, 157500);
+                            _events.ScheduleEvent(EVENT_MURADIN_INTRO_5, 164500);
+                            _events.ScheduleEvent(EVENT_MURADIN_RUN, 170500);
                         }
                     }
                 }
@@ -581,6 +603,172 @@ class npc_highlord_tirion_fordring_lh : public CreatureScript
         {
             return GetIcecrownCitadelAI<npc_highlord_tirion_fordringAI>(creature);
         }
+};
+
+// Soldiers on the Rampart of Skulls. The raid passes below them long before, their fights wait until it arrives
+struct npc_rampart_of_skulls_soldier : public SmartAI
+{
+    npc_rampart_of_skulls_soldier(Creature* creature) : SmartAI(creature), _searchTimer(1000) { }
+
+    // The answer is the same for both sides of a pair and stays so while they fight
+    bool CanAIAttack(Unit const* target) const override
+    {
+        if (IsEnemySoldier(target) && !me->IsInCombatWith(target) && !IsRaidNear(me) && !IsRaidNear(target))
+            return false;
+
+        return SmartAI::CanAIAttack(target);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        // Two armies which stand still do not notice each other when the raid arrives
+        if (_searchTimer <= diff)
+        {
+            _searchTimer = 1000;
+            if (me->IsAlive() && !me->IsInCombat() && !me->IsInEvadeMode() && IsRaidNear(me))
+                if (Unit* target = me->SelectNearestTarget(20.0f))
+                    if (IsEnemySoldier(target) && me->CanStartAttack(target, false))
+                        me->EngageWithTarget(target);
+        }
+        else
+            _searchTimer -= diff;
+
+        SmartAI::UpdateAI(diff);
+    }
+
+private:
+    static bool IsEnemySoldier(Unit const* unit)
+    {
+        return unit->GetTypeId() == TYPEID_UNIT && (unit->GetFaction() == FACTION_ALLIANCE_GENERIC || unit->GetFaction() == FACTION_HORDE_GENERIC);
+    }
+
+    static bool IsRaidNear(Unit const* soldier)
+    {
+        for (MapReference const& ref : soldier->GetMap()->GetPlayers())
+            if (Player* player = ref.GetSource())
+                if (soldier->IsWithinDist(player, 40.0f)) // the second fight is only about 50 yards behind the first one
+                    return true;
+
+        return false;
+    }
+
+    uint32 _searchTimer;
+};
+
+Position const FrostwyrmLandPosHorde    = { -437.0f, 2082.0f, 191.2570f, 2.77f };
+Position const FrostwyrmLandPosAlliance = { -437.0f, 2340.6f, 191.2570f, 3.51f };
+
+// Waits out of sight until the second group of enemy soldiers on the Rampart of Skulls is dead
+struct npc_spire_frostwyrm : public ScriptedAI
+{
+    npc_spire_frostwyrm(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()), _arrived(false) { }
+
+    void JustAppeared() override
+    {
+        ScriptedAI::JustAppeared();
+        me->SetVisible(false);
+        me->SetReactState(REACT_PASSIVE);
+    }
+
+    void Reset() override
+    {
+        _events.Reset();
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action != ACTION_FROSTWYRM_ARRIVES || _arrived)
+            return;
+
+        _arrived = true;
+        me->setActive(true);
+        _events.ScheduleEvent(EVENT_FROSTWYRM_THANKS, 1500);
+        _events.ScheduleEvent(EVENT_FROSTWYRM_CRY, 4500);
+        _events.ScheduleEvent(EVENT_FROSTWYRM_CAPTAIN, 6500);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_FROSTWYRM_BLIZZARD, urand(10000, 13000));
+        _events.ScheduleEvent(EVENT_FROSTWYRM_CLEAVE, urand(8000, 10000));
+        _events.ScheduleEvent(EVENT_FROSTWYRM_FROST_BREATH, urand(13000, 15000));
+    }
+
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (type != EFFECT_MOTION_TYPE || pointId != POINT_LAND)
+            return;
+
+        me->setActive(false);
+        me->SetDisableGravity(false);
+        me->SetHomePosition(me->GetPosition());
+        me->SetReactState(REACT_AGGRESSIVE);
+        if (Player* target = me->SelectNearestPlayer(100.0f))
+            AttackStart(target);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim() && me->IsEngaged())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_FROSTWYRM_THANKS:
+                    GuardTalk(SAY_RAMPART_THANKS);
+                    break;
+                case EVENT_FROSTWYRM_CRY:
+                    me->SetVisible(true);
+                    Talk(EMOTE_FROSTWYRM_CRY);
+                    me->GetMotionMaster()->MoveLand(POINT_LAND, _instance->GetData(DATA_TEAM_IN_INSTANCE) == HORDE ? FrostwyrmLandPosHorde : FrostwyrmLandPosAlliance, 9.0f);
+                    break;
+                case EVENT_FROSTWYRM_CAPTAIN:
+                    GuardTalk(SAY_RAMPART_CAPTAIN);
+                    break;
+                case EVENT_FROSTWYRM_BLIZZARD:
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45.0f, true))
+                        DoCast(target, SPELL_FROSTWYRM_BLIZZARD);
+                    _events.ScheduleEvent(EVENT_FROSTWYRM_BLIZZARD, urand(13000, 16000));
+                    break;
+                case EVENT_FROSTWYRM_CLEAVE:
+                    // its cooldown is longer than the shortest pause
+                    if (DoCastVictim(SPELL_FROSTWYRM_CLEAVE) == SPELL_FAILED_NOT_READY)
+                        _events.ScheduleEvent(EVENT_FROSTWYRM_CLEAVE, 500);
+                    else
+                        _events.ScheduleEvent(EVENT_FROSTWYRM_CLEAVE, urand(3000, 6000));
+                    break;
+                case EVENT_FROSTWYRM_FROST_BREATH:
+                    DoCastVictim(SPELL_FROSTWYRM_FROST_BREATH);
+                    _events.ScheduleEvent(EVENT_FROSTWYRM_FROST_BREATH, urand(6000, 9000));
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    void GuardTalk(uint8 textId)
+    {
+        if (Creature* guard = me->FindNearestCreature(_instance->GetData(DATA_TEAM_IN_INSTANCE) == HORDE ? NPC_KOR_KRON_DEFENDER : NPC_SKYBREAKER_PROTECTOR, 100.0f))
+            guard->AI()->Talk(textId);
+    }
+
+    EventMap _events;
+    InstanceScript* _instance;
+    bool _arrived;
 };
 
 class npc_frost_freeze_trap : public CreatureScript
@@ -2050,6 +2238,8 @@ void AddSC_icecrown_citadel()
 {
     using namespace IcecrownCitadel;
     new npc_highlord_tirion_fordring_lh();
+    RegisterCreatureAIWithFactory(npc_rampart_of_skulls_soldier, GetIcecrownCitadelAI);
+    RegisterCreatureAIWithFactory(npc_spire_frostwyrm, GetIcecrownCitadelAI);
     new npc_frost_freeze_trap();
     new boss_sister_svalna();
     new npc_crok_scourgebane();

@@ -48,6 +48,7 @@ enum Spells
     SPELL_BONE_SLICE            = 69055,
     SPELL_BONE_STORM            = 69076,
     SPELL_BONE_SPIKE_GRAVEYARD  = 69057,
+    SPELL_BONE_SPIKE_GRAVEYARD_STORM = 73142,
     SPELL_COLDFLAME_NORMAL      = 69140,
     SPELL_COLDFLAME_BONE_STORM  = 72705,
 
@@ -139,7 +140,7 @@ class boss_lord_marrowgar : public CreatureScript
         {
             boss_lord_marrowgarAI(Creature* creature) : BossAI(creature, DATA_LORD_MARROWGAR)
             {
-                _boneStormDuration = RAID_MODE<uint32>(20000, 30000, 20000, 30000);
+                _boneStormDuration = RAID_MODE<uint32>(20000, 20000, 35000, 35000);
                 _baseSpeed = creature->GetSpeedRate(MOVE_RUN);
                 _coldflameLastPos.Relocate(creature);
                 _boneSlice = false;
@@ -154,7 +155,7 @@ class boss_lord_marrowgar : public CreatureScript
                 events.ScheduleEvent(EVENT_ENABLE_BONE_SLICE, 10000);
                 events.ScheduleEvent(EVENT_BONE_SPIKE_GRAVEYARD, 15000, EVENT_GROUP_SPECIAL);
                 events.ScheduleEvent(EVENT_COLDFLAME, 5000, EVENT_GROUP_SPECIAL);
-                events.ScheduleEvent(EVENT_WARN_BONE_STORM, urand(45000, 50000));
+                events.ScheduleEvent(EVENT_WARN_BONE_STORM, 45000);
                 events.ScheduleEvent(EVENT_ENRAGE, 600000);
                 _boneSlice = false;
                 _boneSpikeImmune.clear();
@@ -205,10 +206,17 @@ class boss_lord_marrowgar : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_BONE_SPIKE_GRAVEYARD:
-                            if (IsHeroic() || !me->HasAura(SPELL_BONE_STORM))
-                                DoCast(me, SPELL_BONE_SPIKE_GRAVEYARD);
-                            events.ScheduleEvent(EVENT_BONE_SPIKE_GRAVEYARD, urand(15000, 20000), EVENT_GROUP_SPECIAL);
+                        {
+                            bool storm = me->HasAura(SPELL_BONE_STORM);
+                            if (IsHeroic() || !storm)
+                                if (DoCast(me, storm ? SPELL_BONE_SPIKE_GRAVEYARD_STORM : SPELL_BONE_SPIKE_GRAVEYARD) == SPELL_CAST_OK)
+                                    Talk(SAY_BONESPIKE);
+                            if (storm)
+                                events.ScheduleEvent(EVENT_BONE_SPIKE_GRAVEYARD, urand(15000, 18000), EVENT_GROUP_SPECIAL);
+                            else
+                                events.ScheduleEvent(EVENT_BONE_SPIKE_GRAVEYARD, urand(18000, 21000), EVENT_GROUP_SPECIAL);
                             break;
+                        }
                         case EVENT_COLDFLAME:
                             _coldflameLastPos.Relocate(me);
                             _coldflameTarget.Clear();
@@ -225,7 +233,7 @@ class boss_lord_marrowgar : public CreatureScript
                             DoCast(me, SPELL_BONE_STORM);
                             events.DelayEvents(3000, EVENT_GROUP_SPECIAL);
                             events.ScheduleEvent(EVENT_BONE_STORM_BEGIN, 3050);
-                            events.ScheduleEvent(EVENT_WARN_BONE_STORM, urand(90000, 95000));
+                            events.ScheduleEvent(EVENT_WARN_BONE_STORM, 90000);
                             break;
                         case EVENT_BONE_STORM_BEGIN:
                             if (Aura* pStorm = me->GetAura(SPELL_BONE_STORM))
@@ -236,7 +244,7 @@ class boss_lord_marrowgar : public CreatureScript
                             [[fallthrough]];
                         case EVENT_BONE_STORM_MOVE:
                         {
-                            events.ScheduleEvent(EVENT_BONE_STORM_MOVE, _boneStormDuration/3);
+                            events.ScheduleEvent(EVENT_BONE_STORM_MOVE, 5000);
                             Unit* unit = SelectTarget(SELECT_TARGET_RANDOM, 0, NonTankTargetSelector(me));
                             if (!unit)
                                 unit = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true);
@@ -631,6 +639,11 @@ class spell_marrowgar_bone_spike_graveyard : public SpellScriptLoader
             void HandleSpikes(SpellEffIndex effIndex)
             {
                 PreventHitDefaultEffect(effIndex);
+                SummonSpikes();
+            }
+
+            void SummonSpikes()
+            {
                 if (Creature* marrowgar = GetCaster()->ToCreature())
                 {
                     CreatureAI* marrowgarAI = marrowgar->AI();
@@ -656,15 +669,16 @@ class spell_marrowgar_bone_spike_graveyard : public SpellScriptLoader
                             }
                         }
                     }
-
-                    marrowgarAI->Talk(SAY_BONESPIKE);
                 }
             }
 
             void Register() override
             {
                 OnCheckCast.Register(&spell_marrowgar_bone_spike_graveyard_SpellScript::CheckCast);
-                OnEffectHitTarget.Register(&spell_marrowgar_bone_spike_graveyard_SpellScript::HandleSpikes, EFFECT_1, SPELL_EFFECT_APPLY_AURA);
+                if (m_scriptSpellId >= SPELL_BONE_SPIKE_GRAVEYARD_STORM) // has no aura effect
+                    AfterCast.Register(&spell_marrowgar_bone_spike_graveyard_SpellScript::SummonSpikes);
+                else
+                    OnEffectHitTarget.Register(&spell_marrowgar_bone_spike_graveyard_SpellScript::HandleSpikes, EFFECT_1, SPELL_EFFECT_APPLY_AURA);
             }
         };
 

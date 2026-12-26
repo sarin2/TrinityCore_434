@@ -131,6 +131,13 @@ enum ICDataTypes
 
 enum ICCreaturesIds
 {
+    // Rampart of Skulls
+    NPC_SPIRE_FROSTWYRM                         = 37230,
+    NPC_KOR_KRON_PRIMALIST                      = 37030,
+    NPC_KOR_KRON_DEFENDER                       = 37032,
+    NPC_SKYBREAKER_HIEROPHANT                   = 37027,
+    NPC_SKYBREAKER_PROTECTOR                    = 36998,
+
     // At Light's Hammer
     NPC_HIGHLORD_TIRION_FORDRING_LH             = 37119,
     NPC_THE_LICH_KING_LH                        = 37181,
@@ -208,6 +215,12 @@ enum ICCreaturesIds
     NPC_SE_HIGH_OVERLORD_SAURFANG               = 37187,
     NPC_SE_KOR_KRON_REAVER                      = 37920,
     NPC_SE_SKYBREAKER_MARINE                    = 37830,
+    NPC_SE_ALLIANCE_MASON                       = 37902,
+    NPC_SE_SHELY_STEELBOWELS                    = 37903,
+    NPC_SE_BRAZIE_GETZ                          = 37904,
+    NPC_SE_WARSONG_PEON                         = 37930,
+    NPC_SE_CANDITH_TOMAS                        = 37935,
+    NPC_SE_MORGAN_DAYBLAZE                      = 37936,
     NPC_FROST_FREEZE_TRAP                       = 37744,
 
     // Festergut
@@ -364,6 +377,16 @@ enum ICGameObjectsIds
 
     // Deathbringer Saurfang
     GO_SAURFANG_S_DOOR                      = 201825,
+    GO_ZEPPELIN_HORDE_SE                    = 201834,
+    GO_PORTAL_TO_STORMWIND_SE               = 201845,
+    GO_ALLIANCE_TELEPORTER_SE               = 201858,
+    GO_FORGE_SE                             = 201866,
+    GO_ANVIL_SE                             = 201867,
+    GO_ALLIANCE_TENT_SE                     = 201868,
+    GO_ALLIANCE_BANNER_SE                   = 201869,
+    GO_HORDE_TELEPORTER_SE                  = 201880,
+    GO_HORDE_TENT_1_SE                      = 201886,
+    GO_HORDE_TENT_2_SE                      = 201887,
     GO_DEATHBRINGER_S_CACHE_10N             = 202239,
     GO_DEATHBRINGER_S_CACHE_25N             = 202240,
     GO_DEATHBRINGER_S_CACHE_10H             = 202238,
@@ -492,6 +515,9 @@ enum ICSharedActions
     // Icecrown Gunship Battle
     ACTION_ENEMY_GUNSHIP_TALK   = -369390,
     ACTION_EXIT_SHIP            = -369391,
+
+    // Spire Frostwyrm
+    ACTION_FROSTWYRM_ARRIVES    = -372300,
 
     // Festergut
     ACTION_FESTERGUT_COMBAT     = -366260,
