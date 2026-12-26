@@ -21,6 +21,7 @@
 #include "InstanceScript.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "Player.h"
 #include "hour_of_twilight.h"
 
 #include <algorithm>
@@ -66,6 +67,14 @@ std::array<Position, 5> const LedgeAmbushLandingPositions =
     { 4272.0f, 552.0f, -6.5f, 4.2f }
 }};
 
+// The groups at the edges of the canyon, they run in as soon as Thrall comes close
+std::array<Position, 3> const CanyonAmbushPositions =
+{{
+    { 4292.0f, 389.0f, -8.0f },
+    { 4286.5f, 468.0f, -6.5f },
+    { 4350.5f, 604.0f, 21.0f }
+}};
+
 class instance_hour_of_twilight : public InstanceMapScript
 {
 public:
@@ -73,7 +82,7 @@ public:
 
     struct instance_hour_of_twilight_InstanceMapScript : public InstanceScript
     {
-        instance_hour_of_twilight_InstanceMapScript(InstanceMap* map) : InstanceScript(map), _stage(STAGE_ENTRANCE)
+        instance_hour_of_twilight_InstanceMapScript(InstanceMap* map) : InstanceScript(map), _canyonAmbushCalled(), _stage(STAGE_ENTRANCE)
         {
             SetHeaders(DataHeader);
             SetBossNumber(EncounterCount);
@@ -120,6 +129,18 @@ public:
                         creature->SetImmuneToAll(true);
                         _ledgeAmbushers.push_back(creature->GetGUID());
                     }
+                    else if (_stage <= STAGE_CANYON)
+                    {
+                        for (std::size_t i = 0; i < CanyonAmbushPositions.size(); ++i)
+                        {
+                            if (_canyonAmbushCalled[i] || creature->GetHomePosition().GetExactDist(CanyonAmbushPositions[i]) > 15.0f)
+                                continue;
+
+                            creature->SetVisible(false);
+                            creature->SetImmuneToAll(true);
+                            _canyonAmbushers[i].push_back(creature->GetGUID());
+                        }
+                    }
                     break;
                 default:
                     break;
@@ -148,6 +169,13 @@ public:
             if (type == DATA_LEDGE_AMBUSH)
             {
                 StartLedgeAmbush();
+                return;
+            }
+
+            if (type == DATA_CANYON_AMBUSH)
+            {
+                if (value < _canyonAmbushers.size())
+                    StartCanyonAmbush(value);
                 return;
             }
 
@@ -182,7 +210,25 @@ public:
             }
         }
 
+        void StartCanyonAmbush(uint32 index)
+        {
+            _canyonAmbushCalled[index] = true;
+            for (ObjectGuid const& guid : _canyonAmbushers[index])
+            {
+                Creature* ambusher = instance->GetCreature(guid);
+                if (!ambusher || !ambusher->IsAlive() || !ambusher->IsImmuneToPC())
+                    continue;
+
+                ambusher->SetVisible(true);
+                ambusher->SetImmuneToAll(false);
+                if (Player* player = ambusher->SelectNearestPlayer(100.0f))
+                    ambusher->EngageWithTarget(player);
+            }
+        }
+
         GuidVector _ledgeAmbushers;
+        std::array<GuidVector, 3> _canyonAmbushers;
+        std::array<bool, 3> _canyonAmbushCalled;
         uint32 _stage;
     };
 

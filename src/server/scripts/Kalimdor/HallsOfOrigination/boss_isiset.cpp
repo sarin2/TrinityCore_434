@@ -24,6 +24,7 @@
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 #include "halls_of_origination.h"
 
 namespace HallsOfOrigination::Isiset
@@ -34,8 +35,7 @@ enum Texts
     SAY_SUPERNOVA                   = 1,
     EMOTE_SUPERNOVA                 = 2,
     SAY_SLAY                        = 3,
-    SAY_DEATH                       = 4,
-    SAY_MIRROR_IMAGE                = 5
+    SAY_DEATH                       = 4
 };
 
 enum Spells
@@ -65,6 +65,7 @@ enum Spells
     SPELL_VEIL_OF_SKY_DAMAGE        = 79370,
 
     // Energy Flux
+    SPELL_ENERGY_FLUX_BEAM          = 74043,    // Channeled on the Spatial Flux
     SPELL_ENERGY_FLUX_PERIODIC      = 74044
 };
 
@@ -74,6 +75,7 @@ enum Creatures
     NPC_CELESTIAL_CALL              = 39721,
     NPC_VEIL_OF_SKY                 = 39722,
     NPC_ASTRAL_SHIFT_EXPLOSION      = 39787,
+    NPC_CELESTIAL_FAMILIAR          = 39795,
     NPC_SPATIAL_FLUX                = 48707,
     NPC_ENERGY_FLUX                 = 48709
 };
@@ -107,6 +109,8 @@ enum Abilities : uint8
 // The remaining abilities become stronger with each destroyed image
 uint8 constexpr MAX_ABILITY_RANKS = 3;
 
+uint8 constexpr MAX_CELESTIAL_FAMILIARS = 12;
+
 uint32 const AstralRainSpells[MAX_ABILITY_RANKS]    = { 74134, 74365, 74371 };
 uint32 const VeilOfSkySpells[MAX_ABILITY_RANKS]     = { 74133, 74372, 74373 };
 uint32 const CelestialCallSpells[MAX_ABILITY_RANKS] = { 74353, 74354, 74363 }; // One familiar each
@@ -132,6 +136,8 @@ struct boss_isiset : public BossAI
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         Talk(SAY_AGGRO);
         ScheduleAbilities();
+        if (IsHeroic())
+            events.ScheduleEvent(EVENT_CALL_OF_SKY, 1s);
     }
 
     void EnterEvadeMode(EvadeReason why) override
@@ -216,24 +222,27 @@ struct boss_isiset : public BossAI
                     Talk(SAY_SUPERNOVA);
                     Talk(EMOTE_SUPERNOVA);
                     DoCastSelf(SPELL_SUPERNOVA);
-                    events.Repeat(25s, 30s);
+                    events.Repeat(45s);
                     break;
                 case EVENT_ASTRAL_RAIN:
                     DoCastSelf(AstralRainSpells[_lostAbilityCount]);
-                    events.Repeat(20s, 24s);
+                    events.Repeat(16s, 18s);
                     break;
                 case EVENT_CELESTIAL_CALL:
-                    for (uint8 i = 0; i <= _lostAbilityCount; ++i)
+                {
+                    // The familiars arrive a moment after the cast, so they are counted once for all casts of this call
+                    auto familiars = std::count_if(summons.begin(), summons.end(), [](ObjectGuid const& guid) { return guid.GetEntry() == NPC_CELESTIAL_FAMILIAR; });
+                    for (uint8 i = 0; i <= _lostAbilityCount && familiars < MAX_CELESTIAL_FAMILIARS; ++i, ++familiars)
                         DoCastSelf(CelestialCallSpells[i], true);
-                    events.Repeat(35s, 40s);
+                    events.Repeat(27s, 28s);
                     break;
+                }
                 case EVENT_VEIL_OF_SKY:
                     DoCastSelf(VeilOfSkySpells[_lostAbilityCount]);
-                    events.Repeat(60s);
+                    events.Repeat(20s);
                     break;
                 case EVENT_CALL_OF_SKY:
                     DoCastSelf(SPELL_CALL_OF_SKY);
-                    events.Repeat(40s);
                     break;
                 default:
                     break;
@@ -250,15 +259,13 @@ private:
     void ScheduleAbilities()
     {
         events.Reset();
-        events.ScheduleEvent(EVENT_SUPERNOVA, 15s, 20s);
-        if (!_lostAbilities[ABILITY_ASTRAL_RAIN])
-            events.ScheduleEvent(EVENT_ASTRAL_RAIN, 8s, 10s);
+        events.ScheduleEvent(EVENT_SUPERNOVA, 13s, 16s);
         if (!_lostAbilities[ABILITY_CELESTIAL_CALL])
-            events.ScheduleEvent(EVENT_CELESTIAL_CALL, 12s, 14s);
+            events.ScheduleEvent(EVENT_CELESTIAL_CALL, 6s);
+        if (!_lostAbilities[ABILITY_ASTRAL_RAIN])
+            events.ScheduleEvent(EVENT_ASTRAL_RAIN, 6s);
         if (!_lostAbilities[ABILITY_VEIL_OF_SKY])
-            events.ScheduleEvent(EVENT_VEIL_OF_SKY, 22s, 24s);
-        if (IsHeroic())
-            events.ScheduleEvent(EVENT_CALL_OF_SKY, 20s);
+            events.ScheduleEvent(EVENT_VEIL_OF_SKY, 7s, 8s);
     }
 
     void Split()
@@ -274,7 +281,6 @@ private:
         for (uint32 spellId : VeilOfSkySpells)
             me->RemoveAurasDueToSpell(spellId);
 
-        Talk(SAY_MIRROR_IMAGE);
         DoCastSelf(SPELL_ASTRAL_SHIFT_EXPLOSION, true);
         for (uint8 i = 0; i < MAX_ABILITIES; ++i)
             if (!_lostAbilities[i])
@@ -417,41 +423,67 @@ private:
     EventMap _events;
 };
 
-// Heroic only: opened by Call of Sky, releases energy which follows the players
-struct npc_isiset_spatial_flux : public ScriptedAI
+// Sends one energy flux after another to a random player: until the end of the fight at Isiset (heroic only, opened by Call of Sky), while its group fights elsewhere
+struct npc_hoo_spatial_flux : public ScriptedAI
 {
-    npc_isiset_spatial_flux(Creature* creature) : ScriptedAI(creature) { }
+    npc_hoo_spatial_flux(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()) { }
 
     void JustAppeared() override
     {
         me->SetReactState(REACT_PASSIVE);
-        _events.ScheduleEvent(EVENT_ABILITY, 2s);
+        SetCombatMovement(false);
+        if (me->GetEntry() == NPC_SPATIAL_FLUX)
+            _events.ScheduleEvent(EVENT_ABILITY, 1s);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        if (me->GetEntry() == NPC_SPATIAL_FLUX_TRASH)
+            _events.RescheduleEvent(EVENT_ABILITY, 6s);
+    }
+
+    void AttackStart(Unit* /*target*/) override { }
+
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        _events.Reset();
+        ScriptedAI::EnterEvadeMode(why);
     }
 
     void JustSummoned(Creature* summon) override
     {
-        summon->SetReactState(REACT_PASSIVE);
-        summon->CastSpell(summon, SPELL_ENERGY_FLUX_PERIODIC, true);
+        if (me->GetEntry() == NPC_SPATIAL_FLUX)
+            if (Creature* isiset = _instance->GetCreature(DATA_ISISET))
+                isiset->AI()->JustSummoned(summon);
 
-        std::vector<Player*> players;
-        me->GetPlayerListInGrid(players, 60.f);
-        Trinity::Containers::EraseIf(players, [](Player const* player) { return !player->IsAlive() || player->IsGameMaster(); });
-        if (!players.empty())
-            summon->GetMotionMaster()->MoveFollow(Trinity::Containers::SelectRandomContainerElement(players), 0.f, 0.f);
+        summon->SetReactState(REACT_PASSIVE);
+        summon->SetWalk(true);
+        summon->CastSpell(summon, SPELL_ENERGY_FLUX_PERIODIC, true);
+        summon->CastSpell(summon, SPELL_ENERGY_FLUX_BEAM, true);
     }
 
     void UpdateAI(uint32 diff) override
     {
         _events.Update(diff);
 
-        if (_events.ExecuteEvent() == EVENT_ABILITY)
-        {
-            me->SummonCreature(NPC_ENERGY_FLUX, me->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 12000);
-            _events.Repeat(8s);
-        }
+        if (_events.ExecuteEvent() != EVENT_ABILITY)
+            return;
+
+        _events.Repeat(6s);
+
+        std::vector<Player*> players;
+        me->GetPlayerListInGrid(players, 60.f);
+        Trinity::Containers::EraseIf(players, [](Player const* player) { return !player->IsAlive() || player->IsGameMaster(); });
+        if (players.empty())
+            return;
+
+        Player* target = Trinity::Containers::SelectRandomContainerElement(players);
+        if (Creature* flux = me->SummonCreature(me->GetEntry() == NPC_SPATIAL_FLUX ? NPC_ENERGY_FLUX : NPC_ENERGY_FLUX_TRASH, target->GetNearPosition(5.f, frand(0.f, float(M_PI) * 2.f)), TEMPSUMMON_TIMED_DESPAWN, 6000))
+            flux->GetMotionMaster()->MoveFollow(target, 0.f, 0.f);
     }
 
 private:
+    InstanceScript* _instance;
     EventMap _events;
 };
 
@@ -517,7 +549,7 @@ class spell_isiset_call_of_sky : public SpellScript
     void HandleSummon(SpellEffIndex /*effIndex*/)
     {
         if (WorldLocation const* dest = GetHitDest())
-            GetCaster()->SummonCreature(NPC_SPATIAL_FLUX, *dest, TEMPSUMMON_TIMED_DESPAWN, 30000);
+            GetCaster()->SummonCreature(NPC_SPATIAL_FLUX, *dest);
     }
 
     void Register() override
@@ -534,7 +566,7 @@ void AddSC_boss_isiset()
     RegisterHallsOfOriginationCreatureAI(boss_isiset);
     RegisterHallsOfOriginationCreatureAI(npc_isiset_mirror_image);
     RegisterHallsOfOriginationCreatureAI(npc_isiset_celestial_familiar);
-    RegisterHallsOfOriginationCreatureAI(npc_isiset_spatial_flux);
+    RegisterHallsOfOriginationCreatureAI(npc_hoo_spatial_flux);
     RegisterSpellScript(spell_isiset_supernova);
     RegisterSpellScript(spell_isiset_arcane_barrage);
     RegisterSpellScript(spell_isiset_veil_of_sky);

@@ -190,7 +190,7 @@ struct boss_earthrager_ptah : public BossAI
                     break;
                 case EVENT_FLAME_BOLT:
                     DoCast(me, SPELL_FLAME_BOLT);
-                    events.Repeat(21s);
+                    events.Repeat(27s);
                     break;
                 case EVENT_EARTH_SPIKE:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
@@ -199,7 +199,6 @@ struct boss_earthrager_ptah : public BossAI
                     break;
                 case EVENT_PTAH_EXPLODE:
                     instance->SendEncounterUnit(ENCOUNTER_FRAME_UPDATE_PRIORITY, me, 0);
-                    Talk(SAY_SPECIAL);
                     DoCast(me, SPELL_PTAH_EXPLOSION);
 
                     for (ObjectGuid guid : _addGUIDs)
@@ -226,6 +225,9 @@ struct boss_earthrager_ptah : public BossAI
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
 
         DoMeleeAttackIfReady();

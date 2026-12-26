@@ -42,8 +42,10 @@ enum Spells
 enum Events
 {
     // Arcurion
-    EVENT_INTRO_1 = 1,
-    EVENT_INTRO_2,
+    EVENT_APPEAR = 1,
+    EVENT_INTRO,
+    EVENT_ATTACK,
+    EVENT_AMBUSHERS,
     EVENT_HAND_OF_FROST,
     EVENT_CHAINS_OF_FROST,
     EVENT_ICY_TOMB,
@@ -57,20 +59,22 @@ enum Events
 enum Texts
 {
     // Arcurion
-    SAY_INTRO_1             = 0,
-    SAY_INTRO_2             = 1,
-    SAY_AGGRO               = 2,
+    // 0 and 2 are spoken on the way of Thrall to the arena
+    SAY_APPEAR              = 1,
     SAY_ICY_TOMB            = 3,
     SAY_TORRENT_OF_FROST    = 4,
     SAY_SLAY                = 5,
-    SAY_DEATH               = 6
+    SAY_DEATH               = 6,
+    SAY_INTRO               = 7,
+    EMOTE_ICY_TOMB          = 8,
+    EMOTE_AMBUSHERS         = 9
 };
 
 constexpr uint8 MaxServitors = 8;
 
 struct boss_arcurion : public BossAI
 {
-    boss_arcurion(Creature* creature) : BossAI(creature, DATA_ARCURION), _introStarted(false), _torrentCast(false) { }
+    boss_arcurion(Creature* creature) : BossAI(creature, DATA_ARCURION), _introStarted(false), _ambushersAnnounced(false), _torrentCast(false) { }
 
     void Reset() override
     {
@@ -87,13 +91,20 @@ struct boss_arcurion : public BossAI
 
     void DoAction(int32 action) override
     {
+        if (action == ACTION_ICY_TOMB_DESTROYED)
+        {
+            if (me->IsEngaged() && !_torrentCast)
+                events.RescheduleEvent(EVENT_ICY_TOMB, 30s + 500ms);
+            return;
+        }
+
         if (action != ACTION_START_ENCOUNTER || _introStarted || me->IsEngaged() || me->IsInEvadeMode())
             return;
 
         _introStarted = true;
-        me->SetVisible(true);
-        Talk(SAY_INTRO_1);
-        events.ScheduleEvent(EVENT_INTRO_1, 8s);
+        if (Creature* stalker = me->FindNearestCreature(NPC_ARCURION_STALKER, 20.0f))
+            stalker->CastSpell(stalker, SPELL_ICE_SPIKE_VISUAL, true);
+        events.ScheduleEvent(EVENT_APPEAR, 1s);
     }
 
     void JustEngagedWith(Unit* who) override
@@ -103,8 +114,13 @@ struct boss_arcurion : public BossAI
         NotifyThrall(ACTION_ENCOUNTER_STARTED);
         events.ScheduleEvent(EVENT_HAND_OF_FROST, 2s);
         events.ScheduleEvent(EVENT_SUMMON_SERVITOR, 4s);
-        events.ScheduleEvent(EVENT_CHAINS_OF_FROST, 13s);
-        events.ScheduleEvent(EVENT_ICY_TOMB, 28s);
+        events.ScheduleEvent(EVENT_CHAINS_OF_FROST, 12s);
+        events.ScheduleEvent(EVENT_ICY_TOMB, 30s + 500ms);
+        if (!_ambushersAnnounced)
+        {
+            _ambushersAnnounced = true;
+            events.ScheduleEvent(EVENT_AMBUSHERS, 1s);
+        }
     }
 
     void EnterEvadeMode(EvadeReason why) override
@@ -141,7 +157,8 @@ struct boss_arcurion : public BossAI
 
         _torrentCast = true;
         events.Reset();
-        events.ScheduleEvent(EVENT_TORRENT_OF_FROST, 1ms);
+        events.ScheduleEvent(EVENT_TORRENT_OF_FROST, 2s + 500ms);
+        NotifyThrall(ACTION_BLOODLUST);
     }
 
     void UpdateAI(uint32 diff) override
@@ -158,12 +175,16 @@ struct boss_arcurion : public BossAI
         {
             switch (eventId)
             {
-                case EVENT_INTRO_1:
-                    Talk(SAY_INTRO_2);
-                    events.ScheduleEvent(EVENT_INTRO_2, 6s);
+                case EVENT_APPEAR:
+                    me->SetVisible(true);
+                    Talk(SAY_APPEAR);
+                    events.ScheduleEvent(EVENT_INTRO, 11s);
                     break;
-                case EVENT_INTRO_2:
-                    Talk(SAY_AGGRO);
+                case EVENT_INTRO:
+                    Talk(SAY_INTRO);
+                    events.ScheduleEvent(EVENT_ATTACK, 8s + 500ms);
+                    break;
+                case EVENT_ATTACK:
                     me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                     me->SetImmuneToAll(false);
                     me->SetReactState(REACT_AGGRESSIVE);
@@ -176,22 +197,26 @@ struct boss_arcurion : public BossAI
                         return;
                     }
                     break;
+                case EVENT_AMBUSHERS:
+                    Talk(EMOTE_AMBUSHERS);
+                    break;
                 case EVENT_HAND_OF_FROST:
                     DoCastVictim(SPELL_HAND_OF_FROST);
                     events.Repeat(4s, 6s);
                     break;
                 case EVENT_CHAINS_OF_FROST:
                     DoCastAOE(SPELL_CHAINS_OF_FROST);
-                    events.Repeat(18s, 22s);
+                    events.Repeat(15s + 500ms, 18s + 500ms);
                     break;
                 case EVENT_ICY_TOMB:
+                    // The next one follows after this tomb has been destroyed
                     if (Creature* thrall = instance->GetCreature(DATA_THRALL_ARCURION))
                     {
+                        Talk(EMOTE_ICY_TOMB);
                         Talk(SAY_ICY_TOMB);
                         DoCast(thrall, SPELL_ICY_TOMB);
                         thrall->AI()->DoAction(ACTION_ICY_TOMB);
                     }
-                    events.Repeat(45s);
                     break;
                 case EVENT_SUMMON_SERVITOR:
                     SummonServitor();
@@ -200,7 +225,6 @@ struct boss_arcurion : public BossAI
                 case EVENT_TORRENT_OF_FROST:
                     Talk(SAY_TORRENT_OF_FROST);
                     DoCastSelf(SPELL_TORRENT_OF_FROST);
-                    NotifyThrall(ACTION_BLOODLUST);
                     break;
                 default:
                     break;
@@ -238,17 +262,21 @@ private:
     }
 
     bool _introStarted;
+    bool _ambushersAnnounced;
     bool _torrentCast;
 };
 
-// Used for the servitors within the canyon as well as for those which are summoned by Arcurion
+// Used for the servitors which ambush Thrall on his way as well as for those which are summoned by Arcurion
 struct npc_arcurion_frozen_servitor : public ScriptedAI
 {
-    npc_arcurion_frozen_servitor(Creature* creature) : ScriptedAI(creature) { }
+    npc_arcurion_frozen_servitor(Creature* creature) : ScriptedAI(creature), _onCliff(false) { }
 
     void InitializeAI() override
     {
-        if (me->IsSummon())
+        if (TempSummon* summon = me->ToTempSummon())
+            _onCliff = summon->GetSummonerGUID().GetEntry() == NPC_ARCURION;
+
+        if (_onCliff)
         {
             SetCombatMovement(false);
             me->SetReactState(REACT_PASSIVE);
@@ -260,19 +288,19 @@ struct npc_arcurion_frozen_servitor : public ScriptedAI
     void Reset() override
     {
         _events.Reset();
-        if (me->IsSummon())
+        if (_onCliff)
             _events.ScheduleEvent(EVENT_ICY_BOULDER, 2s, 4s);
     }
 
     void JustEngagedWith(Unit* /*who*/) override
     {
-        if (!me->IsSummon())
+        if (!_onCliff)
             _events.ScheduleEvent(EVENT_ICY_BOULDER, 3s, 6s);
     }
 
     void UpdateAI(uint32 diff) override
     {
-        if (!me->IsSummon() && !UpdateVictim())
+        if (!_onCliff && !UpdateVictim())
             return;
 
         _events.Update(diff);
@@ -288,7 +316,7 @@ struct npc_arcurion_frozen_servitor : public ScriptedAI
             return;
         }
 
-        if (!me->IsSummon())
+        if (!_onCliff)
             DoMeleeAttackIfReady();
     }
 
@@ -305,6 +333,7 @@ private:
     }
 
     EventMap _events;
+    bool _onCliff;
 };
 }
 

@@ -165,6 +165,8 @@ class boss_captain_cookie : public CreatureScript
             {
                 _JustDied();
                 instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
+                // The pot is gone, do not leave the body floating in the air
+                me->GetMotionMaster()->MoveFall();
             }
 
             void EnterEvadeMode(EvadeReason /*why*/) override

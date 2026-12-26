@@ -60,6 +60,10 @@ constexpr char const* DataHeader = "WOE";
         DATA_VAROTHEN,
         DATA_PORTAL_TO_THE_TWISTING_NETHER,
 
+        // Flight to the Well
+        DATA_BRONZE_DRAKES,
+        DATA_DRAGON_SOUL,
+
         // Achievements
         DATA_LAZY_EYE_FAILED,
         DATA_VAROTHEN_SACRIFICED
@@ -73,12 +77,17 @@ constexpr char const* DataHeader = "WOE";
         NPC_MANNOROTH                       = 54969,
         NPC_CAPTAIN_VAROTHEN                = 55419,
 
+        // Archived by Alurmi's Vessel
+        NPC_LEGION_DEMON_PALACE             = 54500,
+        NPC_ROYAL_HANDMAIDEN                = 54645,
+
         // Courtyard
         NPC_ILLIDAN_COURTYARD               = 55500,
         NPC_LEGION_DEMON                    = 55503,
         NPC_CORRUPTED_ARCANIST              = 55654,
         NPC_DREADLORD_DEFENDER              = 55656,
         NPC_GUARDIAN_DEMON                  = 54927,
+        NPC_MARCHING_LEGION_DEMON           = 54500,
         NPC_LEGION_PORTAL                   = 54513,
         NPC_PORTAL_CONNECTOR_1              = 55541,
         NPC_PORTAL_CONNECTOR_2              = 55542,
@@ -99,6 +108,14 @@ constexpr char const* DataHeader = "WOE";
         NPC_HAND_OF_THE_QUEEN               = 54728,
         NPC_ARCANE_CIRCLE                   = 54639,
 
+        // Flight to the Well
+        NPC_BRONZE_DRAKE                    = 57107,
+        NPC_THE_DRAGON_SOUL                 = 55078,
+        NPC_AN_UNKNOWN_EVIL                 = 57201,
+        NPC_ALEXSTRASZA                     = 55394,
+        NPC_YSERA                           = 55393,
+        NPC_NELTHARION                      = 55400,
+
         // The Well of Eternity
         NPC_ILLIDAN_WELL                    = 55532,
         NPC_TYRANDE                         = 55524,
@@ -107,6 +124,9 @@ constexpr char const* DataHeader = "WOE";
         NPC_NOZDORMU_WELL                   = 56102,
         NPC_PORTAL_TO_THE_TWISTING_NETHER   = 56087,
         NPC_DOOMGUARD_ANNIHILATOR           = 55519,
+        NPC_ABYSSAL_DOOMBRINGER             = 55510,
+        NPC_HIGHGUARD_ELITE                 = 55426,
+        NPC_SHADOWBAT_OF_THE_HIGHGUARD      = 57117,
         NPC_DREADLORD_DEBILITATOR           = 55762,
         NPC_DOOMGUARD_DEVASTATOR            = 55739,    // flies out of the portal, Tyrande takes care of it
         NPC_DOOMGUARD_DEVASTATOR_PHASE_2    = 57410,
@@ -146,16 +166,26 @@ constexpr char const* DataHeader = "WOE";
         ACTION_PLAYER_FOUND,            // Peroth'arn: one of his eyes has found a player
         ACTION_PORTAL_CLOSED,           // Illidan (courtyard): continue to the next portal
         ACTION_INTERRUPT_DRAIN_ESSENCE, // Illidan (courtyard)
+        ACTION_HUNT_STARTED,            // Illidan (courtyard)
+        ACTION_HUNT_ENDED,              // Illidan (courtyard)
         ACTION_ACTIVATE_MAGUS,          // Enchanted Magus
         ACTION_RESET_MAGUS,
         ACTION_MAGUS_DIED,              // Queen Azshara
-        ACTION_ENCOUNTER_STARTED,       // Illidan and Tyrande (Well of Eternity)
+        ACTION_ENCOUNTER_STARTED,       // Illidan (both), Tyrande (Well of Eternity)
         ACTION_ENCOUNTER_RESET,
         ACTION_VAROTHEN_DIED,           // Mannoroth, Illidan (Well of Eternity)
         ACTION_BLADE_EMBEDDED,
+        ACTION_NETHER_PORTAL,
         ACTION_FINAL_PHASE,
         ACTION_ENCOUNTER_DONE,
-        ACTION_WATERS_OF_ETERNITY
+        ACTION_WATERS_OF_ETERNITY,
+        ACTION_DRAGON_SOUL_SCENE,       // The Dragon Soul: the first drake has taken off
+        ACTION_FLY_TO_THE_WELL,         // Bronze Drake
+        ACTION_HOLD_DEMON,              // Legion Demon: stopped by the barrier of Illidan
+        ACTION_RELEASE_DEMON,
+        ACTION_MARCH_TO_PORTAL_1,       // Legion Demon: marches from the palace to one of the portals
+        ACTION_MARCH_TO_PORTAL_2,
+        ACTION_MARCH_TO_PORTAL_3
     };
 
     template<class AI>

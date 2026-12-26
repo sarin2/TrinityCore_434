@@ -5038,6 +5038,42 @@ void SpellMgr::LoadSpellInfoCorrections()
 
     // ENDOF DRAGON SOUL SPELLS
 
+    //
+    // THE END TIME AND WELL OF ETERNITY SPELLS
+    //
+    // Archive (Alurmi's Vessel), sent by a corpse to every player with the quest
+    ApplySpellFix({
+        109266, // Legion Demon
+        109271, // Royal Handmaiden
+        109274, // Captain Varo'then
+        109278, // Echo of Sylvanas
+        109279,
+        109284, // Echo of Jaina
+        109285,
+        109288, // Echo of Baine
+        109289,
+        109292, // Echo of Tyrande
+        109293
+    }, [](SpellInfo* spellInfo)
+    {
+        // A unit can only channel on one target at a time, the spell for the next player would interrupt this one
+        spellInfo->AttributesEx &= ~SPELL_ATTR1_IS_CHANNELLED;
+    });
+
+    // ENDOF THE END TIME AND WELL OF ETERNITY SPELLS
+
+    //
+    // HOUR OF TWILIGHT SPELLS
+    //
+    // Icy Boulder (Frozen Servitor)
+    ApplySpellFix({ 102199 }, [](SpellInfo* spellInfo)
+    {
+        // The impact must not have less range than the throw (105433), the servitors on the cliff are far away
+        spellInfo->RangeEntry = sSpellRangeStore.LookupEntry(152); // 150yd
+    });
+
+    // ENDOF HOUR OF TWILIGHT SPELLS
+
     // Disenchant
     ApplySpellFix({ 13262 }, [](SpellInfo* spellInfo)
     {

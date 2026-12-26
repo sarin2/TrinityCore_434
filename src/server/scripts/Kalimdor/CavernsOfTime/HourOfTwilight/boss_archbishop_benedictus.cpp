@@ -91,14 +91,22 @@ enum Events
     EVENT_ORBS,
     EVENT_WAVE,
     EVENT_BOLT,
-    EVENT_TWILIGHT_EPIPHANY
+    EVENT_TWILIGHT_EPIPHANY,
+    EVENT_SAY_WAVE_OF_TWILIGHT
 };
 
 enum Texts
 {
+    // 0, 1 and 5 to 7 are part of his dialogue with Thrall
     SAY_WAVE_OF_VIRTUE      = 2,
-    SAY_TWILIGHT_EPIPHANY   = 3,
-    SAY_DEATH               = 4
+    SAY_WAVE_OF_TWILIGHT    = 3,
+    SAY_DEATH               = 4,
+    SAY_ATTACK              = 8,
+    SAY_TWILIGHT_EPIPHANY   = 9,
+    SAY_SLAY                = 10,
+    EMOTE_WAVE_OF_VIRTUE    = 11,
+    EMOTE_TWILIGHT_EPIPHANY = 12,
+    EMOTE_WAVE_OF_TWILIGHT  = 13
 };
 
 enum Misc
@@ -138,7 +146,10 @@ struct boss_archbishop_benedictus : public BossAI
         {
             NotifyThrall(ACTION_ENCOUNTER_RESET);
             Reset();
+            return;
         }
+
+        Talk(SAY_ATTACK);
     }
 
     void JustEngagedWith(Unit* who) override
@@ -155,8 +166,8 @@ struct boss_archbishop_benedictus : public BossAI
         NotifyThrall(ACTION_ENCOUNTER_STARTED);
         events.ScheduleEvent(EVENT_BOLT, 3s);
         events.ScheduleEvent(EVENT_SHEAR, 6s);
-        events.ScheduleEvent(EVENT_ORBS, 12s);
-        events.ScheduleEvent(EVENT_WAVE, 30s);
+        events.ScheduleEvent(EVENT_ORBS, 11s);
+        events.ScheduleEvent(EVENT_WAVE, 30s + 500ms);
     }
 
     void EnterEvadeMode(EvadeReason why) override
@@ -172,6 +183,12 @@ struct boss_archbishop_benedictus : public BossAI
         Talk(SAY_DEATH);
         CleanupEncounter();
         NotifyThrall(ACTION_ENCOUNTER_DONE);
+    }
+
+    void KilledUnit(Unit* victim) override
+    {
+        if (victim->IsPlayer())
+            Talk(SAY_SLAY);
     }
 
     bool CanAIAttack(Unit const* target) const override
@@ -233,15 +250,15 @@ struct boss_archbishop_benedictus : public BossAI
             {
                 case EVENT_SHEAR:
                     DoCastAOE(_twilightPhase ? SPELL_TWILIGHT_SHEAR : SPELL_RIGHTEOUS_SHEAR, true);
-                    events.Repeat(18s, 22s);
+                    events.Repeat(46s);
                     break;
                 case EVENT_ORBS:
                     SummonOrbs();
-                    events.Repeat(38s, 42s);
+                    events.Repeat(46s);
                     break;
                 case EVENT_WAVE:
                     SummonWave();
-                    events.Repeat(38s, 42s);
+                    events.Repeat(46s);
                     break;
                 case EVENT_BOLT:
                     // Only used if his victim stays out of reach
@@ -250,15 +267,24 @@ struct boss_archbishop_benedictus : public BossAI
                     events.Repeat(3s);
                     break;
                 case EVENT_TWILIGHT_EPIPHANY:
-                    Talk(SAY_TWILIGHT_EPIPHANY);
+                    Talk(EMOTE_TWILIGHT_EPIPHANY);
                     DoCastSelf(SPELL_TWILIGHT_EPIPHANY);
                     NotifyThrall(ACTION_TWILIGHT_EPIPHANY);
                     SetVisibleInTwilight(true);
                     summons.DespawnEntry(NPC_PURIFYING_LIGHT);
+                    // In the middle of the cast, when no other event is handled
+                    me->m_Events.AddEventAtOffset([this]()
+                    {
+                        if (me->IsEngaged())
+                            Talk(SAY_TWILIGHT_EPIPHANY);
+                    }, 2s + 500ms);
                     events.ScheduleEvent(EVENT_BOLT, 8s);
-                    events.ScheduleEvent(EVENT_SHEAR, 10s);
-                    events.ScheduleEvent(EVENT_ORBS, 16s);
-                    events.ScheduleEvent(EVENT_WAVE, 32s);
+                    events.ScheduleEvent(EVENT_SHEAR, 13s);
+                    events.ScheduleEvent(EVENT_ORBS, 19s);
+                    events.ScheduleEvent(EVENT_WAVE, 35s);
+                    break;
+                case EVENT_SAY_WAVE_OF_TWILIGHT:
+                    Talk(SAY_WAVE_OF_TWILIGHT);
                     break;
                 default:
                     break;
@@ -329,10 +355,13 @@ private:
         {
             spells = { SPELL_WAVE_OF_TWILIGHT_1, SPELL_WAVE_OF_TWILIGHT_2, SPELL_WAVE_OF_TWILIGHT_3 };
             Trinity::Containers::RandomResize(spells, WaveCount - 1);
+            Talk(EMOTE_WAVE_OF_TWILIGHT);
+            events.ScheduleEvent(EVENT_SAY_WAVE_OF_TWILIGHT, 2s);
         }
         else
         {
             spells = { SPELL_WAVE_OF_VIRTUE_1, SPELL_WAVE_OF_VIRTUE_2, SPELL_WAVE_OF_VIRTUE_3 };
+            Talk(EMOTE_WAVE_OF_VIRTUE);
             Talk(SAY_WAVE_OF_VIRTUE);
             NotifyThrall(ACTION_WAVE_OF_VIRTUE);
         }

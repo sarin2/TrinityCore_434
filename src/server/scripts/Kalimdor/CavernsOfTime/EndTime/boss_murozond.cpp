@@ -199,8 +199,8 @@ struct boss_murozond : public BossAI
                 me->SetDisableGravity(false);
                 me->SetHover(false);
                 me->SetReactState(REACT_AGGRESSIVE);
-                events.ScheduleEvent(EVENT_TEMPORAL_BLAST, 5s);
-                events.ScheduleEvent(EVENT_INFINITE_BREATH, 8s + 500ms);
+                events.ScheduleEvent(EVENT_TEMPORAL_BLAST, 10s + 500ms);
+                events.ScheduleEvent(EVENT_INFINITE_BREATH, 5s);
                 events.ScheduleEvent(EVENT_TAIL_SWEEP, 6s);
 
                 if (GameObject* hourglass = instance->GetGameObject(DATA_HOURGLASS_OF_TIME))
@@ -354,7 +354,7 @@ struct boss_murozond : public BossAI
                     break;
                 case EVENT_INFINITE_BREATH:
                     DoCastVictim(SPELL_INFINITE_BREATH);
-                    events.Repeat(23s);
+                    events.Repeat(25s);
                     break;
                 case EVENT_TAIL_SWEEP:
                     // Only used when players are standing behind Murozond

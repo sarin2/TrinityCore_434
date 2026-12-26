@@ -56,10 +56,11 @@ enum Events
     EVENT_CHECK_PLAYERS = 1,
     EVENT_INTRO_1,
     EVENT_INTRO_2,
-    EVENT_INTRO_3,
     EVENT_INTRO_LEAVE,
     EVENT_INTRO_DONE,
+    EVENT_LEAVE_PALACE,
     EVENT_ARRIVE_AT_COURTYARD,
+    EVENT_CHALLENGE_PLAYERS,
 
     // Combat
     EVENT_FEL_DECAY,
@@ -67,8 +68,10 @@ enum Events
     EVENT_DRAIN_ESSENCE,
     EVENT_INTERRUPT_DRAIN_ESSENCE,
     EVENT_START_HUNT,
+    EVENT_VANISH,
     EVENT_SUMMON_EYES,
     EVENT_HUNT_TAUNT,
+    EVENT_AMBUSH,
     EVENT_END_HUNT,
     EVENT_ENDLESS_FRENZY,
 
@@ -86,19 +89,21 @@ enum Phases
 enum Texts
 {
     SAY_INTRO_1             = 0,
-    SAY_INTRO_2             = 1,
-    SAY_INTRO_3             = 2,
-    SAY_INTRO_4             = 3,
+    SAY_INTRO_2             = 2,
+    SAY_INTRO_3             = 3,
     SAY_PORTALS_CLOSED_1    = 4,
     SAY_PORTALS_CLOSED_2    = 5,
     SAY_AGGRO               = 6,
     SAY_DRAIN_ESSENCE       = 7,
     SAY_HUNT_START          = 8,
-    SAY_HUNT_EYES           = 9,
+    EMOTE_HUNT_EYES         = 9,
     SAY_HUNT_TAUNT          = 10,
     SAY_PLAYER_FOUND        = 11,
     SAY_NOBODY_FOUND        = 12,
-    SAY_DEATH               = 13
+    SAY_DEATH               = 13,
+    SAY_ENDLESS_FRENZY      = 14,
+    EMOTE_VANISH            = 15,
+    EMOTE_AMBUSH            = 16
 };
 
 enum MovePoints
@@ -111,7 +116,8 @@ Position const GateLeavePosition    = { 3176.6f, -4889.4f, 194.45f, 1.7f    };
 Position const PalacePosition       = { 3464.0f, -5086.0f, 213.9f,  2.13f   };
 Position const CourtyardPosition    = { 3335.4f, -4892.6f, 181.1f,  4.7f    };
 
-constexpr float IntroDistance   = 50.0f;
+constexpr float IntroDistance       = 50.0f;
+constexpr float ChallengeDistance   = 40.0f;
 constexpr uint8 EyeCount        = 8;
 constexpr float EyeSightRange   = 6.0f;
 constexpr float EyeSpeed        = 5.0f;
@@ -126,6 +132,7 @@ struct boss_perotharn : public BossAI
         _drainedEssence = false;
         _frenzied = false;
         _interruptPending = false;
+        _foundPlayer.Clear();
 
         me->SetReactState(REACT_AGGRESSIVE);
         me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
@@ -135,6 +142,8 @@ struct boss_perotharn : public BossAI
             // The portals have been closed already, wait in the courtyard
             if (!_arrived)
                 ArriveAtCourtyard(true);
+            else if (!_challengeDone)
+                events.ScheduleEvent(EVENT_CHALLENGE_PLAYERS, 1s);
         }
         else if (instance->GetData(DATA_COURTYARD_INTRO_DONE))
             me->SetVisible(false);
@@ -149,12 +158,7 @@ struct boss_perotharn : public BossAI
 
         events.Reset();
         me->setActive(true);
-        me->NearTeleportTo(PalacePosition);
-        me->SetVisible(true);
-        Talk(SAY_PORTALS_CLOSED_1);
-        me->SetWalk(false);
-        me->GetMotionMaster()->MovePoint(POINT_COURTYARD, CourtyardPosition);
-        events.ScheduleEvent(EVENT_ARRIVE_AT_COURTYARD, 40s);
+        events.ScheduleEvent(EVENT_LEAVE_PALACE, 15s);
     }
 
     void SetGUID(ObjectGuid const& guid, int32 id) override
@@ -162,8 +166,8 @@ struct boss_perotharn : public BossAI
         if (id != ACTION_PLAYER_FOUND || !events.IsInPhase(PHASE_HUNT))
             return;
 
-        if (Player* player = ObjectAccessor::GetPlayer(*me, guid))
-            EndHunt(player);
+        if (_foundPlayer.IsEmpty() && ObjectAccessor::GetPlayer(*me, guid))
+            PlayerFound(guid);
     }
 
     void MovementInform(uint32 type, uint32 pointId) override
@@ -184,8 +188,9 @@ struct boss_perotharn : public BossAI
             if (illidan->IsAIEnabled())
                 illidan->AI()->AttackStart(me);
 
+        IllidanAction(ACTION_ENCOUNTER_STARTED);
         events.SetPhase(PHASE_COMBAT);
-        ScheduleCombatEvents();
+        ScheduleCombatEvents(5s, 9s);
     }
 
     void EnterEvadeMode(EvadeReason why) override
@@ -195,6 +200,7 @@ struct boss_perotharn : public BossAI
         me->RemoveAurasDueToSpell(SPELL_CAMOUFLAGE);
         me->RemoveAurasDueToSpell(SPELL_HUNT_CHANNEL);
         summons.DespawnAll();
+        IllidanAction(ACTION_ENCOUNTER_RESET);
         BossAI::EnterEvadeMode(why);
     }
 
@@ -248,26 +254,22 @@ struct boss_perotharn : public BossAI
             switch (eventId)
             {
                 case EVENT_CHECK_PLAYERS:
-                    if (IsPlayerNearby())
+                    if (IsPlayerNearby(IntroDistance))
                     {
                         me->setActive(true);
                         instance->SetData(DATA_WOE_COURTYARD_DOOR01, 1);
                         Talk(SAY_INTRO_1);
-                        events.ScheduleEvent(EVENT_INTRO_1, 6s);
+                        events.ScheduleEvent(EVENT_INTRO_1, 5500ms);
                     }
                     else
                         events.Repeat(1s);
                     break;
                 case EVENT_INTRO_1:
                     Talk(SAY_INTRO_2);
-                    events.ScheduleEvent(EVENT_INTRO_2, 5s);
+                    events.ScheduleEvent(EVENT_INTRO_2, 4s);
                     break;
                 case EVENT_INTRO_2:
                     Talk(SAY_INTRO_3);
-                    events.ScheduleEvent(EVENT_INTRO_3, 4s);
-                    break;
-                case EVENT_INTRO_3:
-                    Talk(SAY_INTRO_4);
                     events.ScheduleEvent(EVENT_INTRO_LEAVE, 3s);
                     break;
                 case EVENT_INTRO_LEAVE:
@@ -281,9 +283,28 @@ struct boss_perotharn : public BossAI
                     me->setActive(false);
                     instance->SetData(DATA_COURTYARD_INTRO_DONE, 1);
                     break;
+                case EVENT_LEAVE_PALACE:
+                    me->NearTeleportTo(PalacePosition);
+                    me->SetVisible(true);
+                    Talk(SAY_PORTALS_CLOSED_1);
+                    me->SetWalk(false);
+                    me->GetMotionMaster()->MovePoint(POINT_COURTYARD, CourtyardPosition);
+                    events.ScheduleEvent(EVENT_ARRIVE_AT_COURTYARD, 40s);
+                    break;
                 case EVENT_ARRIVE_AT_COURTYARD:
                     if (!_arrived)
                         ArriveAtCourtyard(true);
+                    break;
+                case EVENT_CHALLENGE_PLAYERS:
+                    if (me->IsEngaged())
+                        break;
+                    if (IsPlayerNearby(ChallengeDistance))
+                    {
+                        _challengeDone = true;
+                        Talk(SAY_PORTALS_CLOSED_2);
+                    }
+                    else
+                        events.Repeat(1s);
                     break;
                 case EVENT_FEL_DECAY:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
@@ -299,6 +320,8 @@ struct boss_perotharn : public BossAI
                     Talk(SAY_DRAIN_ESSENCE);
                     DoCastAOE(SPELL_DRAIN_ESSENCE);
                     _interruptPending = true;
+                    events.CancelEvent(EVENT_FEL_FLAMES);
+                    events.CancelEvent(EVENT_FEL_DECAY);
                     events.ScheduleEvent(EVENT_INTERRUPT_DRAIN_ESSENCE, 3500ms, 0, PHASE_COMBAT);
                     return;
                 case EVENT_INTERRUPT_DRAIN_ESSENCE:
@@ -307,14 +330,18 @@ struct boss_perotharn : public BossAI
                             illidan->AI()->DoAction(ACTION_INTERRUPT_DRAIN_ESSENCE);
                     me->InterruptNonMeleeSpells(false);
                     instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_DRAIN_ESSENCE);
-                    events.ScheduleEvent(EVENT_START_HUNT, 1500ms, 0, PHASE_COMBAT);
+                    _interruptPending = false;
+                    events.ScheduleEvent(EVENT_START_HUNT, 5500ms, 0, PHASE_COMBAT);
                     break;
                 case EVENT_START_HUNT:
-                    _interruptPending = false;
+                    Talk(SAY_HUNT_START);
+                    events.ScheduleEvent(EVENT_VANISH, 750ms, 0, PHASE_COMBAT);
+                    break;
+                case EVENT_VANISH:
                     StartHunt();
                     return;
                 case EVENT_SUMMON_EYES:
-                    Talk(SAY_HUNT_EYES);
+                    Talk(EMOTE_HUNT_EYES);
                     for (uint8 i = 0; i < EyeCount; ++i)
                         me->SummonCreature((i % 2) ? NPC_EYE_OF_PEROTHARN_2 : NPC_EYE_OF_PEROTHARN_1, CourtyardPosition, TEMPSUMMON_MANUAL_DESPAWN);
                     break;
@@ -322,10 +349,18 @@ struct boss_perotharn : public BossAI
                     Talk(SAY_HUNT_TAUNT);
                     events.Repeat(10s);
                     break;
+                case EVENT_AMBUSH:
+                {
+                    // The found player may have died in the meantime
+                    Player* foundPlayer = ObjectAccessor::GetPlayer(*me, _foundPlayer);
+                    EndHunt(foundPlayer && foundPlayer->IsAlive() ? foundPlayer : nullptr);
+                    return;
+                }
                 case EVENT_END_HUNT:
                     EndHunt(nullptr);
                     return;
                 case EVENT_ENDLESS_FRENZY:
+                    Talk(SAY_ENDLESS_FRENZY);
                     DoCastSelf(SPELL_ENDLESS_FRENZY, true);
                     break;
                 default:
@@ -341,11 +376,11 @@ struct boss_perotharn : public BossAI
     }
 
 private:
-    bool IsPlayerNearby() const
+    bool IsPlayerNearby(float distance) const
     {
         for (MapReference const& ref : me->GetMap()->GetPlayers())
             if (Player* player = ref.GetSource())
-                if (player->IsAlive() && !player->IsGameMaster() && player->IsWithinDistInMap(me, IntroDistance))
+                if (player->IsAlive() && !player->IsGameMaster() && player->IsWithinDistInMap(me, distance))
                     return true;
 
         return false;
@@ -359,25 +394,32 @@ private:
         me->SetHomePosition(CourtyardPosition);
         if (teleport)
             me->NearTeleportTo(CourtyardPosition);
-        else
-            Talk(SAY_PORTALS_CLOSED_2);
 
         me->SetVisible(true);
         me->SetImmuneToAll(false);
+        events.ScheduleEvent(EVENT_CHALLENGE_PLAYERS, 1s);
     }
 
-    void ScheduleCombatEvents()
+    void ScheduleCombatEvents(Milliseconds felFlamesTimer, Milliseconds felDecayTimer)
     {
-        events.ScheduleEvent(EVENT_FEL_FLAMES, 5s, 0, PHASE_COMBAT);
-        events.ScheduleEvent(EVENT_FEL_DECAY, 9s, 0, PHASE_COMBAT);
+        events.ScheduleEvent(EVENT_FEL_FLAMES, felFlamesTimer, 0, PHASE_COMBAT);
+        events.ScheduleEvent(EVENT_FEL_DECAY, felDecayTimer, 0, PHASE_COMBAT);
+    }
+
+    void IllidanAction(int32 action)
+    {
+        if (Creature* illidan = instance->GetCreature(DATA_ILLIDAN_COURTYARD))
+            if (illidan->IsAIEnabled())
+                illidan->AI()->DoAction(action);
     }
 
     // Peroth'arn disappears and sends out his eyes, players have to stay out of their sight
     void StartHunt()
     {
-        Talk(SAY_HUNT_START);
+        Talk(EMOTE_VANISH);
         events.Reset();
         events.SetPhase(PHASE_HUNT);
+        _foundPlayer.Clear();
         me->SetReactState(REACT_PASSIVE);
         me->AttackStop();
         me->RemoveAllAttackers();
@@ -393,9 +435,20 @@ private:
                 if (player->IsAlive() && player->IsWithinDistInMap(me, 150.0f))
                     player->CastSpell(player, SPELL_SHADOWWALK, true);
 
-        events.ScheduleEvent(EVENT_SUMMON_EYES, 3s, 0, PHASE_HUNT);
-        events.ScheduleEvent(EVENT_HUNT_TAUNT, 13s, 0, PHASE_HUNT);
-        events.ScheduleEvent(EVENT_END_HUNT, 40s, 0, PHASE_HUNT);
+        IllidanAction(ACTION_HUNT_STARTED);
+        events.ScheduleEvent(EVENT_HUNT_TAUNT, 5500ms, 0, PHASE_HUNT);
+        events.ScheduleEvent(EVENT_SUMMON_EYES, 8s, 0, PHASE_HUNT);
+        events.ScheduleEvent(EVENT_END_HUNT, 48s, 0, PHASE_HUNT);
+    }
+
+    void PlayerFound(ObjectGuid const& guid)
+    {
+        _foundPlayer = guid;
+        Talk(SAY_PLAYER_FOUND);
+        instance->SetData(DATA_LAZY_EYE_FAILED, 1);
+        events.Reset();
+        events.SetPhase(PHASE_HUNT);
+        events.ScheduleEvent(EVENT_AMBUSH, 3s, 0, PHASE_HUNT);
     }
 
     void EndHunt(Player* foundPlayer)
@@ -412,8 +465,7 @@ private:
 
         if (foundPlayer)
         {
-            Talk(SAY_PLAYER_FOUND);
-            instance->SetData(DATA_LAZY_EYE_FAILED, 1);
+            Talk(EMOTE_AMBUSH);
             foundPlayer->CastSpell(foundPlayer, SPELL_EASY_PREY, true);
             foundPlayer->CastSpell(foundPlayer, SPELL_EASY_PREY_VISUAL, true);
             me->NearTeleportTo(foundPlayer->GetNearPosition(4.0f, 0.0f));
@@ -422,7 +474,7 @@ private:
             AddThreat(foundPlayer, 1000000.0f);
             AttackStart(foundPlayer);
         }
-        else
+        else if (_foundPlayer.IsEmpty())
         {
             Talk(SAY_NOBODY_FOUND);
             DoCastSelf(SPELL_ENFEEBLED, true);
@@ -432,7 +484,8 @@ private:
             if (illidan->IsAIEnabled())
                 illidan->AI()->AttackStart(me);
 
-        ScheduleCombatEvents();
+        IllidanAction(ACTION_HUNT_ENDED);
+        ScheduleCombatEvents(17500ms, 21s);
         if (_frenzied && !me->HasAura(SPELL_ENDLESS_FRENZY))
             events.ScheduleEvent(EVENT_ENDLESS_FRENZY, 1ms, 0, PHASE_COMBAT);
     }
@@ -440,7 +493,9 @@ private:
     bool _drainedEssence;
     bool _frenzied;
     bool _arrived;
+    bool _challengeDone = false;
     bool _interruptPending = false;
+    ObjectGuid _foundPlayer;
 };
 
 // Wanders between the hunting stalkers of the courtyard and looks out for players

@@ -60,6 +60,7 @@ enum Events
     EVENT_CONJURE_FROST_MIXTURE,
     EVENT_CONJURE_POISONOUS_MIXTURE,
     EVENT_CONJURE_MYSTERY_TOXIN,
+    EVENT_CONJURE_TOXIC_CATALYST,
     EVENT_CLEAR_EMOTE_STATE
 };
 
@@ -78,11 +79,13 @@ enum MovePoints
 
 struct boss_lord_walden : public BossAI
 {
-    boss_lord_walden(Creature* creature) : BossAI(creature, DATA_LORD_WALDEN) { }
+    boss_lord_walden(Creature* creature) : BossAI(creature, DATA_LORD_WALDEN), _catalystTriggered(false), _nextToxinIsCatalyst(false) { }
 
     void Reset() override
     {
         BossAI::Reset();
+        _catalystTriggered = false;
+        _nextToxinIsCatalyst = false;
         events.SetPhase(PHASE_INTRO);
     }
 
@@ -123,6 +126,16 @@ struct boss_lord_walden : public BossAI
         _DespawnAtEvade();
     }
 
+    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+    {
+        // The catalyst is used once, the regular mixtures stay coagulants
+        if (IsHeroic() && !_catalystTriggered && me->HealthBelowPctDamaged(35, damage))
+        {
+            _catalystTriggered = true;
+            events.ScheduleEvent(EVENT_CONJURE_TOXIC_CATALYST, 1ms);
+        }
+    }
+
     void JustSummoned(Creature* summon) override
     {
         summons.Summon(summon);
@@ -130,13 +143,16 @@ struct boss_lord_walden : public BossAI
         switch (summon->GetEntry())
         {
             case NPC_MYSTERY_TOXIN:
-                summon->CastSpell(summon, me->GetHealthPct() > 35.f ? SPELL_TOXIC_COAGULENT : SPELL_TOXIC_CATALYST);
+            {
+                bool isCatalyst = _nextToxinIsCatalyst;
+                _nextToxinIsCatalyst = false;
+                summon->CastSpell(summon, isCatalyst ? SPELL_TOXIC_CATALYST : SPELL_TOXIC_COAGULENT);
                 summon->m_Events.AddEventAtOffset([summon]()
                 {
                     summon->RemoveAurasDueToSpell(SPELL_SHRINK);
                 }, 1s + 200ms);
 
-                if (me->GetHealthPct() <= 35.f)
+                if (isCatalyst)
                 {
                     summon->m_Events.AddEventAtOffset([summon]()
                     {
@@ -144,6 +160,7 @@ struct boss_lord_walden : public BossAI
                     }, 2s + 400ms);
                 }
                 break;
+            }
             default:
                 break;
         }
@@ -203,7 +220,7 @@ struct boss_lord_walden : public BossAI
                 case EVENT_CONJURE_POISONOUS_MIXTURE:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 50.0f, true))
                         DoCast(target, SPELL_CONJURE_POISONOUS_MIXTURE);
-                    events.Repeat(31s);
+                    events.Repeat(16s, 28s);
                     break;
                 case EVENT_CONJURE_MYSTERY_TOXIN:
                     events.RescheduleEvent(EVENT_CONJURE_FROST_MIXTURE, 18s);
@@ -212,15 +229,27 @@ struct boss_lord_walden : public BossAI
                     DoCast(SPELL_CONJURE_MYSTERY_TOXIN);
                     events.Repeat(45s);
                     break;
+                case EVENT_CONJURE_TOXIC_CATALYST:
+                    me->StopMoving();
+                    _nextToxinIsCatalyst = true;
+                    DoCast(SPELL_CONJURE_MYSTERY_TOXIN);
+                    break;
                 case EVENT_CLEAR_EMOTE_STATE:
                     me->SetUInt32Value(UNIT_NPC_EMOTESTATE, 0);
                     break;
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
         DoMeleeAttackIfReady();
     }
+
+private:
+    bool _catalystTriggered;
+    bool _nextToxinIsCatalyst;
 };
 
 class spell_walden_toxic_coagulent : public AuraScript

@@ -52,7 +52,8 @@ enum Texts
     SAY_ANNOUNCE_STAY_OF_EXECUTION  = 3,
     SAY_STAY_OF_EXECUTION           = 4,
     SAY_ARCHANGEL_FORM              = 5,
-    SAY_DEATH                       = 6
+    SAY_DEATH                       = 6,
+    SAY_SLAY                        = 7
 };
 
 enum Events
@@ -75,6 +76,7 @@ struct boss_baron_ashbury : public BossAI
     void Initialize()
     {
         _phaseTwoTriggered = false;
+        _firstWrackingPain = true;
         me->MakeInterruptable(false);
     }
 
@@ -103,6 +105,12 @@ struct boss_baron_ashbury : public BossAI
         Talk(SAY_DEATH);
     }
 
+    void KilledUnit(Unit* target) override
+    {
+        if (target->GetTypeId() == TYPEID_PLAYER)
+            Talk(SAY_SLAY);
+    }
+
     void EnterEvadeMode(EvadeReason /*why*/) override
     {
         _EnterEvadeMode();
@@ -128,6 +136,7 @@ struct boss_baron_ashbury : public BossAI
             events.CancelEvent(EVENT_PAIN_AND_SUFFERING);
             events.CancelEvent(EVENT_ASPHYXIATE);
             events.CancelEvent(EVENT_STAY_OF_EXECUTION);
+            events.CancelEvent(EVENT_WRACKING_PAIN);
             events.ScheduleEvent(EVENT_DARK_ARCHANGEL_FORM, 1ms);
             _phaseTwoTriggered = true;
         }
@@ -186,14 +195,26 @@ struct boss_baron_ashbury : public BossAI
                 case EVENT_PAIN_AND_SUFFERING:
                     me->MakeInterruptable(true);
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 50.0f, true))
-                        DoCast(target, SPELL_PAIN_AND_SUFFERING);
+                    {
+                        // An interrupted Stay of Execution ends before the shared cooldown of Asphyxiate does
+                        if (DoCast(target, SPELL_PAIN_AND_SUFFERING) == SPELL_FAILED_NOT_READY)
+                        {
+                            me->MakeInterruptable(false);
+                            events.Repeat(500ms);
+                            break;
+                        }
+                    }
 
-                    if (IsHeroic() && events.GetTimeUntilEvent(EVENT_ASPHYXIATE) > 15 * IN_MILLISECONDS)
-                        events.ScheduleEvent(EVENT_WRACKING_PAIN, 8s + 500ms); // Pain and Suffering starts a shared cooldown of 8 seconds
+                    if (IsHeroic())
+                    {
+                        events.ScheduleEvent(EVENT_WRACKING_PAIN, _firstWrackingPain ? 11s : 8s);
+                        _firstWrackingPain = false;
+                    }
                     events.Repeat(23s);
                     break;
                 case EVENT_WRACKING_PAIN:
-                    DoCastAOE(SPELL_WRACKING_PAIN);
+                    // Shares its cooldown with Pain and Suffering and Asphyxiate, which are used right before and after it
+                    DoCastAOE(SPELL_WRACKING_PAIN, TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD);
                     break;
                 case EVENT_DARK_ARCHANGEL_FORM:
                     me->AttackStop();
@@ -210,6 +231,7 @@ struct boss_baron_ashbury : public BossAI
     }
 private:
     bool _phaseTwoTriggered;
+    bool _firstWrackingPain;
 };
 
 class spell_ashbury_asphyxiate : public AuraScript

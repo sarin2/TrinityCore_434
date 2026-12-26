@@ -167,6 +167,12 @@ class boss_foe_reaper_5000 : public CreatureScript
                     events.ScheduleEvent(EVENT_ANNOUNCE_DISRUPTING_FOUNDRY, Seconds(4));
                     events.ScheduleEvent(EVENT_ANNOUNCE_MOLTEN_SLAG, Seconds(6) + Milliseconds(400));
                     events.ScheduleEvent(EVENT_SUMMON_MOLTEN_SLAG, Seconds(17));
+                    events.RescheduleEvent(EVENT_OVERDRIVE, Seconds(11));
+                }
+                else
+                {
+                    events.RescheduleEvent(EVENT_OVERDRIVE, Seconds(6));
+                    events.RescheduleEvent(EVENT_ACQUIRING_TARGET, Seconds(30));
                 }
             }
 
@@ -271,11 +277,13 @@ class boss_foe_reaper_5000 : public CreatureScript
 
             void DamageTaken(Unit* /*attacker*/, uint32& /*damage*/) override
             {
-                if (me->HealthBelowPct(30) && !_safetyRestrictionsOffline)
+                if (me->HealthBelowPct(IsHeroic() ? 40 : 30) && !_safetyRestrictionsOffline)
                 {
                     Talk(SAY_SAFETY_RESTRICTIONS_OFFLINE);
                     DoCastSelf(SPELL_SAFETY_RESTRICTIONS_OFFLINE, true);
                     events.ScheduleEvent(EVENT_ANNOUNCE_SAFETY_RESTRICTIONS_OFFLINE, Seconds(3) + Milliseconds(800));
+                    if (IsHeroic())
+                        events.ScheduleEvent(EVENT_ANNOUNCE_MOLTEN_SLAG, Milliseconds(1));
                     _safetyRestrictionsOffline = true;
                 }
             }
@@ -331,13 +339,16 @@ class boss_foe_reaper_5000 : public CreatureScript
                             uint8 i = urand(0, 3);
                             if (Creature* bunny = me->FindNearestCreature(NPC_GENERAL_PURPOSE_DUMMY_JMF, 100.0f, true))
                                 bunny->CastSpell(bunny, randomSlagSpells[i], true);
-                            events.Repeat(Seconds(21), Seconds(22));
+                            if (_safetyRestrictionsOffline)
+                                events.Repeat(Seconds(16));
+                            else
+                                events.Repeat(Seconds(21), Seconds(22));
                             break;
                         }
                         case EVENT_OVERDRIVE:
                             DoCastSelf(SPELL_OVERDRIVE);
                             Talk(SAY_ANNOUNCE_OVERDRIVE);
-                            events.Repeat(Seconds(53));
+                            events.Repeat(IsHeroic() ? Milliseconds(53000) : Milliseconds(43500));
                             break;
                         case EVENT_MOVE_OVERDRIVE:
                         {
@@ -378,9 +389,15 @@ class boss_foe_reaper_5000 : public CreatureScript
                             events.CancelEvent(EVENT_MOVE_OVERDRIVE);
                             break;
                         case EVENT_ACQUIRING_TARGET:
+                            // The end of Overdrive would stop the walk to the target of Harvest
+                            if (me->HasUnitState(UNIT_STATE_CASTING) || me->HasAura(SPELL_OVERDRIVE))
+                            {
+                                events.Repeat(Seconds(1));
+                                break;
+                            }
                             Talk(SAY_HARVEST_ACQUIRING_TARGET);
                             DoCastAOE(SPELL_ACQUIRING_TARGET, true);
-                            events.Repeat(Seconds(55));
+                            events.Repeat(IsHeroic() ? Seconds(55) : Seconds(41));
                             break;
                         case EVENT_HARVEST:
                             if (Creature* bunny = instance->GetCreature(DATA_FOE_REAPER_BUNNY))

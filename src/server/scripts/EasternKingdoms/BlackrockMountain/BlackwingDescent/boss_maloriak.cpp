@@ -542,7 +542,9 @@ struct boss_maloriak : public BossAI
                     me->GetMotionMaster()->MovePoint(POINT_CAULDRON, CauldronMovePosition);
                     break;
                 case EVENT_DRINK_BOTTLE:
-                    DoCastSelf(vialData[_currentVial].DrinkSpellId);
+                    // The green vial is only thrown
+                    if (uint32 drinkSpellId = vialData[_currentVial].DrinkSpellId)
+                        DoCastSelf(drinkSpellId);
                     events.ScheduleEvent(EVENT_IMBUED_BUFF, 2s + 500ms);
 
                     if (_currentVial == VIAL_GREEN)

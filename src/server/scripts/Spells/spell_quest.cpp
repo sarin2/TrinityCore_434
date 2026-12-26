@@ -2738,6 +2738,27 @@ public:
         return new spell_q14098_knocking_67869_SpellScript();
     }
 };
+
+// 30097 - Archival Purposes, 30104 - Documenting the Timeways
+// 109265, 109270, 109273, 109277, 109283, 109287, 109291 - Archive
+// Cast by the bearer of Alurmi's Vessel on the corpse, which sends its information back to him
+class spell_q30097_q30104_archive : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ uint32(spellInfo->Effects[EFFECT_1].CalcValue()) });
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->CastSpell(GetCaster(), uint32(GetEffectValue()), true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_q30097_q30104_archive::HandleScript, EFFECT_1, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
 }
 
 void AddSC_quest_spell_scripts()
@@ -2812,4 +2833,5 @@ void AddSC_quest_spell_scripts()
     new spell_q11306_failed_mix_43376();
     new spell_q11306_failed_mix_43378();
     new spell_q14098_knocking_67869();
+    RegisterSpellScript(spell_q30097_q30104_archive);
 }

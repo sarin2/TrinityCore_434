@@ -89,6 +89,7 @@ enum Events
 };
 
 constexpr uint8 const MAX_VAULT_OF_LIGHTS_WARDEN = 4;
+constexpr uint8 const MAX_JEWELED_SCARABS = 8;
 
 std::array<Position, MAX_VAULT_OF_LIGHTS_WARDEN> VaultOfLightsWardenPositions =
 {
@@ -287,6 +288,8 @@ class instance_halls_of_origination : public InstanceMapScript
                         }
                         break;
                     case DATA_SUMMON_SANDSTORM_ADDS:
+                    {
+                        std::vector<Creature*> burrowStalkers;
                         for (ObjectGuid guid : _beetleStalkerGUIDS)
                         {
                             if (Creature* beetleStalker = instance->GetCreature(guid))
@@ -294,10 +297,16 @@ class instance_halls_of_origination : public InstanceMapScript
                                 if (-400.f < beetleStalker->GetPositionY() && beetleStalker->GetPositionY() < -390.f) // 2 stalkers in the middle
                                     beetleStalker->CastSpell(beetleStalker, SPELL_SUMMON_DUSTBONE_HORROR);
                                 else
-                                    beetleStalker->CastSpell(beetleStalker, SPELL_BEETLE_BURROW);
+                                    burrowStalkers.push_back(beetleStalker);
                             }
                         }
+
+                        // One of the outer stalkers stays unused
+                        Trinity::Containers::RandomResize(burrowStalkers, MAX_JEWELED_SCARABS);
+                        for (Creature* beetleStalker : burrowStalkers)
+                            beetleStalker->CastSpell(beetleStalker, SPELL_BEETLE_BURROW);
                         break;
+                    }
                     case DATA_VAULT_OF_LIGHTS:
                         _vaultOfLightState = EncounterState(value);
 

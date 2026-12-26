@@ -23,8 +23,10 @@
 #include "InstanceScript.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "TemporarySummon.h"
 
 #include <array>
 #include <bitset>
@@ -43,6 +45,7 @@ ObjectData const creatureData[] =
     { NPC_TYRANDE,                          DATA_TYRANDE                        },
     { NPC_MALFURION,                        DATA_MALFURION                      },
     { NPC_PORTAL_TO_THE_TWISTING_NETHER,    DATA_PORTAL_TO_THE_TWISTING_NETHER  },
+    { NPC_THE_DRAGON_SOUL,                  DATA_DRAGON_SOUL                    },
     { 0,                                    0                                   } // END
 };
 
@@ -71,25 +74,56 @@ enum WOEWorldStates
 
 enum WOEEvents
 {
-    EVENT_CHECK_COURTYARD = 1
+    EVENT_CHECK_COURTYARD = 1,
+    EVENT_MARCHING_DEMONS,
+    EVENT_BRONZE_DRAKES
 };
+
+enum WoEArchiveData
+{
+    QUEST_DOCUMENTING_THE_TIMEWAYS  = 30104,
+    ITEM_ALURMIS_VESSEL             = 77955
+};
+
+struct ArchiveInfo
+{
+    uint32 CreatureEntry;
+    uint32 VesselSpellId; // Cast by the player on the corpse
+    uint32 CreditSpellId; // Sent back by the corpse
+};
+
+std::array<ArchiveInfo, 4> constexpr ArchiveSpells =
+{{
+    { NPC_LEGION_DEMON,         109265, 109266 },
+    { NPC_LEGION_DEMON_PALACE,  109265, 109266 },
+    { NPC_ROYAL_HANDMAIDEN,     109270, 109271 },
+    { NPC_CAPTAIN_VAROTHEN,     109273, 109274 }
+}};
 
 struct LegionPortalInfo
 {
     uint32 FocusEntry;
     Position FocusPosition;
     Position PortalPosition;
+    uint32 CreditEntry;     // Quest 30099 - In Unending Numbers
 };
 
 std::array<LegionPortalInfo, PortalCount> const LegionPortals =
 {{
-    { GO_PORTAL_ENERGY_FOCUS_1, { 3290.06f, -4990.85f, 181.073f }, { 3257.2f, -4941.8f, 181.1f } },
-    { GO_PORTAL_ENERGY_FOCUS_2, { 3448.94f, -4883.71f, 181.044f }, { 3414.2f, -4843.0f, 181.2f } },
-    { GO_PORTAL_ENERGY_FOCUS_3, { 3478.31f, -4851.18f, 194.132f }, { 3287.8f, -4817.8f, 181.2f } }
+    { GO_PORTAL_ENERGY_FOCUS_1, { 3290.06f, -4990.85f, 181.073f }, { 3257.2f, -4941.8f, 181.1f }, 58239 },
+    { GO_PORTAL_ENERGY_FOCUS_2, { 3448.94f, -4883.71f, 181.044f }, { 3414.2f, -4843.0f, 181.2f }, 58240 },
+    { GO_PORTAL_ENERGY_FOCUS_3, { 3478.31f, -4851.18f, 194.132f }, { 3287.8f, -4817.8f, 181.2f }, 58241 }
 }};
 
 Position const CourtyardGatePosition = { 3194.84f, -4933.37f, 187.991f };
 
+// Top of the stairs in front of the palace
+Position const MarchingDemonPosition = { 3456.0f, -5080.0f, 213.65f, 2.15f };
+
+Position const BronzeDrakePosition = { 3440.0f, -5440.0f, 250.0f, 1.45f };
+constexpr uint32 BronzeDrakeCount = 5;
+
+constexpr std::size_t MaxMarchingDemons     = 72;
 constexpr float CourtyardGateGuardDistance  = 25.0f;
 constexpr float PortalGuardDistance         = 15.0f;
 
@@ -108,6 +142,7 @@ public:
             LoadDoorData(doorData);
             LoadObjectData(creatureData, gameobjectData);
             _events.ScheduleEvent(EVENT_CHECK_COURTYARD, 1s);
+            _events.ScheduleEvent(EVENT_MARCHING_DEMONS, 1s);
         }
 
         void ReadSaveDataMore(std::istringstream& data) override
@@ -187,6 +222,14 @@ public:
                 default:
                     break;
             }
+        }
+
+        void OnCreatureRemove(Creature* creature) override
+        {
+            InstanceScript::OnCreatureRemove(creature);
+
+            if (creature->GetEntry() == NPC_MARCHING_LEGION_DEMON)
+                _marchingDemons.erase(creature->GetGUID());
         }
 
         void OnGameObjectCreate(GameObject* go) override
@@ -270,6 +313,9 @@ public:
                 case DATA_PORTALS_CLOSED:
                     ClosePortal(value);
                     break;
+                case DATA_BRONZE_DRAKES:
+                    _events.ScheduleEvent(EVENT_BRONZE_DRAKES, 2s);
+                    break;
                 case DATA_LAZY_EYE_FAILED:
                     DoUpdateWorldState(WORLD_STATE_ID_LAZY_EYE_FAILED, value);
                     break;
@@ -278,6 +324,31 @@ public:
                     break;
                 default:
                     break;
+            }
+        }
+
+        void OnUnitDeath(Unit* unit) override
+        {
+            // Alurmi's Vessel archives the information of the fallen on its own
+            auto archive = std::find_if(ArchiveSpells.begin(), ArchiveSpells.end(), [unit](ArchiveInfo const& info) { return info.CreatureEntry == unit->GetEntry(); });
+            if (!unit->IsCreature() || archive == ArchiveSpells.end())
+                return;
+
+            for (MapReference const& ref : instance->GetPlayers())
+            {
+                Player* player = ref.GetSource();
+                if (!player || player->GetQuestStatus(QUEST_DOCUMENTING_THE_TIMEWAYS) != QUEST_STATUS_INCOMPLETE || !player->HasItemCount(ITEM_ALURMIS_VESSEL))
+                    continue;
+
+                // The channel of the vessel must not interrupt a player who is casting
+                if (!player->IsNonMeleeSpellCast(false))
+                    player->CastSpell(unit, archive->VesselSpellId, true);
+                else
+                    unit->m_Events.AddEventAtOffset([unit, playerGuid = player->GetGUID(), spellId = archive->CreditSpellId]()
+                    {
+                        if (Player* target = ObjectAccessor::GetPlayer(*unit, playerGuid))
+                            unit->CastSpell(target, spellId, true);
+                    }, 1s);
             }
         }
 
@@ -293,6 +364,19 @@ public:
                         CheckCourtyard();
                         if (GetBossState(BOSS_PEROTHARN) != DONE)
                             _events.Repeat(1s);
+                        break;
+                    case EVENT_MARCHING_DEMONS:
+                        if (_closedPortals.all())
+                            break;
+                        if (_courtyardIntroDone && instance->HavePlayers())
+                            SummonMarchingDemons();
+                        _events.Repeat(1s);
+                        break;
+                    case EVENT_BRONZE_DRAKES:
+                        for (uint32 i = 0; i < BronzeDrakeCount; ++i)
+                            if (TempSummon* drake = instance->SummonCreature(NPC_BRONZE_DRAKE, BronzeDrakePosition))
+                                if (drake->IsAIEnabled())
+                                    drake->AI()->SetData(DATA_BRONZE_DRAKES, i);
                         break;
                     default:
                         break;
@@ -356,6 +440,27 @@ public:
             UpdateDemonCount(true);
         }
 
+        // Demons leave the palace for the open portals until the last of them has been closed
+        void SummonMarchingDemons()
+        {
+            _marchingPortal = (_marchingPortal + 1) % PortalCount;
+            if (_closedPortals.test(_marchingPortal))
+                return;
+
+            for (uint8 i = 0; i < 2 && _marchingDemons.size() < MaxMarchingDemons; ++i)
+            {
+                SummonCreatureExtraArgs summonArgs;
+                summonArgs.SetSummonDuration(60 * IN_MILLISECONDS);
+                TempSummon* demon = instance->SummonCreature(NPC_MARCHING_LEGION_DEMON, MarchingDemonPosition, summonArgs);
+                if (!demon)
+                    return;
+
+                _marchingDemons.insert(demon->GetGUID());
+                if (demon->IsAIEnabled())
+                    demon->AI()->DoAction(ACTION_MARCH_TO_PORTAL_1 + int32(_marchingPortal));
+            }
+        }
+
         void ClosePortal(uint32 portalIndex)
         {
             if (portalIndex >= PortalCount || _closedPortals.test(portalIndex))
@@ -363,6 +468,11 @@ public:
 
             _closedPortals.set(portalIndex);
             SaveToDB();
+
+            // Quest 30099 - In Unending Numbers
+            for (MapReference const& ref : instance->GetPlayers())
+                if (Player* player = ref.GetSource())
+                    player->KilledMonsterCredit(LegionPortals[portalIndex].CreditEntry);
 
             if (GameObject* focus = instance->GetGameObject(_portalFocuses[portalIndex]))
                 focus->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_LOCKED);
@@ -404,6 +514,8 @@ public:
         std::array<GuidVector, PortalCount> _portalVisuals;
         std::array<ObjectGuid, PortalCount> _portalFocuses;
         std::bitset<PortalCount> _closedPortals;
+        GuidUnorderedSet _marchingDemons;
+        std::size_t _marchingPortal = 0;
         bool _courtyardIntroDone;
         bool _courtyardGuardsDefeated;
         bool _escortStarted;

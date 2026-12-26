@@ -75,11 +75,14 @@ enum Events
     // Queen Azshara
     EVENT_CHECK_PLAYERS = 1,
     EVENT_CALL_MAGI,
+    EVENT_ACTIVATE_MAGI,
     EVENT_SERVANT_OF_THE_QUEEN,
     EVENT_TOTAL_OBEDIENCE,
     EVENT_OUTRO_1,
     EVENT_OUTRO_2,
     EVENT_OUTRO_3,
+    EVENT_OUTRO_4,
+    EVENT_OUTRO_5,
 
     // Enchanted Magus
     EVENT_SEARCH_TARGET,
@@ -100,8 +103,7 @@ enum Events
 enum Texts
 {
     // Queen Azshara
-    SAY_INTRO                   = 0,
-    SAY_AGGRO                   = 1,
+    SAY_AGGRO                   = 0,
     SAY_CALL_MAGI               = 2,
     SAY_SERVANT_OF_THE_QUEEN    = 3,
     SAY_TOTAL_OBEDIENCE         = 4,
@@ -112,21 +114,28 @@ enum Texts
     SAY_OUTRO_1                 = 9,
     SAY_OUTRO_2                 = 10,
     SAY_OUTRO_3                 = 11,
+    EMOTE_TOTAL_OBEDIENCE       = 12,
+
+    // Shadowbat
+    SAY_SHADOWBAT               = 0,
 
     // Enchanted Magus
     SAY_MAGUS_CALLED            = 0
 };
 
-constexpr float IntroDistance       = 60.0f;
 constexpr float RoomDistance        = 100.0f;
 constexpr uint8 MagusCount          = 6;
 constexpr uint8 MagusCountPerCall   = 2;
 constexpr float ColdflameStep       = 2.5f;
 
+// Her Shadowbat waits above the terrace
+Position const ShadowbatLandPosition    = { 3455.0f, -5246.0f, 231.5f, 4.56f };
+Position const ShadowbatLeavePosition   = { 3400.0f, -5380.0f, 270.0f, 4.2f };
+
 struct boss_queen_azshara : public BossAI
 {
     boss_queen_azshara(Creature* creature) : BossAI(creature, BOSS_QUEEN_AZSHARA),
-        _calledMagi(0), _defeatedMagi(0), _strikeCount(0), _strikeTextTimer(0), _introDone(false), _defeated(false) { }
+        _calledMagi(0), _defeatedMagi(0), _strikeCount(0), _strikeTextTimer(0), _defeated(false), _strikeTexts({ SAY_STRUCK_1, SAY_STRUCK_2, SAY_STRUCK_3 }) { }
 
     void InitializeAI() override
     {
@@ -144,7 +153,7 @@ struct boss_queen_azshara : public BossAI
         _defeatedMagi = 0;
         _strikeCount = 0;
         _strikeTextTimer = 0;
-        events.ScheduleEvent(EVENT_CHECK_PLAYERS, 1s);
+        Trinity::Containers::RandomShuffle(_strikeTexts);
     }
 
     // Azshara neither fights nor moves herself
@@ -161,9 +170,9 @@ struct boss_queen_azshara : public BossAI
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
         PickMagi();
         events.ScheduleEvent(EVENT_CHECK_PLAYERS, 1s);
-        events.ScheduleEvent(EVENT_CALL_MAGI, 3s);
+        events.ScheduleEvent(EVENT_CALL_MAGI, 9s);
         events.ScheduleEvent(EVENT_SERVANT_OF_THE_QUEEN, 24s);
-        events.ScheduleEvent(EVENT_TOTAL_OBEDIENCE, 45s);
+        events.ScheduleEvent(EVENT_TOTAL_OBEDIENCE, 46s);
     }
 
     void EnterEvadeMode(EvadeReason why) override
@@ -174,16 +183,17 @@ struct boss_queen_azshara : public BossAI
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
         ReleasePlayers();
         ResetMagi();
-        BossAI::EnterEvadeMode(why);
+        _EnterEvadeMode(why);
+        _DespawnAtEvade(30s);
     }
 
     void DamageTaken(Unit* attacker, uint32& damage) override
     {
         damage = 0;
-        if (!me->IsEngaged() || _defeated || _strikeTextTimer || !attacker || !attacker->IsControlledByPlayer() || _strikeCount >= 3)
+        if (!me->IsEngaged() || _defeated || _strikeTextTimer || !attacker || !attacker->IsControlledByPlayer() || _strikeCount >= _strikeTexts.size())
             return;
 
-        Talk(SAY_STRUCK_1 + _strikeCount);
+        Talk(_strikeTexts[_strikeCount]);
         ++_strikeCount;
         _strikeTextTimer = 15 * IN_MILLISECONDS;
     }
@@ -220,8 +230,6 @@ struct boss_queen_azshara : public BossAI
                 ++_defeatedMagi;
                 if (_defeatedMagi >= MagusCount)
                     Defeated();
-                else if (_defeatedMagi + MagusCountPerCall > _calledMagi)
-                    events.RescheduleEvent(EVENT_CALL_MAGI, 2s);
                 break;
             default:
                 break;
@@ -241,42 +249,64 @@ struct boss_queen_azshara : public BossAI
             switch (eventId)
             {
                 case EVENT_CHECK_PLAYERS:
-                    if (me->IsEngaged())
+                    if (!IsPlayerNearby(RoomDistance))
                     {
-                        if (!IsPlayerNearby(RoomDistance))
-                        {
-                            EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
-                            return;
-                        }
-                    }
-                    else if (!_introDone && IsPlayerNearby(IntroDistance))
-                    {
-                        _introDone = true;
-                        Talk(SAY_INTRO);
+                        EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+                        return;
                     }
                     events.Repeat(1s);
                     break;
                 case EVENT_CALL_MAGI:
-                    CallMagi();
+                    if (_calledMagi >= _magi.size())
+                        break;
+                    // The calls do not wait for the death of the previous magi
+                    Talk(SAY_CALL_MAGI);
+                    events.ScheduleEvent(EVENT_ACTIVATE_MAGI, _calledMagi ? 5s : 8s);
+                    events.Repeat(_calledMagi ? 36s : 43s);
+                    break;
+                case EVENT_ACTIVATE_MAGI:
+                    ActivateMagi();
                     break;
                 case EVENT_SERVANT_OF_THE_QUEEN:
                     CastServantOfTheQueen();
-                    events.Repeat(24s, 28s);
+                    events.Repeat(60s);
                     break;
                 case EVENT_TOTAL_OBEDIENCE:
+                    Talk(EMOTE_TOTAL_OBEDIENCE);
                     Talk(SAY_TOTAL_OBEDIENCE);
                     DoCastAOE(SPELL_TOTAL_OBEDIENCE);
-                    events.Repeat(50s, 55s);
+                    events.Repeat(70s);
                     break;
                 case EVENT_OUTRO_1:
                     Talk(SAY_OUTRO_2);
+                    if (Creature* shadowbat = GetShadowbat())
+                    {
+                        shadowbat->setActive(true);
+                        shadowbat->GetMotionMaster()->MovePoint(0, ShadowbatLandPosition, false);
+                    }
                     events.ScheduleEvent(EVENT_OUTRO_2, 4s);
                     break;
                 case EVENT_OUTRO_2:
-                    Talk(SAY_OUTRO_3);
-                    events.ScheduleEvent(EVENT_OUTRO_3, 7s);
+                    if (Creature* shadowbat = GetShadowbat())
+                        shadowbat->AI()->Talk(SAY_SHADOWBAT);
+                    events.ScheduleEvent(EVENT_OUTRO_3, 6s);
                     break;
                 case EVENT_OUTRO_3:
+                    Talk(SAY_OUTRO_3);
+                    instance->SetData(DATA_BRONZE_DRAKES, 1);
+                    events.ScheduleEvent(EVENT_OUTRO_4, 5s);
+                    break;
+                case EVENT_OUTRO_4:
+                    if (Creature* shadowbat = GetShadowbat())
+                    {
+                        me->EnterVehicle(shadowbat, 0);
+                        shadowbat->GetMotionMaster()->MovePoint(0, ShadowbatLeavePosition, false);
+                    }
+                    events.ScheduleEvent(EVENT_OUTRO_5, 5s);
+                    break;
+                case EVENT_OUTRO_5:
+                    if (Creature* shadowbat = GetShadowbat())
+                        shadowbat->DespawnOrUnsummon(0ms, 7 * 24h);
                     me->DespawnOrUnsummon(0ms, 7 * 24h);
                     return;
                 default:
@@ -337,19 +367,17 @@ private:
         }
     }
 
-    void CallMagi()
+    Creature* GetShadowbat() const
     {
-        if (_calledMagi >= _magi.size())
-            return;
+        return me->FindNearestCreature(NPC_SHADOWBAT_OF_THE_HIGHGUARD, 200.0f);
+    }
 
-        Talk(SAY_CALL_MAGI);
+    void ActivateMagi()
+    {
         for (uint8 i = 0; i < MagusCountPerCall && _calledMagi < _magi.size(); ++i, ++_calledMagi)
             if (Creature* magus = ObjectAccessor::GetCreature(*me, _magi[_calledMagi]))
                 if (magus->IsAIEnabled())
                     magus->AI()->DoAction(ACTION_ACTIVATE_MAGUS);
-
-        // Further magi join the fight if players do not defeat one of the current ones in time
-        events.RescheduleEvent(EVENT_CALL_MAGI, 50s);
     }
 
     void ResetMagi()
@@ -414,7 +442,7 @@ private:
         DoCastAOE(SPELL_ENCOUNTER_CREDIT, true);
         instance->UpdateEncounterStateForSpellCast(SPELL_ENCOUNTER_CREDIT, me);
         instance->SetBossState(BOSS_QUEEN_AZSHARA, DONE);
-        events.ScheduleEvent(EVENT_OUTRO_1, 7s);
+        events.ScheduleEvent(EVENT_OUTRO_1, 14s);
     }
 
     GuidVector _magi;
@@ -422,8 +450,8 @@ private:
     uint8 _defeatedMagi;
     uint8 _strikeCount;
     uint32 _strikeTextTimer;
-    bool _introDone;
     bool _defeated;
+    std::array<uint8, 3> _strikeTexts;
 };
 
 struct npc_queen_azshara_enchanted_magus : public ScriptedAI

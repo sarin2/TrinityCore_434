@@ -208,7 +208,7 @@ struct boss_baron_silverlaine : public BossAI
         }
         else
         {
-            if (me->HealthBelowPctDamaged(75, damage) && _summonedSpiritCounter == 0)
+            if (me->HealthBelowPctDamaged(70, damage) && _summonedSpiritCounter == 0)
             {
                 events.ScheduleEvent(EVENT_SUMMON_WORGEN_SPIRIT, 1ms);
                 ++_summonedSpiritCounter;
@@ -359,14 +359,15 @@ struct npc_sfk_worgen_spirit : public ScriptedAI
                     _events.Repeat(14s);
                     break;
                 case EVENT_SPECTRAL_RUSH:
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45.f, true, false))
+                    if (Unit* target = SelectTarget(SELECT_TARGET_MAXDISTANCE, 0, 45.f, true, false))
                         DoCast(target, SPELL_SPECTRAL_RUSH);
                     else
                         DoCastVictim(SPELL_SPECTRAL_RUSH);
                     _events.Repeat(11s);
                     break;
                 case EVENT_SOUL_DRAIN:
-                    DoCastVictim(SPELL_SOUL_DRAIN);
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.f, true))
+                        DoCast(target, SPELL_SOUL_DRAIN);
                     _events.Repeat(13s);
                     break;
                 default:

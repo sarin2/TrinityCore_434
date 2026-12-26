@@ -115,7 +115,7 @@ struct boss_ammunae : public BossAI
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         events.ScheduleEvent(EVENT_SUMMON_SEEDLING_POD, 7s);
         events.ScheduleEvent(EVENT_SUMMON_SEEDLING_POD, 14s, 15s);
-        events.ScheduleEvent(EVENT_WITHER, 7s, 9s);
+        events.ScheduleEvent(EVENT_WITHER, 7s, 12s);
         events.ScheduleEvent(EVENT_CONSUME_LIFE_ENERGY, 21s);
     }
 

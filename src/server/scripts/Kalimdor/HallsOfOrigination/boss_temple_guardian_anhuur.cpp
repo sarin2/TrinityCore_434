@@ -110,7 +110,7 @@ struct boss_temple_guardian_anhuur : public BossAI
         instance->DoUpdateWorldState(WORLD_STATE_ID_I_HATE_THAT_SONG, 0);
         Talk(SAY_AGGRO);
         events.SetPhase(PHASE_FIGHT);
-        events.ScheduleEvent(EVENT_DIVINE_RECKONING, 10s, 0, PHASE_FIGHT);
+        events.ScheduleEvent(EVENT_DIVINE_RECKONING, 8s, 0, PHASE_FIGHT);
         events.ScheduleEvent(EVENT_BURNING_LIGHT, 12s, 0, PHASE_FIGHT);
     }
 
@@ -142,12 +142,7 @@ struct boss_temple_guardian_anhuur : public BossAI
         me->MakeInterruptable(false);
 
         if (spell->Id == SPELL_REVERBERATING_HYMN)
-        {
-            events.CancelEvent(EVENT_ACHIEVEMENT_FAILED);
-            events.SetPhase(PHASE_FIGHT);
-            events.ScheduleEvent(EVENT_DIVINE_RECKONING, 10s, 0, PHASE_FIGHT);
-            events.ScheduleEvent(EVENT_BURNING_LIGHT, 12s, 0, PHASE_FIGHT);
-        }
+            ExitShieldPhase();
     }
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage) override
@@ -156,8 +151,8 @@ struct boss_temple_guardian_anhuur : public BossAI
         if (damage >= me->GetHealth())
             return;
 
-        // Already in shield phase? 2 shields are enough.
-        if (events.IsInPhase(PHASE_SHIELD) || _countShield == 2)
+        // Already in shield phase? 2 shields are enough. The second one does not wait for the end of the first hymn (patch 4.1.0).
+        if ((events.IsInPhase(PHASE_SHIELD) && !(_leftBeaconDisabled && _rightBeaconDisabled)) || _countShield == 2)
             return;
 
         // Shield phase happens at 66% and 33% health remaining.
@@ -177,9 +172,12 @@ struct boss_temple_guardian_anhuur : public BossAI
                 _rightBeaconDisabled = true;
                 break;
             case ACTION_HYMN_EXPIRED:
-                RemoveShieldOfLight();
+                if (!_leftBeaconDisabled || !_rightBeaconDisabled)
+                    RemoveShieldOfLight();
                 DoCastAOE(SPELL_DEACTIVATE_BEACONS, true);
-                break;
+                me->MakeInterruptable(false);
+                ExitShieldPhase();
+                return;
             default:
                 break;
         }
@@ -216,7 +214,7 @@ struct boss_temple_guardian_anhuur : public BossAI
                         DoCast(target, SPELL_DIVINE_RECKONING);
                     else
                         DoCastVictim(SPELL_DIVINE_RECKONING);
-                    events.ScheduleEvent(EVENT_DIVINE_RECKONING, 10s, 0, PHASE_FIGHT);
+                    events.ScheduleEvent(EVENT_DIVINE_RECKONING, 25s, 0, PHASE_FIGHT);
                     break;
                 case EVENT_CAST_SHIELD:
                     me->AddUnitMovementFlag(MOVEMENTFLAG_ROOT);
@@ -279,13 +277,15 @@ struct boss_temple_guardian_anhuur : public BossAI
 
     void EnterShieldPhase()
     {
+        // May end the first hymn and its phase
+        me->InterruptNonMeleeSpells(true);
+
         events.SetPhase(PHASE_SHIELD);
         _countShield++;
         _leftBeaconDisabled = false;
         _rightBeaconDisabled = false;
 
         me->SetReactState(REACT_PASSIVE);
-        me->InterruptNonMeleeSpells(true);
         me->AttackStop();
         me->StopMoving();
         DoCastSelf(SPELL_TELEPORT);
@@ -293,6 +293,22 @@ struct boss_temple_guardian_anhuur : public BossAI
         Talk(SAY_SHIELD);
 
         events.ScheduleEvent(EVENT_CAST_SHIELD, 1s, 0, PHASE_SHIELD);
+    }
+
+    void ExitShieldPhase()
+    {
+        events.CancelEvent(EVENT_ACHIEVEMENT_FAILED);
+        events.SetPhase(PHASE_FIGHT);
+        ResumeAbility(EVENT_DIVINE_RECKONING, 2s);
+        ResumeAbility(EVENT_BURNING_LIGHT, 1s);
+    }
+
+    // The timers keep running during the shield phase. An ability which became due meanwhile was dropped by the event map
+    void ResumeAbility(uint32 eventId, Milliseconds minTime)
+    {
+        uint32 const timeLeft = events.GetTimeUntilEvent(eventId);
+        if (timeLeft < uint32(minTime.count()) || timeLeft > 25 * IN_MILLISECONDS)
+            events.RescheduleEvent(eventId, minTime, 0, PHASE_FIGHT);
     }
 
     void RemoveShieldOfLight()

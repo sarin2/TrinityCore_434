@@ -38,10 +38,10 @@ enum Texts
     SAY_AGGRO                       = 0,
     SAY_DEATH                       = 2,
     SAY_VOID_OF_THE_UNMAKING        = 4,
-    SAY_DISRUPTING_SHADOWS          = 6,
-    SAY_BLACK_BLOOD_1               = 8,
-    SAY_BLACK_BLOOD_2               = 10,
-    SAY_BLACK_BLOOD_3               = 12,
+    SAY_BLACK_BLOOD                 = 6,
+    SAY_DISRUPTING_SHADOWS_1        = 8,
+    SAY_DISRUPTING_SHADOWS_2        = 10,
+    SAY_DISRUPTING_SHADOWS_3        = 12,
     SAY_SLAY_1                      = 14,
     SAY_SLAY_2                      = 16,
     SAY_SLAY_3                      = 18
@@ -58,6 +58,7 @@ enum Spells
     SPELL_VOID_DIFFUSION_BOSS       = 104031,
     SPELL_TANTRUM                   = 103953,
     SPELL_BLACK_BLOOD_OF_GORATH     = 104378,
+    SPELL_DARKNESS                  = 109413,
     SPELL_BERSERK                   = 26662,
 
     // Void of the Unmaking
@@ -80,6 +81,7 @@ enum Events
     EVENT_PSYCHIC_DRAIN,
     EVENT_DISRUPTING_SHADOWS,
     EVENT_VOID_OF_THE_UNMAKING,
+    EVENT_BLACK_BLOOD_YELL,
     EVENT_BLACK_BLOOD,
     EVENT_BERSERK,
 
@@ -107,8 +109,9 @@ static constexpr float const VoidContactDistance    = 4.f;
 static constexpr uint32 const VoidBounceCooldown    = 5 * IN_MILLISECONDS;
 static constexpr uint32 const VoidCheckInterval     = 100;
 static constexpr uint32 const PingPongBounces       = 10;
-static constexpr float const EyeDistance            = 60.f;
-static constexpr float const TentacleDistance       = 35.f;
+static constexpr float const EyeDistance            = 75.f; // the pools at the wall
+static constexpr uint8 const PoolCount              = 8;
+static constexpr float const TentacleDistance       = 43.f;
 
 struct boss_warlord_zonozz : public BossAI
 {
@@ -135,6 +138,7 @@ struct boss_warlord_zonozz : public BossAI
         summons.DespawnAll();
         _EnterEvadeMode();
         CleanUp();
+        _bloodEvents.Reset();
         instance->SetBossState(DATA_WARLORD_ZONOZZ, FAIL);
         _DespawnAtEvade(10s);
     }
@@ -182,8 +186,32 @@ struct boss_warlord_zonozz : public BossAI
         }
 
         DoCastSelf(SPELL_TANTRUM, true);
-        events.RescheduleEvent(EVENT_FOCUSED_ANGER, 16s);
-        events.ScheduleEvent(EVENT_BLACK_BLOOD, 1s);
+        // His other abilities rest until the end of the Black Blood of Go'rath, the next void brings the Psychic Drain back
+        events.CancelEvent(EVENT_PSYCHIC_DRAIN);
+        events.CancelEvent(EVENT_FOCUSED_ANGER);
+        events.CancelEvent(EVENT_DISRUPTING_SHADOWS);
+        _bloodEvents.RescheduleEvent(EVENT_BLACK_BLOOD_YELL, 2s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        // The Black Blood of Go'rath rises while he is still channeling his Tantrum
+        if (me->IsEngaged())
+        {
+            _bloodEvents.Update(diff);
+            while (uint32 eventId = _bloodEvents.ExecuteEvent())
+            {
+                if (eventId == EVENT_BLACK_BLOOD_YELL)
+                {
+                    TalkWithTranslation(me, SAY_BLACK_BLOOD, SAY_BLACK_BLOOD + 1);
+                    _bloodEvents.ScheduleEvent(EVENT_BLACK_BLOOD, 1s + 500ms);
+                }
+                else
+                    StartBlackBlood();
+            }
+        }
+
+        BossAI::UpdateAI(diff);
     }
 
     void ExecuteEvent(uint32 eventId) override
@@ -201,18 +229,18 @@ struct boss_warlord_zonozz : public BossAI
                 events.Repeat(20s, 25s);
                 break;
             case EVENT_DISRUPTING_SHADOWS:
-                TalkWithTranslation(me, SAY_DISRUPTING_SHADOWS, SAY_DISRUPTING_SHADOWS + 1);
+            {
+                uint8 const textId = Trinity::Containers::SelectRandomContainerElement(std::array<uint8, 3>{ SAY_DISRUPTING_SHADOWS_1, SAY_DISRUPTING_SHADOWS_2, SAY_DISRUPTING_SHADOWS_3 });
+                TalkWithTranslation(me, textId, textId + 1);
                 DoCastAOE(SPELL_DISRUPTING_SHADOWS);
                 events.Repeat(25s, 30s);
                 break;
+            }
             case EVENT_VOID_OF_THE_UNMAKING:
                 TalkWithTranslation(me, SAY_VOID_OF_THE_UNMAKING, SAY_VOID_OF_THE_UNMAKING + 1);
                 DoCastSelf(SPELL_VOID_OF_THE_UNMAKING);
                 events.RescheduleEvent(EVENT_PSYCHIC_DRAIN, 8s + 500ms);
                 events.Repeat(90s + 300ms);
-                break;
-            case EVENT_BLACK_BLOOD:
-                StartBlackBlood();
                 break;
             case EVENT_BERSERK:
                 DoCastSelf(SPELL_BERSERK, true);
@@ -231,14 +259,15 @@ private:
 
     void StartBlackBlood()
     {
-        uint8 const textId = Trinity::Containers::SelectRandomContainerElement(std::array<uint8, 3>{ SAY_BLACK_BLOOD_1, SAY_BLACK_BLOOD_2, SAY_BLACK_BLOOD_3 });
-        TalkWithTranslation(me, textId, textId + 1);
+        events.RescheduleEvent(EVENT_FOCUSED_ANGER, 36s);
+        events.RescheduleEvent(EVENT_DISRUPTING_SHADOWS, 44s + 500ms); // 46 seconds after the yell
 
         // The next void must not appear before the players had time to recover
         Milliseconds const minDelay = IsHeroic() ? 45s + 300ms : 54s + 300ms;
         if (events.GetTimeUntilEvent(EVENT_VOID_OF_THE_UNMAKING) < uint32(minDelay.count()))
             events.RescheduleEvent(EVENT_VOID_OF_THE_UNMAKING, minDelay);
 
+        DoCastSelf(SPELL_DARKNESS, true);
         if (IsHeroic())
             SummonTentacles();
         else
@@ -248,26 +277,36 @@ private:
     void SummonTentacles()
     {
         bool const is25ManRaid = Is25ManRaid();
-        SummonTentacleRing(NPC_EYE_OF_GORATH, is25ManRaid ? 8 : 5, EyeDistance, 0.f);
-        // Claws and flails take turns on the inner ring
-        uint8 const pairs = is25ManRaid ? 2 : 1;
-        SummonTentacleRing(NPC_CLAW_OF_GORATH, pairs, TentacleDistance, float(M_PI) / 4.f);
-        SummonTentacleRing(NPC_FLAIL_OF_GORATH, pairs, TentacleDistance, float(M_PI) / 4.f + float(M_PI) / float(pairs));
-    }
 
-    void SummonTentacleRing(uint32 entry, uint8 count, float distance, float startAngle)
-    {
-        for (uint8 i = 0; i < count; ++i)
+        // The eyes grow out of the pools, five neighboring ones are enough for ten players
+        uint32 const firstPool = urand(0, PoolCount - 1);
+        for (uint8 i = 0; i < (is25ManRaid ? PoolCount : 5); ++i)
+            SummonTentacle(NPC_EYE_OF_GORATH, float(2 * M_PI) / float(PoolCount) * (float(firstPool + i) + 0.5f), EyeDistance);
+
+        // Two flails stand on both sides of every claw
+        float const clawAngle = frand(0.f, float(2 * M_PI));
+        float const flailOffset = is25ManRaid ? float(M_PI) / 3.f : float(M_PI) / 2.f;
+        for (uint8 i = 0; i < (is25ManRaid ? 2 : 1); ++i)
         {
-            float const angle = startAngle + float(2 * M_PI) / float(count) * float(i);
-            Position pos = ZonozzCenterPosition;
-            pos.m_positionX += std::cos(angle) * distance;
-            pos.m_positionY += std::sin(angle) * distance;
-            me->UpdateAllowedPositionZ(pos.GetPositionX(), pos.GetPositionY(), pos.m_positionZ);
-            pos.SetOrientation(pos.GetAngle(&ZonozzCenterPosition));
-            DoSummon(entry, pos, 0, TEMPSUMMON_CORPSE_TIMED_DESPAWN);
+            float const angle = clawAngle + float(M_PI) * float(i);
+            SummonTentacle(NPC_CLAW_OF_GORATH, angle, TentacleDistance);
+            SummonTentacle(NPC_FLAIL_OF_GORATH, angle - flailOffset, TentacleDistance);
+            SummonTentacle(NPC_FLAIL_OF_GORATH, angle + flailOffset, TentacleDistance);
         }
     }
+
+    void SummonTentacle(uint32 entry, float angle, float distance)
+    {
+        Position pos = ZonozzCenterPosition;
+        pos.m_positionX += std::cos(angle) * distance;
+        pos.m_positionY += std::sin(angle) * distance;
+        pos.m_positionZ += 5.0f; // the floor rises towards the walls
+        me->UpdateAllowedPositionZ(pos.GetPositionX(), pos.GetPositionY(), pos.m_positionZ);
+        pos.SetOrientation(pos.GetAngle(&ZonozzCenterPosition));
+        DoSummon(entry, pos, 0, TEMPSUMMON_CORPSE_TIMED_DESPAWN);
+    }
+
+    EventMap _bloodEvents;
 };
 
 // 55334 - Void of the Unmaking

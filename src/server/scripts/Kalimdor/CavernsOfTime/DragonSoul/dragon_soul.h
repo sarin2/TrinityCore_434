@@ -62,10 +62,30 @@ enum DSDataTypes
     DATA_SKY_CAPTAIN_SWAYZE,
     DATA_GORIONA,
     DATA_DEATHWING_WYRMREST,
+    DATA_LORD_AFRASASTRASZ,
+    DATA_IMAGE_OF_TYRYGOSA,
+    DATA_TRAVEL_TO_THE_EYE_OF_ETERNITY,
 
     // Sent to the creatures which react to the progress of the raid, the value is the boss id
-    DATA_BOSS_STATE_CHANGED     = 100
+    DATA_BOSS_STATE_CHANGED     = 100,
+
+    // The Aspects have told the raid about the Focusing Iris, the value is an EncounterState
+    DATA_SUMMIT_SPEECH          = 101,
+
+    // Number of defeated waves in the Eye of Eternity
+    DATA_EYE_OF_ETERNITY_WAVES  = 102,
+
+    // The Aspects have told the raid about their ritual, the value is an EncounterState
+    DATA_RITUAL_SPEECH          = 103,
+
+    // The attack of the twilight drakes before Ultraxion, the value is an EncounterState
+    DATA_TWILIGHT_ASSAULT       = 104,
+
+    // The Skyfire lies beside the summit after the film about Ultraxion's defeat
+    DATA_SKYFIRE_DOCKED         = 105
 };
+
+uint32 const EyeOfEternityWaveCount = 5;
 
 enum DSCreatures
 {
@@ -80,6 +100,9 @@ enum DSCreatures
     BOSS_MADNESS_OF_DEATHWING                   = 56173,
 
     // Travel
+    NPC_LIFE_WARDEN                             = 57473,
+    NPC_TIME_WARDEN                             = 57474,
+    NPC_DREAM_WARDEN                            = 57475,
     NPC_VALEERA                                 = 57289,
     NPC_EIENDORMI                               = 57288,
     NPC_NETHESTRASZ                             = 57287,
@@ -92,6 +115,11 @@ enum DSCreatures
 
     NPC_LORD_AFRASASTRASZ                       = 55476,
     NPC_TYRYGOSA                                = 57682,
+    NPC_IMAGE_OF_TYRYGOSA                       = 57684,
+
+    // Siege of Wyrmrest Temple
+    NPC_EARTHEN_DESTROYER                       = 57158,
+    NPC_ANCIENT_WATER_LORD                      = 57160,
 
     // Wyrmrest Summit
     NPC_DEATHWING_WYRMREST                      = 55971,
@@ -100,6 +128,11 @@ enum DSCreatures
     NPC_NOZDORMU_WYRMREST_SUMMIT                = 56666,
     NPC_KALECGOS_WYRMREST_SUMMIT                = 56664,
     NPC_THRALL_WYRMREST_SUMMIT                  = 56667,
+    NPC_TWILIGHT_ASSAULTER_1                    = 56249,
+    NPC_TWILIGHT_ASSAULTER_2                    = 56250,
+    NPC_TWILIGHT_ASSAULTER_3                    = 56251,
+    NPC_TWILIGHT_ASSAULTER_4                    = 56252,
+    NPC_TWILIGHT_ASSAULTER_FLAMES               = 57281,
 
     /*Morchok*/
     NPC_KOHCROM                                 = 57773,
@@ -130,6 +163,12 @@ enum DSCreatures
     NPC_CRYSTAL_CONDUCTOR                       = 56165,
     NPC_BOUND_LIGHTNING_ELEMENTAL               = 56700,
     NPC_COLLAPSING_ICICLE                       = 57867,
+    NPC_TWILIGHT_FROST_EVOKER                   = 57807,
+    NPC_HAGARA_TRASH_TWILIGHT_PORTAL            = 57809,
+    NPC_STORMBORN_MYRMIDON                      = 57817,
+    NPC_CORRUPTED_FRAGMENT                      = 57819,
+    NPC_LIEUTENANT_SHARA                        = 57821,
+    NPC_STORMBINDER_ADEPT                       = 57823,
 
     /*Warmaster Blackhorn*/
     NPC_THE_SKYFIRE                             = 56598,
@@ -216,7 +255,17 @@ enum DSGameObjectIds
 
 enum DSSpells
 {
-    SPELL_CALM_MAELSTROM_SKYBOX = 109480
+    SPELL_CALM_MAELSTROM_SKYBOX         = 109480,
+    SPELL_SUMMON_IMAGE_OF_TYRYGOSA      = 108924,
+    SPELL_OPEN_EYE_OF_ETERNITY_PORTAL   = 109527,
+    SPELL_PLAY_MOVIE_DEATHWING_1        = 106087
+};
+
+enum DSSpawnGroups
+{
+    // Deathwing and the distant Skyfire, they leave the temple when Ultraxion is dead
+    SPAWN_GROUP_SIEGE_OF_THE_SUMMIT     = 466,
+    SPAWN_GROUP_DOCKED_SKYFIRE          = 467
 };
 
 enum DSMapObjIds
@@ -256,6 +305,7 @@ enum DSWorldStateIds
 Position const ZonozzCenterPosition     = { -1766.f, -3034.f, -182.4f, 3.5514f };
 Position const YorsahjCenterPosition    = { -1769.f, -1919.f, -226.3f, 1.25664f };
 Position const HagaraCenterPosition     = { 13587.5f, 13612.f, 122.42f, 0.f };
+Position const SummitCenterPosition     = { -1786.f, -2393.f, 341.44f, 0.f };
 
 // The Old God's minions speak in Shath'Yar, every player gets a whisper with the translation
 void TalkWithTranslation(Creature* speaker, uint8 textGroup, uint8 whisperGroup);

@@ -1188,13 +1188,8 @@ struct npc_madness_of_deathwing_limb_tentacle : public NullCreatureAI
             _bleeding = true;
         }
 
-        uint8 healthPct = 75;
-        if (_blisteringTentacleCount == 1)
-            healthPct = 50;
-        else if (_blisteringTentacleCount == 2)
-            healthPct = 25;
-
-        if (me->HealthBelowPctDamaged(healthPct, damage) && _blisteringTentacleCount < 3)
+        uint8 const healthPct = _blisteringTentacleCount == 0 ? 70 : 40;
+        if (_blisteringTentacleCount < 2 && me->HealthBelowPctDamaged(healthPct, damage))
         {
             DoCastSelf(SPELL_SPAWN_BLISTERING_TENTACLES);
             Talk(SAY_ANNOUNCE_BLISTERING_TENTACLES, me);
@@ -1570,7 +1565,7 @@ struct npc_madness_of_deathwing_thrall : public ScriptedAI
                 case EVENT_FIRE_DRAGON_SOUL:
                     DoCastSelf(SPELL_FIRE_DRAGON_SOUL);
                     me->PlayDirectMusic(MUSIC_ID_OUTRO);
-                    _events.ScheduleEvent(EVENT_PLAY_MOVIE, 31s);
+                    _events.ScheduleEvent(EVENT_PLAY_MOVIE, 22s + 500ms);
                     break;
                 case EVENT_PLAY_MOVIE:
                     DoCastAOE(SPELL_PLAY_MOVIE);

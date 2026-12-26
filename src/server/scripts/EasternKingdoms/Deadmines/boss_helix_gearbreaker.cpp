@@ -130,6 +130,9 @@ enum Actions
 
     // Sticky Bomb
     ACTION_BOMB_DETONATED,
+
+    // Helix Gearbreaker
+    ACTION_FACE_RIDE_ENDED
 };
 
 enum Points
@@ -249,12 +252,22 @@ struct boss_helix_gearbreaker : public BossAI
                 events.SetPhase(PHASE_2);
                 if (IsHeroic())
                     events.ScheduleEvent(EVENT_SUMMON_HELIX_CREW, 3s, 0, PHASE_2);
+                events.ScheduleEvent(EVENT_STICKY_BOMB, 2s, 0, PHASE_2);
                 if (!me->GetVehicleBase())
                     events.ScheduleEvent(EVENT_RIDE_FACE, 2s + 500ms, 0, PHASE_2);
                 break;
             default:
                 break;
         }
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action != ACTION_FACE_RIDE_ENDED)
+            return;
+
+        me->ExitVehicle();
+        events.ScheduleEvent(EVENT_RIDE_FACE, 3s + 300ms, 0, PHASE_2);
     }
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage) override
@@ -288,14 +301,10 @@ struct boss_helix_gearbreaker : public BossAI
                 case EVENT_SUMMON_HELIX_CREW:
                     for (uint8 i = 0; i < HelixCrewPositionCount; i++)
                     {
-                        if (events.IsInPhase(PHASE_1))
-                        {
-                            if (Creature* crew = DoSummon(NPC_HELIX_CREW, HelixFirstCrewPositions[i], 2 * IN_MILLISECONDS, TEMPSUMMON_CORPSE_TIMED_DESPAWN))
-                                if (!i && crew->IsAIEnabled())
-                                    crew->AI()->DoAction(ACTION_TALK_CREW);
-                        }
-                        else
-                            DoSummon(NPC_HELIX_CREW, HelixSecondCrewPositions[i], 2 * IN_MILLISECONDS, TEMPSUMMON_CORPSE_TIMED_DESPAWN);
+                        Position const& position = events.IsInPhase(PHASE_1) ? HelixFirstCrewPositions[i] : HelixSecondCrewPositions[i];
+                        if (Creature* crew = DoSummon(NPC_HELIX_CREW, position, 2 * IN_MILLISECONDS, TEMPSUMMON_CORPSE_TIMED_DESPAWN))
+                            if (crew->IsAIEnabled())
+                                crew->AI()->DoAction(ACTION_TALK_CREW);
                     }
                     break;
                 case EVENT_HELIX_RIDE:
@@ -309,7 +318,7 @@ struct boss_helix_gearbreaker : public BossAI
                         Talk(SAY_STICKY_BOMB);
                         _firstStickyBomb = true;
                     }
-                    events.Repeat(3s + 500ms);
+                    events.Repeat(events.IsInPhase(PHASE_1) ? 3s + 500ms : 2s);
                     break;
                 case EVENT_OAF_SMASH:
                     if (Creature* oaf = instance->GetCreature(DATA_LUMBERING_OAF))
@@ -329,6 +338,9 @@ struct boss_helix_gearbreaker : public BossAI
                 case EVENT_RIDE_FACE:
                     me->SetReactState(REACT_AGGRESSIVE);
                     DoCastAOE(SPELL_RIDE_FACE_TARGETING);
+                    // Nobody was in sight, try again. The next leap is only scheduled when a face ride ends
+                    if (!me->HasAura(SPELL_HELIX_RIDE_FACE_TIMER_AURA))
+                        events.Repeat(1s);
                     break;
                 default:
                     break;
@@ -554,7 +566,7 @@ struct npc_helix_crew : public PassiveAI
         switch (action)
         {
             case ACTION_TALK_CREW:
-                _events.ScheduleEvent(EVENT_TALK_READY, 1s);
+                _events.ScheduleEvent(EVENT_TALK_READY, 2s);
                 break;
             default:
                 break;
@@ -816,9 +828,13 @@ class spell_helix_helix_ride_face_timer_aura : public AuraScript
             return;
 
         Creature* oaf = instance->GetCreature(DATA_LUMBERING_OAF);
-        // Lumbering oaf is dead when the last face riding expires. Continue with phase two behaivior and leap straight up to the next player
+        // Lumbering oaf is dead when the last face riding expires. Continue with phase two behaivior and leap up to the next player a moment later
         if (!oaf || oaf->isDead())
-            target->CastSpell(target, SPELL_RIDE_FACE_TARGETING);
+        {
+            if (Creature* helix = target->ToCreature())
+                if (helix->IsAIEnabled())
+                    helix->AI()->DoAction(ACTION_FACE_RIDE_ENDED);
+        }
         else
             target->CastSpell(oaf, SPELL_RIDE_VEHICLE_OAF);
     }

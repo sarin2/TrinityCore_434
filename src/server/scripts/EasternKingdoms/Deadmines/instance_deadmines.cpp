@@ -143,6 +143,7 @@ class instance_deadmines : public InstanceMapScript
                 _cookieSpawnChecked = false;
                 _noteSpawnChecked = false;
                 _ropesSpawned = false;
+                _ripsnarlEngaged = 0;
             }
 
             void OnPlayerEnter(Player* /*player*/) override
@@ -308,6 +309,11 @@ class instance_deadmines : public InstanceMapScript
                     case DATA_ADMIRAL_RIPSNARL:
                         if (state == DONE)
                             events.ScheduleEvent(EVENT_SUMMON_CAPTAIN_COOKIE, Seconds(10));
+                        else if (state == IN_PROGRESS && !_ripsnarlEngaged)
+                        {
+                            _ripsnarlEngaged = 1;
+                            SaveToDB();
+                        }
                         break;
                     case DATA_CAPTAIN_COOKIE:
                         if (state == FAIL)
@@ -619,6 +625,9 @@ class instance_deadmines : public InstanceMapScript
                         return _ironCladDoorState;
                     case DATA_VANESSA_VAN_CLEEF_ENCOUNTER:
                         return _vanessaVanCleefEncounterState;
+                    case DATA_ADMIRAL_RIPSNARL:
+                        // Used by the condition of the ship option of the Goblin Teleporter
+                        return _ripsnarlEngaged;
                     default:
                         return 0;
                 }
@@ -895,16 +904,21 @@ class instance_deadmines : public InstanceMapScript
 
             void WriteSaveDataMore(std::ostringstream& data) override
             {
-                data << _goblinEventState << ' '
+                data << uint32(_goblinEventState) << ' '
                     << _foeReaper5000Intro << ' '
-                    << _ironCladDoorState;
+                    << _ironCladDoorState << ' '
+                    << _ripsnarlEngaged;
             }
 
             void ReadSaveDataMore(std::istringstream& data) override
             {
                 data >> _goblinEventState;
+                // Older saves hold the raw value here, not its digit
+                if (_goblinEventState >= '0')
+                    _goblinEventState -= '0';
                 data >> _foeReaper5000Intro;
                 data >> _ironCladDoorState;
+                data >> _ripsnarlEngaged;
             }
 
         protected:
@@ -934,6 +948,7 @@ class instance_deadmines : public InstanceMapScript
             bool _cookieSpawnChecked;
             bool _noteSpawnChecked;
             bool _ropesSpawned;
+            uint32 _ripsnarlEngaged;
         };
 
         InstanceScript* GetInstanceScript(InstanceMap* map) const override

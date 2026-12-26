@@ -172,6 +172,8 @@ struct boss_anraphet : public BossAI
     {
         if (action == ACTION_ANRAPHET_INTRO)
         {
+            // The players may still be at the other end of the vault
+            me->setActive(true);
             events.SetPhase(PHASE_INTRO);
             events.ScheduleEvent(EVENT_LEAVE_CONTROL_ROOM, 10s, 0, PHASE_INTRO);
         }
@@ -211,6 +213,7 @@ struct boss_anraphet : public BossAI
                     events.ScheduleEvent(EVENT_ANRAPHET_READY, Seconds(6), 0, PHASE_INTRO);
                     break;
                 case EVENT_ANRAPHET_READY:
+                    me->setActive(false);
                     me->SetReactState(REACT_AGGRESSIVE);
                     me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                     break;
@@ -219,9 +222,14 @@ struct boss_anraphet : public BossAI
                     events.ScheduleEvent(EVENT_ANRAPHET_NEMESIS_STRIKE, Seconds(21), 0, PHASE_COMBAT);
                     break;
                 case EVENT_ANRAPHET_ALPHA_BEAMS:
-                    DoCastSelf(SPELL_ALPHA_BEAMS);
+                    // Shares a category cooldown with Crumbling Ruin
+                    if (DoCastSelf(SPELL_ALPHA_BEAMS) == SPELL_FAILED_NOT_READY)
+                    {
+                        events.Repeat(Seconds(1));
+                        break;
+                    }
                     events.ScheduleEvent(EVENT_ANRAPHET_CRUMBLING_RUIN, Seconds(12), 0, PHASE_COMBAT);
-                    events.ScheduleEvent(EVENT_ANRAPHET_ALPHA_BEAMS, Seconds(40), Seconds(45), 0, PHASE_COMBAT);
+                    events.ScheduleEvent(EVENT_ANRAPHET_ALPHA_BEAMS, Seconds(47), Seconds(51), 0, PHASE_COMBAT);
                     break;
                 case EVENT_ANRAPHET_OMEGA_STANCE:
                     DoCastSelf(SPELL_OMEGA_STANCE);
@@ -235,6 +243,9 @@ struct boss_anraphet : public BossAI
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
 
         DoMeleeAttackIfReady();

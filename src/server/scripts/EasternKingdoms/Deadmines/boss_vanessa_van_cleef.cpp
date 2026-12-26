@@ -202,7 +202,7 @@ class boss_vanessa_van_cleef : public CreatureScript
                 events.ScheduleEvent(EVENT_DEFLECTION, Seconds(11));
                 events.ScheduleEvent(EVENT_DEADLY_BLADES, Seconds(12));
                 events.ScheduleEvent(EVENT_SUMMON_ENTRANCE_FIRE, Seconds(12) + Milliseconds(500));
-                events.ScheduleEvent(EVENT_SUMMON_DEFIAS_REINFORCEMENT, Seconds(14) + Milliseconds(500));
+                events.ScheduleEvent(EVENT_SUMMON_DEFIAS_REINFORCEMENT, Seconds(9) + Milliseconds(500));
 
             }
 
@@ -307,10 +307,14 @@ class boss_vanessa_van_cleef : public CreatureScript
                     {
                         case EVENT_DEFLECTION:
                             if (me->HealthAbovePct(25))
+                            {
                                 DoCastSelf(SPELL_DEFLECTION);
+                                events.Repeat(Seconds(41));
+                            }
                             break;
                         case EVENT_DEADLY_BLADES:
                             DoCastSelf(SPELL_DEADLY_BLADES);
+                            events.Repeat(Seconds(41));
                             break;
                         case EVENT_SUMMON_DEFIAS_REINFORCEMENT:
                         {

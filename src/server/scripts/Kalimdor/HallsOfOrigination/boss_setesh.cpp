@@ -81,6 +81,7 @@ enum Events
     EVENT_CHAOS_BLAST,
     EVENT_SEED_OF_CHAOS,
     EVENT_CHAOS_PORTAL,
+    EVENT_CHANNEL_CHAOS_PORTAL,
     EVENT_CONTINUE_FIGHT,
 
     // Summons
@@ -91,6 +92,7 @@ enum Events
     EVENT_SUMMON_VOID_WURMS,
     EVENT_SUMMON_VOID_SEEKER,
     EVENT_SUMMON_VOID_SENTINEL,
+    EVENT_SUMMON_REINFORCEMENTS,
     EVENT_CLOSE_PORTAL,
     EVENT_CHARGED_FISTS,
     EVENT_ANTI_MAGIC_PRISON
@@ -111,6 +113,7 @@ float constexpr SETESH_ROOM_SIZE = 80.f;
 float constexpr SETESH_WANDER_DISTANCE = 15.f;
 float constexpr CHAOS_BLAST_MIN_DISTANCE = 15.f;
 uint8 constexpr CHAOS_SEED_COUNT = 3;
+uint8 constexpr MAX_VOID_CREATURES = 24;
 
 // Setesh wanders through the room and never uses melee attacks
 struct boss_setesh : public BossAI
@@ -120,6 +123,7 @@ struct boss_setesh : public BossAI
     void Reset() override
     {
         _Reset();
+        _portalGUID.Clear();
         me->SetReactState(REACT_AGGRESSIVE);
     }
 
@@ -134,9 +138,9 @@ struct boss_setesh : public BossAI
         me->GetMotionMaster()->MoveRandom(SETESH_WANDER_DISTANCE);
         events.ScheduleEvent(EVENT_CHAOS_BOLT, 1s);
         events.ScheduleEvent(EVENT_SEED_OF_CHAOS, 8s, 10s);
-        events.ScheduleEvent(EVENT_CHAOS_BLAST, 14s, 16s);
-        events.ScheduleEvent(EVENT_CHAOS_PORTAL, 20s);
-        events.ScheduleEvent(EVENT_REIGN_OF_CHAOS, 32s);
+        events.ScheduleEvent(EVENT_CHAOS_BLAST, 26s, 28s);
+        events.ScheduleEvent(EVENT_CHAOS_PORTAL, 11s);
+        events.ScheduleEvent(EVENT_REIGN_OF_CHAOS, 43s, 45s);
     }
 
     void EnterEvadeMode(EvadeReason why) override
@@ -167,13 +171,10 @@ struct boss_setesh : public BossAI
             return;
 
         if (Creature* portal = ObjectAccessor::GetCreature(*me, _portalGUID))
-        {
             me->SetFacingToObject(portal);
-            Talk(SAY_CHAOS_PORTAL);
-            DoCastSelf(SPELL_CHANNEL_CHAOS_PORTAL);
-            portal->AI()->DoAction(ACTION_OPEN_PORTAL);
-        }
 
+        // Turning would interrupt the channel
+        events.ScheduleEvent(EVENT_CHANNEL_CHAOS_PORTAL, 500ms);
         events.ScheduleEvent(EVENT_CONTINUE_FIGHT, 5s);
     }
 
@@ -197,12 +198,20 @@ struct boss_setesh : public BossAI
                     events.Repeat(3s, 4s);
                     break;
                 case EVENT_REIGN_OF_CHAOS:
+                    // Not while he walks to a portal and opens it
+                    if (!_portalGUID.IsEmpty())
+                    {
+                        events.Repeat(500ms);
+                        break;
+                    }
                     DoCastSelf(SPELL_REIGN_OF_CHAOS);
-                    events.Repeat(45s);
+                    events.Repeat(52s, 57s);
+                    // Two portals between two Reigns of Chaos
+                    events.RescheduleEvent(EVENT_CHAOS_PORTAL, 18s);
                     break;
                 case EVENT_CHAOS_BLAST:
                     DoCastAOE(SPELL_CHAOS_BLAST_TARGET);
-                    events.Repeat(20s, 24s);
+                    events.Repeat(35s, 40s);
                     break;
                 case EVENT_SEED_OF_CHAOS:
                     for (uint8 i = 0; i < CHAOS_SEED_COUNT; ++i)
@@ -211,9 +220,17 @@ struct boss_setesh : public BossAI
                     break;
                 case EVENT_CHAOS_PORTAL:
                     MoveToPortal();
-                    events.Repeat(40s);
+                    events.Repeat(23s);
+                    break;
+                case EVENT_CHANNEL_CHAOS_PORTAL:
+                    if (Creature* portal = ObjectAccessor::GetCreature(*me, _portalGUID))
+                    {
+                        DoCastSelf(SPELL_CHANNEL_CHAOS_PORTAL);
+                        portal->AI()->DoAction(ACTION_OPEN_PORTAL);
+                    }
                     break;
                 case EVENT_CONTINUE_FIGHT:
+                    _portalGUID.Clear();
                     me->GetMotionMaster()->MoveRandom(SETESH_WANDER_DISTANCE);
                     events.ScheduleEvent(EVENT_CHAOS_BOLT, 1s);
                     break;
@@ -367,27 +384,36 @@ struct npc_setesh_chaos_portal : public ScriptedAI
 
     void EnterEvadeMode(EvadeReason /*why*/) override { }
 
+    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+    {
+        if (damage < me->GetHealth())
+            return;
+
+        // A destroyed portal only closes: Setesh opens portals at the same places again
+        damage = me->GetHealth() - 1;
+        _events.RescheduleEvent(EVENT_CLOSE_PORTAL, 1ms);
+    }
+
     void DoAction(int32 action) override
     {
         switch (action)
         {
             case ACTION_OPEN_PORTAL:
                 // The channel of Setesh ignores a portal which already has this aura
-                _events.ScheduleEvent(EVENT_OPEN_PORTAL, 500ms);
+                _events.ScheduleEvent(EVENT_OPEN_PORTAL, 2s);
                 if (IsHeroic())
                 {
-                    // Stays open until it is destroyed
-                    me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                     _events.ScheduleEvent(EVENT_SUMMON_VOID_SENTINEL, 5s);
                     _events.ScheduleEvent(EVENT_SUMMON_VOID_WURMS, 11s);
                     _events.ScheduleEvent(EVENT_SUMMON_VOID_SEEKER, 21s);
+                    _events.ScheduleEvent(EVENT_SUMMON_REINFORCEMENTS, 36s);
                 }
                 else
                 {
-                    _events.ScheduleEvent(EVENT_SUMMON_VOID_WURMS, 5s);
-                    _events.ScheduleEvent(EVENT_SUMMON_VOID_SEEKER, 17s);
-                    _events.ScheduleEvent(EVENT_SUMMON_VOID_SENTINEL, 32s);
-                    _events.ScheduleEvent(EVENT_CLOSE_PORTAL, 33s);
+                    _events.ScheduleEvent(EVENT_SUMMON_VOID_WURMS, 6500ms);
+                    _events.ScheduleEvent(EVENT_SUMMON_VOID_SEEKER, 18500ms);
+                    _events.ScheduleEvent(EVENT_SUMMON_VOID_SENTINEL, 33500ms);
+                    _events.ScheduleEvent(EVENT_CLOSE_PORTAL, 34500ms);
                 }
                 break;
             case ACTION_CLOSE_PORTAL:
@@ -426,22 +452,24 @@ struct npc_setesh_chaos_portal : public ScriptedAI
             {
                 case EVENT_OPEN_PORTAL:
                     DoCastSelf(SPELL_CHAOS_PORTAL_VISUAL, true);
+                    // Stays open until it is destroyed in heroic difficulty
+                    if (IsHeroic())
+                        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                     break;
                 case EVENT_SUMMON_VOID_WURMS:
                     SummonVoidCreature(NPC_VOID_WURM);
                     SummonVoidCreature(NPC_VOID_WURM);
-                    if (IsHeroic())
-                        _events.Repeat(30s);
                     break;
                 case EVENT_SUMMON_VOID_SEEKER:
                     SummonVoidCreature(NPC_VOID_SEEKER);
-                    if (IsHeroic())
-                        _events.Repeat(30s);
                     break;
                 case EVENT_SUMMON_VOID_SENTINEL:
                     SummonVoidCreature(NPC_VOID_SENTINEL);
-                    if (IsHeroic())
-                        _events.Repeat(30s);
+                    break;
+                case EVENT_SUMMON_REINFORCEMENTS:
+                    // Either two wurms or one seeker
+                    _events.ScheduleEvent(roll_chance_i(50) ? EVENT_SUMMON_VOID_WURMS : EVENT_SUMMON_VOID_SEEKER, 0s);
+                    _events.Repeat(15s);
                     break;
                 case EVENT_CLOSE_PORTAL:
                     DoAction(ACTION_CLOSE_PORTAL);
@@ -455,6 +483,18 @@ struct npc_setesh_chaos_portal : public ScriptedAI
 private:
     void SummonVoidCreature(uint32 entry)
     {
+        // Open portals never stop in heroic difficulty
+        uint32 count = 0;
+        for (uint32 voidEntry : { NPC_VOID_SEEKER, NPC_VOID_SENTINEL, NPC_VOID_WURM })
+        {
+            std::vector<Creature*> creatures;
+            me->GetCreatureListWithEntryInGrid(creatures, voidEntry, SETESH_ROOM_SIZE);
+            count += std::count_if(creatures.begin(), creatures.end(), [](Creature const* creature) { return creature->IsAlive(); });
+        }
+
+        if (count >= MAX_VOID_CREATURES)
+            return;
+
         me->SummonCreature(entry, me->GetPosition(), TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5000);
     }
 

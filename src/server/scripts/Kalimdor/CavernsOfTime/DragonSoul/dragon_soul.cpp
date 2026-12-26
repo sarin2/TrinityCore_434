@@ -28,7 +28,9 @@
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptMgr.h"
+#include "SpellHistory.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 
 namespace DragonSoul
 {
@@ -70,7 +72,15 @@ enum Spells
     SPELL_TELEPORT_WYRMREST_BASE        = 108202,
     SPELL_TELEPORT_WYRMREST_SUMMIT      = 109835,
     SPELL_TELEPORT_SKYFIRE              = 108263,
+    SPELL_RIDE_DRAKE                    = 108582,
     SPELL_PARACHUTE                     = 45472
+};
+
+enum Events
+{
+    // Drakes
+    EVENT_TAKE_OFF                      = 1,
+    EVENT_CHECK_RIDER
 };
 
 enum Texts
@@ -98,6 +108,45 @@ enum Gossips
 // The players are dropped above the maws and glide down
 Position const MawOfGorathJumpPosition  = { -1771.21f, -3039.36f, 155.61f, 3.5514f };
 Position const MawOfShumaJumpPosition   = { -1758.8f, -1919.16f, 130.406f, 1.25664f };
+Position const WyrmrestSummitPosition   = { -1804.57f, -2395.07f, 341.355f, 0.0836013f };
+
+// The way of the drakes and their speed
+std::vector<Position> const MawOfGorathPath =
+{
+    { -1783.55f, -2419.44f, 48.72f },
+    { -1775.13f, -2509.06f, 72.18f },
+    { -1733.91f, -2912.01f, 134.36f },
+    { -1723.39f, -3015.83f, 153.99f },
+    { -1766.11f, -3034.31f, 153.99f }
+};
+
+std::vector<Position> const MawOfShumaPath =
+{
+    { -1783.55f, -2366.56f, 50.00f },
+    { -1793.00f, -2330.00f, 58.00f },
+    { -1793.00f, -2280.00f, 70.00f },
+    { -1785.00f, -2150.00f, 110.00f },
+    { -1772.00f, -2000.00f, 150.00f },
+    { -1758.80f, -1919.20f, 155.00f }
+};
+
+std::vector<Position> const WyrmrestSummitPath =
+{
+    { -1783.55f, -2419.44f, 48.72f },
+    { -1775.13f, -2509.06f, 72.18f },
+    { -1669.33f, -2509.67f, 105.00f },
+    { -1611.67f, -2408.25f, 150.00f },
+    { -1642.65f, -2292.62f, 195.00f },
+    { -1740.71f, -2223.96f, 240.00f },
+    { -1859.96f, -2234.40f, 285.00f },
+    { -1928.89f, -2310.50f, 325.00f },
+    { -1896.00f, -2393.00f, 360.00f },
+    { -1804.57f, -2395.07f, 362.00f }
+};
+
+static constexpr float const DreamWardenSpeed   = 66.f;
+static constexpr float const TimeWardenSpeed    = 28.f;
+static constexpr float const LifeWardenSpeed    = 40.f;
 
 // Creatures which bring the raid from one encounter to the next one.
 // The spells of the portals are in `npc_spellclick_spells`
@@ -112,7 +161,7 @@ struct npc_dragon_soul_travel : public NullCreatureAI
 
     void SetData(uint32 type, uint32 /*bossId*/) override
     {
-        if (type == DATA_BOSS_STATE_CHANGED)
+        if (type == DATA_BOSS_STATE_CHANGED || type == DATA_SUMMIT_SPEECH || type == DATA_SKYFIRE_DOCKED)
             UpdateAvailability();
     }
 
@@ -125,10 +174,13 @@ struct npc_dragon_soul_travel : public NullCreatureAI
         switch (me->GetEntry())
         {
             case NPC_VALEERA:
-                Drop(player, MawOfGorathJumpPosition);
+                Ride(player, NPC_DREAM_WARDEN, MawOfGorathPath.front());
                 break;
             case NPC_EIENDORMI:
-                Drop(player, MawOfShumaJumpPosition);
+                Ride(player, NPC_TIME_WARDEN, MawOfShumaPath.front());
+                break;
+            case NPC_NETHESTRASZ:
+                Ride(player, NPC_LIFE_WARDEN, WyrmrestSummitPath.front());
                 break;
             default:
                 break;
@@ -136,11 +188,18 @@ struct npc_dragon_soul_travel : public NullCreatureAI
     }
 
 private:
-    void Drop(Player* player, Position const& position)
+    // Every player has an own drake
+    void Ride(Player* player, uint32 drakeEntry, Position const& position)
     {
-        player->NearTeleportTo(position);
-        // The arenas are more than 300 yards below, the first part is a free fall
-        player->m_Events.AddEventAtOffset([player]() { player->CastSpell(player, SPELL_PARACHUTE, true); }, 4s);
+        if (player->GetVehicle() || !player->IsAlive() || player->GetSpellHistory()->HasCooldown(SPELL_RIDE_DRAKE))
+            return;
+
+        // The player boards a moment later, a second click must not call another drake
+        player->GetSpellHistory()->AddCooldown(SPELL_RIDE_DRAKE, 0, 5s);
+        player->Dismount();
+        if (Creature* drake = me->SummonCreature(drakeEntry, position, TEMPSUMMON_TIMED_DESPAWN, 45 * IN_MILLISECONDS))
+            if (drake->IsAIEnabled())
+                drake->AI()->SetGUID(player->GetGUID());
     }
 
     bool IsUnlocked() const
@@ -151,12 +210,13 @@ private:
             case NPC_EIENDORMI:
                 return IsDefeated(DATA_MORCHOK);
             case NPC_NETHESTRASZ:
-            case NPC_TRAVEL_TO_THE_EYE_OF_ETERNITY:
                 return IsDefeated(DATA_WARLORD_ZONOZZ) && IsDefeated(DATA_YORSAHJ_THE_UNSLEEPING);
+            case NPC_TRAVEL_TO_THE_EYE_OF_ETERNITY:
+                return IsDefeated(DATA_HAGARA_THE_STORMBINDER) || _instance->GetData(DATA_SUMMIT_SPEECH) == DONE;
             case NPC_TRAVEL_TO_WYRMREST_SUMMIT:
                 return IsDefeated(DATA_HAGARA_THE_STORMBINDER);
             case NPC_TRAVEL_TO_THE_DECK_OF_THE_SKYFIRE:
-                return IsDefeated(DATA_ULTRAXION);
+                return _instance->GetData(DATA_SKYFIRE_DOCKED) != 0;
             case NPC_TRAVEL_TO_THE_MAELSTROM:
                 return IsDefeated(DATA_SPINE_OF_DEATHWING);
             default:
@@ -192,6 +252,112 @@ private:
     }
 
     InstanceScript* const _instance;
+};
+
+// 57473 - Life Warden, 57474 - Time Warden, 57475 - Dream Warden
+// Carries one player to the next encounter. A player who is not on its back at the end of the way gets there as well
+struct npc_dragon_soul_drake : public NullCreatureAI
+{
+    npc_dragon_soul_drake(Creature* creature) : NullCreatureAI(creature), _boarded(false), _arrived(false) { }
+
+    void SetGUID(ObjectGuid const& guid, int32 /*id*/) override
+    {
+        _riderGUID = guid;
+        me->SetDisableGravity(true);
+        if (Player* player = ObjectAccessor::GetPlayer(*me, guid))
+            player->CastSpell(me, SPELL_RIDE_DRAKE, true);
+        _events.ScheduleEvent(EVENT_CHECK_RIDER, 3s);
+    }
+
+    void PassengerBoarded(Unit* passenger, int8 /*seatId*/, bool apply) override
+    {
+        if (passenger->GetGUID() != _riderGUID)
+            return;
+
+        if (apply)
+        {
+            _boarded = true;
+            _events.CancelEvent(EVENT_CHECK_RIDER);
+            _events.ScheduleEvent(EVENT_TAKE_OFF, 1s);
+        }
+        else
+            Arrive(passenger->ToPlayer());
+    }
+
+    void MovementInform(uint32 type, uint32 /*id*/) override
+    {
+        if (type != EFFECT_MOTION_TYPE || _arrived || !_boarded)
+            return;
+
+        if (Player* player = ObjectAccessor::GetPlayer(*me, _riderGUID))
+            player->ExitVehicle();
+        me->DespawnOrUnsummon(1s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            if (eventId == EVENT_TAKE_OFF)
+            {
+                switch (me->GetEntry())
+                {
+                    case NPC_DREAM_WARDEN:
+                        Fly(MawOfGorathPath, DreamWardenSpeed);
+                        break;
+                    case NPC_TIME_WARDEN:
+                        Fly(MawOfShumaPath, TimeWardenSpeed);
+                        break;
+                    default:
+                        Fly(WyrmrestSummitPath, LifeWardenSpeed);
+                        break;
+                }
+            }
+            else
+            {
+                // The rider could not mount
+                Arrive(ObjectAccessor::GetPlayer(*me, _riderGUID));
+                me->DespawnOrUnsummon();
+            }
+        }
+    }
+
+private:
+    void Fly(std::vector<Position> const& path, float speed)
+    {
+        me->GetMotionMaster()->MoveSmoothPath(0, path.data(), path.size(), false, true, speed);
+    }
+
+    void Arrive(Player* player)
+    {
+        if (!player || _arrived)
+            return;
+
+        _arrived = true;
+        uint32 const entry = me->GetEntry();
+        // The player leaves the seat first
+        player->m_Events.AddEventAtOffset([player, entry]()
+        {
+            if (player->GetMapId() != 967 || !player->IsAlive())
+                return;
+
+            if (entry == NPC_LIFE_WARDEN)
+            {
+                player->NearTeleportTo(WyrmrestSummitPosition);
+                return;
+            }
+
+            player->NearTeleportTo(entry == NPC_DREAM_WARDEN ? MawOfGorathJumpPosition : MawOfShumaJumpPosition);
+            // The arenas are more than 300 yards below, the first part is a free fall
+            player->m_Events.AddEventAtOffset([player]() { player->CastSpell(player, SPELL_PARACHUTE, true); }, 4s);
+        }, 100ms);
+    }
+
+    EventMap _events;
+    ObjectGuid _riderGUID;
+    bool _boarded;
+    bool _arrived;
 };
 
 struct npc_dragon_soul_tyrygosa : public NullCreatureAI
@@ -298,6 +464,7 @@ void AddSC_dragon_soul()
     using namespace DragonSoul;
     using namespace DragonSoul::Travel;
     RegisterDragonSoulCreatureAI(npc_dragon_soul_travel);
+    RegisterDragonSoulCreatureAI(npc_dragon_soul_drake);
     RegisterDragonSoulCreatureAI(npc_dragon_soul_tyrygosa);
     RegisterDragonSoulCreatureAI(npc_dragon_soul_lord_afrasastrasz);
     RegisterSpellScript(spell_dragon_soul_flood);

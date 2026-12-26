@@ -41,8 +41,8 @@ enum Texts
     SAY_INTRO                       = 0,
     SAY_DRAGONRIDERS                = 1,
     SAY_PHASE_2                     = 2,
-    SAY_GORIONA                     = 3,
-    SAY_ATTACK                      = 4,
+    SAY_TWILIGHT_ONSLAUGHT          = 3,
+    SAY_SHOCKWAVE                   = 4,
     SAY_SLAY                        = 5,
     SAY_BERSERK                     = 6,
     SAY_DEATH                       = 7,
@@ -51,9 +51,11 @@ enum Texts
     // Goriona
     SAY_ANNOUNCE_RETREAT            = 0,
     SAY_ANNOUNCE_BROADSIDE          = 1,
+    SAY_ANNOUNCE_TWILIGHT_ONSLAUGHT = 2,
 
     // Twilight Assault Drake
     SAY_ANNOUNCE_TWILIGHT_BARRAGE   = 0,
+    SAY_ANNOUNCE_BREAK_FREE         = 1,
 
     // Twilight Infiltrator
     SAY_ANNOUNCE_SAPPER             = 0,
@@ -68,8 +70,7 @@ enum Texts
     SAY_SWAYZE_SAPPER               = 3,
     SAY_SWAYZE_HEAVY_DAMAGE         = 4,
     SAY_SWAYZE_ABANDON_SHIP         = 5,
-    SAY_SWAYZE_VICTORY_1            = 6,
-    SAY_SWAYZE_VICTORY_2            = 7
+    SAY_SWAYZE_ENGINES_DAMAGED      = 6
 };
 
 enum Spells
@@ -122,7 +123,7 @@ enum Spells
 
     // Players
     SPELL_PARACHUTE                 = 45472,
-    SPELL_PLAY_MOVIE                = 110112,
+    SPELL_PLAY_MOVIE_DEATHWING_2    = 106085,
     SPELL_TELEPORT_DEATHWINGS_BACK  = 106054
 };
 
@@ -130,7 +131,9 @@ enum Events
 {
     // Warmaster Blackhorn
     EVENT_ENGAGE = 1,
+    EVENT_ENGINES_DAMAGED,
     EVENT_CALL_DRAGONRIDERS,
+    EVENT_BATTLE_STATIONS,
     EVENT_FIRE_HARPOONS,
     EVENT_TWILIGHT_ONSLAUGHT,
     EVENT_TWILIGHT_SAPPER,
@@ -166,11 +169,7 @@ enum Events
 
     // Deck Fire Controller
     EVENT_BURN,
-    EVENT_SPREAD,
-
-    // Sky Captain Swayze
-    EVENT_VICTORY_1,
-    EVENT_VICTORY_2
+    EVENT_SPREAD
 };
 
 enum Actions
@@ -258,7 +257,7 @@ struct boss_warmaster_blackhorn : public BossAI
         me->setActive(true);
         if (Creature* goriona = DoSummon(NPC_GORIONA, GorionaSummonPosition, 0, TEMPSUMMON_MANUAL_DESPAWN))
             me->EnterVehicle(goriona, SEAT_RIDER);
-        _introEvents.ScheduleEvent(EVENT_ENGAGE, 1s);
+        _introEvents.ScheduleEvent(EVENT_ENGAGE, 11s + 500ms);
     }
 
     void JustEngagedWith(Unit* who) override
@@ -275,11 +274,13 @@ struct boss_warmaster_blackhorn : public BossAI
             instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, skyfire, 1);
         }
 
-        events.ScheduleEvent(EVENT_CALL_DRAGONRIDERS, 17s);
-        events.ScheduleEvent(EVENT_TWILIGHT_ONSLAUGHT, 48s);
-        events.ScheduleEvent(EVENT_TWILIGHT_SAPPER, 65s);
+        events.ScheduleEvent(EVENT_ENGINES_DAMAGED, 7s);
+        events.ScheduleEvent(EVENT_CALL_DRAGONRIDERS, 13s);
+        events.ScheduleEvent(EVENT_BATTLE_STATIONS, 20s + 500ms);
+        events.ScheduleEvent(EVENT_TWILIGHT_ONSLAUGHT, 40s);
+        events.ScheduleEvent(EVENT_TWILIGHT_SAPPER, 58s);
         if (IsHeroic())
-            events.ScheduleEvent(EVENT_BROADSIDE, 57s);
+            events.ScheduleEvent(EVENT_BROADSIDE, 53s);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
@@ -397,18 +398,22 @@ struct boss_warmaster_blackhorn : public BossAI
     {
         switch (eventId)
         {
+            case EVENT_ENGINES_DAMAGED:
+                if (Creature* swayze = instance->GetCreature(DATA_SKY_CAPTAIN_SWAYZE))
+                    swayze->AI()->Talk(SAY_SWAYZE_ENGINES_DAMAGED);
+                break;
+            case EVENT_BATTLE_STATIONS:
+                if (Creature* swayze = instance->GetCreature(DATA_SKY_CAPTAIN_SWAYZE))
+                    swayze->AI()->Talk(SAY_SWAYZE_BATTLE_STATIONS);
+                break;
             case EVENT_CALL_DRAGONRIDERS:
                 if (!_waves)
-                {
                     Talk(SAY_DRAGONRIDERS);
-                    if (Creature* swayze = instance->GetCreature(DATA_SKY_CAPTAIN_SWAYZE))
-                        swayze->AI()->Talk(SAY_SWAYZE_BATTLE_STATIONS);
-                }
 
                 CallDragonrider(NPC_TWILIGHT_ASSAULT_DRAKE_1, NPC_TWILIGHT_ELITE_SLAYER, false);
                 CallDragonrider(NPC_TWILIGHT_ASSAULT_DRAKE_2, NPC_TWILIGHT_ELITE_DREADBLADE, true);
                 // The guns are not ready yet when the first drakes arrive
-                events.ScheduleEvent(EVENT_FIRE_HARPOONS, _waves ? 12s : 24s);
+                events.ScheduleEvent(EVENT_FIRE_HARPOONS, _waves ? 12s : 21s);
                 if (++_waves < DragonriderWaves)
                     events.Repeat(61s);
                 break;
@@ -423,6 +428,8 @@ struct boss_warmaster_blackhorn : public BossAI
             case EVENT_TWILIGHT_ONSLAUGHT:
                 if (Creature* goriona = instance->GetCreature(DATA_GORIONA))
                 {
+                    Talk(SAY_TWILIGHT_ONSLAUGHT);
+                    goriona->AI()->Talk(SAY_ANNOUNCE_TWILIGHT_ONSLAUGHT);
                     DoSummon(NPC_ONSLAUGHT_TARGET, GetRandomDeckPosition(), 15000, TEMPSUMMON_TIMED_DESPAWN);
                     goriona->CastSpell(goriona, SPELL_TWILIGHT_ONSLAUGHT);
                 }
@@ -446,13 +453,14 @@ struct boss_warmaster_blackhorn : public BossAI
                     goriona->AI()->Talk(SAY_ANNOUNCE_BROADSIDE);
                     goriona->CastSpell(goriona, SPELL_BROADSIDE);
                 }
-                events.Repeat(90s);
+                events.Repeat(70s);
                 break;
             case EVENT_MASSIVE_EXPLOSION:
                 DoCastSelf(SPELL_MASSIVE_EXPLOSION, true);
                 events.Repeat(3s);
                 break;
             case EVENT_JUMP_TO_DECK:
+                events.CancelEvent(EVENT_TWILIGHT_SAPPER);
                 Talk(SAY_PHASE_2);
                 me->ExitVehicle();
                 me->SetHomePosition(DeckCenterPosition);
@@ -473,7 +481,6 @@ struct boss_warmaster_blackhorn : public BossAI
                 DoCastSelf(SPELL_VENGEANCE, true);
                 DoZoneInCombat();
                 instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 2);
-                Talk(SAY_GORIONA);
                 events.ScheduleEvent(EVENT_DEVASTATE, 8s + 500ms);
                 events.ScheduleEvent(EVENT_DISRUPTING_ROAR, 12s);
                 events.ScheduleEvent(EVENT_SHOCKWAVE, 15s, 18s);
@@ -484,13 +491,13 @@ struct boss_warmaster_blackhorn : public BossAI
                 events.Repeat(8s + 500ms);
                 break;
             case EVENT_DISRUPTING_ROAR:
-                Talk(SAY_ATTACK);
                 DoCastAOE(SPELL_DISRUPTING_ROAR);
                 events.Repeat(18s + 500ms, 24s);
                 break;
             case EVENT_SHOCKWAVE:
                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45.f, true))
                 {
+                    Talk(SAY_SHOCKWAVE);
                     me->SetFacingToObject(target);
                     DoCast(target, SPELL_SHOCKWAVE);
                 }
@@ -530,9 +537,8 @@ private:
     void StartPhaseTwo()
     {
         events.CancelEvent(EVENT_TWILIGHT_ONSLAUGHT);
-        events.CancelEvent(EVENT_TWILIGHT_SAPPER);
         events.CancelEvent(EVENT_BROADSIDE);
-        events.ScheduleEvent(EVENT_JUMP_TO_DECK, 6s);
+        events.ScheduleEvent(EVENT_JUMP_TO_DECK, 10s);
 
         if (Creature* swayze = instance->GetCreature(DATA_SKY_CAPTAIN_SWAYZE))
             swayze->AI()->Talk(SAY_SWAYZE_ARMORED_DRAKE);
@@ -586,7 +592,7 @@ struct npc_blackhorn_goriona : public ScriptedAI
         me->GetMotionMaster()->MovePoint(POINT_HOVER, GorionaPhaseTwoPosition, false, DrakeSpeed);
         DoZoneInCombat();
         _instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 3);
-        _events.ScheduleEvent(EVENT_TWILIGHT_FLAMES, 16s);
+        _events.ScheduleEvent(EVENT_TWILIGHT_FLAMES, 12s);
         if (IsHeroic())
             _events.ScheduleEvent(EVENT_CONSUMING_SHROUD, 45s);
     }
@@ -631,6 +637,7 @@ struct npc_blackhorn_goriona : public ScriptedAI
                 me->SetHomePosition(GorionaLandingPosition);
                 me->SetReactState(REACT_AGGRESSIVE);
                 DoZoneInCombat();
+                _events.CancelEvent(EVENT_TWILIGHT_FLAMES);
                 _events.ScheduleEvent(EVENT_TWILIGHT_BREATH, 12s);
                 break;
             default:
@@ -1076,7 +1083,10 @@ struct npc_blackhorn_skyfire_harpoon_gun : public NullCreatureAI
                     break;
                 case EVENT_RELEASE_HARPOON:
                     if (Creature* drake = ObjectAccessor::GetCreature(*me, _drakeGUID))
+                    {
                         drake->RemoveAurasDueToSpell(SPELL_HARPOON, me->GetGUID());
+                        drake->AI()->Talk(SAY_ANNOUNCE_BREAK_FREE);
+                    }
                     _drakeGUID.Clear();
                     Reload();
                     break;
@@ -1223,22 +1233,6 @@ struct npc_dragon_soul_sky_captain_swayze : public ScriptedAI
 {
     npc_dragon_soul_sky_captain_swayze(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()) { }
 
-    void SetData(uint32 type, uint32 bossId) override
-    {
-        if (type != DATA_BOSS_STATE_CHANGED || bossId != DATA_WARMASTER_BLACKHORN || _instance->GetBossState(DATA_WARMASTER_BLACKHORN) != DONE)
-            return;
-
-        _events.ScheduleEvent(EVENT_VICTORY_1, 6s);
-        _events.ScheduleEvent(EVENT_VICTORY_2, 14s);
-    }
-
-    void UpdateAI(uint32 diff) override
-    {
-        _events.Update(diff);
-        while (uint32 eventId = _events.ExecuteEvent())
-            Talk(eventId == EVENT_VICTORY_1 ? SAY_SWAYZE_VICTORY_1 : SAY_SWAYZE_VICTORY_2);
-    }
-
     bool GossipHello(Player* player) override
     {
         uint32 const menuId = _instance->GetBossState(DATA_WARMASTER_BLACKHORN) == DONE ? GOSSIP_MENU_SWAYZE_AFTER_FIGHT : GOSSIP_MENU_SWAYZE_BEFORE_FIGHT;
@@ -1266,9 +1260,9 @@ struct npc_dragon_soul_sky_captain_swayze : public ScriptedAI
                     return;
 
                 target->CastSpell(target, SPELL_TELEPORT_DEATHWINGS_BACK, true);
-                target->CastSpell(target, SPELL_PLAY_MOVIE, true);
                 target->m_Events.AddEventAtOffset([target]() { target->CastSpell(target, SPELL_PARACHUTE, true); }, 500ms);
             });
+            DoCastAOE(SPELL_PLAY_MOVIE_DEATHWING_2, true);
         }
         return true;
     }
@@ -1286,7 +1280,6 @@ private:
     }
 
     InstanceScript* const _instance;
-    EventMap _events;
 };
 
 // 106401, 108862, 109226, 109227 - Twilight Onslaught

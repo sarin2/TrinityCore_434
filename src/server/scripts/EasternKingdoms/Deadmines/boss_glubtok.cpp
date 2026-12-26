@@ -89,7 +89,8 @@ enum Texts
     SAY_PHASE_TWO_INTRO_2   = 4,
     SAY_ARCANE_POWER        = 5,
     SAY_ANNOUNCE_FIRE_WALL  = 6,
-    SAY_DEATH               = 7
+    SAY_DEATH               = 7,
+    SAY_SLAY                = 8
 };
 
 enum Fists
@@ -123,11 +124,12 @@ Position const FirewallPlatterCyclicPath[FirewallPlatterCyclicPathSize] =
 struct boss_glubtok : public BossAI
 {
     boss_glubtok(Creature* creature) : BossAI(creature, DATA_GLUBTOK),
-        _defeated(false), _lastFists(FISTS_OF_FLAME), _nextBlossomBunny(NPC_FIRE_BLOSSOM_BUNNY) { }
+        _defeated(false), _lastFists(FISTS_OF_FROST), _nextBlossomBunny(NPC_FIRE_BLOSSOM_BUNNY) { }
 
     void Reset() override
     {
         _Reset();
+        _lastFists = FISTS_OF_FROST;
         me->SetCanDualWield(true);
     }
 
@@ -149,7 +151,14 @@ struct boss_glubtok : public BossAI
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         instance->TriggerGameEvent(GAME_EVENT_READY_FOR_RAIDING);
         events.SetPhase(PHASE_1);
-        events.ScheduleEvent(EVENT_BLINK, 16s, 18s, 0, PHASE_1);
+        events.ScheduleEvent(EVENT_ELEMENTAL_FISTS, 6s, 0, PHASE_1); // The first fists come without a blink
+        events.ScheduleEvent(EVENT_BLINK, 18s, 18s + 500ms, 0, PHASE_1);
+    }
+
+    void KilledUnit(Unit* target) override
+    {
+        if (target->GetTypeId() == TYPEID_PLAYER)
+            Talk(SAY_SLAY);
     }
 
     void JustDied(Unit* /*killer*/) override

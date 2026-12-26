@@ -28,6 +28,7 @@
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 
+#include <algorithm>
 #include <array>
 
 namespace WellOfEternity::Mannoroth
@@ -38,7 +39,9 @@ enum Spells
     SPELL_FEL_FIRESTORM             = 103888,
     SPELL_FELBLADE                  = 103966,
     SPELL_FEL_DRAIN                 = 104961,
+    SPELL_NETHER_TEAR               = 105041,
     SPELL_NETHER_PORTAL             = 104625,
+    SPELL_NETHER_PORTAL_VISUAL      = 104648,
     SPELL_FELFLAME_WHIRL            = 105093,
     SPELL_EMBEDDED_BLADE            = 104820,
     SPELL_EMBEDDED_BLADE_VISUAL     = 104823,
@@ -62,15 +65,24 @@ enum Events
     EVENT_FELBLADE,
     EVENT_FEL_DRAIN,
     EVENT_FELFLAME_WHIRL,
+    EVENT_AGGRO_TEXT,
+    EVENT_SWORD_FALLS,
+    EVENT_CALL_SARGERAS,
+    EVENT_NETHER_TEAR,
     EVENT_NETHER_PORTAL,
+    EVENT_PORTAL_OPEN,
+    EVENT_LAST_FIRESTORM,
+    EVENT_BURNING_EYES,
     EVENT_SUMMON_DEVASTATOR,
-    EVENT_SUMMON_DEBILITATOR,
-    EVENT_SUMMON_FELHOUNDS,
+    EVENT_SUMMON_DEBILITATORS,
+    EVENT_SUMMON_FELHOUND,
     EVENT_SUMMON_FELGUARD,
+    EVENT_SUMMON_DOOMGUARD,
     EVENT_SUMMON_INFERNAL,
     EVENT_KEEP_THREAT,
     EVENT_FINAL_PHASE,
     EVENT_PORTAL_COLLAPSE,
+    EVENT_DEATH_TEXT,
     EVENT_DIE,
 
     // Captain Varo'then
@@ -83,28 +95,31 @@ enum Events
 enum Texts
 {
     // Mannoroth
-    SAY_MANNOROTH_START             = 0,
     SAY_MANNOROTH_AGGRO             = 1,
     SAY_MANNOROTH_PHASE_2           = 2,
     SAY_MANNOROTH_PHASE_3           = 3,
     SAY_MANNOROTH_FEL_DRAIN         = 4,
     SAY_MANNOROTH_SLAY              = 5,
-    SAY_MANNOROTH_FIRESTORM         = 6,
+    SAY_MANNOROTH_BLADE_EMBEDDED    = 6,
     SAY_MANNOROTH_DEATH             = 7,
+    SAY_MANNOROTH_CALL_DEBILITATORS = 8,
+    EMOTE_SWORD_FALLS               = 9,
+    EMOTE_PORTAL_OPENS              = 10,
+    EMOTE_FELGUARD                  = 11,
+    EMOTE_DOOMGUARD                 = 12,
+    EMOTE_INFERNALS                 = 13,
+    EMOTE_FEL_FIRESTORM             = 14,
 
     // Captain Varo'then
-    SAY_VAROTHEN_AGGRO              = 0,
     SAY_VAROTHEN_SLAY               = 1,
     SAY_VAROTHEN_DEATH              = 2,
-    SAY_VAROTHEN_SACRIFICED         = 3,
-
-    // Tyrande
-    SAY_TYRANDE_PORTAL_COLLAPSE     = 8
+    SAY_VAROTHEN_AGGRO              = 3,
+    SAY_VAROTHEN_SACRIFICED         = 3
 };
 
 enum MovePoints
 {
-    POINT_MANNOROTH = 1
+    POINT_DEBILITATOR = 1
 };
 
 // Mannoroth summons his demons out of the portal at the shore of the well
@@ -116,12 +131,14 @@ std::array<Position, 2> const DebilitatorPositions =
     { 3324.5f, -5694.3f, 14.0f, 3.18f }
 }};
 
-constexpr uint32 GroupDemons = 1;
+// Both of the bosses are gone for a while after a wipe
+constexpr Seconds RespawnDelay = 30s;
+constexpr std::ptrdiff_t MaxInfernalCount = 4;
 
 struct boss_mannoroth : public BossAI
 {
     boss_mannoroth(Creature* creature) : BossAI(creature, BOSS_MANNOROTH_AND_VAROTHEN),
-        _varothenDefeated(false), _drainStarted(false), _finalPhase(false), _collapsing(false), _demonTypes(0), _debilitatorIndex(0) { }
+        _varothenDefeated(false), _drainStarted(false), _portalStarted(false), _portalOpen(false), _burningEyes(false), _finalPhase(false), _collapsing(false), _demonTypes(0), _firestormCount(0) { }
 
     void InitializeAI() override
     {
@@ -134,10 +151,13 @@ struct boss_mannoroth : public BossAI
         _Reset();
         _varothenDefeated = false;
         _drainStarted = false;
+        _portalStarted = false;
+        _portalOpen = false;
+        _burningEyes = false;
         _finalPhase = false;
         _collapsing = false;
         _demonTypes = 0;
-        _debilitatorIndex = 0;
+        _firestormCount = 0;
         me->SetImmuneToAll(true);
         me->SetReactState(REACT_AGGRESSIVE);
     }
@@ -148,7 +168,6 @@ struct boss_mannoroth : public BossAI
         {
             case ACTION_ENCOUNTER_STARTED:
                 me->SetImmuneToAll(false);
-                Talk(SAY_MANNOROTH_START);
                 if (Creature* illidan = instance->GetCreature(DATA_ILLIDAN_WELL))
                 {
                     AddThreat(illidan, 1000000.0f);
@@ -160,16 +179,12 @@ struct boss_mannoroth : public BossAI
                 if (_varothenDefeated || !me->IsEngaged())
                     break;
                 _varothenDefeated = true;
-                Talk(SAY_MANNOROTH_PHASE_2);
-                NotifyAllies(ACTION_VAROTHEN_DIED);
-                events.CancelEvent(EVENT_SUMMON_DEVASTATOR);
-                events.CancelEvent(EVENT_SUMMON_DEBILITATOR);
                 events.CancelEvent(EVENT_FEL_DRAIN);
-                // Nether Portal starts a category cooldown of 10 minutes, Fel Firestorm is only used during the first phase
-                events.CancelEvent(EVENT_FEL_FIRESTORM);
-                events.ScheduleEvent(EVENT_NETHER_PORTAL, 4s);
+                events.ScheduleEvent(EVENT_SWORD_FALLS, 5s);
+                CheckHealth(0);
                 break;
             case ACTION_BLADE_EMBEDDED:
+                Talk(SAY_MANNOROTH_BLADE_EMBEDDED);
                 DoCastSelf(SPELL_EMBEDDED_BLADE, true);
                 DoCastSelf(SPELL_EMBEDDED_BLADE_VISUAL, true);
                 NotifyAllies(ACTION_BLADE_EMBEDDED);
@@ -187,10 +202,11 @@ struct boss_mannoroth : public BossAI
         instance->SetData(DATA_VAROTHEN_SACRIFICED, 0);
 
         events.ScheduleEvent(EVENT_KEEP_THREAT, 1s);
+        events.ScheduleEvent(EVENT_AGGRO_TEXT, 4s);
         events.ScheduleEvent(EVENT_FELBLADE, 6s);
         events.ScheduleEvent(EVENT_FEL_FIRESTORM, 15s);
         events.ScheduleEvent(EVENT_SUMMON_DEVASTATOR, 5s);
-        events.ScheduleEvent(EVENT_SUMMON_DEBILITATOR, 30s);
+        events.ScheduleEvent(EVENT_SUMMON_DEBILITATORS, 65s);
     }
 
     void EnterEvadeMode(EvadeReason why) override
@@ -202,17 +218,19 @@ struct boss_mannoroth : public BossAI
         me->RemoveAurasDueToSpell(SPELL_EMBEDDED_BLADE);
         me->RemoveAurasDueToSpell(SPELL_EMBEDDED_BLADE_VISUAL);
         summons.DespawnAll();
+        ClosePortal();
 
         if (Creature* varothen = instance->GetCreature(DATA_VAROTHEN))
         {
+            instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, varothen);
             if (!varothen->IsAlive())
                 varothen->Respawn(true);
-            else if (varothen->IsAIEnabled() && !varothen->IsInEvadeMode())
-                varothen->AI()->EnterEvadeMode(why);
+            varothen->DespawnOrUnsummon(0ms, RespawnDelay);
         }
 
         NotifyAllies(ACTION_ENCOUNTER_RESET);
-        BossAI::EnterEvadeMode(why);
+        _EnterEvadeMode(why);
+        _DespawnAtEvade(RespawnDelay);
     }
 
     void JustSummoned(Creature* summon) override
@@ -241,9 +259,9 @@ struct boss_mannoroth : public BossAI
             return;
 
         // Mannoroth stays alive until the portal collapses
-        if (me->HealthBelowPctDamaged(5, damage))
+        if (me->HealthBelowPctDamaged(25, damage))
         {
-            damage = me->GetHealth() > me->CountPctFromMaxHealth(4) ? std::min<uint32>(damage, me->GetHealth() - me->CountPctFromMaxHealth(4)) : 0;
+            damage = me->GetHealth() > me->CountPctFromMaxHealth(24) ? std::min<uint32>(damage, me->GetHealth() - me->CountPctFromMaxHealth(24)) : 0;
             if (_varothenDefeated && !_collapsing)
             {
                 _collapsing = true;
@@ -251,6 +269,9 @@ struct boss_mannoroth : public BossAI
                 events.ScheduleEvent(EVENT_PORTAL_COLLAPSE, 1ms);
             }
         }
+
+        if (_collapsing)
+            return;
 
         if (!_varothenDefeated)
         {
@@ -263,25 +284,7 @@ struct boss_mannoroth : public BossAI
             return;
         }
 
-        static constexpr std::array<std::pair<int32, uint32>, 4> demonStages =
-        {{
-            { 85, EVENT_SUMMON_FELHOUNDS    },
-            { 70, EVENT_SUMMON_FELGUARD     },
-            { 60, EVENT_SUMMON_DEVASTATOR   },
-            { 50, EVENT_SUMMON_INFERNAL     }
-        }};
-
-        while (_demonTypes < demonStages.size() && me->HealthBelowPctDamaged(demonStages[_demonTypes].first, damage))
-        {
-            events.ScheduleEvent(demonStages[_demonTypes].second, 1s, GroupDemons);
-            ++_demonTypes;
-        }
-
-        if (!_finalPhase && me->HealthBelowPctDamaged(25, damage))
-        {
-            _finalPhase = true;
-            events.ScheduleEvent(EVENT_FINAL_PHASE, 1ms);
-        }
+        CheckHealth(damage);
     }
 
     void SpellHitTarget(WorldObject* target, SpellInfo const* spellInfo) override
@@ -320,11 +323,16 @@ struct boss_mannoroth : public BossAI
                     DoCastSelf(SPELL_FELBLADE);
                     events.Repeat(20s, 25s);
                     break;
+                case EVENT_AGGRO_TEXT:
+                    Talk(SAY_MANNOROTH_AGGRO);
+                    break;
                 case EVENT_FEL_FIRESTORM:
-                    Talk(SAY_MANNOROTH_FIRESTORM);
-                    DoCastSelf(SPELL_FEL_FIRESTORM);
-                    NotifyAllies(ACTION_WATERS_OF_ETERNITY);
-                    events.Repeat(35s, 40s);
+                    CastFelFirestorm();
+                    if (++_firestormCount < 2)
+                        events.Repeat(29s + 500ms);
+                    break;
+                case EVENT_LAST_FIRESTORM:
+                    CastFelFirestorm();
                     break;
                 case EVENT_FEL_DRAIN:
                     if (Creature* varothen = instance->GetCreature(DATA_VAROTHEN))
@@ -336,56 +344,88 @@ struct boss_mannoroth : public BossAI
                         }
                     }
                     break;
+                case EVENT_SWORD_FALLS:
+                    Talk(EMOTE_SWORD_FALLS);
+                    break;
+                case EVENT_CALL_SARGERAS:
+                    Talk(SAY_MANNOROTH_PHASE_2);
+                    events.CancelEvent(EVENT_SUMMON_DEVASTATOR);
+                    events.CancelEvent(EVENT_SUMMON_DEBILITATORS);
+                    events.CancelEvent(EVENT_FEL_FIRESTORM);
+                    events.ScheduleEvent(EVENT_NETHER_TEAR, 1s);
+                    // The tear is still on its way to the well when the portal opens
+                    events.ScheduleEvent(EVENT_NETHER_PORTAL, 10s);
+                    break;
+                case EVENT_NETHER_TEAR:
+                    DoCastAOE(SPELL_NETHER_TEAR);
+                    break;
                 case EVENT_NETHER_PORTAL:
                     DoCastAOE(SPELL_NETHER_PORTAL);
+                    events.ScheduleEvent(EVENT_PORTAL_OPEN, 4s);
+                    events.ScheduleEvent(EVENT_LAST_FIRESTORM, 26s);
+                    break;
+                case EVENT_PORTAL_OPEN:
+                    NotifyAllies(ACTION_NETHER_PORTAL);
+                    _portalOpen = true;
+                    CheckHealth(0);
+                    break;
+                case EVENT_BURNING_EYES:
+                    Talk(SAY_MANNOROTH_PHASE_3);
                     break;
                 case EVENT_FELFLAME_WHIRL:
                     DoCastAOE(SPELL_FELFLAME_WHIRL, true);
                     events.Repeat(12s);
                     break;
                 case EVENT_SUMMON_DEVASTATOR:
-                    if (_varothenDefeated)
-                        me->SummonCreature(NPC_DOOMGUARD_DEVASTATOR_PHASE_2, DemonSummonPosition, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5s);
-                    else
-                        me->SummonCreature(NPC_DOOMGUARD_DEVASTATOR, DevastatorSummonPosition, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5s);
-                    events.Repeat(_varothenDefeated ? 20s : 8s);
+                    me->SummonCreature(NPC_DOOMGUARD_DEVASTATOR, DevastatorSummonPosition, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5s);
+                    events.Repeat(8s);
                     break;
-                case EVENT_SUMMON_DEBILITATOR:
-                    me->SummonCreature(NPC_DREADLORD_DEBILITATOR, DebilitatorPositions[_debilitatorIndex % DebilitatorPositions.size()], TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5s);
-                    ++_debilitatorIndex;
-                    events.Repeat(45s);
+                case EVENT_SUMMON_DEBILITATORS:
+                    Talk(SAY_MANNOROTH_CALL_DEBILITATORS);
+                    for (Position const& position : DebilitatorPositions)
+                        if (Creature* debilitator = me->SummonCreature(NPC_DREADLORD_DEBILITATOR, DemonSummonPosition, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5s))
+                            debilitator->GetMotionMaster()->MovePoint(POINT_DEBILITATOR, position);
                     break;
-                case EVENT_SUMMON_FELHOUNDS:
-                    SummonDemons(NPC_FELHOUND, 4);
-                    events.Repeat(15s);
+                case EVENT_SUMMON_FELHOUND:
+                    SummonDemon(NPC_FELHOUND);
+                    events.Repeat(3s);
                     break;
                 case EVENT_SUMMON_FELGUARD:
-                    SummonDemons(NPC_FELGUARD, 2);
-                    events.Repeat(20s);
+                    SummonDemon(NPC_FELGUARD);
+                    events.Repeat(4s);
+                    break;
+                case EVENT_SUMMON_DOOMGUARD:
+                    SummonDemon(NPC_DOOMGUARD_DEVASTATOR_PHASE_2);
+                    events.Repeat(5s);
                     break;
                 case EVENT_SUMMON_INFERNAL:
-                    me->SummonCreature(NPC_INFERNAL, me->GetRandomNearPosition(35.0f), TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5s);
+                    if (std::count_if(summons.begin(), summons.end(), [](ObjectGuid guid) { return guid.GetEntry() == NPC_INFERNAL; }) < MaxInfernalCount)
+                        me->SummonCreature(NPC_INFERNAL, me->GetRandomNearPosition(35.0f), TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5s);
                     events.Repeat(25s);
                     break;
                 case EVENT_FINAL_PHASE:
-                    // Tyrande destroys all of the demons with her last strength, Illidan embraces the power of Sargeras
-                    Talk(SAY_MANNOROTH_PHASE_3);
-                    events.CancelEventGroup(GroupDemons);
+                    // Tyrande collapses under the masses of demons, Illidan embraces the power of Sargeras
+                    Talk(EMOTE_INFERNALS);
+                    events.ScheduleEvent(EVENT_SUMMON_INFERNAL, 1ms);
                     NotifyAllies(ACTION_FINAL_PHASE);
                     break;
                 case EVENT_PORTAL_COLLAPSE:
                     me->InterruptNonMeleeSpells(true);
                     me->SetReactState(REACT_PASSIVE);
                     me->AttackStop();
+                    NotifyAllies(ACTION_ENCOUNTER_DONE);
                     summons.DespawnAll();
+                    ClosePortal();
+                    Defeated();
+                    events.ScheduleEvent(EVENT_DEATH_TEXT, 11s);
+                    break;
+                case EVENT_DEATH_TEXT:
                     Talk(SAY_MANNOROTH_DEATH);
                     DoCastSelf(SPELL_FINAL_ANIMATION, true);
-                    if (Creature* tyrande = instance->GetCreature(DATA_TYRANDE))
-                        tyrande->AI()->Talk(SAY_TYRANDE_PORTAL_COLLAPSE);
                     events.ScheduleEvent(EVENT_DIE, 9s);
                     break;
                 case EVENT_DIE:
-                    Defeated();
+                    me->KillSelf();
                     return;
                 default:
                     break;
@@ -418,31 +458,91 @@ private:
                     ally->AI()->DoAction(action);
     }
 
-    void SummonDemons(uint32 entry, uint8 count)
+    void CheckHealth(uint32 damage)
     {
-        for (uint8 i = 0; i < count; ++i)
+        if (!_portalStarted && me->HealthBelowPctDamaged(85, damage))
         {
-            Position position = DemonSummonPosition;
-            position.m_positionY += (i - (count - 1) / 2.0f) * 4.0f;
-            me->SummonCreature(entry, position, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5s);
+            _portalStarted = true;
+            events.ScheduleEvent(EVENT_CALL_SARGERAS, 1ms);
+        }
+
+        struct DemonStage
+        {
+            int32 HealthPct;
+            uint32 EventId;
+            uint8 TextId;
+        };
+
+        static constexpr std::array<DemonStage, 3> demonStages =
+        {{
+            { 85, EVENT_SUMMON_FELHOUND,  EMOTE_PORTAL_OPENS    },
+            { 70, EVENT_SUMMON_FELGUARD,  EMOTE_FELGUARD        },
+            { 60, EVENT_SUMMON_DOOMGUARD, EMOTE_DOOMGUARD       }
+        }};
+
+        while (_portalOpen && _demonTypes < demonStages.size() && me->HealthBelowPctDamaged(demonStages[_demonTypes].HealthPct, damage))
+        {
+            Talk(demonStages[_demonTypes].TextId);
+            events.ScheduleEvent(demonStages[_demonTypes].EventId, 1s);
+            ++_demonTypes;
+        }
+
+        if (!_burningEyes && me->HealthBelowPctDamaged(50, damage))
+        {
+            _burningEyes = true;
+            events.ScheduleEvent(EVENT_BURNING_EYES, 1ms);
+        }
+
+        if (!_finalPhase && me->HealthBelowPctDamaged(45, damage))
+        {
+            _finalPhase = true;
+            events.ScheduleEvent(EVENT_FINAL_PHASE, 1ms);
         }
     }
 
+    void CastFelFirestorm()
+    {
+        Talk(EMOTE_FEL_FIRESTORM);
+        // Nether Portal starts a category cooldown of 10 minutes
+        DoCastSelf(SPELL_FEL_FIRESTORM, CastSpellExtraArgs(TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD));
+        NotifyAllies(ACTION_WATERS_OF_ETERNITY);
+    }
+
+    // Every demon vanishes after 30 seconds, this limits the size of the stream
+    void SummonDemon(uint32 entry)
+    {
+        Position position = DemonSummonPosition;
+        position.m_positionY += frand(-6.0f, 6.0f);
+        me->SummonCreature(entry, position, TEMPSUMMON_TIMED_DESPAWN, 30s);
+    }
+
+    void ClosePortal()
+    {
+        if (Creature* portal = instance->GetCreature(DATA_PORTAL_TO_THE_TWISTING_NETHER))
+        {
+            portal->RemoveAurasDueToSpell(SPELL_NETHER_TEAR);
+            portal->RemoveAurasDueToSpell(SPELL_NETHER_PORTAL_VISUAL);
+        }
+    }
+
+    // The encounter is won as soon as the portal collapses, he only dies a moment later
     void Defeated()
     {
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
         DoCastAOE(SPELL_ENCOUNTER_CREDIT, true);
         instance->UpdateEncounterStateForSpellCast(SPELL_ENCOUNTER_CREDIT, me);
-        NotifyAllies(ACTION_ENCOUNTER_DONE);
-        me->KillSelf();
+        instance->SetBossState(BOSS_MANNOROTH_AND_VAROTHEN, DONE);
     }
 
     bool _varothenDefeated;
     bool _drainStarted;
+    bool _portalStarted;
+    bool _portalOpen;
+    bool _burningEyes;
     bool _finalPhase;
     bool _collapsing;
     uint8 _demonTypes;
-    uint8 _debilitatorIndex;
+    uint8 _firestormCount;
 };
 
 struct boss_captain_varothen : public ScriptedAI
@@ -475,13 +575,18 @@ struct boss_captain_varothen : public ScriptedAI
 
     void EnterEvadeMode(EvadeReason why) override
     {
-        _instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
-        ScriptedAI::EnterEvadeMode(why);
-
         // Both of them have to be fought together
         if (Creature* mannoroth = _instance->GetCreature(DATA_MANNOROTH))
+        {
             if (mannoroth->IsAIEnabled() && mannoroth->IsEngaged() && !mannoroth->IsInEvadeMode())
+            {
                 mannoroth->AI()->EnterEvadeMode(why);
+                return;
+            }
+        }
+
+        _instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
+        ScriptedAI::EnterEvadeMode(why);
     }
 
     bool CanAIAttack(Unit const* target) const override
@@ -568,14 +673,19 @@ struct npc_mannoroth_dreadlord_debilitator : public ScriptedAI
     void Reset() override
     {
         _events.Reset();
-        _events.ScheduleEvent(EVENT_DEBILITATING_FLAY, 1s);
+    }
+
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (type == POINT_MOTION_TYPE && pointId == POINT_DEBILITATOR)
+            _events.ScheduleEvent(EVENT_DEBILITATING_FLAY, 1ms);
     }
 
     void JustDied(Unit* /*killer*/) override
     {
         if (InstanceScript* instance = me->GetInstanceScript())
             if (Creature* tyrande = instance->GetCreature(DATA_TYRANDE))
-                tyrande->RemoveAurasDueToSpell(SPELL_DEBILITATING_FLAY);
+                tyrande->RemoveAurasDueToSpell(SPELL_DEBILITATING_FLAY, me->GetGUID());
     }
 
     void UpdateAI(uint32 diff) override

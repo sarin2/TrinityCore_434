@@ -41,6 +41,9 @@ enum HOTDataTypes
     // The group on the ledge above the canyon: any value lets them leap down, returns how many of them are alive
     DATA_LEDGE_AMBUSH,
 
+    // Calls one of the three groups which wait at the edges of the canyon
+    DATA_CANYON_AMBUSH,
+
     // The five spawns of Thrall, in the order in which the players meet them
     DATA_THRALL_ENTRANCE,
     DATA_THRALL_ARCURION,
@@ -76,6 +79,11 @@ enum HOTCreatures
     // Arcurion
     NPC_FROZEN_SERVITOR         = 54555,
     NPC_FROZEN_SERVITOR_SPAWN   = 54598,
+    NPC_SERVITOR_STALKER_1      = 55389,    // at the entrance
+    NPC_SERVITOR_STALKER_2      = 55384,
+    NPC_SERVITOR_STALKER_3      = 55385,
+    NPC_SERVITOR_STALKER_4      = 54560,
+    NPC_ARCURION_STALKER        = 57197,
     NPC_CRYSTALLINE_ELEMENTAL   = 55559,
     NPC_FROZEN_SHARD            = 55563,
     NPC_ICY_TOMB                = 54995,
@@ -88,6 +96,8 @@ enum HOTCreatures
     NPC_TWILIGHT_BRUISER        = 55112,
     NPC_RISING_FIRE_TOTEM       = 55474,
     NPC_LIFE_WARDEN             = 55549,
+    NPC_LIFE_WARDEN_SLAIN       = 55415,
+    NPC_TWILIGHT_DRAKE          = 55636,
 
     // Wyrmrest
     NPC_FACELESS_BRUTE          = 54632,
@@ -124,11 +134,19 @@ enum HOTActions
     ACTION_ENCOUNTER_RESET,         // Thrall
     ACTION_ENCOUNTER_DONE,          // Thrall
     ACTION_ICY_TOMB,                // Thrall
-    ACTION_ICY_TOMB_DESTROYED,      // Thrall
+    ACTION_ICY_TOMB_DESTROYED,      // Thrall, Arcurion
     ACTION_BLOODLUST,               // Thrall
     ACTION_PURIFYING_LIGHT,         // Thrall
     ACTION_WAVE_OF_VIRTUE,          // Thrall
-    ACTION_TWILIGHT_EPIPHANY        // Thrall
+    ACTION_TWILIGHT_EPIPHANY,       // Thrall
+    ACTION_LIFE_WARDEN_ARRIVE,      // Life Warden which is slain by Asira Dawnslayer
+    ACTION_LIFE_WARDEN_FALL,
+    ACTION_LIFE_WARDEN_LEAVE
+};
+
+enum HOTMisc
+{
+    SPELL_ICE_SPIKE_VISUAL = 103595         // An ice spike grows out of the ground and bursts
 };
 
 template<class AI>

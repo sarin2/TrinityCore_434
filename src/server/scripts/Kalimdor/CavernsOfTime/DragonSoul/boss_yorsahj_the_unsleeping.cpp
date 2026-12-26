@@ -37,9 +37,8 @@ enum Texts
     // Every line is followed by a whisper with its translation
     SAY_AGGRO                   = 0,
     SAY_DEATH                   = 2,
-    SAY_SUMMON_1                = 4,
-    SAY_SUMMON_2                = 6,
-    SAY_SUMMON_3                = 8,
+    SAY_SUMMON_GLOBULES         = 4,
+    SAY_DEEP_CORRUPTION         = 6,
     SAY_SLAY_1                  = 10,
     SAY_SLAY_2                  = 12,
     SAY_SLAY_3                  = 14,
@@ -167,8 +166,8 @@ static constexpr std::array<std::array<Globules, 4>, 6> const ColorCombinations 
     {{ GLOBULE_SHADOWED, GLOBULE_CRIMSON, GLOBULE_DARK,    GLOBULE_GLOWING  }}
 }};
 
-static constexpr float const GlobuleDistance        = 64.f;
-static constexpr float const GlobuleSpeed           = 2.1f;
+static constexpr float const GlobuleDistance        = 75.f; // the pools at the wall
+static constexpr float const GlobuleTravelTime      = 28.f; // seconds
 static constexpr uint32 const GlobuleActivationTime = 7 * IN_MILLISECONDS;
 static constexpr float const ForgottenOneDistance   = 40.f;
 
@@ -224,6 +223,8 @@ struct boss_yorsahj_the_unsleeping : public BossAI
         {
             case NPC_MANA_VOID:
             case NPC_FORGOTTEN_ONE:
+                // They must not call the globules that patrol along the wall
+                summon->SetNoCallAssistance(true);
                 DoZoneInCombat(summon);
                 break;
             default:
@@ -258,7 +259,7 @@ struct boss_yorsahj_the_unsleeping : public BossAI
         switch (value)
         {
             case NPC_SHADOWED_GLOBULE:
-                events.RescheduleEvent(EVENT_DEEP_CORRUPTION, 1s);
+                events.RescheduleEvent(EVENT_DEEP_CORRUPTION, 5s);
                 break;
             case NPC_CRIMSON_GLOBULE:
                 events.RescheduleEvent(EVENT_SEARING_BLOOD, 3s);
@@ -296,6 +297,7 @@ struct boss_yorsahj_the_unsleeping : public BossAI
             case EVENT_DEEP_CORRUPTION:
                 if (!me->HasAura(SPELL_SHADOWED_BLOOD))
                     break;
+                TalkWithTranslation(me, SAY_DEEP_CORRUPTION, SAY_DEEP_CORRUPTION + 1);
                 DoCastAOE(SPELL_DEEP_CORRUPTION);
                 events.Repeat(GetCooldown(25s, 12s + 500ms));
                 break;
@@ -382,8 +384,7 @@ private:
             combination = (combination + urand(1, ColorCombinations.size() - 1)) % ColorCombinations.size();
         _lastCombination = combination;
 
-        uint8 const textId = Trinity::Containers::SelectRandomContainerElement(std::array<uint8, 3>{ SAY_SUMMON_1, SAY_SUMMON_2, SAY_SUMMON_3 });
-        TalkWithTranslation(me, textId, textId + 1);
+        TalkWithTranslation(me, SAY_SUMMON_GLOBULES, SAY_SUMMON_GLOBULES + 1);
         Talk(uint8(SAY_ANNOUNCE_COLORS + combination * 2 + (IsHeroic() ? 1 : 0)));
 
         uint8 const count = IsHeroic() ? 4 : 3;
@@ -412,7 +413,7 @@ private:
 // 55862, 55863, 55864, 55865, 55866, 55867 - Globules of the Maw of Shu'ma
 struct npc_yorsahj_globule : public ScriptedAI
 {
-    npc_yorsahj_globule(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()), _activationTimer(GlobuleActivationTime), _moveTimer(0), _active(false), _absorbed(false)
+    npc_yorsahj_globule(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()), _speed(0.f), _activationTimer(GlobuleActivationTime), _moveTimer(0), _active(false), _absorbed(false)
     {
         me->SetReactState(REACT_PASSIVE);
     }
@@ -458,7 +459,12 @@ struct npc_yorsahj_globule : public ScriptedAI
         if (!yorsahj || !yorsahj->IsAlive())
             return;
 
-        if (me->GetExactDist2d(yorsahj) <= yorsahj->GetCombatReach() + 2.f)
+        // All of them reach the boss at the same time
+        float const absorbDistance = yorsahj->GetCombatReach() + 2.f;
+        if (!_speed)
+            _speed = std::max(1.f, (me->GetExactDist2d(yorsahj) - absorbDistance) / GlobuleTravelTime);
+
+        if (me->GetExactDist2d(yorsahj) <= absorbDistance)
         {
             _absorbed = true;
             yorsahj->AI()->SetData(DATA_GLOBULE_ABSORBED, me->GetEntry());
@@ -470,13 +476,14 @@ struct npc_yorsahj_globule : public ScriptedAI
         if (!me->isMoving() || _destination.GetExactDist2d(yorsahj) > 2.f)
         {
             _destination = yorsahj->GetPosition();
-            me->GetMotionMaster()->MovePoint(POINT_YORSAHJ, _destination, false, GlobuleSpeed);
+            me->GetMotionMaster()->MovePoint(POINT_YORSAHJ, _destination, false, _speed);
         }
     }
 
 private:
     InstanceScript* const _instance;
     Position _destination;
+    float _speed;
     uint32 _activationTimer;
     uint32 _moveTimer;
     bool _active;

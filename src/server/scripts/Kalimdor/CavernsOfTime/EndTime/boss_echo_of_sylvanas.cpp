@@ -180,7 +180,7 @@ struct boss_echo_of_sylvanas : public BossAI
         instance->DoUpdateWorldState(WorldStateSeveredTies, 0);
         events.SetPhase(PHASE_COMBAT);
         ScheduleCombatEvents();
-        events.ScheduleEvent(EVENT_CALLING_OF_THE_HIGHBORNE, 30s);
+        events.ScheduleEvent(EVENT_CALLING_OF_THE_HIGHBORNE, 35s);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override

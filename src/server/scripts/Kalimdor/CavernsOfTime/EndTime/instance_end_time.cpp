@@ -22,6 +22,8 @@
 #include "CreatureAI.h"
 #include "InstanceScript.h"
 #include "Map.h"
+#include "ObjectAccessor.h"
+#include "Player.h"
 #include "ScriptMgr.h"
 
 #include <algorithm>
@@ -94,6 +96,27 @@ enum ETSpells
     SPELL_CREDIT_FIRST_ECHO     = 72959,
     SPELL_CREDIT_SECOND_ECHO    = 94981
 };
+
+enum ETArchivalPurposes
+{
+    QUEST_ARCHIVAL_PURPOSES     = 30097,
+    ITEM_ALURMIS_VESSEL         = 77955
+};
+
+struct ArchiveInfo
+{
+    uint32 CreatureEntry;
+    uint32 VesselSpellId; // Cast by the player on the corpse
+    uint32 CreditSpellId; // Sent back by the corpse
+};
+
+std::array<ArchiveInfo, 4> constexpr ArchiveSpells =
+{{
+    { BOSS_ECHO_OF_SYLVANAS,    109277, 109278 },
+    { BOSS_ECHO_OF_JAINA,       109283, 109284 },
+    { BOSS_ECHO_OF_BAINE,       109287, 109288 },
+    { BOSS_ECHO_OF_TYRANDE,     109291, 109292 }
+}};
 
 std::array<Position const, 2> MurozondSpawnPositions =
 {
@@ -202,8 +225,39 @@ public:
                             if (murozond->IsAIEnabled())
                                 murozond->AI()->SetData(DATA_MUROZOND_INTRO, _killedInfiniteDragonkins == 4 ? IN_PROGRESS : DONE);
                     break;
+                case BOSS_ECHO_OF_BAINE:
+                case BOSS_ECHO_OF_JAINA:
+                case BOSS_ECHO_OF_SYLVANAS:
+                case BOSS_ECHO_OF_TYRANDE:
+                    ArchiveEcho(unit);
+                    break;
                 default:
                     break;
+            }
+        }
+
+        // Alurmi's Vessel archives the information of the defeated echo on its own
+        void ArchiveEcho(Unit* echo)
+        {
+            auto archive = std::find_if(ArchiveSpells.begin(), ArchiveSpells.end(), [echo](ArchiveInfo const& info) { return info.CreatureEntry == echo->GetEntry(); });
+            if (archive == ArchiveSpells.end())
+                return;
+
+            for (MapReference const& ref : instance->GetPlayers())
+            {
+                Player* player = ref.GetSource();
+                if (!player || player->GetQuestStatus(QUEST_ARCHIVAL_PURPOSES) != QUEST_STATUS_INCOMPLETE || !player->HasItemCount(ITEM_ALURMIS_VESSEL))
+                    continue;
+
+                // The channel of the vessel must not interrupt a player who is casting
+                if (!player->IsNonMeleeSpellCast(false))
+                    player->CastSpell(echo, archive->VesselSpellId, true);
+                else
+                    echo->m_Events.AddEventAtOffset([echo, playerGuid = player->GetGUID(), spellId = archive->CreditSpellId]()
+                    {
+                        if (Player* target = ObjectAccessor::GetPlayer(*echo, playerGuid))
+                            echo->CastSpell(target, spellId, true);
+                    }, 1s);
             }
         }
 
@@ -257,7 +311,7 @@ public:
             {
                 case DATA_MUROZOND:
                     if (state == FAIL)
-                        _events.ScheduleEvent(EVENT_RESPAWN_MUROZOND, 30s);
+                        _events.ScheduleEvent(EVENT_RESPAWN_MUROZOND, 2min);
                     else if (state == DONE)
                         instance->SpawnGroupSpawn(SPAWN_GROUP_ID_MUROZOND_CHEST);
                     break;

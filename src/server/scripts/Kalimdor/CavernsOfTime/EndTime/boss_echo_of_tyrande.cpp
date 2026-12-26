@@ -26,6 +26,7 @@
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptMgr.h"
+#include "SpellInfo.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 
@@ -65,8 +66,11 @@ enum Events
 {
     // Pools of Moonlight
     EVENT_CHECK_PLAYERS = 1,
+    EVENT_NEXT_POOL,
+    EVENT_LIGHT_POOL,
     EVENT_CHECK_POOL,
     EVENT_SEND_ATTACKERS,
+    EVENT_DARK_MOONLIGHT,
     EVENT_MAKE_ATTACKABLE,
 
     // Combat
@@ -91,7 +95,12 @@ enum Texts
     SAY_EYES            = 9,
     SAY_MOONLANCE       = 10,
     SAY_SLAY            = 11,
-    SAY_DEATH           = 12
+    SAY_DEATH           = 12,
+    EMOTE_POOL          = 13, // one emote for each pool of moonlight, offset until group Id 17
+    EMOTE_POOL_FADES    = 18,
+    EMOTE_DARK_POOL     = 19,
+    EMOTE_GUIDANCE      = 20,
+    EMOTE_TEARS         = 21
 };
 
 constexpr uint8 PoolCount           = 5;
@@ -111,13 +120,14 @@ std::array<Position, PoolCount> const PoolPositions =
 
 struct boss_echo_of_tyrande : public BossAI
 {
-    boss_echo_of_tyrande(Creature* creature) : BossAI(creature, DATA_ECHO_OF_TYRANDE), _activePool(0), _eyesCount(0), _guidanceCount(0), _tearsCast(false) { }
+    boss_echo_of_tyrande(Creature* creature) : BossAI(creature, DATA_ECHO_OF_TYRANDE), _activePool(0), _eyesCount(0), _guidanceCount(0), _moonlanceAnnounced(false), _tearsCast(false) { }
 
     void Reset() override
     {
         _Reset();
         _eyesCount = 0;
         _guidanceCount = 0;
+        _moonlanceAnnounced = false;
         _tearsCast = false;
 
         if (instance->GetData(DATA_TYRANDE_POOLS_OF_MOONLIGHT))
@@ -137,7 +147,7 @@ struct boss_echo_of_tyrande : public BossAI
         events.ScheduleEvent(EVENT_MOONBOLT, 1s);
         events.ScheduleEvent(EVENT_STARDUST, 8s);
         events.ScheduleEvent(EVENT_MOONLANCE, 12s);
-        events.ScheduleEvent(EVENT_EYES_OF_THE_GODDESS, 20s);
+        events.ScheduleEvent(EVENT_EYES_OF_THE_GODDESS, 30s);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
@@ -160,6 +170,17 @@ struct boss_echo_of_tyrande : public BossAI
     {
         if (victim->IsPlayer())
             Talk(SAY_SLAY);
+    }
+
+    void OnSpellCastFinished(SpellInfo const* spell, SpellFinishReason reason) override
+    {
+        if (reason != SPELL_FINISHED_SUCCESSFUL_CAST)
+            return;
+
+        if (spell->Id == SPELL_LUNAR_GUIDANCE)
+            Talk(EMOTE_GUIDANCE);
+        else if (spell->Id == SPELL_TEARS_OF_ELUNE)
+            Talk(EMOTE_TEARS);
     }
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage) override
@@ -209,18 +230,23 @@ struct boss_echo_of_tyrande : public BossAI
                     events.Repeat(12s, 15s);
                     break;
                 case EVENT_MOONLANCE:
-                    Talk(SAY_MOONLANCE);
+                    if (!_moonlanceAnnounced)
+                    {
+                        _moonlanceAnnounced = true;
+                        Talk(SAY_MOONLANCE);
+                    }
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 60.0f, true))
                         DoCast(target, SPELL_MOONLANCE);
-                    events.Repeat(14s, 17s);
+                    events.Repeat(7s, 10s);
                     break;
                 case EVENT_EYES_OF_THE_GODDESS:
                 {
                     static constexpr std::array<uint32, 3> eyeSpells = { SPELL_EYES_OF_THE_GODDESS_1, SPELL_EYES_OF_THE_GODDESS_2, SPELL_EYES_OF_THE_GODDESS_3 };
-                    Talk(SAY_EYES);
+                    if (_eyesCount == 0)
+                        Talk(SAY_EYES);
                     DoCastSelf(eyeSpells[_eyesCount % eyeSpells.size()]);
                     ++_eyesCount;
-                    events.Repeat(35s);
+                    events.Repeat(26s);
                     break;
                 }
                 case EVENT_LUNAR_GUIDANCE:
@@ -230,6 +256,8 @@ struct boss_echo_of_tyrande : public BossAI
                 case EVENT_TEARS_OF_ELUNE:
                     Talk(SAY_TEARS_OF_ELUNE);
                     DoCastSelf(SPELL_TEARS_OF_ELUNE);
+                    // There are no eyes in the first part of the rain
+                    events.RescheduleEvent(EVENT_EYES_OF_THE_GODDESS, 40s);
                     break;
                 default:
                     break;
@@ -258,6 +286,13 @@ private:
                     else
                         events.Repeat(1s);
                     break;
+                case EVENT_NEXT_POOL:
+                    Talk(SAY_INTRO + _activePool);
+                    events.ScheduleEvent(EVENT_LIGHT_POOL, 7s + 500ms);
+                    break;
+                case EVENT_LIGHT_POOL:
+                    LightPool();
+                    break;
                 case EVENT_CHECK_POOL:
                     if (HasAttackerLeft())
                         events.Repeat(1s);
@@ -267,6 +302,10 @@ private:
                 case EVENT_SEND_ATTACKERS:
                     SendAttackers();
                     events.Repeat(6s);
+                    break;
+                case EVENT_DARK_MOONLIGHT:
+                    Talk(EMOTE_DARK_POOL);
+                    MakeAttackable();
                     break;
                 case EVENT_MAKE_ATTACKABLE:
                     MakeAttackable();
@@ -320,13 +359,19 @@ private:
 
     void ActivatePool()
     {
+        Talk(SAY_INTRO + _activePool);
+        events.ScheduleEvent(EVENT_LIGHT_POOL, 4s);
+    }
+
+    void LightPool()
+    {
         if (Creature* pool = GetPool(_activePool))
         {
             pool->CastSpell(pool, SPELL_MOONLIGHT, true);
             pool->CastSpell(pool, SPELL_MOONLIGHT_VISUAL, true);
         }
 
-        Talk(SAY_INTRO + _activePool);
+        Talk(EMOTE_POOL + _activePool);
         events.ScheduleEvent(EVENT_CHECK_POOL, 1s);
         events.ScheduleEvent(EVENT_SEND_ATTACKERS, 4s);
     }
@@ -340,17 +385,18 @@ private:
             pool->RemoveAurasDueToSpell(SPELL_MOONLIGHT_VISUAL);
         }
 
+        Talk(EMOTE_POOL_FADES);
         ++_activePool;
         if (_activePool < PoolCount)
         {
-            ActivatePool();
+            events.ScheduleEvent(EVENT_NEXT_POOL, 1s);
             return;
         }
 
         me->setActive(false);
         instance->SetData(DATA_TYRANDE_POOLS_OF_MOONLIGHT, DONE);
         me->SetStandState(UNIT_STAND_STATE_STAND);
-        events.ScheduleEvent(EVENT_MAKE_ATTACKABLE, 3s);
+        events.ScheduleEvent(EVENT_DARK_MOONLIGHT, 7s);
     }
 
     Creature* GetPool(uint8 poolIndex) const
@@ -409,6 +455,7 @@ private:
     uint8 _activePool;
     uint8 _eyesCount;
     uint8 _guidanceCount;
+    bool _moonlanceAnnounced;
     bool _tearsCast;
 };
 
@@ -433,7 +480,7 @@ struct npc_echo_of_tyrande_moonlance : public NullCreatureAI
                 angle -= float(M_PI) / 6.0f;
                 break;
             case NPC_MOONLANCE:
-                _events.ScheduleEvent(EVENT_SPLIT, 3s);
+                _events.ScheduleEvent(EVENT_SPLIT, 2s);
                 break;
             default:
                 break;
@@ -449,7 +496,7 @@ struct npc_echo_of_tyrande_moonlance : public NullCreatureAI
         destination.m_positionY += std::sin(angle) * 60.0f;
         me->UpdateGroundPositionZ(destination.m_positionX, destination.m_positionY, destination.m_positionZ);
         me->GetMotionMaster()->MovePoint(0, destination, false, 7.0f);
-        me->DespawnOrUnsummon(me->GetEntry() == NPC_MOONLANCE ? 3500 : 8000);
+        me->DespawnOrUnsummon(me->GetEntry() == NPC_MOONLANCE ? 2500 : 8000);
     }
 
     void UpdateAI(uint32 diff) override

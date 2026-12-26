@@ -37,9 +37,10 @@ enum Texts
     SAY_FOG_1               = 1,
     SAY_FOG_2               = 2,
     SAY_SLAY                = 3,
-    SAY_GO_FOR_THE_THROAT   = 4,
+    SAY_SECOND_FOG          = 4,
     SAY_ANNOUNCE_VAPORS     = 5,
-    SAY_DEATH               = 6
+    SAY_DEATH               = 6,
+    SAY_THIRD_FOG           = 7
 };
 
 enum Spells
@@ -80,6 +81,7 @@ enum Events
     EVENT_CAST_RIPSNARLS_FOG_AURA,
     EVENT_GO_FOR_THE_THROAT,
     EVENT_SUMMON_VAPOR,
+    EVENT_SAY_FOG,
 
     // Vapor
     EVENT_VAPOR,
@@ -148,21 +150,12 @@ class boss_admiral_ripsnarl: public CreatureScript
             void JustSummoned(Creature* summon) override
             {
                 summons.Summon(summon);
-                if (_firstVaporGuid.IsEmpty())
-                    _firstVaporGuid = summon->GetGUID();
             }
 
-            void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
+            void KilledUnit(Unit* target) override
             {
-                switch (summon->GetEntry())
-                {
-                    case NPC_VAPOR:
-                        if (summon->GetGUID() == _firstVaporGuid)
-                            Talk(SAY_GO_FOR_THE_THROAT);
-                        break;
-                    default:
-                        break;
-                }
+                if (target->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_SLAY);
             }
 
             void DamageTaken(Unit* /*attacker*/, uint32& /*damage*/) override
@@ -241,9 +234,10 @@ class boss_admiral_ripsnarl: public CreatureScript
                             me->GetMotionMaster()->MovePoint(0, x, y, z, false);
 
                             me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-                            _firstVaporGuid.Clear();
                             events.ScheduleEvent(EVENT_CAST_VANISH, Milliseconds(1));
-                            events.ScheduleEvent(EVENT_GO_FOR_THE_THROAT, Seconds(22) + Milliseconds(500));
+                            events.ScheduleEvent(EVENT_GO_FOR_THE_THROAT, IsHeroic() ? Milliseconds(22500) : Milliseconds(9000));
+                            if (_vanishCounter > 1)
+                                events.RescheduleEvent(EVENT_SAY_FOG, IsHeroic() ? Milliseconds(11000) : Milliseconds(4500));
                             events.ScheduleEvent(EVENT_SUMMON_VAPOR, Seconds(3));
                             break;
                         }
@@ -273,6 +267,9 @@ class boss_admiral_ripsnarl: public CreatureScript
                             DoCastAOE(SPELL_SUMMON_VAPOR_TARGETING, true);
                             events.Repeat(me->HasAura(SPELL_VANISH) ? Seconds(4) : Seconds(12), me->HasAura(SPELL_VANISH) ? Seconds(5) : Seconds(16));
                             break;
+                        case EVENT_SAY_FOG:
+                            Talk(_vanishCounter == 2 ? SAY_SECOND_FOG : SAY_THIRD_FOG);
+                            break;
                         default:
                             break;
                     }
@@ -281,7 +278,6 @@ class boss_admiral_ripsnarl: public CreatureScript
             }
         private:
             uint8 _vanishCounter;
-            ObjectGuid _firstVaporGuid;
             ObjectGuid _bunnyGuid;
         };
 

@@ -185,22 +185,7 @@ public:
             switch (action)
             {
                 case ACTION_UNHOLY_POWER:
-                    if (IsHeroic())
-                    {
-                        switch (urand(0, 1))
-                        {
-                            case 0:
-                                events.ScheduleEvent(EVENT_SHIELD_OF_THE_PERFIDIOUS, Seconds(1));
-                                break;
-                            case 1:
-                                events.ScheduleEvent(EVENT_WORD_OF_SHAME, Seconds(1));
-                                break;
-                            default:
-                                break;
-                        }
-                    }
-                    else
-                        events.ScheduleEvent(EVENT_SHIELD_OF_THE_PERFIDIOUS, Seconds(1));
+                    events.RescheduleEvent(IsHeroic() ? EVENT_WORD_OF_SHAME : EVENT_SHIELD_OF_THE_PERFIDIOUS, Seconds(1));
                     break;
                 default:
                     break;
@@ -228,13 +213,12 @@ public:
                         break;
                     case EVENT_SHIELD_OF_THE_PERFIDIOUS:
                         me->RemoveAurasDueToSpell(SPELL_UNHOLY_POWER);
-                        me->RemoveAurasDueToSpell(SPELL_UNHOLY_POWER_HC);
                         DoCast(SPELL_SHIELD_OF_THE_PERFIDIOUS_DUMMY);
                         break;
                     case EVENT_DESECRATION:
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
                             DoCast(target, SPELL_DESECRATION);
-                        events.Repeat(Seconds(28));
+                        events.Repeat(Seconds(18), Seconds(20));
                         break;
                     case EVENT_SUMMON_ADDS:
                         Talk(SAY_ADDS);
@@ -246,13 +230,21 @@ public:
                         me->RemoveAurasDueToSpell(SPELL_UNHOLY_POWER);
                         me->RemoveAurasDueToSpell(SPELL_UNHOLY_POWER_HC);
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true, true, -SPELL_WORD_OF_SHAME))
+                        {
                             DoCast(target, SPELL_WORD_OF_SHAME, true);
+                            // The shield follows the word only every second time
+                            if (roll_chance_i(50))
+                                events.RescheduleEvent(EVENT_SHIELD_OF_THE_PERFIDIOUS, Seconds(1));
+                        }
                         else
-                            events.ScheduleEvent(EVENT_SHIELD_OF_THE_PERFIDIOUS, Milliseconds(1));
+                            events.RescheduleEvent(EVENT_SHIELD_OF_THE_PERFIDIOUS, Milliseconds(1));
                         break;
                     default:
                         break;
                 }
+
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
             }
             DoMeleeAttackIfReady();
         }
@@ -280,7 +272,7 @@ public:
             _events.Reset();
             _events.ScheduleEvent(EVENT_MORTAL_STRIKE, Seconds(11));
             _events.ScheduleEvent(EVENT_SCREAMS_OF_THE_PAST, Seconds(14));
-            _events.ScheduleEvent(EVENT_UNHOLY_EMPOWERMENT, Seconds(28), Seconds(30));
+            _events.ScheduleEvent(EVENT_UNHOLY_EMPOWERMENT, Seconds(6), Seconds(14));
         }
 
         void UpdateAI(uint32 diff) override
@@ -289,6 +281,9 @@ public:
                 return;
 
             _events.Update(diff);
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
 
             while (uint32 eventId = _events.ExecuteEvent())
             {
@@ -303,11 +298,16 @@ public:
                         break;
                     case EVENT_UNHOLY_EMPOWERMENT:
                         if (Creature* springvale = _instance->GetCreature(DATA_COMMANDER_SPRINGVALE))
-                            DoCast(springvale, SPELL_UNHOLY_EMPOWERMENT);
+                            if (springvale->IsEngaged())
+                                DoCast(springvale, SPELL_UNHOLY_EMPOWERMENT);
+                        _events.Repeat(Seconds(8));
                         break;
                     default:
                         break;
                 }
+
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
             }
             DoMeleeAttackIfReady();
         }
@@ -337,7 +337,7 @@ public:
                 wailingGuardsman->AI()->AttackStart(who);
             _shielded = false;
             _events.Reset();
-            _events.ScheduleEvent(EVENT_UNHOLY_EMPOWERMENT, Seconds(28), Seconds(30));
+            _events.ScheduleEvent(EVENT_UNHOLY_EMPOWERMENT, Seconds(6), Seconds(14));
             _events.ScheduleEvent(EVENT_FORSAKEN_ABILITY, Seconds(17));
         }
 
@@ -357,6 +357,9 @@ public:
 
             _events.Update(diff);
 
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+
             while (uint32 eventId = _events.ExecuteEvent())
             {
                 switch (eventId)
@@ -366,11 +369,16 @@ public:
                         break;
                     case EVENT_UNHOLY_EMPOWERMENT:
                         if (Creature* springvale = _instance->GetCreature(DATA_COMMANDER_SPRINGVALE))
-                            DoCast(springvale, SPELL_UNHOLY_EMPOWERMENT);
+                            if (springvale->IsEngaged())
+                                DoCast(springvale, SPELL_UNHOLY_EMPOWERMENT);
+                        _events.Repeat(Seconds(8));
                         break;
                     default:
                         break;
                 }
+
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
             }
             DoMeleeAttackIfReady();
         }

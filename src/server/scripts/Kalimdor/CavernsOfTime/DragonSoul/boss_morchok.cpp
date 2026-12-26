@@ -43,8 +43,7 @@ enum Texts
     SAY_BLACK_BLOOD     = 4,
     SAY_CRYSTAL         = 5,
     SAY_SPLIT           = 6,
-    SAY_ANNOUNCE_CRYSTAL = 7,
-    SAY_INTRO           = 8
+    SAY_ANNOUNCE_CRYSTAL = 7
 };
 
 enum Spells
@@ -59,7 +58,6 @@ enum Spells
     SPELL_BLACK_BLOOD_CHANNEL       = 103851,
     SPELL_FURIOUS                   = 103846,
     SPELL_SUMMON_KOHCROM            = 109017,
-    SPELL_KOHCROM_JUMP              = 109070,
     SPELL_BERSERK                   = 26662,
 
     // Resonating Crystal
@@ -80,9 +78,7 @@ enum Events
     EVENT_BLACK_BLOOD,
     EVENT_BLACK_BLOOD_END,
     EVENT_BERSERK,
-
-    // Kohcrom
-    EVENT_ENGAGE
+    EVENT_SPLIT_END
 };
 
 enum Actions
@@ -105,7 +101,13 @@ static constexpr uint8 const StompsBeforeFirstVortex    = 3;
 static constexpr uint8 const CrystalsBeforeFirstVortex  = 2;
 static constexpr uint8 const StompsPerCycle             = 4;
 static constexpr uint8 const CrystalsPerCycle           = 3;
-static constexpr float const IntroDistance              = 100.f;
+static constexpr uint32 const SplitDuration             = 5 * IN_MILLISECONDS;
+static constexpr uint32 const SplitAbilityDelay         = 5500;
+static constexpr float const SplitDistance              = 15.f; // from the middle of the road
+static constexpr float const SplitJumpSpeedZ            = 12.f;
+static constexpr float const SplitJumpTime              = 1.24f;
+static constexpr float const FragmentMinDistance        = 27.f;
+static constexpr float const FragmentMaxDistance        = 33.f;
 static constexpr float const CrystalMinDistance         = 15.f;
 static constexpr float const CrystalMaxDistance         = 35.f;
 static constexpr float const PersonalSpace              = 5.f;
@@ -136,12 +138,28 @@ protected:
         me->CastSpell(pos, SPELL_RESONATING_CRYSTAL, true);
     }
 
+    // Both twins jump to their side of the road, Morchok stands on the right and Kohcrom on the left in the direction of the temple
+    void JumpToSplitPosition(Position const& roadCenter, float offset)
+    {
+        me->AttackStop();
+        me->SetReactState(REACT_PASSIVE);
+        me->StopMoving();
+        me->GetMotionMaster()->Clear();
+
+        Position pos = roadCenter;
+        pos.m_positionY += offset;
+        me->UpdateAllowedPositionZ(pos.GetPositionX(), pos.GetPositionY(), pos.m_positionZ);
+        me->GetMotionMaster()->MoveJump(pos, std::max(5.f, me->GetExactDist2d(&pos) / SplitJumpTime), SplitJumpSpeedZ);
+        events.ScheduleEvent(EVENT_SPLIT_END, SplitDuration);
+    }
+
     void StartEarthenVortex()
     {
         me->AttackStop();
         me->SetReactState(REACT_PASSIVE);
         me->StopMoving();
         me->GetMotionMaster()->Clear();
+        events.CancelEvent(EVENT_SPLIT_END);
         DoCastSelf(SPELL_EARTHEN_VORTEX, true);
         events.CancelEvent(EVENT_CRUSH_ARMOR);
         events.ScheduleEvent(EVENT_FALLING_FRAGMENTS, 500ms);
@@ -151,18 +169,24 @@ protected:
     void EndBlackBlood()
     {
         DespawnFragments();
+        if (!IsHeroic())
+            events.ScheduleEvent(EVENT_CRUSH_ARMOR, 6s);
+        ResumeAttack();
+    }
+
+    void ResumeAttack()
+    {
         me->SetReactState(REACT_AGGRESSIVE);
-        events.ScheduleEvent(EVENT_CRUSH_ARMOR, 6s);
         if (Unit* victim = SelectTarget(SELECT_TARGET_MAXTHREAT, 0, 0.f, true))
             AttackStart(victim);
     }
 
-    void DespawnFragments()
+    void DespawnFragments(bool includeTwin = false)
     {
         std::vector<GameObject*> fragments;
         me->GetGameObjectListWithEntryInGrid(fragments, GO_MORCHOK_FALLING_FRAGMENT, 100.f);
         for (GameObject* fragment : fragments)
-            if (fragment->GetExactDist2d(me) < fragment->GetExactDist2d(GetTwinPosition()))
+            if (includeTwin || fragment->GetExactDist2d(me) < fragment->GetExactDist2d(GetTwinPosition()))
                 fragment->Delete();
     }
 
@@ -198,6 +222,9 @@ protected:
             case EVENT_BLACK_BLOOD_END:
                 EndBlackBlood();
                 return true;
+            case EVENT_SPLIT_END:
+                ResumeAttack();
+                return true;
             default:
                 return false;
         }
@@ -208,7 +235,7 @@ protected:
 
 struct boss_morchok : public boss_morchok_base
 {
-    boss_morchok(Creature* creature) : boss_morchok_base(creature), _stomps(0), _crystals(0), _split(false), _copyNextCrystal(true), _introDone(false) { }
+    boss_morchok(Creature* creature) : boss_morchok_base(creature), _stomps(0), _crystals(0), _split(false), _copyNextCrystal(true), _copyNextAbility(true) { }
 
     void Reset() override
     {
@@ -219,6 +246,7 @@ struct boss_morchok : public boss_morchok_base
         _split = false;
         _furious = false;
         _copyNextCrystal = true;
+        _copyNextAbility = true;
         me->SetReactState(REACT_AGGRESSIVE);
     }
 
@@ -228,28 +256,17 @@ struct boss_morchok : public boss_morchok_base
         instance->DoUpdateWorldState(WORLD_STATE_ID_DONT_STAND_SO_CLOSE_TO_ME, 0);
         Talk(SAY_AGGRO);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
-        events.ScheduleEvent(EVENT_CRUSH_ARMOR, 6s);
+        if (!IsHeroic())
+            events.ScheduleEvent(EVENT_CRUSH_ARMOR, 6s);
         events.ScheduleEvent(EVENT_STOMP, 12s);
         events.ScheduleEvent(EVENT_RESONATING_CRYSTAL, 19s);
         events.ScheduleEvent(EVENT_EARTHEN_VORTEX, 54s, 60s);
-        if (IsHeroic())
-            events.ScheduleEvent(EVENT_BERSERK, 7min);
-    }
-
-    void MoveInLineOfSight(Unit* who) override
-    {
-        if (!_introDone && who->GetTypeId() == TYPEID_PLAYER && me->IsWithinDist(who, IntroDistance))
-        {
-            _introDone = true;
-            Talk(SAY_INTRO);
-        }
-
-        BossAI::MoveInLineOfSight(who);
+        events.ScheduleEvent(EVENT_BERSERK, 7min);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
     {
-        DespawnFragments();
+        DespawnFragments(true);
         summons.DespawnAll();
         _EnterEvadeMode();
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
@@ -259,7 +276,7 @@ struct boss_morchok : public boss_morchok_base
 
     void JustDied(Unit* killer) override
     {
-        DespawnFragments();
+        DespawnFragments(true);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
         if (Creature* kohcrom = instance->GetCreature(DATA_KOHCROM))
         {
@@ -280,6 +297,13 @@ struct boss_morchok : public boss_morchok_base
             _split = true;
             Talk(SAY_SPLIT);
             DoCastSelf(SPELL_SUMMON_KOHCROM, true);
+
+            // Morchok does not leave his place during the Black Blood of the Earth
+            if (!me->HasReactState(REACT_PASSIVE))
+            {
+                JumpToSplitPosition(me->GetHomePosition(), -SplitDistance);
+                DelayAbilities();
+            }
         }
 
         if (!_furious && me->HealthBelowPctDamaged(FURIOUS_HEALTH_PCT, damage))
@@ -324,6 +348,7 @@ struct boss_morchok : public boss_morchok_base
                 _stomps = StompsPerCycle;
                 _crystals = CrystalsPerCycle;
                 _copyNextCrystal = false;
+                _copyNextAbility = true;
                 events.ScheduleEvent(EVENT_STOMP, 19s);
                 events.ScheduleEvent(EVENT_RESONATING_CRYSTAL, 26s);
                 events.ScheduleEvent(EVENT_EARTHEN_VORTEX, 74s);
@@ -335,7 +360,9 @@ struct boss_morchok : public boss_morchok_base
         {
             case EVENT_STOMP:
                 DoCastSelf(SPELL_STOMP);
-                CommandKohcrom(ACTION_COPY_STOMP);
+                if (_copyNextAbility)
+                    CommandKohcrom(ACTION_COPY_STOMP);
+                _copyNextAbility = true;
                 if (--_stomps)
                     events.Repeat(12s, 14s);
                 break;
@@ -343,9 +370,10 @@ struct boss_morchok : public boss_morchok_base
                 Talk(SAY_CRYSTAL);
                 CastCrystal();
                 // Kohcrom skips the first crystal of a cycle
-                if (_copyNextCrystal)
+                if (_copyNextCrystal && _copyNextAbility)
                     CommandKohcrom(ACTION_COPY_CRYSTAL);
                 _copyNextCrystal = true;
+                _copyNextAbility = true;
                 if (--_crystals)
                     events.Repeat(12s, 14s);
                 break;
@@ -366,6 +394,27 @@ struct boss_morchok : public boss_morchok_base
     }
 
 private:
+    // The first ability after the split takes a while and is not copied by Kohcrom, all the others keep their distance to it
+    void DelayAbilities()
+    {
+        _copyNextAbility = false;
+
+        std::array<uint32, 3> const abilities = { EVENT_STOMP, EVENT_RESONATING_CRYSTAL, EVENT_EARTHEN_VORTEX };
+        uint32 next = 0;
+        for (uint32 eventId : abilities)
+            if (uint32 const time = events.GetNextEventTime(eventId))
+                next = next ? std::min(next, time) : time;
+
+        uint32 const earliest = events.GetTimer() + SplitAbilityDelay;
+        if (!next || next >= earliest)
+            return;
+
+        uint32 const delay = earliest - next;
+        for (uint32 eventId : abilities)
+            if (uint32 const time = events.GetNextEventTime(eventId))
+                events.RescheduleEvent(eventId, time + delay - events.GetTimer());
+    }
+
     void CommandKohcrom(int32 action)
     {
         if (Creature* kohcrom = instance->GetCreature(DATA_KOHCROM))
@@ -377,7 +426,7 @@ private:
     uint8 _crystals;
     bool _split;
     bool _copyNextCrystal;
-    bool _introDone;
+    bool _copyNextAbility;
 };
 
 struct npc_morchok_kohcrom : public boss_morchok_base
@@ -395,9 +444,8 @@ struct npc_morchok_kohcrom : public boss_morchok_base
     void IsSummonedBy(Unit* /*summoner*/) override
     {
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 2);
-        DoCastSelf(SPELL_KOHCROM_JUMP, true);
-        events.ScheduleEvent(EVENT_ENGAGE, 2s);
-        events.ScheduleEvent(EVENT_CRUSH_ARMOR, 8s);
+        if (Creature* morchok = instance->GetCreature(DATA_MORCHOK))
+            JumpToSplitPosition(morchok->GetHomePosition(), SplitDistance);
     }
 
     void JustEngagedWith(Unit* /*who*/) override { }
@@ -462,13 +510,6 @@ struct npc_morchok_kohcrom : public boss_morchok_base
 
         switch (eventId)
         {
-            case EVENT_ENGAGE:
-                if (Unit* target = SelectTarget(SELECT_TARGET_MINDISTANCE, 0, 0.f, true))
-                {
-                    AddThreat(target, 1000.f);
-                    AttackStart(target);
-                }
-                break;
             case EVENT_STOMP:
                 DoCastSelf(SPELL_STOMP);
                 break;
@@ -709,11 +750,20 @@ class spell_morchok_falling_fragments : public AuraScript
     {
         PreventDefaultAction();
 
-        // The fragments are spread evenly around the boss so that every player can reach one
+        // Two fragments next to each other with every tick, together they form a ring with gaps around the boss
         Unit* target = GetTarget();
-        float const angle = _angle + float(_count++) * float(2 * M_PI) / 5.f + (_count > 5 ? float(M_PI) / 5.f : 0.f);
-        Position pos = target->GetFirstCollisionPosition(frand(12.f, 22.f), angle);
-        target->CastSpell(pos, SPELL_FALLING_FRAGMENTS_MISSILE, true);
+        float const angle = _angle + float(_count++) * 3.f * float(M_PI) / 5.f + frand(-0.1f, 0.1f);
+        float const distance = frand(FragmentMinDistance, FragmentMaxDistance);
+        for (float offset : { -0.08f, 0.08f })
+        {
+            // The fragments which are already standing must not stop the next ones
+            Position pos = target->GetPosition();
+            pos.m_positionX += std::cos(angle + offset) * distance;
+            pos.m_positionY += std::sin(angle + offset) * distance;
+            pos.m_positionZ += 10.f;
+            target->UpdateAllowedPositionZ(pos.GetPositionX(), pos.GetPositionY(), pos.m_positionZ);
+            target->CastSpell(pos, SPELL_FALLING_FRAGMENTS_MISSILE, true);
+        }
     }
 
     void Register() override

@@ -56,6 +56,7 @@ enum ETCreatures
     // Bosses
     BOSS_ECHO_OF_SYLVANAS       = 54123,
     BOSS_ECHO_OF_BAINE          = 54431,
+    BOSS_ECHO_OF_JAINA          = 54445,
     BOSS_MUROZOND               = 54432,
     BOSS_ECHO_OF_TYRANDE        = 54544,
 

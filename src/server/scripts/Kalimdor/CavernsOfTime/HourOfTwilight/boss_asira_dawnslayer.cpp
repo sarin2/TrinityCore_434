@@ -45,6 +45,7 @@ enum Spells
 enum Events
 {
     EVENT_CHECK_PLAYERS = 1,
+    EVENT_MOUNT_DRAKE,
     EVENT_INTRO,
     EVENT_LEAP_DOWN,
     EVENT_LANDED,
@@ -59,14 +60,12 @@ enum Texts
     SAY_INTRO_2         = 1,
     SAY_AGGRO           = 2,
     SAY_SMOKE_BOMB      = 3,
-    SAY_MARK_OF_SILENCE = 4,
-    SAY_BLADE_BARRIER   = 5,
     SAY_SLAY            = 6,
     SAY_DEATH           = 7,
     SAY_WIPE            = 8
 };
 
-// She awaits the players on a ledge which cannot be reached on foot, the fight takes place in the canyon below
+// She leaps from a ledge onto the drake which was sent for Thrall, the fight takes place in the canyon below
 Position const CanyonLandingPosition = { 4254.0f, 558.0f, -6.3f, 5.6f };
 
 struct boss_asira_dawnslayer : public BossAI
@@ -97,8 +96,8 @@ struct boss_asira_dawnslayer : public BossAI
         Talk(SAY_AGGRO);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
         NotifyThrall(ACTION_ENCOUNTER_STARTED);
-        events.ScheduleEvent(EVENT_MARK_OF_SILENCE, 7s);
-        events.ScheduleEvent(EVENT_CHOKING_SMOKE_BOMB, 16s);
+        events.ScheduleEvent(EVENT_MARK_OF_SILENCE, 500ms);
+        events.ScheduleEvent(EVENT_CHOKING_SMOKE_BOMB, 11s);
     }
 
     void EnterEvadeMode(EvadeReason why) override
@@ -158,31 +157,38 @@ struct boss_asira_dawnslayer : public BossAI
                     else
                         events.Repeat(1s);
                     break;
+                case EVENT_MOUNT_DRAKE:
+                    if (Creature* lifeWarden = GetLifeWarden())
+                        me->EnterVehicle(lifeWarden);
+                    events.ScheduleEvent(EVENT_INTRO, 1s + 500ms);
+                    break;
                 case EVENT_INTRO:
-                    Talk(SAY_INTRO_2);
-                    events.ScheduleEvent(EVENT_LEAP_DOWN, 5s);
+                    Talk(SAY_INTRO_1);
+                    events.ScheduleEvent(EVENT_LEAP_DOWN, 4s);
                     break;
                 case EVENT_LEAP_DOWN:
                     me->SetHomePosition(CanyonLandingPosition);
+                    me->ExitVehicle();
                     me->GetMotionMaster()->Clear();
                     me->GetMotionMaster()->MoveJump(CanyonLandingPosition, 20.0f, 14.0f);
-                    events.ScheduleEvent(EVENT_LANDED, 2s);
+                    if (Creature* lifeWarden = GetLifeWarden())
+                        lifeWarden->AI()->DoAction(ACTION_LIFE_WARDEN_FALL);
+                    events.ScheduleEvent(EVENT_LANDED, 6s);
                     break;
                 case EVENT_LANDED:
+                    Talk(SAY_INTRO_2);
                     me->SetImmuneToAll(false);
                     break;
                 case EVENT_MARK_OF_SILENCE:
-                    Talk(SAY_MARK_OF_SILENCE);
                     DoCastAOE(SPELL_MARK_OF_SILENCE);
-                    events.Repeat(22s, 26s);
+                    events.Repeat(8s + 500ms);
                     break;
                 case EVENT_CHOKING_SMOKE_BOMB:
                     Talk(SAY_SMOKE_BOMB);
                     DoCastSelf(SPELL_CHOKING_SMOKE_BOMB);
-                    events.Repeat(28s, 32s);
+                    events.Repeat(23s, 24s + 500ms);
                     break;
                 case EVENT_BLADE_BARRIER:
-                    Talk(SAY_BLADE_BARRIER);
                     DoCastSelf(SPELL_BLADE_BARRIER);
                     events.Repeat(25s);
                     break;
@@ -206,8 +212,14 @@ private:
 
         _introStarted = true;
         events.CancelEvent(EVENT_CHECK_PLAYERS);
-        Talk(SAY_INTRO_1);
-        events.ScheduleEvent(EVENT_INTRO, 7s);
+        if (Creature* lifeWarden = GetLifeWarden())
+            lifeWarden->AI()->DoAction(ACTION_LIFE_WARDEN_ARRIVE);
+        events.ScheduleEvent(EVENT_MOUNT_DRAKE, 5s + 500ms);
+    }
+
+    Creature* GetLifeWarden() const
+    {
+        return me->FindNearestCreature(NPC_LIFE_WARDEN_SLAIN, 200.0f);
     }
 
     bool IsPlayerNearby(float distance) const

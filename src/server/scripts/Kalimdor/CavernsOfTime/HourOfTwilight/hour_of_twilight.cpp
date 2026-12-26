@@ -16,6 +16,7 @@
  */
 
 #include "hour_of_twilight.h"
+#include "Containers.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "InstanceScript.h"
@@ -27,6 +28,7 @@
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptMgr.h"
+#include "SpellInfo.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
 
@@ -66,7 +68,11 @@ enum Spells
     SPELL_MIND_FLAY                 = 103024,
 
     // Shadow Borer
-    SPELL_SHADOW_BORE               = 102995
+    SPELL_SHADOW_BORE               = 102995,
+
+    // Life Warden
+    SPELL_ANCESTRAL_SPIRIT          = 103947,
+    SPELL_PARACHUTE                 = 110660
 };
 
 enum Events
@@ -80,10 +86,18 @@ enum Events
     EVENT_DIALOGUE_2,
     EVENT_DIALOGUE_3,
     EVENT_DIALOGUE_4,
+    EVENT_DIALOGUE_5,
+    EVENT_DIALOGUE_6,
+    EVENT_DIALOGUE_7,
     EVENT_SERVITOR,
     EVENT_CHAIN_LIGHTNING,
     EVENT_WATER_SHELL,
     EVENT_PURIFY_SPIRIT,
+    EVENT_ICE_SPIKES,
+    EVENT_LOOK_OUT,
+    EVENT_SERVITORS,
+    EVENT_ANNOUNCE_ENEMIES,
+    EVENT_REVIVE_LIFE_WARDEN,
 
     // Fights of Thrall and the faceless ones
     EVENT_LAVA_BURST,
@@ -95,7 +109,9 @@ enum Events
     // Life Warden
     EVENT_CHECK_ASIRA,
     EVENT_ARRIVED,
-    EVENT_TAKE_OFF
+    EVENT_TAKE_OFF,
+    EVENT_LOOK_THERE,
+    EVENT_TWILIGHT_DRAKES
 };
 
 enum Texts
@@ -111,12 +127,15 @@ enum Texts
     SAY_ARCURION_SHOW_YOURSELF  = 7,
     SAY_ARCURION_SURROUNDED     = 8,
     SAY_ARCURION_BLOODLUST      = 9,
+    SAY_ARCURION_DISCOVERED     = 10,
+
+    // Arcurion
+    YELL_ARCURION_DRAGON_SOUL   = 0,
+    YELL_ARCURION_DESTROY       = 2,
 
     // Thrall in the canyon
-    SAY_ASIRA_START             = 0,
     SAY_ASIRA_ENEMIES_1         = 1,
     SAY_ASIRA_ENEMIES_2         = 2,
-    SAY_ASIRA_ENEMIES_3         = 3,
     SAY_ASIRA_ENEMIES_4         = 4,
     SAY_ASIRA_DRAKES            = 5,
     SAY_ASIRA_ABOVE_US          = 6,
@@ -125,6 +144,18 @@ enum Texts
     SAY_ASIRA_DEAD              = 9,
     SAY_ASIRA_FLY_AHEAD         = 10,
 
+    // Twilight Thug
+    YELL_THUG_DEATH             = 0,
+
+    // Life Warden
+    WHISPER_LOOK_THERE          = 0,
+
+    // Twilight Drake
+    YELL_DRAKE_DEATH            = 0,
+
+    // Thrall on the way to Wyrmrest Temple
+    EMOTE_OLD_GOD_SPAWN         = 0,
+
     // Thrall at Archbishop Benedictus
     SAY_BENEDICTUS_REFUSE       = 0,
     SAY_BENEDICTUS_BETRAYAL     = 1,
@@ -132,6 +163,9 @@ enum Texts
     // Archbishop Benedictus
     SAY_ARCHBISHOP_GET_INSIDE   = 0,
     SAY_ARCHBISHOP_DRAGON_SOUL  = 1,
+    SAY_ARCHBISHOP_THIS_WAY     = 5,
+    SAY_ARCHBISHOP_POWER        = 6,
+    SAY_ARCHBISHOP_MASTERS      = 7,
 
     NO_TEXT                     = 0xFF
 };
@@ -141,10 +175,9 @@ enum Misc
     POINT_ESCORT                = 1,
     POINT_DRAKE_LANDING         = 1,
     POINT_DRAKE_ARRIVAL         = 2,
+    POINT_DRAKE_FALL            = 3,
 
-    ACTION_EMERGE               = 100,
-
-    DISPLAY_LIFE_WARDEN         = 31463
+    ACTION_EMERGE               = 100
 };
 
 struct EscortStep
@@ -155,13 +188,15 @@ struct EscortStep
 
 std::array<EscortStep, 6> const EntranceSteps =
 {{
-    { { 4929.0f, 288.0f, 97.0f }, SAY_ARCURION_AMBUSH_1      },
+    { { 4929.0f, 288.0f, 97.0f }, NO_TEXT                    },
     { { 4929.0f, 272.0f, 97.3f }, NO_TEXT                    },
-    { { 4912.0f, 238.0f, 98.4f }, SAY_ARCURION_AMBUSH_2      },
-    { { 4893.0f, 206.0f, 99.8f }, SAY_ARCURION_MAGIC         },
-    { { 4884.0f, 160.0f, 100.7f }, SAY_ARCURION_LOOK_OUT     },
+    { { 4902.0f, 222.0f, 99.0f }, SAY_ARCURION_MAGIC         },
+    { { 4893.0f, 206.0f, 99.8f }, NO_TEXT                    },
+    { { 4884.0f, 160.0f, 100.7f }, SAY_ARCURION_AMBUSH_2     },
     { { 4864.3f, 159.2f, 97.5f }, SAY_ARCURION_TAKE_A_MOMENT }
 }};
+
+constexpr uint8 EntranceStepSecondAmbush = 2;
 
 std::array<EscortStep, 4> const ArcurionSteps =
 {{
@@ -181,19 +216,26 @@ std::array<EscortStep, 3> const CanyonExitSteps =
 std::array<EscortStep, 13> const CanyonSteps =
 {{
     { { 4393.0f, 440.0f, 26.1f }, NO_TEXT                  },
-    { { 4383.0f, 426.0f, 14.6f }, SAY_ASIRA_ENEMIES_1      },
+    { { 4383.0f, 426.0f, 14.6f }, NO_TEXT                  },
     { { 4360.0f, 415.0f, -1.1f }, NO_TEXT                  },
     { { 4340.0f, 405.0f, -8.1f }, NO_TEXT                  },
-    { { 4314.0f, 396.0f, -8.1f }, SAY_ASIRA_ENEMIES_2      },
+    { { 4314.0f, 396.0f, -8.1f }, NO_TEXT                  },
     { { 4338.0f, 430.0f, -7.6f }, NO_TEXT                  },
     { { 4338.0f, 480.0f, -8.3f }, NO_TEXT                  },
-    { { 4305.0f, 495.0f, -7.2f }, SAY_ASIRA_ENEMIES_3      },
+    { { 4305.0f, 495.0f, -7.2f }, NO_TEXT                  },
     { { 4316.0f, 525.0f, -8.8f }, NO_TEXT                  },
-    { { 4338.0f, 562.0f, -3.5f }, SAY_ASIRA_ENEMIES_4      },
+    { { 4338.0f, 562.0f, -3.5f }, NO_TEXT                  },
     { { 4310.0f, 560.0f, -8.2f }, NO_TEXT                  },
     { { 4288.0f, 548.0f, -6.6f }, NO_TEXT                  },
-    { { 4266.0f, 538.0f, -6.5f }, SAY_ASIRA_DRAKES         }
+    { { 4266.0f, 538.0f, -6.5f }, NO_TEXT                  }
 }};
+
+// Steps at which the groups from the edges of the canyon start to run towards Thrall
+constexpr std::array<uint8, 3> CanyonAmbushSteps = { 3, 6, 9 };
+
+// The first Life Warden comes close to the ledge of Asira Dawnslayer, circles above the canyon and falls down there
+Position const SlainDrakeArrivalPosition = { 4236.0f, 562.0f, 24.0f };
+Position const SlainDrakeFallPosition = { 4246.0f, 570.0f, -6.3f, 5.5f };
 
 std::array<EscortStep, 11> const WyrmrestSteps =
 {{
@@ -313,8 +355,9 @@ struct ThrallAI : public ScriptedAI
                     _combatEvents.Repeat(2s);
                 break;
             case EVENT_RISING_FIRE_TOTEM:
-                DoCastSelf(SPELL_RISING_FIRE_TOTEM);
-                _combatEvents.Repeat(30s);
+                if (!me->FindNearestCreature(NPC_RISING_FIRE_TOTEM, 60.0f))
+                    DoCastSelf(SPELL_RISING_FIRE_TOTEM);
+                _combatEvents.Repeat(23s);
                 break;
             default:
                 break;
@@ -342,11 +385,26 @@ protected:
         MoveToStep();
     }
 
+    void PauseEscort()
+    {
+        _escortActive = false;
+        me->GetMotionMaster()->Clear();
+        me->StopMoving();
+    }
+
+    void ResumeEscort()
+    {
+        _escortActive = true;
+        MoveToStep();
+    }
+
     void Fight(Unit* target)
     {
         _combatEvents.Reset();
         _combatEvents.ScheduleEvent(EVENT_LAVA_BURST, 1s);
         _combatEvents.ScheduleEvent(EVENT_HEALING_WAVE, 5s);
+        if (_stage == STAGE_CANYON)
+            _combatEvents.ScheduleEvent(EVENT_RISING_FIRE_TOTEM, 2s);
         me->SetReactState(REACT_AGGRESSIVE);
         AttackStart(target);
     }
@@ -357,6 +415,9 @@ protected:
         me->InterruptNonMeleeSpells(true);
         me->SetReactState(REACT_PASSIVE);
         me->CombatStop(true);
+        // Otherwise he would evade again and again, which interrupts everything he casts
+        if (IsEngaged())
+            EngagementOver();
         me->GetMotionMaster()->Clear();
         me->GetMotionMaster()->MoveIdle();
         me->SetFullHealth();
@@ -490,7 +551,7 @@ private:
 // 54548 - Thrall
 struct npc_hour_of_twilight_thrall_entrance : public ThrallAI
 {
-    npc_hour_of_twilight_thrall_entrance(Creature* creature) : ThrallAI(creature, STAGE_ENTRANCE) { }
+    npc_hour_of_twilight_thrall_entrance(Creature* creature) : ThrallAI(creature, STAGE_ENTRANCE), _ambushCount(0), _servitorsAttack(false) { }
 
     bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 /*gossipListId*/) override
     {
@@ -500,21 +561,125 @@ struct npc_hour_of_twilight_thrall_entrance : public ThrallAI
 
         me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
         Talk(SAY_ARCURION_START);
-        _events.ScheduleEvent(EVENT_START_ENCOUNTER, 6s);
+        _events.ScheduleEvent(EVENT_START_ENCOUNTER, 8s);
         return true;
     }
 
 protected:
     void HandleEvent(uint32 eventId) override
     {
-        if (eventId == EVENT_START_ENCOUNTER)
+        switch (eventId)
+        {
+            case EVENT_START_ENCOUNTER:
+                ArcurionYells(YELL_ARCURION_DRAGON_SOUL);
+                _events.ScheduleEvent(EVENT_ICE_SPIKES, 500ms);
+                break;
+            case EVENT_ICE_SPIKES:
+                for (Creature* stalker : GetAmbushStalkers())
+                    stalker->CastSpell(stalker, SPELL_ICE_SPIKE_VISUAL, true);
+                if (_ambushCount == 1)
+                    _events.ScheduleEvent(EVENT_LOOK_OUT, 700ms);
+                _events.ScheduleEvent(EVENT_SERVITORS, 1s + 500ms);
+                break;
+            case EVENT_LOOK_OUT:
+                Talk(SAY_ARCURION_LOOK_OUT);
+                break;
+            case EVENT_SERVITORS:
+                SummonServitors();
+                break;
+            case EVENT_DIALOGUE_1:
+                ArcurionYells(YELL_ARCURION_DESTROY);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void EscortStepReached(uint8 step) override
+    {
+        if (step != EntranceStepSecondAmbush)
+            return;
+
+        PauseEscort();
+        _events.ScheduleEvent(EVENT_ICE_SPIKES, 1s + 500ms);
+        _events.ScheduleEvent(EVENT_DIALOGUE_1, 4s + 500ms);
+    }
+
+    void CheckIdle() override
+    {
+        if (!_servitorsAttack)
+            return;
+
+        for (ObjectGuid const& guid : _servitors)
+            if (Creature* servitor = ObjectAccessor::GetCreature(*me, guid))
+                if (servitor->IsAlive())
+                {
+                    if (!servitor->IsInEvadeMode() && IsAnyPlayerWithin(me, 50.0f))
+                        Fight(servitor);
+                    return;
+                }
+
+        _servitorsAttack = false;
+        if (_ambushCount == 1)
+        {
+            Talk(SAY_ARCURION_AMBUSH_1);
             StartEscort(EntranceSteps);
+        }
+        else
+            ResumeEscort();
     }
 
     void EscortFinished() override
     {
         _instance->SetData(DATA_STAGE, STAGE_ARCURION);
     }
+
+private:
+    void ArcurionYells(uint8 text)
+    {
+        // His voice can be heard long before the players reach him
+        me->GetMap()->LoadGrid(4764.0f, 62.0f);
+        if (Creature* arcurion = _instance->GetCreature(DATA_ARCURION))
+            arcurion->AI()->Talk(text);
+    }
+
+    std::vector<Creature*> GetAmbushStalkers() const
+    {
+        std::vector<Creature*> stalkers;
+        if (_ambushCount == 0)
+            me->GetCreatureListWithEntryInGrid(stalkers, NPC_SERVITOR_STALKER_1, 100.0f);
+        else
+        {
+            for (uint32 entry : { NPC_SERVITOR_STALKER_2, NPC_SERVITOR_STALKER_3, NPC_SERVITOR_STALKER_4 })
+                if (Creature* stalker = me->FindNearestCreature(entry, 60.0f))
+                    stalkers.push_back(stalker);
+        }
+
+        return stalkers;
+    }
+
+    void SummonServitors()
+    {
+        _servitors.clear();
+        for (Creature* stalker : GetAmbushStalkers())
+        {
+            Position position = stalker->GetPosition();
+            position.SetOrientation(stalker->GetAngle(me));
+            if (Creature* servitor = stalker->SummonCreature(NPC_FROZEN_SERVITOR, position, TEMPSUMMON_DEAD_DESPAWN))
+            {
+                _servitors.push_back(servitor->GetGUID());
+                if (Player* player = servitor->SelectNearestPlayer(60.0f))
+                    servitor->EngageWithTarget(player);
+            }
+        }
+
+        ++_ambushCount;
+        _servitorsAttack = true;
+    }
+
+    GuidVector _servitors;
+    uint8 _ambushCount;
+    bool _servitorsAttack;
 };
 
 // 55779 - Thrall
@@ -525,6 +690,13 @@ struct npc_hour_of_twilight_thrall_arcurion : public ThrallAI
     bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 /*gossipListId*/) override
     {
         CloseGossipMenuFor(player);
+        if (_state == State::Done && me->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP))
+        {
+            me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+            StartEscort(CanyonExitSteps);
+            return true;
+        }
+
         if (_state != State::Waiting)
             return true;
 
@@ -541,12 +713,13 @@ struct npc_hour_of_twilight_thrall_arcurion : public ThrallAI
         {
             case ACTION_ENCOUNTER_STARTED:
                 _state = State::Encounter;
-                Talk(SAY_ARCURION_SURROUNDED);
+                _events.ScheduleEvent(EVENT_DIALOGUE_1, 2s);
                 _events.ScheduleEvent(EVENT_SERVITOR, 8s);
                 break;
             case ACTION_ENCOUNTER_RESET:
                 if (_state == State::Done)
                     break;
+                _events.CancelEvent(EVENT_DIALOGUE_1);
                 _events.CancelEvent(EVENT_SERVITOR);
                 me->RemoveAurasDueToSpell(SPELL_ICY_TOMB_STUN);
                 me->RemoveAurasDueToSpell(SPELL_BLOODLUST);
@@ -555,9 +728,13 @@ struct npc_hour_of_twilight_thrall_arcurion : public ThrallAI
                 break;
             case ACTION_ENCOUNTER_DONE:
                 _state = State::Done;
+                _events.CancelEvent(EVENT_DIALOGUE_1);
                 _events.CancelEvent(EVENT_SERVITOR);
                 _events.CancelEvent(EVENT_START_ENCOUNTER);
                 me->RemoveAurasDueToSpell(SPELL_ICY_TOMB_STUN);
+                me->setActive(true);
+                if (Creature* arcurion = _instance->GetCreature(DATA_ARCURION))
+                    me->GetMotionMaster()->MovePoint(0, arcurion->GetNearPosition(4.0f, arcurion->GetRelativeAngle(me)));
                 _events.ScheduleEvent(EVENT_LEAVE, 6s);
                 break;
             case ACTION_ICY_TOMB:
@@ -601,9 +778,12 @@ protected:
                     }
                 _events.ScheduleEvent(EVENT_SERVITOR, 5s);
                 break;
+            case EVENT_DIALOGUE_1:
+                Talk(SAY_ARCURION_SURROUNDED);
+                break;
             case EVENT_LEAVE:
-                Talk(SAY_ARCURION_HURRY);
-                StartEscort(CanyonExitSteps);
+                Talk(SAY_ARCURION_DISCOVERED);
+                me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
                 break;
             default:
                 break;
@@ -624,7 +804,7 @@ protected:
         }
 
         _state = State::Ready;
-        _events.ScheduleEvent(EVENT_START_ENCOUNTER, 3s);
+        _events.ScheduleEvent(EVENT_START_ENCOUNTER, 2s);
     }
 
 private:
@@ -659,8 +839,9 @@ struct npc_hour_of_twilight_icy_tomb : public NullCreatureAI
     void JustDied(Unit* /*killer*/) override
     {
         if (InstanceScript* instance = me->GetInstanceScript())
-            if (Creature* thrall = instance->GetCreature(DATA_THRALL_ARCURION))
-                thrall->AI()->DoAction(ACTION_ICY_TOMB_DESTROYED);
+            for (uint32 type : { DATA_THRALL_ARCURION, DATA_ARCURION })
+                if (Creature* creature = instance->GetCreature(type))
+                    creature->AI()->DoAction(ACTION_ICY_TOMB_DESTROYED);
 
         me->DespawnOrUnsummon(2s);
     }
@@ -669,7 +850,7 @@ struct npc_hour_of_twilight_icy_tomb : public NullCreatureAI
 // 54972 - Thrall
 struct npc_hour_of_twilight_thrall_canyon : public ThrallAI
 {
-    npc_hour_of_twilight_thrall_canyon(Creature* creature) : ThrallAI(creature, STAGE_CANYON), _asiraDead(false), _ambushActive(false) { }
+    npc_hour_of_twilight_thrall_canyon(Creature* creature) : ThrallAI(creature, STAGE_CANYON), _ambushStep(0), _asiraDead(false), _ambushActive(false) { }
 
     void InitializeAI() override
     {
@@ -685,9 +866,17 @@ struct npc_hour_of_twilight_thrall_canyon : public ThrallAI
             return true;
 
         me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
-        Talk(SAY_ASIRA_START);
         StartEscort(CanyonSteps);
         return true;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        // The players do not have to wait for him after the death of Arcurion
+        if (_instance->GetData(DATA_STAGE) == STAGE_ARCURION && _instance->GetBossState(DATA_ARCURION) == DONE && IsAnyPlayerWithin(me, 80.0f))
+            _instance->SetData(DATA_STAGE, STAGE_CANYON);
+
+        ThrallAI::UpdateAI(diff);
     }
 
     void DoAction(int32 action) override
@@ -700,22 +889,22 @@ struct npc_hour_of_twilight_thrall_canyon : public ThrallAI
                     if (!me->IsWithinDistInMap(asira, 80.0f))
                         break;
 
-                    Talk(SAY_ASIRA_AGGRO);
                     Fight(asira);
-                    _combatEvents.ScheduleEvent(EVENT_RISING_FIRE_TOTEM, 8s);
+                    _combatEvents.RescheduleEvent(EVENT_RISING_FIRE_TOTEM, 19s);
+                    _events.ScheduleEvent(EVENT_START_ENCOUNTER, 6s);
                 }
                 break;
             case ACTION_ENCOUNTER_RESET:
+                _events.CancelEvent(EVENT_START_ENCOUNTER);
                 StopFighting();
                 break;
             case ACTION_ENCOUNTER_DONE:
                 _asiraDead = true;
                 StopFighting();
                 me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
-                _events.CancelEvent(EVENT_DIALOGUE_1);
-                _events.CancelEvent(EVENT_DIALOGUE_3);
-                _events.CancelEvent(EVENT_DIALOGUE_4);
-                _events.ScheduleEvent(EVENT_FAREWELL, 5s);
+                _events.Reset();
+                _events.ScheduleEvent(EVENT_CHECK, 1s);
+                _events.ScheduleEvent(EVENT_FAREWELL, 8s);
                 break;
             default:
                 ThrallAI::DoAction(action);
@@ -728,37 +917,65 @@ protected:
     {
         switch (eventId)
         {
+            case EVENT_ANNOUNCE_ENEMIES:
+                Talk(_ambushStep == CanyonAmbushSteps[0] ? SAY_ASIRA_ENEMIES_1 : SAY_ASIRA_ENEMIES_2);
+                break;
+            case EVENT_LOOK_OUT:
+                Talk(SAY_ASIRA_ENEMIES_4);
+                break;
             case EVENT_DIALOGUE_1:
-                Talk(SAY_ASIRA_ABOVE_US);
-                _instance->SetData(DATA_LEDGE_AMBUSH, 1);
-                _ambushActive = true;
+                Talk(SAY_ASIRA_DRAKES);
+                _events.ScheduleEvent(EVENT_DIALOGUE_3, 10s);
                 break;
             case EVENT_DIALOGUE_3:
+                Talk(SAY_ASIRA_ABOVE_US);
                 if (Creature* asira = _instance->GetCreature(DATA_ASIRA_DAWNSLAYER))
                     asira->AI()->DoAction(ACTION_START_ENCOUNTER);
-                _events.ScheduleEvent(EVENT_DIALOGUE_4, 3s);
+                _events.ScheduleEvent(EVENT_DIALOGUE_4, 11s + 500ms);
                 break;
             case EVENT_DIALOGUE_4:
                 Talk(SAY_ASIRA_ASSASSIN);
                 break;
+            case EVENT_START_ENCOUNTER:
+                Talk(SAY_ASIRA_AGGRO);
+                break;
             case EVENT_FAREWELL:
                 Talk(SAY_ASIRA_DEAD);
+                if (Creature* lifeWarden = GetSlainLifeWarden())
+                {
+                    me->SetWalk(true);
+                    me->GetMotionMaster()->MovePoint(0, lifeWarden->GetNearPosition(5.0f, lifeWarden->GetRelativeAngle(me)));
+                }
+                _events.ScheduleEvent(EVENT_REVIVE_LIFE_WARDEN, 12s);
+                break;
+            case EVENT_REVIVE_LIFE_WARDEN:
+                if (Creature* lifeWarden = GetSlainLifeWarden())
+                {
+                    // Any movement would interrupt the cast
+                    if (me->isMoving())
+                    {
+                        _events.ScheduleEvent(EVENT_REVIVE_LIFE_WARDEN, 500ms);
+                        break;
+                    }
+                    DoCast(lifeWarden, SPELL_ANCESTRAL_SPIRIT);
+                }
                 _events.ScheduleEvent(EVENT_DIALOGUE_2, 7s);
                 break;
             case EVENT_DIALOGUE_2:
-            {
                 Talk(SAY_ASIRA_FLY_AHEAD);
-                me->Mount(DISPLAY_LIFE_WARDEN);
-                me->SetDisableGravity(true);
-                Position destination = me->GetPosition();
-                destination.m_positionX -= 40.0f;
-                destination.m_positionZ += 55.0f;
-                me->GetMotionMaster()->Clear();
-                me->GetMotionMaster()->MovePoint(0, destination, false, 14.0f);
-                _events.ScheduleEvent(EVENT_LEAVE, 5s);
+                _events.ScheduleEvent(EVENT_TAKE_OFF, 3s);
                 break;
-            }
+            case EVENT_TAKE_OFF:
+                me->SetWalk(false);
+                if (Creature* lifeWarden = GetSlainLifeWarden())
+                {
+                    me->EnterVehicle(lifeWarden);
+                    lifeWarden->AI()->DoAction(ACTION_LIFE_WARDEN_LEAVE);
+                }
+                _events.ScheduleEvent(EVENT_LEAVE, 7s);
+                break;
             case EVENT_LEAVE:
+                me->ExitVehicle();
                 _instance->SetData(DATA_STAGE, STAGE_WYRMREST);
                 break;
             default:
@@ -766,10 +983,31 @@ protected:
         }
     }
 
+    void EscortStepReached(uint8 step) override
+    {
+        for (uint8 i = 0; i < CanyonAmbushSteps.size(); ++i)
+        {
+            if (step != CanyonAmbushSteps[i])
+                continue;
+
+            _ambushStep = step;
+            _instance->SetData(DATA_CANYON_AMBUSH, i);
+            if (i < 2)
+                _events.ScheduleEvent(EVENT_ANNOUNCE_ENEMIES, 2s);
+        }
+    }
+
     void EscortFinished() override
     {
-        if (!_asiraDead)
-            _events.ScheduleEvent(EVENT_DIALOGUE_1, 4s);
+        if (_asiraDead)
+            return;
+
+        // The last group leaps down from the ledge
+        _ambushActive = true;
+        _instance->SetData(DATA_LEDGE_AMBUSH, 1);
+        if (Creature* thug = me->FindNearestCreature(NPC_TWILIGHT_THUG, 60.0f))
+            thug->AI()->Talk(YELL_THUG_DEATH);
+        _events.ScheduleEvent(EVENT_LOOK_OUT, 500ms);
     }
 
     void CheckIdle() override
@@ -784,11 +1022,17 @@ protected:
         {
             _ambushActive = false;
             if (!_asiraDead)
-                _events.ScheduleEvent(EVENT_DIALOGUE_3, 3s);
+                _events.ScheduleEvent(EVENT_DIALOGUE_1, 6s);
         }
     }
 
 private:
+    Creature* GetSlainLifeWarden() const
+    {
+        return me->FindNearestCreature(NPC_LIFE_WARDEN_SLAIN, 100.0f);
+    }
+
+    uint8 _ambushStep;
     bool _asiraDead;
     bool _ambushActive;
 };
@@ -796,42 +1040,50 @@ private:
 // 54634 - Thrall
 struct npc_hour_of_twilight_thrall_wyrmrest : public ThrallAI
 {
-    npc_hour_of_twilight_thrall_wyrmrest(Creature* creature) : ThrallAI(creature, STAGE_WYRMREST), _started(false) { }
+    npc_hour_of_twilight_thrall_wyrmrest(Creature* creature) : ThrallAI(creature, STAGE_WYRMREST) { }
 
-protected:
-    void CheckIdle() override
+    bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 /*gossipListId*/) override
     {
-        if (_started || !IsAnyPlayerWithin(me, 20.0f))
-            return;
+        CloseGossipMenuFor(player);
+        if (!me->HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP))
+            return true;
 
-        _started = true;
+        me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
         for (uint32 entry : { NPC_EARTHCALLER_TORUNSCAR, NPC_TAWN_WINTERBLUFF, NPC_HARGOTH_DIMBLAZE, NPC_STORMCALLER_JALARA })
             if (Creature* companion = me->FindNearestCreature(entry, 60.0f))
                 companion->AI()->SetGUID(me->GetGUID(), 0);
 
         StartEscort(WyrmrestSteps);
+        return true;
     }
 
+protected:
     void EscortStepReached(uint8 /*step*/) override
     {
         // The faceless ones emerge from the blood of the Old God as soon as Thrall comes close to them
+        bool emerged = false;
         for (uint32 entry : { NPC_FACELESS_BRUTE, NPC_FACELESS_SHADOW_WEAVER, NPC_SHADOW_BORER })
         {
             std::vector<Creature*> faceless;
             me->GetCreatureListWithEntryInGrid(faceless, entry, 30.0f);
             for (Creature* creature : faceless)
-                if (creature->IsAlive() && creature->IsAIEnabled())
-                    creature->AI()->DoAction(ACTION_EMERGE);
+            {
+                if (!creature->IsAlive() || !creature->IsAIEnabled())
+                    continue;
+
+                emerged = emerged || !creature->IsVisible();
+                creature->AI()->DoAction(ACTION_EMERGE);
+            }
         }
+
+        if (emerged)
+            Talk(EMOTE_OLD_GOD_SPAWN);
     }
 
     void EscortFinished() override
     {
         _instance->SetData(DATA_STAGE, STAGE_BENEDICTUS);
     }
-
-private:
-    bool _started;
 };
 
 // 54663 - Earthcaller Torunscar
@@ -1067,11 +1319,26 @@ protected:
                 break;
             case EVENT_DIALOGUE_2:
                 Talk(SAY_BENEDICTUS_REFUSE);
-                _events.ScheduleEvent(EVENT_DIALOGUE_3, 5s);
+                _events.ScheduleEvent(EVENT_DIALOGUE_5, 6s);
+                break;
+            case EVENT_DIALOGUE_5:
+                if (Creature* benedictus = _instance->GetCreature(DATA_ARCHBISHOP_BENEDICTUS))
+                    benedictus->AI()->Talk(SAY_ARCHBISHOP_THIS_WAY);
+                _events.ScheduleEvent(EVENT_DIALOGUE_3, 11s + 500ms);
                 break;
             case EVENT_DIALOGUE_3:
                 Talk(SAY_BENEDICTUS_BETRAYAL);
-                _events.ScheduleEvent(EVENT_DIALOGUE_4, 7s);
+                _events.ScheduleEvent(EVENT_DIALOGUE_6, 8s + 500ms);
+                break;
+            case EVENT_DIALOGUE_6:
+                if (Creature* benedictus = _instance->GetCreature(DATA_ARCHBISHOP_BENEDICTUS))
+                    benedictus->AI()->Talk(SAY_ARCHBISHOP_POWER);
+                _events.ScheduleEvent(EVENT_DIALOGUE_7, 10s);
+                break;
+            case EVENT_DIALOGUE_7:
+                if (Creature* benedictus = _instance->GetCreature(DATA_ARCHBISHOP_BENEDICTUS))
+                    benedictus->AI()->Talk(SAY_ARCHBISHOP_MASTERS);
+                _events.ScheduleEvent(EVENT_DIALOGUE_4, 9s + 500ms);
                 break;
             case EVENT_DIALOGUE_4:
                 if (Creature* benedictus = _instance->GetCreature(DATA_ARCHBISHOP_BENEDICTUS))
@@ -1129,6 +1396,83 @@ struct npc_hour_of_twilight_rising_fire_totem : public NullCreatureAI
     }
 };
 
+// 55415 - Life Warden
+struct npc_hour_of_twilight_life_warden_slain : public ScriptedAI
+{
+    npc_hour_of_twilight_life_warden_slain(Creature* creature) : ScriptedAI(creature) { }
+
+    void InitializeAI() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        if (InstanceScript* instance = me->GetInstanceScript())
+            if (instance->GetBossState(DATA_ASIRA_DAWNSLAYER) == DONE)
+                me->SetVisible(false);
+    }
+
+    void DoAction(int32 action) override
+    {
+        switch (action)
+        {
+            case ACTION_LIFE_WARDEN_ARRIVE:
+                me->setActive(true);
+                me->SetCanFly(true);
+                me->SetDisableGravity(true);
+                me->GetMotionMaster()->Clear();
+                me->GetMotionMaster()->MovePoint(POINT_DRAKE_ARRIVAL, SlainDrakeArrivalPosition, false, 25.0f);
+                break;
+            case ACTION_LIFE_WARDEN_FALL:
+                me->GetMotionMaster()->Clear();
+                me->GetMotionMaster()->MoveJump(SlainDrakeFallPosition, 12.0f, 1.0f, POINT_DRAKE_FALL);
+                break;
+            case ACTION_LIFE_WARDEN_LEAVE:
+            {
+                Position const path[] =
+                {
+                    { me->GetPositionX() - 15.0f, me->GetPositionY() - 5.0f, me->GetPositionZ() + 25.0f },
+                    { 4190.0f, 520.0f, 95.0f },
+                    { 4060.0f, 480.0f, 115.0f }
+                };
+                me->GetMotionMaster()->Clear();
+                me->GetMotionMaster()->MoveSmoothPath(POINT_DRAKE_LANDING, path, std::size(path), false, true, 18.0f);
+                me->DespawnOrUnsummon(12s, 7 * 24h);
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (type == POINT_MOTION_TYPE && pointId == POINT_DRAKE_ARRIVAL)
+            me->GetMotionMaster()->MoveCirclePath(SlainDrakeArrivalPosition.GetPositionX() + 12.0f, SlainDrakeArrivalPosition.GetPositionY(), SlainDrakeArrivalPosition.GetPositionZ(), 12.0f, true, 12, 14.0f);
+        else if (type == EFFECT_MOTION_TYPE && pointId == POINT_DRAKE_FALL)
+            SetDead(true);
+    }
+
+    void SpellHit(WorldObject* /*caster*/, SpellInfo const* spellInfo) override
+    {
+        if (spellInfo->Id == SPELL_ANCESTRAL_SPIRIT)
+            SetDead(false);
+    }
+
+    void UpdateAI(uint32 /*diff*/) override { }
+
+private:
+    // He is only revived a moment later, his corpse must not disappear
+    void SetDead(bool apply)
+    {
+        me->SetCanFly(!apply);
+        me->SetDisableGravity(!apply);
+        me->SetAnimTier(apply ? AnimTier::Ground : AnimTier::Fly);
+        me->SetStandState(apply ? UNIT_STAND_STATE_DEAD : UNIT_STAND_STATE_STAND);
+        if (apply)
+            me->SetFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_FEIGN_DEATH);
+        else
+            me->RemoveFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_FEIGN_DEATH);
+    }
+};
+
 // 55549 - Life Warden
 struct npc_hour_of_twilight_life_warden : public ScriptedAI
 {
@@ -1149,6 +1493,7 @@ struct npc_hour_of_twilight_life_warden : public ScriptedAI
 
         me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
         me->setActive(true);
+        _passengerGUID = passenger->GetGUID();
         _events.ScheduleEvent(EVENT_TAKE_OFF, 1s);
     }
 
@@ -1161,8 +1506,21 @@ struct npc_hour_of_twilight_life_warden : public ScriptedAI
         if (pointId != POINT_DRAKE_LANDING)
             return;
 
+        // The players are thrown off above the Path of the Titans
+        if (Player* player = ObjectAccessor::GetPlayer(*me, _passengerGUID))
+            if (player->IsOnVehicle(me))
+                player->CastSpell(player, SPELL_PARACHUTE, true);
+
         if (Vehicle* vehicle = me->GetVehicleKit())
             vehicle->RemoveAllPassengers();
+
+        for (ObjectGuid const& guid : _twilightDrakes)
+            if (Creature* drake = ObjectAccessor::GetCreature(*me, guid))
+            {
+                drake->UpdateSpeed(MOVE_RUN);
+                drake->UpdateSpeed(MOVE_FLIGHT);
+                drake->AI()->EnterEvadeMode();
+            }
 
         // Return to the canyon for those who still have to come
         me->DespawnOrUnsummon(2s, 5s);
@@ -1189,13 +1547,21 @@ struct npc_hour_of_twilight_life_warden : public ScriptedAI
                     { 4060.0f, 480.0f, 115.0f },
                     { 4030.0f, 390.0f, 105.0f },
                     { 4000.0f, 320.0f, 70.0f },
-                    { 3965.0f, 290.0f, 25.0f },
-                    { 3956.9f, 284.9f, 15.5f }
+                    { 3956.9f, 284.9f, 44.0f }
                 };
                 me->GetMotionMaster()->Clear();
-                me->GetMotionMaster()->MoveSmoothPath(POINT_DRAKE_LANDING, path, std::size(path), false, true, 25.0f);
+                me->GetMotionMaster()->MoveSmoothPath(POINT_DRAKE_LANDING, path, std::size(path), false, true, 18.0f);
+                _events.ScheduleEvent(EVENT_LOOK_THERE, 11s);
+                _events.ScheduleEvent(EVENT_TWILIGHT_DRAKES, 15s);
                 break;
             }
+            case EVENT_LOOK_THERE:
+                if (Player* player = ObjectAccessor::GetPlayer(*me, _passengerGUID))
+                    Talk(WHISPER_LOOK_THERE, player);
+                break;
+            case EVENT_TWILIGHT_DRAKES:
+                AttractTwilightDrakes();
+                break;
             default:
                 break;
         }
@@ -1216,7 +1582,7 @@ private:
         if (_asiraWasAlive)
         {
             _asiraWasAlive = false;
-            _events.ScheduleEvent(EVENT_CHECK_ASIRA, 11s);
+            _events.ScheduleEvent(EVENT_CHECK_ASIRA, 44s);
             return;
         }
 
@@ -1228,8 +1594,32 @@ private:
         _events.ScheduleEvent(EVENT_ARRIVED, 5s);
     }
 
+    void AttractTwilightDrakes()
+    {
+        std::vector<Creature*> drakes;
+        me->GetCreatureListWithEntryInGrid(drakes, NPC_TWILIGHT_DRAKE, 200.0f);
+        Trinity::Containers::EraseIf(drakes, [](Creature const* drake) { return !drake->IsAlive() || drake->IsInCombat(); });
+        Trinity::Containers::RandomResize(drakes, 2);
+        for (std::size_t i = 0; i < drakes.size(); ++i)
+        {
+            // Those which pursue somebody else are not called again
+            if (drakes[i]->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+                continue;
+
+            _twilightDrakes.push_back(drakes[i]->GetGUID());
+            drakes[i]->AI()->Talk(YELL_DRAKE_DEATH);
+            drakes[i]->SetCanFly(true);
+            drakes[i]->SetDisableGravity(true);
+            drakes[i]->SetSpeedRate(MOVE_RUN, 3.0f);
+            drakes[i]->SetSpeedRate(MOVE_FLIGHT, 3.0f);
+            drakes[i]->GetMotionMaster()->MoveFollow(me, 6.0f, i ? float(M_PI) * 0.75f : float(M_PI) * 1.25f);
+        }
+    }
+
     InstanceScript* _instance;
     EventMap _events;
+    ObjectGuid _passengerGUID;
+    GuidVector _twilightDrakes;
     bool _asiraWasAlive;
 };
 
@@ -1266,6 +1656,7 @@ void AddSC_hour_of_twilight()
     RegisterHourOfTwilightCreatureAI(npc_hour_of_twilight_faceless);
     RegisterHourOfTwilightCreatureAI(npc_hour_of_twilight_thrall_benedictus);
     RegisterHourOfTwilightCreatureAI(npc_hour_of_twilight_rising_fire_totem);
+    RegisterHourOfTwilightCreatureAI(npc_hour_of_twilight_life_warden_slain);
     RegisterHourOfTwilightCreatureAI(npc_hour_of_twilight_life_warden);
     RegisterGameObjectAI(go_hour_of_twilight_portal);
 }

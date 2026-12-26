@@ -108,11 +108,28 @@ struct boss_rajh : public BossAI
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         instance->DoUpdateWorldState(WORLD_STATE_ID_SUN_OF_A, 0);
         me->SetReactState(REACT_AGGRESSIVE);
-        _randomTimerCase = RAND(0, 1);
         events.ScheduleEvent(EVENT_SOLAR_WINDS, 5s);
-        events.ScheduleEvent(EVENT_SUMMON_SUN_ORB, _randomTimerCase == 0 ? 10s : 25s);
-        events.ScheduleEvent(EVENT_SUN_STRIKE, _randomTimerCase == 0 ? 20s : 8s);
-        events.ScheduleEvent(EVENT_INFERNO_LEAP, 14s);
+
+        // Three orders are known for the time until the first blessing
+        _randomTimerCase = RAND(0, 1, 2);
+        switch (_randomTimerCase)
+        {
+            case 0: // Orb, leap, strike
+                events.ScheduleEvent(EVENT_SUMMON_SUN_ORB, 10s);
+                events.ScheduleEvent(EVENT_INFERNO_LEAP, 14s);
+                events.ScheduleEvent(EVENT_SUN_STRIKE, 20s);
+                break;
+            case 1: // Strike, orb, leap
+                events.ScheduleEvent(EVENT_SUN_STRIKE, 8s);
+                events.ScheduleEvent(EVENT_SUMMON_SUN_ORB, 14s);
+                events.ScheduleEvent(EVENT_INFERNO_LEAP, 41s);
+                break;
+            default: // Leap, orb, strike
+                events.ScheduleEvent(EVENT_INFERNO_LEAP, 14s);
+                events.ScheduleEvent(EVENT_SUMMON_SUN_ORB, 23s);
+                events.ScheduleEvent(EVENT_SUN_STRIKE, 34s);
+                break;
+        }
     }
 
     void JustDied(Unit* /*killer*/) override
@@ -210,15 +227,15 @@ struct boss_rajh : public BossAI
                         events.Repeat(1s);
                         break;
                     }
-                    if (_randomTimerCase == 0)
-                        events.Repeat(35s, 36s);
-                    else
+                    if (_randomTimerCase == 1)
                         events.Repeat(31s, 37s);
+                    else
+                        events.Repeat(33s, 36s);
                     break;
                 case EVENT_SUN_STRIKE:
                     if (Unit* target = me->GetVictim())
                         me->CastSpell(target, SPELL_SUN_STRIKE, TriggerCastFlags(TRIGGERED_FULL_MASK & ~TRIGGERED_IGNORE_POWER_COST));
-                    events.Repeat(_randomTimerCase == 0 ? 35s : 27s);
+                    events.Repeat(_randomTimerCase == 1 ? 27s : 33s);
                     break;
                 case EVENT_MOVE_TO_MIDDLE:
                     if (me->GetVehicle())
@@ -260,6 +277,9 @@ struct boss_rajh : public BossAI
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
         DoMeleeAttackIfReady();
     }

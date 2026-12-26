@@ -75,15 +75,13 @@ enum Spells
     SPELL_BURNING_BLOOD                 = 105408,
 
     // Player
-    SPELL_TELEPORT_MAELSTROM            = 108449
+    SPELL_PARACHUTE                     = 45472
 };
 
 enum Texts
 {
     // Deathwing
-    SAY_AGGRO                           = 0,
-    SAY_PLATE_TORN                      = 1,
-    SAY_ROLL                            = 2,
+    SAY_TAUNT                           = 1,
     SAY_ANNOUNCE_ROLL_LEFT              = 3,
     SAY_ANNOUNCE_ROLL_RIGHT             = 4,
     SAY_ANNOUNCE_ROLLS_LEFT             = 5,
@@ -95,13 +93,15 @@ enum Texts
     SAY_ANNOUNCE_NUCLEAR_BLAST          = 0,
 
     // Sky Captain Swayze
-    SAY_SWAYZE_TEAR_UP_THE_PLATES       = 8
+    SAY_SWAYZE_TEAR_UP_THE_PLATES       = 8,
+    SAY_SWAYZE_STOP_THE_DESTROYER       = 9
 };
 
 enum Events
 {
     // Deathwing
     EVENT_TAUNT                         = 1,
+    EVENT_SWAYZE_STOP_THE_DESTROYER,
     EVENT_CHECK_PLAYERS,
     EVENT_CHECK_BALANCE,
     EVENT_ROLL,
@@ -147,12 +147,13 @@ enum class Side : uint8
 static constexpr float const SpineAxisX             = -13854.f;
 static constexpr float const SpineAxisWidth         = 2.f;
 static constexpr float const FallHeight             = 235.f;
+static constexpr float const MaelstromJumpHeight    = 25.f;
 static constexpr float const TornPlateDistance      = 13.5f;    // from the center of a plate to its rear edge
 static constexpr float const NuclearBlastReach      = 12.f;
 static constexpr uint8 const PlateCount             = 3;
 
 Position const SpineCenterPosition                  = { -13854.f, -13625.f, 268.f };
-Position const MaelstromArrivalPosition             = { -12094.6f, 12164.3f, -2.7352f, 0.f };
+Position const MaelstromArrivalPosition             = { -12094.6f, 12164.3f, -2.7352f, 5.75959f };
 Position const GreaterCacheSummonPosition           = { -12089.f, 12170.f, -2.7f, 4.5f };
 
 struct ArmorPlate
@@ -249,7 +250,8 @@ struct boss_spine_of_deathwing : public BossAI
             }
         }
 
-        events.ScheduleEvent(EVENT_TAUNT, 9s);
+        events.ScheduleEvent(EVENT_SWAYZE_STOP_THE_DESTROYER, 11s);
+        events.ScheduleEvent(EVENT_TAUNT, 32s);
         events.ScheduleEvent(EVENT_CHECK_PLAYERS, 500ms);
         events.ScheduleEvent(EVENT_CHECK_BALANCE, 5s);
         events.ScheduleEvent(EVENT_CORRUPTED_BLOOD, 5s);
@@ -296,12 +298,20 @@ struct boss_spine_of_deathwing : public BossAI
                 if (player->GetExactDist2d(SpineCenterPosition) > 250.f)
                     return;
 
-                if (player->IsAlive())
-                    player->CastSpell(player, SPELL_TELEPORT_MAELSTROM, true);
-                else
+                if (!player->IsAlive())
+                {
                     player->NearTeleportTo(MaelstromArrivalPosition);
+                    return;
+                }
+
+                // Everybody glides down to the first platform
+                float const angle = frand(0.f, float(2 * M_PI));
+                float const distance = frand(0.f, 5.f);
+                player->NearTeleportTo(Position(MaelstromArrivalPosition.GetPositionX() + distance * std::cos(angle), MaelstromArrivalPosition.GetPositionY() + distance * std::sin(angle),
+                    MaelstromArrivalPosition.GetPositionZ() + MaelstromJumpHeight, MaelstromArrivalPosition.GetOrientation()));
+                player->m_Events.AddEventAtOffset([player]() { player->CastSpell(player, SPELL_PARACHUTE, true); }, 500ms);
             });
-        }, 5s);
+        }, 1s);
     }
 
     void JustSummoned(Creature* summon) override
@@ -400,9 +410,14 @@ struct boss_spine_of_deathwing : public BossAI
     {
         switch (eventId)
         {
+            case EVENT_SWAYZE_STOP_THE_DESTROYER:
+                if (Creature* swayze = instance->GetCreature(DATA_SKY_CAPTAIN_SWAYZE))
+                    swayze->AI()->Talk(SAY_SWAYZE_STOP_THE_DESTROYER);
+                break;
             case EVENT_TAUNT:
-                Talk(SAY_AGGRO);
+                Talk(SAY_TAUNT);
                 SendHeadAnimation(me, HEAD_ANIMATION_TALK);
+                events.Repeat(31s, 38s);
                 break;
             case EVENT_CHECK_PLAYERS:
                 if (!CheckPlayers())
@@ -419,7 +434,6 @@ struct boss_spine_of_deathwing : public BossAI
             case EVENT_ROLL:
                 events.CancelEvent(EVENT_CHECK_BALANCE);
                 Talk(_rollSide == Side::Left ? SAY_ANNOUNCE_ROLLS_LEFT : SAY_ANNOUNCE_ROLLS_RIGHT);
-                Talk(SAY_ROLL);
                 SendHeadAnimation(me, HEAD_ANIMATION_TALK);
                 CountDizzyRolls();
                 _throws = 0;
@@ -614,7 +628,6 @@ private:
 
         me->SetHealth(me->CountPctFromMaxHealth(100 - 33 * _tornPlates));
         SendHeadAnimation(me, HEAD_ANIMATION_SCREAM);
-        Talk(SAY_PLATE_TORN);
         events.ScheduleEvent(EVENT_EXPOSE_HOLES, 3s);
     }
 
@@ -1123,7 +1136,7 @@ private:
     bool const _isLeft;
 };
 
-// 104574 - Play Movie - Deathwing 3
+// 104574, 106085, 106087 - Play Movie - Deathwing 1, 2 and 3
 class spell_spine_play_movie : public SpellScript
 {
     void HandleScriptEffect(SpellEffIndex /*effIndex*/)

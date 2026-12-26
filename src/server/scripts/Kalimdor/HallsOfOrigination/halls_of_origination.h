@@ -120,7 +120,7 @@ enum HOOCreatures
 
     /*Isiset*/
     NPC_SPATIAL_FLUX_TRASH          = 39612, // Isiset trash
-    NPC_ENERGY_FLUX_TRASH           = 44015,
+    NPC_ENERGY_FLUX_TRASH           = 39613,
     NPC_SPATIAL_ANOMALY             = 40170,
     NPC_FLUX_ANIMATOR               = 40033,
     NPC_STAR_SHARD                  = 40106,

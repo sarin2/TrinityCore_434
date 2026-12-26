@@ -119,7 +119,7 @@ struct boss_echo_of_jaina : public BossAI
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
         events.SetPhase(PHASE_COMBAT);
         events.ScheduleEvent(EVENT_PYROBLAST, 1ms);
-        events.ScheduleEvent(EVENT_FLARECORE, 15s);
+        events.ScheduleEvent(EVENT_FLARECORE, 10s);
         events.ScheduleEvent(EVENT_BLINK, 19s);
     }
 
@@ -212,7 +212,7 @@ struct boss_echo_of_jaina : public BossAI
                     _frostboltVolleyCount = 0;
                     events.ScheduleEvent(EVENT_FACE_HIGHEST_THREAT_TARGET, 1ms);
                     events.ScheduleEvent(EVENT_FROSTBOLT_VOLLEY, 2s);
-                    events.ScheduleEvent(EVENT_FLARECORE, 10s);
+                    events.ScheduleEvent(EVENT_FLARECORE, 12s);
                     events.CancelEvent(EVENT_PYROBLAST);
                     events.Repeat(24s);
                     break;
