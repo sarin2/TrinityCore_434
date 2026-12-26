@@ -279,6 +279,10 @@ void WaypointMovementGenerator<Creature>::ProcessWaypointArrival(Creature* creat
 
     _currentNode = (_currentNode + 1) % _path->Nodes.size();
 
+    // One of the hooks has started another movement or another path
+    if (creature->GetMotionMaster()->top() != this)
+        return;
+
     // The spline does not end here but leads on to the next node
     if (_splineNodes.size() > 1 && IsRunningOwnSpline(creature))
     {
@@ -542,6 +546,10 @@ bool WaypointMovementGenerator<Creature>::DoUpdate(Creature* creature, uint32 di
 
     UpdateWaypointState(creature, waypoint);
 
+    // The AI has stopped the path at the node which has been reached (SmartAI empties its path then) or has started another movement
+    if (creature->GetMotionMaster()->top() != this || _path->Nodes.empty())
+        return true;
+
     // Process movement preventing timers
     if (_waypointDelay > 0)
     {
@@ -619,5 +627,5 @@ void WaypointMovementGenerator<Creature>::UpdateWaypointState(Creature* creature
         return;
 
     if (creature->movespline->Finalized() || (!_splineNodes.empty() && creature->movespline->currentPathIdx() >= _splineNodes.front()))
-        ProcessWaypointArrival(creature, waypointNode);
+        ProcessWaypointArrival(creature, WaypointNode(waypointNode)); // a copy, the hooks may empty or replace the path which holds the node
 }
