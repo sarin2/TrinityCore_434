@@ -278,6 +278,8 @@ class instance_icecrown_citadel : public InstanceMapScript
 
             void OnCreatureRemove(Creature* creature) override
             {
+                InstanceScript::OnCreatureRemove(creature);
+
                 if (creature->GetEntry() == NPC_SINDRAGOSA)
                     SindragosaGUID.Clear();
             }

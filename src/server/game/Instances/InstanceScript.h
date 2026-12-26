@@ -251,6 +251,10 @@ class TC_GAME_API InstanceScript : public ZoneScript
 
         void SendEncounterUnit(uint32 type, Unit* unit = nullptr, uint8 param1 = 0, uint8 param2 = 0);
 
+        // Called by the map: brings the boss frames and power bars of a player in line with the encounters of this instance
+        void InitializeEncounterDisplay(Player* player);
+        static void RemoveEncounterPowerBars(Player* player);
+
         // ReCheck PhaseTemplate related conditions
         void UpdatePhasing();
 
@@ -302,6 +306,15 @@ class TC_GAME_API InstanceScript : public ZoneScript
     private:
         static void LoadObjectData(ObjectData const* creatureData, ObjectInfoMap& objectInfo);
         void UpdateEncounterState(EncounterCreditType type, uint32 creditEntry, Unit* source);
+        bool HasBossInProgress() const;
+        void ClearEncounterDisplay();
+
+        struct EncounterFrame
+        {
+            ObjectGuid UnitGUID;
+            uint8 Param1;
+            uint8 Param2;
+        };
 
         std::vector<char> headers;
         std::vector<BossInfo> bosses;
@@ -314,6 +327,8 @@ class TC_GAME_API InstanceScript : public ZoneScript
         uint8 _combatResurrectionCharges; // the counter for available combat resurrections
         std::unordered_set<uint32> _activatedAreaTriggers;
         std::vector<InstanceSpawnGroupInfo> const* const _instanceSpawnGroups;
+        std::vector<EncounterFrame> _encounterFrames;   // units which are shown in the boss frames right now
+        GuidSet _removedEncounterFrames;                // units which have been removed from the boss frames, players who were outside at that time still have them
 
     #ifdef TRINITY_API_USE_DYNAMIC_LINKING
         // Strong reference to the associated script module

@@ -1550,6 +1550,12 @@ struct npc_alysrazor_majordomo_staghelm : public NullCreatureAI
 {
     npc_alysrazor_majordomo_staghelm(Creature* creature) : NullCreatureAI(creature), _instance(creature->GetInstanceScript()) { }
 
+    void JustAppeared() override
+    {
+        NullCreatureAI::JustAppeared();
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+    }
+
     void DoAction(int32 action) override
     {
         if (action != ACTION_START_INTRO)

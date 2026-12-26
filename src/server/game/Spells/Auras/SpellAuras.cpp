@@ -1125,6 +1125,10 @@ bool Aura::CanBeSaved() const
     if (IsUsingCharges() && !GetCharges())
         return false;
 
+    // don't save the power bars of encounters, their caster applies them again as long as the encounter lasts
+    if (GetCasterGUID() != GetOwner()->GetGUID() && HasEffectType(SPELL_AURA_ENABLE_ALT_POWER))
+        return false;
+
     // don't save permanent auras triggered by items, they'll be recasted on login if necessary
     if (!GetCastItemGUID().IsEmpty() && IsPermanent())
         return false;

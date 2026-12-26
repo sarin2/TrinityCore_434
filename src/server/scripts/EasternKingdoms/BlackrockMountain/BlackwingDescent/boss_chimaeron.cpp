@@ -34,6 +34,7 @@ namespace BlackwingDescent::Chimaeron
 enum Spells
 {
     // Chimaeron
+    SPELL_SLEEPING                  = 82706,
     SPELL_CAUSTIC_SLIME_TARGETING   = 82871,
     SPELL_BREAK                     = 82881,
     SPELL_MASSACRE                  = 82848,
@@ -89,6 +90,7 @@ enum Events
     EVENT_SNORT,
     EVENT_GRUNT,
     EVENT_WAKE_UP,
+    EVENT_ATTACK_AFTER_WAKE_UP,
     EVENT_BERSERK,
 
     // Finkle Einhorn
@@ -156,6 +158,7 @@ struct boss_chimaeron : public BossAI
         instance->DoUpdateWorldState(WORLD_STATE_ID_FULL_OF_SOUND_AND_FURY, 0);
         _killedPlayerCount = 0;
         _knockOutChance = 0;
+        me->RemoveAurasDueToSpell(SPELL_SLEEPING);
         me->SetReactState(REACT_AGGRESSIVE);
         events.SetPhase(PHASE_1);
         events.ScheduleEvent(EVENT_CAUSTIC_SLIME, 17s + 500ms, 0, PHASE_1);
@@ -304,7 +307,8 @@ struct boss_chimaeron : public BossAI
         switch (action)
         {
             case ACTION_WAKE_UP_CHIMAERON:
-                events.ScheduleEvent(EVENT_SNORT, 6s, 0, PHASE_ASLEEP);
+                // He wakes up on his own about 30 seconds after the Bile-O-Tron has been started
+                events.ScheduleEvent(EVENT_SNORT, 5s, 0, PHASE_ASLEEP);
                 break;
             case ACTION_START_FEUD:
                 _isInFeud = true;
@@ -371,17 +375,22 @@ struct boss_chimaeron : public BossAI
                     break;
                 case EVENT_SNORT:
                     Talk(SAY_WAKE_UP_1);
-                    events.ScheduleEvent(EVENT_GRUNT, 6s, 0, PHASE_ASLEEP);
+                    events.ScheduleEvent(EVENT_GRUNT, 12s, 0, PHASE_ASLEEP);
                     break;
                 case EVENT_GRUNT:
                     Talk(SAY_WAKE_UP_2);
-                    events.ScheduleEvent(EVENT_WAKE_UP, 11s, 0, PHASE_ASLEEP);
+                    events.ScheduleEvent(EVENT_WAKE_UP, 13s, 0, PHASE_ASLEEP);
                     break;
                 case EVENT_BERSERK:
                     DoCastSelf(SPELL_BERSERK, true);
                     break;
                 case EVENT_WAKE_UP:
+                    // He lies on the ground as long as he has the aura: let him get up before he runs at his victim
                     Talk(SAY_WAKE_UP_3);
+                    me->RemoveAurasDueToSpell(SPELL_SLEEPING);
+                    events.ScheduleEvent(EVENT_ATTACK_AFTER_WAKE_UP, 1s + 500ms, 0, PHASE_ASLEEP);
+                    break;
+                case EVENT_ATTACK_AFTER_WAKE_UP:
                     me->SetReactState(REACT_AGGRESSIVE);
                     if (Player* player = me->SelectNearestPlayer(70.0f))
                         AttackStart(player);

@@ -2773,7 +2773,10 @@ bool InstanceMap::AddPlayerToMap(Player* player)
     Map::AddPlayerToMap(player);
 
     if (i_data)
+    {
         i_data->OnPlayerEnter(player);
+        i_data->InitializeEncounterDisplay(player);
+    }
 
     return true;
 }
@@ -2792,6 +2795,11 @@ void InstanceMap::RemovePlayerFromMap(Player* player, bool remove)
     //if last player set unload timer
     if (!m_unloadTimer && m_mapRefManager.getSize() == 1)
         m_unloadTimer = m_unloadWhenEmpty ? MIN_UNLOAD_DELAY : std::max(sWorld->getIntConfig(CONFIG_INSTANCE_UNLOAD_DELAY), (uint32)MIN_UNLOAD_DELAY);
+
+    // The power bars of an encounter end with the visit
+    if (i_data)
+        InstanceScript::RemoveEncounterPowerBars(player);
+
     Map::RemovePlayerFromMap(player, remove);
     // for normal instances schedule the reset after all players have left
     SetResetSchedule(true);

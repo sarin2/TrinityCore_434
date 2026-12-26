@@ -5346,6 +5346,12 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->Effects[EFFECT_1].AuraPeriod = 1500;
     });
 
+    // Finkle's Mixture (visual channel of the Bile-O-Tron 800 which patrols the room meanwhile)
+    ApplySpellFix({ 91106 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->AttributesEx5 |= SPELL_ATTR5_ALLOW_ACTIONS_DURING_CHANNEL;
+    });
+
     // Electrical Charge
     ApplySpellFix({ 78949 }, [](SpellInfo* spellInfo)
     {

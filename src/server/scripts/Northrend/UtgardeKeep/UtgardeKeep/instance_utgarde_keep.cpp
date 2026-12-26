@@ -76,15 +76,7 @@ class instance_utgarde_keep : public InstanceMapScript
 
             void OnCreatureRemove(Creature* creature) override
             {
-                switch (creature->GetEntry())
-                {
-                    case NPC_SKARVALD:
-                    case NPC_DALRONN:
-                        AddMinion(creature, false);
-                        break;
-                    default:
-                        break;
-                }
+                InstanceScript::OnCreatureRemove(creature);
             }
 
             void OnGameObjectCreate(GameObject* go) override

@@ -150,6 +150,8 @@ class instance_stratholme : public InstanceMapScript
 
             void OnCreatureRemove(Creature* creature) override
             {
+                InstanceScript::OnCreatureRemove(creature);
+
                 switch (creature->GetEntry())
                 {
                     case NPC_CRYSTAL:

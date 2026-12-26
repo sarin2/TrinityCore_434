@@ -308,6 +308,9 @@ struct npc_halfus_proto_behemoth final : public PassiveAI
 
     void JustAppeared() override
     {
+        // Takes part in the fight from his cage, but nobody can attack him
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+
         uint8 activeDragonFlags = static_cast<uint8>(_instance->GetData(DATA_ACTIVE_DRAGON_FLAGS));
         if ((activeDragonFlags & DRAGON_FLAG_EMERALD_WHELPS) != 0)
             DoCastSelf(SPELL_SUPERHEATED_BREATH);

@@ -92,6 +92,10 @@ struct HallSpeech
     int32 Action;
 };
 
+// With the last speech he turns around and runs through the arch behind him
+Position const ChogallHallExitPos = { -760.0f, -684.9f, 831.9f };
+Milliseconds constexpr ChogallHallExitTime = 9500ms;
+
 std::array<HallSpeech const, 3> const HallSpeeches =
 { {
     { -425.0f, 900.0f, ACTION_TALK_HALL_CHOSEN_ONES         }, // the landing behind the arch
@@ -141,6 +145,11 @@ class instance_bastion_of_twilight final : public InstanceMapScript
 
                 switch (creature->GetEntry())
                 {
+                    case NPC_CHOGALL:
+                        // He has already left the hall
+                        if (GetBossState(DATA_THERALION_AND_VALIONA) == DONE || _hallSpeechCount >= HallSpeeches.size())
+                            creature->DespawnOrUnsummon(1ms, Hours(24 * 7));
+                        break;
                     case NPC_INVISIBLE_STALKER:
                         if (creature->GetPositionZ() < 850.0f)
                             _dancingFlamesInvisibleStalkerGUIDs.insert(creature->GetGUID());
@@ -432,6 +441,11 @@ class instance_bastion_of_twilight final : public InstanceMapScript
                             chogall->AI()->DoAction(speech.Action);
                             if (++_hallSpeechCount < HallSpeeches.size())
                                 events.Repeat(14s);
+                            else
+                            {
+                                chogall->GetMotionMaster()->MovePoint(0, ChogallHallExitPos);
+                                chogall->DespawnOrUnsummon(ChogallHallExitTime, Hours(24 * 7));
+                            }
                             break;
                         }
                         case EVENT_OPEN_TRAP_DOOR:

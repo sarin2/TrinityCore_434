@@ -76,6 +76,11 @@ void InstanceScript::SaveToDB()
     CharacterDatabase.Execute(stmt);
 }
 
+bool InstanceScript::HasBossInProgress() const
+{
+    return std::any_of(bosses.begin(), bosses.end(), [](BossInfo const& boss) { return boss.state == IN_PROGRESS; });
+}
+
 bool InstanceScript::IsEncounterInProgress() const
 {
     for (std::vector<BossInfo>::const_iterator itr = bosses.begin(); itr != bosses.end(); ++itr)
@@ -95,6 +100,10 @@ void InstanceScript::OnCreatureRemove(Creature* creature)
 {
     AddObject(creature, false);
     AddMinion(creature, false);
+
+    // A unit which is gone must not stay in the boss frames
+    if (std::any_of(_encounterFrames.begin(), _encounterFrames.end(), [creature](EncounterFrame const& frame) { return frame.UnitGUID == creature->GetGUID(); }))
+        SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, creature);
 }
 
 void InstanceScript::OnGameObjectCreate(GameObject* go)
@@ -408,8 +417,12 @@ bool InstanceScript::SetBossState(uint32 id, EncounterState state)
                 }
             }
 
+            bool const encounterEnded = bossInfo->state == IN_PROGRESS;
             bossInfo->state = state;
             SaveToDB();
+
+            if (encounterEnded && !HasBossInProgress())
+                ClearEncounterDisplay();
         }
 
         for (uint32 type = 0; type < MAX_DOOR_TYPES; ++type)
@@ -693,7 +706,82 @@ void InstanceScript::SendEncounterUnit(uint32 type, Unit* unit /*= nullptr*/, ui
             break;
     }
 
+    if (unit)
+    {
+        auto itr = std::find_if(_encounterFrames.begin(), _encounterFrames.end(), [unit](EncounterFrame const& frame) { return frame.UnitGUID == unit->GetGUID(); });
+        switch (type)
+        {
+            case ENCOUNTER_FRAME_ENGAGE:
+                _removedEncounterFrames.erase(unit->GetGUID());
+                if (itr == _encounterFrames.end())
+                    _encounterFrames.push_back({ unit->GetGUID(), param1, param2 });
+                else
+                    *itr = { unit->GetGUID(), param1, param2 };
+                break;
+            case ENCOUNTER_FRAME_DISENGAGE:
+                _removedEncounterFrames.insert(unit->GetGUID());
+                if (itr != _encounterFrames.end())
+                    _encounterFrames.erase(itr);
+                break;
+            case ENCOUNTER_FRAME_UPDATE_PRIORITY:
+                if (itr != _encounterFrames.end())
+                    itr->Param1 = param1;
+                break;
+            default:
+                break;
+        }
+    }
+
     instance->SendToPlayers(packet.Write());
+}
+
+void InstanceScript::ClearEncounterDisplay()
+{
+    for (EncounterFrame const& frame : _encounterFrames)
+    {
+        WorldPackets::Instance::UpdateInstanceEncounterUnit packet;
+        packet.Type = ENCOUNTER_FRAME_DISENGAGE;
+        packet.Unit = frame.UnitGUID;
+        instance->SendToPlayers(packet.Write());
+        _removedEncounterFrames.insert(frame.UnitGUID);
+    }
+
+    _encounterFrames.clear();
+
+    for (MapReference const& ref : instance->GetPlayers())
+        if (Player* player = ref.GetSource())
+            RemoveEncounterPowerBars(player);
+}
+
+void InstanceScript::RemoveEncounterPowerBars(Player* player)
+{
+    // Sound bar of Atramedes, corruption of Cho'gall and the like: they have no duration and their caster does not take them back
+    player->RemoveAurasByType(SPELL_AURA_ENABLE_ALT_POWER);
+}
+
+void InstanceScript::InitializeEncounterDisplay(Player* player)
+{
+    // The player may have been outside when an encounter ended, for example as a ghost on the way back
+    for (ObjectGuid const& guid : _removedEncounterFrames)
+    {
+        WorldPackets::Instance::UpdateInstanceEncounterUnit packet;
+        packet.Type = ENCOUNTER_FRAME_DISENGAGE;
+        packet.Unit = guid;
+        player->SendDirectMessage(packet.Write());
+    }
+
+    for (EncounterFrame const& frame : _encounterFrames)
+    {
+        WorldPackets::Instance::UpdateInstanceEncounterUnit packet;
+        packet.Type = ENCOUNTER_FRAME_ENGAGE;
+        packet.Unit = frame.UnitGUID;
+        packet.Param1 = frame.Param1;
+        packet.Param2 = frame.Param2;
+        player->SendDirectMessage(packet.Write());
+    }
+
+    if (!HasBossInProgress())
+        RemoveEncounterPowerBars(player);
 }
 
 void InstanceScript::UpdateEncounterState(EncounterCreditType type, uint32 creditEntry, Unit* /*source*/)

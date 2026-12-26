@@ -82,6 +82,8 @@ class instance_shadow_labyrinth : public InstanceMapScript
 
             void OnCreatureRemove(Creature* creature) override
             {
+                InstanceScript::OnCreatureRemove(creature);
+
                 switch (creature->GetEntry())
                 {
                     case NPC_BLACKHEART_DUMMY1:
