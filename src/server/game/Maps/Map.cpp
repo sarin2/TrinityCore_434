@@ -853,6 +853,9 @@ void Map::RemovePlayerFromMap(Player* player, bool remove)
     player->UpdateZone(MAP_INVALID_ZONE, 0);
     sScriptMgr->OnPlayerLeaveMap(this, player);
 
+    // A charmed creature turns against its charmer when it is released, so this has to happen before the combat ends
+    if (player->IsInWorld())
+        player->StopCastingCharm();
     player->CombatStop();
 
     bool const inWorld = player->IsInWorld();
