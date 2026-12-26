@@ -39,6 +39,7 @@ enum Texts
     SAY_MIND_FOG                    = 1,
     SAY_ENSLAVE                     = 2,
     SAY_SLAY                        = 3,
+    SAY_DEATH                       = 4,
 
     // Erunak Stonespeaker
     SAY_ERUNAK_FREED                = 0,
@@ -79,6 +80,7 @@ enum Events
     EVENT_MAGMA_SPLASH,
     EVENT_LAVA_BOLT,
     EVENT_EARTH_SHARDS,
+    EVENT_FREED,
     EVENT_REST,
 
     // Mindbender Ghur'sha
@@ -117,10 +119,10 @@ struct npc_tott_erunak_stonespeaker : public ScriptedAI
     {
         _instance->SetBossState(DATA_MINDBENDER_GURSHA, IN_PROGRESS);
         _instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
+        _events.ScheduleEvent(EVENT_MAGMA_SPLASH, 4s, 5s);
         _events.ScheduleEvent(EVENT_EMBER_STRIKE, 5s, 7s);
+        _events.ScheduleEvent(EVENT_EARTH_SHARDS, 6s, 8s);
         _events.ScheduleEvent(EVENT_LAVA_BOLT, 9s, 11s);
-        _events.ScheduleEvent(EVENT_MAGMA_SPLASH, 13s, 15s);
-        _events.ScheduleEvent(EVENT_EARTH_SHARDS, 18s, 20s);
     }
 
     void EnterEvadeMode(EvadeReason why) override
@@ -149,8 +151,8 @@ struct npc_tott_erunak_stonespeaker : public ScriptedAI
                 break;
             case ACTION_GURSHA_DIED:
                 me->SetStandState(UNIT_STAND_STATE_STAND);
-                Talk(SAY_ERUNAK_FREED);
-                _events.ScheduleEvent(EVENT_REST, 8s);
+                _events.CancelEvent(EVENT_FREED);
+                _events.ScheduleEvent(EVENT_REST, 3s + 500ms);
                 break;
             default:
                 break;
@@ -188,6 +190,8 @@ struct npc_tott_erunak_stonespeaker : public ScriptedAI
             {
                 if (eventId == EVENT_MOUNT_GURSHA)
                     MountGursha();
+                else if (eventId == EVENT_FREED)
+                    Talk(SAY_ERUNAK_FREED);
                 else if (eventId == EVENT_REST)
                 {
                     Talk(SAY_ERUNAK_REST);
@@ -214,18 +218,28 @@ struct npc_tott_erunak_stonespeaker : public ScriptedAI
                     _events.Repeat(10s, 12s);
                     break;
                 case EVENT_MAGMA_SPLASH:
-                    DoCastVictim(SPELL_MAGMA_SPLASH);
-                    _events.Repeat(16s, 18s);
+                    if (DoCastVictim(SPELL_MAGMA_SPLASH) == SPELL_FAILED_NOT_READY) // shares a cooldown with Lava Bolt and Earth Shards
+                        _events.Repeat(500ms);
+                    else
+                        _events.Repeat(12s, 14s);
                     break;
                 case EVENT_LAVA_BOLT:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 60.f, true))
-                        DoCast(target, SPELL_LAVA_BOLT);
+                        if (DoCast(target, SPELL_LAVA_BOLT) == SPELL_FAILED_NOT_READY)
+                        {
+                            _events.Repeat(500ms);
+                            break;
+                        }
                     _events.Repeat(11s, 13s);
                     break;
                 case EVENT_EARTH_SHARDS:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 60.f, true))
-                        DoCast(target, SPELL_EARTH_SHARDS);
-                    _events.Repeat(20s, 22s);
+                        if (DoCast(target, SPELL_EARTH_SHARDS) == SPELL_FAILED_NOT_READY)
+                        {
+                            _events.Repeat(500ms);
+                            break;
+                        }
+                    _events.Repeat(12s, 14s);
                     break;
                 default:
                     break;
@@ -272,6 +286,7 @@ private:
         me->GetMotionMaster()->Clear();
         me->GetMotionMaster()->MoveIdle();
         me->SetStandState(UNIT_STAND_STATE_KNEEL);
+        _events.RescheduleEvent(EVENT_FREED, 9s);
     }
 
     InstanceScript* _instance;
@@ -324,10 +339,10 @@ struct boss_mindbender_gursha : public BossAI
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         Talk(SAY_LEAVE_ERUNAK);
         DoZoneInCombat();
-        events.ScheduleEvent(EVENT_UNRELENTING_AGONY, 8s, 10s);
-        events.ScheduleEvent(EVENT_ENSLAVE, 13s, 15s);
-        events.ScheduleEvent(EVENT_ABSORB_MAGIC, 20s, 22s);
-        events.ScheduleEvent(EVENT_MIND_FOG, 6s);
+        events.ScheduleEvent(EVENT_ENSLAVE, 8s, 12s);
+        events.ScheduleEvent(EVENT_MIND_FOG, 28s, 33s);
+        events.ScheduleEvent(EVENT_ABSORB_MAGIC, 33s, 35s);
+        events.ScheduleEvent(EVENT_UNRELENTING_AGONY, 37s, 40s);
     }
 
     void KilledUnit(Unit* victim) override
@@ -338,6 +353,7 @@ struct boss_mindbender_gursha : public BossAI
 
     void JustDied(Unit* /*killer*/) override
     {
+        Talk(SAY_DEATH);
         ReleaseHost();
         _JustDied();
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
@@ -361,6 +377,8 @@ struct boss_mindbender_gursha : public BossAI
         if (!UpdateVictim())
             return;
 
+        events.Update(diff);
+
         // No own attacks while a player is controlled, the host attacks the victim of Ghur'sha
         if (!_hostGUID.IsEmpty())
         {
@@ -374,8 +392,6 @@ struct boss_mindbender_gursha : public BossAI
             return;
         }
 
-        events.Update(diff);
-
         if (me->HasUnitState(UNIT_STATE_CASTING))
             return;
 
@@ -385,7 +401,7 @@ struct boss_mindbender_gursha : public BossAI
             {
                 case EVENT_ABSORB_MAGIC:
                     DoCastSelf(SPELL_ABSORB_MAGIC);
-                    events.Repeat(22s, 25s);
+                    events.Repeat(15s, 17s);
                     break;
                 case EVENT_MIND_FOG:
                     Talk(SAY_MIND_FOG);
@@ -397,7 +413,7 @@ struct boss_mindbender_gursha : public BossAI
                     events.Repeat(20s, 22s);
                     break;
                 case EVENT_ENSLAVE:
-                    events.Repeat(35s, 40s);
+                    events.Repeat(90s);
                     EnslavePlayer(ObjectGuid::Empty);
                     return;
                 default:

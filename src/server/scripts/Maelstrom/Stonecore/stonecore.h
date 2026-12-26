@@ -76,6 +76,7 @@ enum SCCreatureIds
     // High Priestess Azil
     NPC_DEVOUT_FOLLOWER             = 42428,
     NPC_SEISMIC_SHARD               = 42355,
+    NPC_GRAVITY_WELL                = 42499,
 
     // Generic Creatures
     NPC_STONECORE_TELEPORTER_1      = 51396,

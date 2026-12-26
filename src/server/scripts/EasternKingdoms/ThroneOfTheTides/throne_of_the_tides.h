@@ -161,7 +161,8 @@ enum TotTEventIndex
 enum TotTActions
 {
     ACTION_DEFENSE_SYSTEM_ACTIVATED = 1,
-    ACTION_CORAL_GARDEN_ENTERED     = 1
+    ACTION_CORAL_GARDEN_ENTERED     = 1,
+    ACTION_PLAYER_DIED              = 3
 };
 
 enum TotTSounds

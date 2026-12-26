@@ -120,6 +120,10 @@ enum Misc
     GAME_EVENT_WINTER_VEIL = 2
 };
 
+// Valiona lands about ten seconds after her aggro line
+constexpr float const ValionaRiseSpeed      = 17.f;
+constexpr float const ValionaApproachSpeed  = 14.f;
+
 Position const DrahgaPos        = { -402.139f, -668.642f, 266.1214f };
 Position const ValionaSummonPos = { -377.974f, -668.2292f, 195.078f, 0.3316126f };
 Position const ValionaPos1      = { -376.5573f, -662.6962f, 263.1957f };
@@ -270,7 +274,7 @@ struct boss_drahga_shadowburner : public BossAI
                     Talk(SAY_ANNOUNCE_INVOCATION_OF_FLAME);
                     Talk(SAY_INVOCATION_OF_FLAME);
                     DoCast(SPELL_INVOCATION_OF_FLAME_SUMMON);
-                    events.Repeat(29s);
+                    events.Repeat(22s, 26s);
                     break;
                 default:
                     break;
@@ -323,7 +327,7 @@ struct npc_drahga_valiona : public ScriptedAI
                 DoZoneInCombat();
                 _instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-                me->GetMotionMaster()->MovePoint(POINT_INTRO_2, ValionaPos2);
+                me->GetMotionMaster()->MovePoint(POINT_INTRO_2, ValionaPos2, false, ValionaApproachSpeed);
                 break;
             case POINT_INTRO_2:
                 me->GetMotionMaster()->MoveLand(POINT_LAND, LandingPos, me->GetSpeed(MOVE_RUN) * 1.75f);
@@ -418,7 +422,7 @@ struct npc_drahga_valiona : public ScriptedAI
             {
                 case EVENT_MOVE_INTRO:
                     Talk(SAY_VALIONA_AGGRO);
-                    me->GetMotionMaster()->MovePoint(POINT_INTRO_1, ValionaPos1);
+                    me->GetMotionMaster()->MovePoint(POINT_INTRO_1, ValionaPos1, false, ValionaRiseSpeed);
                     break;
                 case EVENT_SHREDDING_SWIPE:
                     DoCastVictim(SPELL_SHREDDING_SWIPE);
@@ -426,15 +430,23 @@ struct npc_drahga_valiona : public ScriptedAI
                     break;
                 case EVENT_DEVOURING_FLAMES:
                     if (IsHeroic())
+                    {
                         DoCast(SPELL_DEVOURING_FLAMES_AOE);
-                    else if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
-                        DoCast(target, SPELL_VALIONAS_FLAME);
-
-                    _events.Repeat(25s);
+                        _events.Repeat(36s, 40s);
+                    }
+                    else
+                    {
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
+                            DoCast(target, SPELL_VALIONAS_FLAME);
+                        _events.Repeat(28s);
+                    }
                     break;
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
         DoMeleeAttackIfReady();
     }

@@ -24,6 +24,7 @@
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
+#include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
@@ -490,23 +491,30 @@ private:
 
 enum CrazedMage
 {
-    EVENT_HEAD_CRACK2 = 1,
-    EVENT_INFECTED_WOUND2,
-    EVENT_ENRAGE2
+    SPELL_ICY_VEINS         = 54792,
+    SPELL_FROSTBOLT         = 76508,
+    SPELL_FROST_NOVA        = 76509,
+    EVENT_ICY_VEINS         = 1,
+    EVENT_FROSTBOLT,
+    EVENT_FROST_NOVA
 };
 
 struct npc_crazed_mage : public ScriptedAI
 {
-    npc_crazed_mage(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()) { }
+    npc_crazed_mage(Creature* creature) : ScriptedAI(creature) { }
 
-    void Reset() override { }
+    void AttackStart(Unit* who) override
+    {
+        if (who)
+            AttackStartCaster(who, 20.0f);
+    }
 
     void JustEngagedWith(Unit* /*who*/) override
     {
         _events.Reset();
-        _events.ScheduleEvent(EVENT_HEAD_CRACK2, 9000);
-        _events.ScheduleEvent(EVENT_INFECTED_WOUND2, 13000);
-        _events.ScheduleEvent(EVENT_ENRAGE2, 17000);
+        _events.ScheduleEvent(EVENT_FROSTBOLT, 500ms);
+        _events.ScheduleEvent(EVENT_FROST_NOVA, 6s, 8s);
+        _events.ScheduleEvent(EVENT_ICY_VEINS, 8s, 12s);
     }
 
     void UpdateAI(uint32 diff) override
@@ -516,25 +524,36 @@ struct npc_crazed_mage : public ScriptedAI
 
         _events.Update(diff);
 
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
         while (uint32 eventId = _events.ExecuteEvent())
         {
             switch (eventId)
             {
-                case EVENT_HEAD_CRACK2:
-                    DoCastVictim(SPELL_HEAD_CRACK);
-                    _events.ScheduleEvent(EVENT_HEAD_CRACK2, 16000, 20000);
+                case EVENT_FROSTBOLT:
+                    DoCastVictim(SPELL_FROSTBOLT);
+                    _events.Repeat(3s);
                     break;
-                case EVENT_INFECTED_WOUND2:
-                    DoCastVictim(SPELL_INFECTED_WOUND);
-                    _events.ScheduleEvent(EVENT_INFECTED_WOUND2, 12000, 15000);
+                case EVENT_FROST_NOVA:
+                    if (SelectTarget(SELECT_TARGET_RANDOM, 0, 8.0f, false))
+                    {
+                        DoCastAOE(SPELL_FROST_NOVA);
+                        _events.Repeat(15s, 20s);
+                    }
+                    else
+                        _events.Repeat(1s);
                     break;
-                case EVENT_ENRAGE2:
-                    DoCast(me, SPELL_ENRAGE);
-                    _events.ScheduleEvent(EVENT_ENRAGE2, 12000, 15000);
+                case EVENT_ICY_VEINS:
+                    DoCastSelf(SPELL_ICY_VEINS);
+                    _events.Repeat(30s, 35s);
                     break;
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
 
         DoMeleeAttackIfReady();
@@ -542,7 +561,198 @@ struct npc_crazed_mage : public ScriptedAI
 
 private:
     EventMap _events;
-    InstanceScript* _instance;
+};
+
+/*#####
+# npc_brc_twilight_zealot
+#####*/
+
+enum TwilightZealot
+{
+    SPELL_GOUGE                 = 76582,
+    SPELL_KICK                  = 76583,
+    SPELL_MORTAL_STRIKE         = 13737,
+    SPELL_REND                  = 76594,
+    SPELL_AURA_OF_ARCANE_HASTE  = 76591,
+    SPELL_ARCANE_MISSILES       = 76611,
+    SPELL_ARCANE_BARRAGE        = 76589,
+    SPELL_SHADOW_BOLT           = 76584,
+    SPELL_SHADOW_NOVA           = 76588,
+
+    EVENT_GOUGE                 = 1,
+    EVENT_KICK,
+    EVENT_MORTAL_STRIKE,
+    EVENT_REND,
+    EVENT_AURA_OF_ARCANE_HASTE,
+    EVENT_ARCANE_MISSILES,
+    EVENT_ARCANE_BARRAGE,
+    EVENT_SHADOW_BOLT,
+    EVENT_SHADOW_NOVA,
+
+    // The equipment of a zealot has the same number
+    ZEALOT_KIT_ROGUE            = 1,
+    ZEALOT_KIT_WARRIOR          = 2,
+    ZEALOT_KIT_ARCANE           = 3,
+    ZEALOT_KIT_SHADOW           = 4
+};
+
+// Every zealot has one of four sets of abilities
+struct npc_brc_twilight_zealot : public ScriptedAI
+{
+    npc_brc_twilight_zealot(Creature* creature) : ScriptedAI(creature), _kit(urand(ZEALOT_KIT_ROGUE, ZEALOT_KIT_SHADOW)) { }
+
+    void Reset() override
+    {
+        me->LoadEquipment(_kit, true);
+    }
+
+    void AttackStart(Unit* who) override
+    {
+        if (!who)
+            return;
+
+        if (_kit == ZEALOT_KIT_ARCANE || _kit == ZEALOT_KIT_SHADOW)
+            AttackStartCaster(who, 20.0f);
+        else
+            ScriptedAI::AttackStart(who);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.Reset();
+        switch (_kit)
+        {
+            case ZEALOT_KIT_ROGUE:
+                _events.ScheduleEvent(EVENT_KICK, 3s, 5s);
+                _events.ScheduleEvent(EVENT_GOUGE, 6s, 10s);
+                break;
+            case ZEALOT_KIT_WARRIOR:
+                _events.ScheduleEvent(EVENT_REND, 2s, 4s);
+                _events.ScheduleEvent(EVENT_MORTAL_STRIKE, 5s, 8s);
+                break;
+            case ZEALOT_KIT_ARCANE:
+                _events.ScheduleEvent(EVENT_AURA_OF_ARCANE_HASTE, 1ms);
+                _events.ScheduleEvent(EVENT_ARCANE_BARRAGE, 2s, 3s);
+                _events.ScheduleEvent(EVENT_ARCANE_MISSILES, 4s, 6s);
+                break;
+            case ZEALOT_KIT_SHADOW:
+                _events.ScheduleEvent(EVENT_SHADOW_BOLT, 500ms);
+                _events.ScheduleEvent(EVENT_SHADOW_NOVA, 6s, 8s);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_GOUGE:
+                    DoCastVictim(SPELL_GOUGE);
+                    _events.Repeat(15s, 20s);
+                    break;
+                case EVENT_KICK:
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit* unit) { return me->IsWithinMeleeRange(unit) && unit->HasUnitState(UNIT_STATE_CASTING); }))
+                    {
+                        DoCast(target, SPELL_KICK);
+                        _events.Repeat(10s, 12s);
+                    }
+                    else
+                        _events.Repeat(500ms);
+                    break;
+                case EVENT_MORTAL_STRIKE:
+                    DoCastVictim(SPELL_MORTAL_STRIKE);
+                    _events.Repeat(9s, 12s);
+                    break;
+                case EVENT_REND:
+                    DoCastVictim(SPELL_REND);
+                    _events.Repeat(16s, 20s);
+                    break;
+                case EVENT_AURA_OF_ARCANE_HASTE:
+                    DoCastSelf(SPELL_AURA_OF_ARCANE_HASTE);
+                    break;
+                case EVENT_ARCANE_MISSILES:
+                    DoCastVictim(SPELL_ARCANE_MISSILES);
+                    _events.Repeat(12s, 15s);
+                    break;
+                case EVENT_ARCANE_BARRAGE:
+                    DoCastVictim(SPELL_ARCANE_BARRAGE);
+                    _events.Repeat(5s, 6s);
+                    break;
+                case EVENT_SHADOW_BOLT:
+                    DoCastVictim(SPELL_SHADOW_BOLT);
+                    _events.Repeat(3s);
+                    break;
+                case EVENT_SHADOW_NOVA:
+                    if (SelectTarget(SELECT_TARGET_RANDOM, 0, 8.0f, false))
+                    {
+                        DoCastAOE(SPELL_SHADOW_NOVA);
+                        _events.Repeat(12s, 16s);
+                    }
+                    else
+                        _events.Repeat(1s);
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    EventMap _events;
+    uint8 _kit;
+};
+
+enum ShadowPrison
+{
+    SPELL_SHADOW_PRISON_DAMAGE = 76687
+};
+
+// 76686, 93674 - Shadow Prison
+class spell_brc_shadow_prison : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SHADOW_PRISON_DAMAGE });
+    }
+
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        Unit* target = GetTarget();
+        if (!target->isMoving())
+        {
+            _movingTicks = 0;
+            return;
+        }
+
+        // The damage increases with every second of movement
+        int32 damage = aurEff->GetAmount() + GetSpellInfo()->Effects[EFFECT_1].CalcValue() * _movingTicks++;
+        target->CastSpell(target, SPELL_SHADOW_PRISON_DAMAGE, CastSpellExtraArgs(aurEff).SetOriginalCaster(GetCasterGUID()).AddSpellBP0(damage));
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_brc_shadow_prison::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+    }
+
+private:
+    uint8 _movingTicks = 0;
 };
 
 /*#####
@@ -902,11 +1112,13 @@ void AddSC_blackrock_caverns()
     RegisterBlackrockCavernsCreatureAI(npc_twilight_sadist);
     RegisterBlackrockCavernsCreatureAI(npc_mad_prisoner);
     RegisterBlackrockCavernsCreatureAI(npc_crazed_mage);
+    RegisterBlackrockCavernsCreatureAI(npc_brc_twilight_zealot);
     RegisterBlackrockCavernsCreatureAI(npc_raz_the_crazed);
     RegisterSpellScript(spell_brc_call_flames);
     RegisterSpellScript(spell_brc_furious_swipe_dummy);
     RegisterSpellScript(spell_brc_furious_swipe);
     RegisterSpellScript(spell_brc_aggro_nearby_targets);
+    RegisterSpellScript(spell_brc_shadow_prison);
     new at_raz_corla_event();
     new at_raz_obsidius_event();
     new at_brc_quest_trigger("at_brc_corla_quest", QUEST_ID_WHAT_IS_THIS_PLACE);

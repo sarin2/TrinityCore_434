@@ -136,6 +136,8 @@ enum Texts
     SAY_ANNOUNCE_MERGE_SOUL = 0
 };
 
+constexpr uint8 const MAX_FIRE_PATCHES = 80;
+
 enum PhaseMisc
 {
     PHASE_ID_REPENTANCE     = 173,
@@ -500,6 +502,15 @@ struct npc_barim_blaze_of_the_heavens : public ScriptedAI
             barim->AI()->JustSummoned(summon);
 
         PhasingHandler::AddPhaseGroup(summon, PHASE_GROUP_ENCOUNTER_1, false);
+
+        // The patches burn until the end of the fight, only the oldest ones make room for new ones
+        _firePatches.push_back(summon->GetGUID());
+        if (_firePatches.size() > MAX_FIRE_PATCHES)
+        {
+            if (Creature* patch = ObjectAccessor::GetCreature(*me, _firePatches.front()))
+                patch->DespawnOrUnsummon();
+            _firePatches.pop_front();
+        }
     }
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage) override
@@ -543,7 +554,9 @@ struct npc_barim_blaze_of_the_heavens : public ScriptedAI
                 me->RemoveAurasDueToSpell(SPELL_BLAZE_OF_THE_HEAVENS_PERIODIC_AURA);
                 break;
             case ACTION_RESUME_COMBAT:
-                _events.ScheduleEvent(EVENT_ENGAGE_PLAYERS, 1ms);
+                // As an egg he joins again when he hatches
+                if (!_transformed)
+                    _events.ScheduleEvent(EVENT_ENGAGE_PLAYERS, 1ms);
                 break;
             default:
                 break;
@@ -571,11 +584,12 @@ struct npc_barim_blaze_of_the_heavens : public ScriptedAI
                 case EVENT_ENABLE_ATTACKS:
                     me->SetReactState(REACT_AGGRESSIVE);
                     DoCastSelf(SPELL_BLAZE_OF_THE_HEAVENS_PERIODIC_AURA);
-                    _events.ScheduleEvent(EVENT_SUMMON_FIRE_TRAIL, 1s);
+                    _events.RescheduleEvent(EVENT_SUMMON_FIRE_TRAIL, 1s);
                     break;
                 case EVENT_SUMMON_FIRE_TRAIL:
+                    // Refused while he stands in one of his fire patches
                     DoCastSelf(SPELL_BLAZE_OF_THE_HEAVENS_FLAME);
-                    _events.Repeat(5s, 6s);
+                    _events.Repeat(1s + 500ms);
                     break;
                 default:
                     break;
@@ -589,6 +603,7 @@ private:
     EventMap _events;
     InstanceScript* _instance;
     bool _transformed;
+    GuidList _firePatches;
 };
 
 struct npc_barim_soul_fragment : public NullCreatureAI

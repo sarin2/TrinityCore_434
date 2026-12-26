@@ -41,13 +41,6 @@ enum Events
     EVENT_DESPAWN_BATTERED_RED_DRAKES = 1
 };
 
-enum BatteredDrakeStates
-{
-    STATE_EMPRISONED    = 0,
-    STATE_FREED         = 1,
-    STATE_DESPAWNED     = 2
-};
-
 class instance_grim_batol : public InstanceMapScript
 {
     public:
@@ -70,7 +63,7 @@ class instance_grim_batol : public InstanceMapScript
                 if (_initialized)
                     return;
 
-                if (_batteredRedDrakeState != STATE_DESPAWNED)
+                if (_batteredRedDrakeState != STATE_DESPAWNED && GetBossState(DATA_FORGEMASTER_THRONGUS) != DONE)
                     instance->SummonCreatureGroup(SUMMON_GROUP_BATTERED_DRAKES);
 
                 _initialized = true;
@@ -110,6 +103,7 @@ class instance_grim_batol : public InstanceMapScript
                         _alexstraszasEggGuidSet.insert(creature->GetGUID());
                         break;
                     case NPC_BATTERED_RED_DRAKE_BOMBARDMENT:
+                    case NPC_NET:
                         _batteredRedDrakeGuidSet.insert(creature->GetGUID());
                         break;
                     default:
@@ -124,6 +118,15 @@ class instance_grim_batol : public InstanceMapScript
 
                 switch (type)
                 {
+                    case DATA_FORGEMASTER_THRONGUS:
+                        // The drakes which bring the players back after a wipe (spawn group) take the places of the captured ones
+                        if (state == DONE)
+                        {
+                            _batteredRedDrakeState = STATE_DESPAWNED;
+                            DespawnBatteredRedDrakes();
+                            SaveToDB();
+                        }
+                        break;
                     case DATA_ERUDAX:
                         if (Creature* portal = GetCreature(DATA_FACELESS_PORTAL_STALKER))
                         {
@@ -205,15 +208,8 @@ class instance_grim_batol : public InstanceMapScript
                     switch (eventId)
                     {
                         case EVENT_DESPAWN_BATTERED_RED_DRAKES:
-                        {
-                            for (ObjectGuid guid : _batteredRedDrakeGuidSet)
-                            {
-                                if (Creature* drake = instance->GetCreature(guid))
-                                    if (!drake->GetCharmerOrOwnerPlayerOrPlayerItself())
-                                        drake->DespawnOrUnsummon();
-                            }
+                            DespawnBatteredRedDrakes();
                             break;
-                        }
                         default:
                             break;
                     }
@@ -231,6 +227,14 @@ class instance_grim_batol : public InstanceMapScript
             }
 
         private:
+            void DespawnBatteredRedDrakes()
+            {
+                for (ObjectGuid guid : _batteredRedDrakeGuidSet)
+                    if (Creature* drake = instance->GetCreature(guid))
+                        if (!drake->GetCharmerOrOwnerPlayerOrPlayerItself())
+                            drake->DespawnOrUnsummon();
+            }
+
             GuidSet _alexstraszasEggGuidSet;
             GuidSet _batteredRedDrakeGuidSet;
             uint8 _batteredRedDrakeState;

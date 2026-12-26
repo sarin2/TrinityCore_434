@@ -44,7 +44,8 @@ enum Texts
 {
     // Grand Vizier Ertan
     SAY_AGGRO                   = 0,
-    SAY_ANNOUNCE_STORMS_EDGE    = 1
+    SAY_ANNOUNCE_STORMS_EDGE    = 1,
+    SAY_SLAY                    = 2
 };
 
 enum Events
@@ -126,6 +127,12 @@ struct boss_grand_vizier_ertan : public BossAI
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
         summons.DespawnAll();
         _DespawnAtEvade();
+    }
+
+    void KilledUnit(Unit* victim) override
+    {
+        if (victim->IsPlayer())
+            Talk(SAY_SLAY);
     }
 
     void JustDied(Unit* /*killer*/) override

@@ -17,13 +17,16 @@
 
 #include "stonecore.h"
 #include "ScriptMgr.h"
+#include "DBCStructure.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "PassiveAI.h"
+#include "Random.h"
 #include "ScriptedCreature.h"
 #include "Spell.h"
+#include "SpellAuraEffects.h"
 #include "SpellScript.h"
 
 namespace Stonecore::Slabhide
@@ -134,7 +137,7 @@ struct boss_slabhide : public BossAI
         events.ScheduleEvent(EVENT_HANDLE_ROCK_WALLS, 4s);
         events.ScheduleEvent(EVENT_LAVA_FISSURE, 6s, 8s);
         events.ScheduleEvent(EVENT_SAND_BLAST, 8s, 10s);
-        events.ScheduleEvent(EVENT_AIR_PHASE, 10s);
+        events.ScheduleEvent(EVENT_AIR_PHASE, 12s);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
@@ -371,6 +374,11 @@ class spell_slabhide_stalactite_summon : public SpellScript
 {
     void SetDest(SpellDestination& dest)
     {
+        // The stalactites fall all over the area and not only on its edge
+        float dist = GetSpellInfo()->Effects[EFFECT_0].TargetARadiusEntry->RadiusMax * std::sqrt(rand_norm());
+        Position pos = GetCaster()->GetPosition();
+        GetCaster()->MovePositionToFirstCollision(pos, dist, frand(0.0f, float(M_PI * 2)));
+        dest.Relocate(pos);
         dest.RelocateOffset({ 0.0f, 0.0f, 55.0f, 0.0f });
     }
 
@@ -401,22 +409,23 @@ class spell_slabhide_stalactite_dest_relocation : public SpellScript
     }
 };
 
-class spell_slabhide_crystal_storm_periodic : public SpellScript
+// 92306 - Crystal Storm
+class spell_slabhide_crystal_storm_periodic : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
         return ValidateSpellInfo({ SPELL_CRYSTAL_STORM });
     }
 
-    void HandleDummy(SpellEffIndex /*eff*/)
+    // Crystal Storm requires this aura on the caster
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
-        if (Unit* caster = GetCaster())
-            caster->CastSpell(caster, SPELL_CRYSTAL_STORM);
+        GetTarget()->CastSpell(GetTarget(), SPELL_CRYSTAL_STORM);
     }
 
     void Register() override
     {
-        OnEffectHitTarget.Register(&spell_slabhide_crystal_storm_periodic::HandleDummy, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
+        AfterEffectApply.Register(&spell_slabhide_crystal_storm_periodic::HandleApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
     }
 };
 }

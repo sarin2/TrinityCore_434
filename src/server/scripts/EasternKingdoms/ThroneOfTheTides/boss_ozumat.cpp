@@ -46,7 +46,11 @@ enum Texts
     SAY_STUNNED                     = 5,
     SAY_WATERS_CLEANSED_1           = 6,
     SAY_WATERS_CLEANSED_2           = 7,
-    SAY_ANNOUNCE_OZUMAT_VULNERABLE  = 8
+    SAY_ANNOUNCE_OZUMAT_VULNERABLE  = 8,
+    SAY_HEALTH_BELOW_50             = 9,
+    SAY_HEALTH_BELOW_25             = 10,
+    SAY_PLAYER_DIED                 = 11,
+    SAY_DEATH                       = 12
 };
 
 enum Spells
@@ -138,6 +142,7 @@ enum Actions
 {
     // ACTION_CORAL_GARDEN_ENTERED = 1,
     ACTION_COMPLETE_ENCOUNTER   = 2
+    // ACTION_PLAYER_DIED          = 3
 };
 
 enum MovePoints
@@ -348,6 +353,7 @@ struct npc_ozumat_neptulon : public ScriptedAI
     void Initialize()
     {
         _deadAddsCount = 0;
+        _healthLines = 0;
         _friendlyTriggerGUID = ObjectGuid::Empty;
     }
 
@@ -372,8 +378,15 @@ struct npc_ozumat_neptulon : public ScriptedAI
         me->DespawnOrUnsummon(0, 30s);
     }
 
+    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+    {
+        if (_healthLines < 2 && me->HealthBelowPctDamaged(_healthLines ? 25 : 50, damage))
+            Talk(_healthLines++ ? SAY_HEALTH_BELOW_25 : SAY_HEALTH_BELOW_50);
+    }
+
     void JustDied(Unit* /*killer*/) override
     {
+        Talk(SAY_DEATH);
         _summons.DespawnAll();
         _instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
         _instance->SetBossState(DATA_OZUMAT, FAIL);
@@ -427,6 +440,9 @@ struct npc_ozumat_neptulon : public ScriptedAI
                             summon->DespawnOrUnsummon();
 
                 _events.Reset();
+                break;
+            case ACTION_PLAYER_DIED:
+                Talk(SAY_PLAYER_DIED);
                 break;
             default:
                 break;
@@ -586,6 +602,7 @@ private:
     EventMap _events;
     ObjectGuid _friendlyTriggerGUID;
     uint8 _deadAddsCount;
+    uint8 _healthLines;
 };
 
 struct npc_ozumat_vicious_mindlasher : public ScriptedAI
@@ -704,6 +721,7 @@ struct npc_ozumat_unyielding_behemoth : public ScriptedAI
                     break;
                 case EVENT_SHADOW_BLAST:
                     DoCastAOE(SPELL_SHADOW_BLAST);
+                    _events.Repeat(22s, 23s);
                     break;
                 case EVENT_DISABLE_HOVER_ANIM:
                     me->SetPlayHoverAnim(false);

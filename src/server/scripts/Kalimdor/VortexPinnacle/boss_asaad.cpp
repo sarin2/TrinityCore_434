@@ -67,7 +67,8 @@ enum Texts
     SAY_AGGRO                               = 0,
     SAY_ANNOUNCE_UNSTABLE_GROUNDING_FIELD   = 1,
     SAY_SUPREMACY_OF_THE_STORM              = 2,
-    SAY_DEATH                               = 3
+    SAY_DEATH                               = 3,
+    SAY_SLAY                                = 4
 };
 
 enum Events
@@ -196,6 +197,12 @@ struct boss_asaad : public BossAI
         instance->TriggerGameEvent(GAME_EVENT_ENABLE_ACHIEVEMENT);
     }
 
+    void KilledUnit(Unit* victim) override
+    {
+        if (victim->IsPlayer())
+            Talk(SAY_SLAY);
+    }
+
     void JustDied(Unit* /*killer*/) override
     {
         Talk(SAY_DEATH);
@@ -236,7 +243,9 @@ struct boss_asaad : public BossAI
                 if (IsHeroic())
                     events.ScheduleEvent(EVENT_STATIC_CLING, 12s);
                 events.ScheduleEvent(EVENT_FALL_DOWN, 7s);
-                events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 25s);
+                // Once right after the storm and once more before the next Grounding Field
+                events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 7s);
+                events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 23s);
                 events.ScheduleEvent(EVENT_SUPREMACY_OF_THE_STORM, 33s);
                 break;
             case NPC_SKYFALL_STAR:
@@ -322,6 +331,9 @@ struct boss_asaad : public BossAI
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
 
         DoMeleeAttackIfReady();

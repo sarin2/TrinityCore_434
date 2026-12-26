@@ -64,6 +64,7 @@ enum BRCCreatureIds
     /*Karsh Steelbender*/
     NPC_INVISIBLE_STALKER               = 39842,
     NPC_BOUND_FLAMES                    = 50417,
+    NPC_LAVA_POOL                       = 50423,
 
     /*Beauty*/
     NPC_LUCKY                           = 40008,

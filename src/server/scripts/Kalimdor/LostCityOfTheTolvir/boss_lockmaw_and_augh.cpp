@@ -35,7 +35,11 @@ enum Texts
     SAY_AUGH_INTRO_2            = 2,
     SAY_AUGH_TAUNT_1            = 3,
     SAY_AUGH_TAUNT_2            = 4,
-    SAY_AUGH_TAUNT_3            = 5
+    SAY_AUGH_TAUNT_3            = 5,
+
+    // Augh (Combat Assistance)
+    SAY_AUGH_ASSIST_FIRST       = 0,
+    SAY_AUGH_ASSIST_AGAIN       = 1
 };
 
 enum Spells
@@ -139,6 +143,7 @@ class boss_lockmaw : public CreatureScript
             void Initialize()
             {
                 _enraged = false;
+                _aughSpoke = false;
                 _lastSpellID = 0;
             }
 
@@ -186,6 +191,11 @@ class boss_lockmaw : public CreatureScript
                     me->SetFacingToObject(summon);
                     DoCastSelf(SPELL_DUST_FLAIL);
                     events.ScheduleEvent(EVENT_MAKE_AGGRESSIVE, Seconds(5));
+                }
+                else if (summon->GetEntry() == NPC_AUGH_DART)
+                {
+                    summon->AI()->Talk(_aughSpoke ? SAY_AUGH_ASSIST_AGAIN : SAY_AUGH_ASSIST_FIRST);
+                    _aughSpoke = true;
                 }
             }
 
@@ -254,6 +264,7 @@ class boss_lockmaw : public CreatureScript
             }
         private:
             bool _enraged;
+            bool _aughSpoke;
             uint32 _lastSpellID;
         };
         CreatureAI* GetAI(Creature* creature) const
@@ -287,7 +298,7 @@ class boss_augh : public CreatureScript
                 events.Reset();
                 events.SetPhase(PHASE_COMBAT);
                 events.ScheduleEvent(EVENT_PARALYTIC_BLOW_DART, Seconds(8));
-                events.ScheduleEvent(EVENT_WHIRLWIND, Seconds(9));
+                events.ScheduleEvent(EVENT_WHIRLWIND, Seconds(10) + Milliseconds(500));
                 events.ScheduleEvent(EVENT_DRAGONS_BREATH, Seconds(6));
             }
 
@@ -363,15 +374,20 @@ class boss_augh : public CreatureScript
                             break;
                         case EVENT_TALK_TAUNT_3:
                             Talk(SAY_AUGH_TAUNT_3);
-                            events.ScheduleEvent(EVENT_TALK_TAUNT_1, Seconds(8), 0, PHASE_INTRO);
+                            events.ScheduleEvent(EVENT_TALK_TAUNT_1, Seconds(24), 0, PHASE_INTRO);
                             break;
                         case EVENT_PARALYTIC_BLOW_DART:
                             DoCastAOE(SPELL_PARALYTIC_BLOW_DART);
                             events.Repeat(Seconds(10), Seconds(15));
                             break;
                         case EVENT_WHIRLWIND:
+                            // Refused during the global cooldown of the dart
+                            if (DoCastSelf(SPELL_WHIRLWIND_BOSS) == SPELL_FAILED_NOT_READY)
+                            {
+                                events.Repeat(Milliseconds(500));
+                                break;
+                            }
                             DoCastAOE(SPELL_RANDOM_AGGRO_TAUNT, true);
-                            DoCastSelf(SPELL_WHIRLWIND_BOSS);
                             events.Repeat(Seconds(29));
                             break;
                         case EVENT_DRAGONS_BREATH:

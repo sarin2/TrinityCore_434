@@ -121,7 +121,7 @@ struct boss_general_husam : public BossAI
         events.ScheduleEvent(EVENT_HAMMER_FIST, 7s, 10s);
         events.ScheduleEvent(EVENT_MYSTIC_TRAP, 7s, 10s);
         events.ScheduleEvent(EVENT_BAD_INTENTIONS, 12s, 13s);
-        events.ScheduleEvent(EVENT_SHOCKWAVE, IsHeroic() ? 15s : 18s);
+        events.ScheduleEvent(EVENT_SHOCKWAVE, 18s, 20s);
         if (IsHeroic())
             events.ScheduleEvent(EVENT_DETONATE_TRAPS, 22s);
     }
@@ -218,8 +218,23 @@ struct boss_general_husam : public BossAI
                     events.Repeat(11s, 12s);
                     break;
                 case EVENT_BAD_INTENTIONS:
+                    // The victim must be thrown before the shockwave, so this one waits for the end of its cast
+                    if (events.GetTimeUntilEvent(EVENT_SHOCKWAVE) < 2 * IN_MILLISECONDS)
+                    {
+                        events.Repeat(3s);
+                        break;
+                    }
+
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, NonTankTargetSelector(me)))
-                        DoCast(target, SPELL_BAD_INTENTIONS);
+                    {
+                        // Out of sight or no way to charge: try another player
+                        if (DoCast(target, SPELL_BAD_INTENTIONS) != SPELL_CAST_OK)
+                        {
+                            events.Repeat(1s);
+                            break;
+                        }
+                    }
+                    events.Repeat(25s, 28s);
                     break;
                 case EVENT_SHOCKWAVE:
                     Talk(SAY_ANNOUNCE_SHOCKWAVE);
@@ -231,12 +246,10 @@ struct boss_general_husam : public BossAI
 
                     events.RescheduleEvent(EVENT_MYSTIC_TRAP, 8s, 10s);
                     events.RescheduleEvent(EVENT_HAMMER_FIST, 10s, 12s);
-                    events.RescheduleEvent(EVENT_BAD_INTENTIONS, 17s);
                     events.Repeat(39s);
                     break;
                 case EVENT_DETONATE_TRAPS:
                     DoCastSelf(SPELL_DETONE_TRAPS);
-                    events.DelayEvents(2s);
                     events.Repeat(32s);
                     break;
                 case EVENT_THROW_PLAYER:

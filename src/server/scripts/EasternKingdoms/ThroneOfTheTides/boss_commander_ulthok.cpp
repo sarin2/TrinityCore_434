@@ -80,7 +80,7 @@ struct boss_commander_ulthok : public BossAI
         Talk(SAY_AGGRO);
         DoCastAOE(SPELL_ULTHOK_VO_AGGRO, true);
         events.SetPhase(PHASE_COMBAT);
-        events.ScheduleEvent(EVENT_SQUEEZE, 13s + 200ms);
+        events.ScheduleEvent(EVENT_SQUEEZE, 14s, 15s);
         events.ScheduleEvent(EVENT_ENRAGE, 32s, 33s);
         events.ScheduleEvent(EVENT_CURSE_OF_FATIGUE, 13s);
         events.ScheduleEvent(EVENT_DARK_FISSURE, 7s);
@@ -176,8 +176,12 @@ struct boss_commander_ulthok : public BossAI
                     break;
                 case EVENT_SQUEEZE:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, NonTankTargetSelector(me)))
-                        DoCast(target, SPELL_SQUEEZE);
-                    events.Repeat(20s);
+                        if (DoCast(target, SPELL_SQUEEZE) == SPELL_FAILED_NOT_READY) // shares a cooldown with Enrage
+                        {
+                            events.Repeat(500ms);
+                            break;
+                        }
+                    events.Repeat(31s);
                     break;
                 case EVENT_ENRAGE:
                     DoCastSelf(SPELL_ENRAGE);
@@ -195,6 +199,9 @@ struct boss_commander_ulthok : public BossAI
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
         DoMeleeAttackIfReady();
     }

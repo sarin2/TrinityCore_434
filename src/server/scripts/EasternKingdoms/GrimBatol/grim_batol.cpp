@@ -172,11 +172,13 @@ struct npc_grim_batol_battered_red_drake: public VehicleAI
 
     void JustAppeared() override
     {
-        if (_instance->GetData(DATA_BATTERED_RED_DRAKE_STATE) != DONE)
+        if (_instance->GetData(DATA_BATTERED_RED_DRAKE_STATE) == STATE_EMPRISONED)
         {
             me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
             DoCastSelf(SPELL_NET);
         }
+        else
+            DoCastSelf(SPELL_BOMBING_RUN_PROTECTION_TRIGGER);
     }
 
     void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
@@ -271,6 +273,81 @@ private:
     EventMap _events;
     InstanceScript* _instance;
     ObjectGuid _playerGuid;
+};
+
+enum BatteredRedDrakeReturn
+{
+    EVENT_TAKE_OFF                          = 1,
+    EVENT_LEAVE,
+
+    SAY_WHISPER_KHARDROS_ANVIL              = 0,
+    SAY_WHISPER_SCARRED_TERRACE             = 1,
+
+    SPLINE_CHAIN_KHARDROS_ANVIL             = 1,
+    SPLINE_CHAIN_SCARRED_TERRACE            = 2,
+    SPLINE_CHAIN_LEAVE_KHARDROS_ANVIL       = 3,
+    SPLINE_CHAIN_LEAVE_SCARRED_TERRACE      = 4,
+
+    POINT_DESTINATION                       = 1,
+    POINT_LEAVE                             = 2
+};
+
+// Brings a player who returns after a wipe to the place of the last defeated boss
+struct npc_grim_batol_battered_red_drake_return : public VehicleAI
+{
+    npc_grim_batol_battered_red_drake_return(Creature* creature) : VehicleAI(creature), _instance(me->GetInstanceScript()), _toTerrace(false) { }
+
+    void PassengerBoarded(Unit* passenger, int8 /*seat*/, bool apply) override
+    {
+        if (!passenger->IsPlayer())
+            return;
+
+        if (apply)
+        {
+            _toTerrace = _instance->GetBossState(DATA_DRAHGA_SHADOWBURNER) == DONE;
+            me->SetControlled(true, UNIT_STATE_ROOT);
+            me->PlayOneShotAnimKitId(ANIM_KIT_ID_LIFTOFF);
+            Talk(_toTerrace ? SAY_WHISPER_SCARRED_TERRACE : SAY_WHISPER_KHARDROS_ANVIL, passenger);
+            _events.RescheduleEvent(EVENT_TAKE_OFF, 1s);
+        }
+        else
+            me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+    }
+
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (type != SPLINE_CHAIN_MOTION_TYPE || pointId != POINT_DESTINATION)
+            return;
+
+        DoCastSelf(SPELL_EJECT_ALL_PASSENGERS);
+        _events.ScheduleEvent(EVENT_LEAVE, 1s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_TAKE_OFF:
+                    me->GetMotionMaster()->MoveAlongSplineChain(POINT_DESTINATION, _toTerrace ? SPLINE_CHAIN_SCARRED_TERRACE : SPLINE_CHAIN_KHARDROS_ANVIL, false);
+                    break;
+                case EVENT_LEAVE:
+                    me->GetMotionMaster()->MoveAlongSplineChain(POINT_LEAVE, _toTerrace ? SPLINE_CHAIN_LEAVE_SCARRED_TERRACE : SPLINE_CHAIN_LEAVE_KHARDROS_ANVIL, false);
+                    me->DespawnOrUnsummon(5s);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+private:
+    EventMap _events;
+    InstanceScript* _instance;
+    bool _toTerrace;
 };
 
 class spell_grim_batol_engulfing_flames : public SpellScript
@@ -402,6 +479,7 @@ void AddSC_grim_batol()
     using namespace GrimBatol;
     RegisterGrimBatolCreatureAI(npc_grim_batol_twilight_beguiler);
     RegisterGrimBatolCreatureAI(npc_grim_batol_battered_red_drake);
+    RegisterGrimBatolCreatureAI(npc_grim_batol_battered_red_drake_return);
     RegisterSpellScript(spell_grim_batol_engulfing_flames);
     RegisterSpellScript(spell_grim_batol_meat_grinder);
     RegisterSpellScript(spell_grim_batol_windwalk);

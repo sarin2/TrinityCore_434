@@ -200,7 +200,7 @@ struct boss_general_umbriss : public BossAI
             {
                 case EVENT_BLEEDING_WOUND:
                     DoCastVictim(SPELL_BLEEDING_WOUND);
-                    events.Repeat(Seconds(10) + Milliseconds(500));
+                    events.Repeat(Seconds(21), Seconds(23));
                     break;
                 case EVENT_BLITZ:
                     DoCastAOE(SPELL_BLITZ_SUMMON_TRIGGER, true);

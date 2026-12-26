@@ -235,7 +235,7 @@ struct boss_erudax : public BossAI
                         events.Repeat(1s);
                         break;
                     }
-                    events.ScheduleEvent(EVENT_SUMMON_FACELESS_CORRUPTOR, 18s);
+                    events.ScheduleEvent(EVENT_SUMMON_FACELESS_CORRUPTOR, 16s);
                     events.RescheduleEvent(EVENT_BINDING_SHADOWS, 20s, 22s);
                     events.RescheduleEvent(EVENT_ENFEEBLING_BLOW, 21s);
                     events.Repeat(55s);

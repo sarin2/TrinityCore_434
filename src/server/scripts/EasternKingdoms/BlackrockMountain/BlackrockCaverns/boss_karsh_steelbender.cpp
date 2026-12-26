@@ -24,6 +24,7 @@
 #include "SpellAuraEffects.h"
 #include "InstanceScript.h"
 #include "Map.h"
+#include "TemporarySummon.h"
 
 namespace BlackrockCaverns::KarshSteelbender
 {
@@ -48,7 +49,10 @@ enum Spells
     SPELL_CLEAVE                                    = 15284,
     SPELL_BOUND_FLAMES                              = 93499,
     SPELL_FORCECAST_LAVA_SPOUT                      = 88538,
-    SPELL_TRANSFORM                                 = 93750
+    SPELL_TRANSFORM                                 = 93750,
+
+    // Bound Flames
+    SPELL_LAVA_POOL                                 = 93547
 };
 
 enum Events
@@ -83,6 +87,10 @@ class AttackStartEvent : public BasicEvent
 };
 
 Position const InvisibleStalkerLavaFountainPos = { 237.2951f, 784.7761f, 95.99241f };
+
+// Limits for a group that never kills the Bound Flames
+uint32 constexpr MAX_BOUND_FLAMES = 15;
+uint32 constexpr MAX_LAVA_POOLS = 30;
 
 struct boss_karsh_steelbender : public BossAI
 {
@@ -129,10 +137,27 @@ struct boss_karsh_steelbender : public BossAI
         summons.Summon(summon);
         if (summon->GetEntry() == NPC_BOUND_FLAMES)
         {
+            // They stay until they die, the duration of their spell does not limit them
+            if (TempSummon* flames = summon->ToTempSummon())
+                flames->SetTempSummonType(TEMPSUMMON_MANUAL_DESPAWN);
             summon->SetCorpseDelay(6);
             summon->m_Events.AddEvent(new AttackStartEvent(summon), summon->m_Events.CalculateTime(2000));
             summon->SetReactState(REACT_PASSIVE);
         }
+    }
+
+    void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
+    {
+        if (summon->GetEntry() != NPC_BOUND_FLAMES)
+            return;
+
+        std::vector<Creature*> pools;
+        me->GetCreatureListWithEntryInGrid(pools, NPC_LAVA_POOL, 100.0f);
+        if (pools.size() >= MAX_LAVA_POOLS)
+            return;
+
+        // The pool belongs to Karsh and disappears with him
+        summon->CastSpell(summon, SPELL_LAVA_POOL, CastSpellExtraArgs(true).SetOriginalCaster(me->GetGUID()));
     }
 
     void DoAction(int32 action) override
@@ -185,14 +210,15 @@ class spell_karsh_quicksilver_armor : public AuraScript
     void HandlePeriodic(AuraEffect const* /*aurEff*/)
     {
         Unit* target = GetTarget();
-        if (Creature* stalker = target->FindNearestCreature(NPC_INVISIBLE_STALKER, 5.0f - target->GetCombatReach(), true))
+        float const range = 5.0f - target->GetCombatReach();
+        Creature* stalker = target->FindNearestCreature(NPC_INVISIBLE_STALKER, range, true);
+
+        // The lava pools of the Bound Flames heat the armor like the pillar
+        if ((stalker && stalker->GetExactDist2d(InvisibleStalkerLavaFountainPos) < 1.0f) || target->FindNearestCreature(NPC_LAVA_POOL, range, true))
         {
-            if (stalker->GetExactDist2d(InvisibleStalkerLavaFountainPos) < 1.0f)
-            {
-                target->RemoveAurasDueToSpell(SPELL_QUICKSILVER_ARMOR_DAMAGE_REDUCTION);
-                target->CastSpell(target, SPELL_TRANSFORM, true);
-                target->CastSpell(target, SPELL_SUPERHEATED_QUICKSILVER_ARMOR);
-            }
+            target->RemoveAurasDueToSpell(SPELL_QUICKSILVER_ARMOR_DAMAGE_REDUCTION);
+            target->CastSpell(target, SPELL_TRANSFORM, true);
+            target->CastSpell(target, SPELL_SUPERHEATED_QUICKSILVER_ARMOR);
         }
     }
 
@@ -304,6 +330,26 @@ class spell_karsh_superheated_quicksilver_armor_proc : public AuraScript
     }
 };
 
+// 93499 - Bound Flames
+class spell_karsh_bound_flames : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        // The stalker in the hall of Corla has the same entry
+        targets.remove_if([this](WorldObject const* target) { return GetCaster()->GetExactDist2d(target) > 100.0f; });
+
+        std::vector<Creature*> flames;
+        GetCaster()->GetCreatureListWithEntryInGrid(flames, NPC_BOUND_FLAMES, 100.0f);
+        if (flames.size() >= MAX_BOUND_FLAMES)
+            targets.clear();
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_karsh_bound_flames::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+    }
+};
+
 class achievement_too_hot_to_handle : public AchievementCriteriaScript
 {
     public:
@@ -330,5 +376,6 @@ void AddSC_boss_karsh_steelbender()
     RegisterSpellScript(spell_karsh_quicksilver_armor);
     RegisterSpellAndAuraScriptPair(spell_karsh_superheated_quicksilver_armor, spell_karsh_superheated_quicksilver_armor_AuraScript);
     RegisterSpellScript(spell_karsh_superheated_quicksilver_armor_proc);
+    RegisterSpellScript(spell_karsh_bound_flames);
     new achievement_too_hot_to_handle();
 }

@@ -131,8 +131,8 @@ class boss_corborus : public CreatureScript
                 BossAI::JustEngagedWith(who);
                 instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
                 events.ScheduleEvent(EVENT_DAMPENING_WAVE, Seconds(10));
-                events.ScheduleEvent(EVENT_CRYSTAL_BARRAGE, Seconds(15));
-                events.ScheduleEvent(EVENT_SUBMERGE, Seconds(36));
+                events.ScheduleEvent(EVENT_CRYSTAL_BARRAGE, Seconds(13));
+                events.ScheduleEvent(EVENT_SUBMERGE, Seconds(30));
             }
 
             void EnterEvadeMode(EvadeReason /*why*/) override
@@ -225,11 +225,11 @@ class boss_corborus : public CreatureScript
                             break;
                         case EVENT_DAMPENING_WAVE:
                             DoCastAOE(SPELL_DAMPENING_WAVE);
-                            events.Repeat(Seconds(15));
+                            events.Repeat(Seconds(11));
                             break;
                         case EVENT_CRYSTAL_BARRAGE:
                             DoCastAOE(SPELL_CRYSTAL_BARRAGE_TARGETING, true);
-                            events.Repeat(Seconds(10));
+                            events.Repeat(Seconds(17), Seconds(18));
                             break;
                         case EVENT_SUBMERGE:
                             events.RescheduleEvent(EVENT_DAMPENING_WAVE, Seconds(35));
@@ -273,6 +273,9 @@ class boss_corborus : public CreatureScript
                         default:
                             break;
                     }
+
+                    if (me->HasUnitState(UNIT_STATE_CASTING))
+                        return;
                 }
 
                 DoMeleeAttackIfReady();

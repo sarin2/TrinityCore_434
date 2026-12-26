@@ -116,9 +116,16 @@ std::array<uint32, MAX_STATIC_SHOCK_SPELLS> StaticShockSpellIds =
     SPELL_STATIC_SHOCK_3
 };
 
+std::array<uint32, MAX_STATIC_SHOCK_SPELLS> ServantEntries =
+{
+    NPC_SERVANT_OF_SIAMAT_1,
+    NPC_SERVANT_OF_SIAMAT_2,
+    NPC_SERVANT_OF_SIAMAT_3
+};
+
 struct boss_siamat : public BossAI
 {
-    boss_siamat(Creature* creature) : BossAI(creature, DATA_SIAMAT), _staticShockCount(0)
+    boss_siamat(Creature* creature) : BossAI(creature, DATA_SIAMAT), _staticShockCount(0), _deadServantCount(0)
     {
         SetCombatMovement(false);
         me->SetReactState(REACT_PASSIVE);
@@ -219,13 +226,17 @@ struct boss_siamat : public BossAI
         {
             case NPC_SERVANT_OF_SIAMAT_1:
             case NPC_SERVANT_OF_SIAMAT_2:
-                events.ScheduleEvent(EVENT_STATIC_SHOCK, 1ms);
-                break;
             case NPC_SERVANT_OF_SIAMAT_3:
-                events.CancelEvent(EVENT_STORM_BOLT);
-                events.CancelEvent(EVENT_CLOUD_BURST);
-                events.SetPhase(PHASE_2);
-                events.ScheduleEvent(EVENT_WAILING_WINDS, 1ms, 0, PHASE_2);
+                if (++_deadServantCount == MAX_STATIC_SHOCK_SPELLS)
+                {
+                    events.CancelEvent(EVENT_STORM_BOLT);
+                    events.CancelEvent(EVENT_CLOUD_BURST);
+                    events.SetPhase(PHASE_2);
+                    events.ScheduleEvent(EVENT_WAILING_WINDS, 1ms, 0, PHASE_2);
+                }
+                // The next one joins at once when the one before dies
+                else if (_staticShockCount && _staticShockCount < MAX_STATIC_SHOCK_SPELLS && summon->GetEntry() == ServantEntries[_staticShockCount - 1])
+                    events.RescheduleEvent(EVENT_STATIC_SHOCK, 1ms, 0, PHASE_1);
                 break;
             default:
                 break;
@@ -252,7 +263,8 @@ struct boss_siamat : public BossAI
                     break;
                 case EVENT_STATIC_SHOCK:
                     DoCastSelf(StaticShockSpellIds[_staticShockCount]);
-                    ++_staticShockCount;
+                    if (++_staticShockCount < MAX_STATIC_SHOCK_SPELLS)
+                        events.Repeat(45s);
                     break;
                 case EVENT_DEFLECTING_WINDS:
                     DoCastSelf(SPELL_DEFLECTING_WINDS);
@@ -298,6 +310,7 @@ struct boss_siamat : public BossAI
     }
 private:
     uint8 _staticShockCount;
+    uint8 _deadServantCount;
 
     void DespawnServants()
     {

@@ -26,6 +26,7 @@
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "ScriptMgr.h"
+#include "SpellAuraEffects.h"
 #include "SpellScript.h"
 #include "Transport.h"
 #include "Vehicle.h"
@@ -454,6 +455,36 @@ class spell_tott_shock_defense : public SpellScript
     }
 };
 
+enum BubbleShield
+{
+    SPELL_BUBBLE_SHIELD_DAMAGE = 76793
+};
+
+// 76790 - Bubble Shield
+class spell_tott_bubble_shield : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_BUBBLE_SHIELD_DAMAGE });
+    }
+
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+
+        DamageInfo* damageInfo = eventInfo.GetDamageInfo();
+        if (!damageInfo || !damageInfo->GetDamage() || !damageInfo->GetAttacker())
+            return;
+
+        GetTarget()->CastSpell(damageInfo->GetAttacker(), SPELL_BUBBLE_SHIELD_DAMAGE, CastSpellExtraArgs(aurEff).AddSpellBP0(damageInfo->GetDamage()));
+    }
+
+    void Register() override
+    {
+        OnEffectProc.Register(&spell_tott_bubble_shield::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
+};
+
 enum OzumatTentacle
 {
     SPELL_TENTACLE_KNOCKBACK = 84566
@@ -533,6 +564,7 @@ void AddSC_throne_of_the_tides()
     RegisterSpellScript(spell_tott_shock_defense_script);
     RegisterSpellScript(spell_tott_ulthok_intro_visual_impact);
     RegisterSpellScript(spell_tott_shock_defense);
+    RegisterSpellScript(spell_tott_bubble_shield);
     new at_tott_first_invader_event();
     new at_tott_tentacle_knockback();
     new at_tott_lady_nazjar_gauntlet();

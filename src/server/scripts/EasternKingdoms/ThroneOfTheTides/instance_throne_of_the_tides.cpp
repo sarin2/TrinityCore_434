@@ -513,7 +513,12 @@ class instance_throne_of_the_tides : public InstanceMapScript
             void OnUnitDeath(Unit* who) override
             {
                 if (who->IsPlayer() && GetBossState(DATA_OZUMAT) == IN_PROGRESS)
+                {
                     events.ScheduleEvent(EVENT_CHECK_DEAD_PLAYERS, 100ms);
+                    if (Creature* neptulon = GetCreature(DATA_NEPTULON))
+                        if (neptulon->IsAIEnabled())
+                            neptulon->AI()->DoAction(ACTION_PLAYER_DIED);
+                }
 
                 if (!who->IsCreature())
                     return;

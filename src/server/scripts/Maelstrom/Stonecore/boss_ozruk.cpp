@@ -53,7 +53,8 @@ enum Texts
     SAY_ELEMENTIUM_BULWARK      = 1,
     SAY_ELEMENTIUM_SPIKE_SHIELD = 2,
     SAY_ENRAGE                  = 3,
-    SAY_DEATH                   = 4
+    SAY_DEATH                   = 4,
+    SAY_SLAY                    = 5
 };
 
 enum Events
@@ -86,6 +87,12 @@ struct boss_ozruk : public BossAI
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
         summons.DespawnAll();
         _DespawnAtEvade();
+    }
+
+    void KilledUnit(Unit* victim) override
+    {
+        if (victim->IsPlayer())
+            Talk(SAY_SLAY);
     }
 
     void JustDied(Unit* killer) override

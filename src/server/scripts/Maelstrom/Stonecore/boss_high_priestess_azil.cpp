@@ -25,8 +25,10 @@
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "Random.h"
 #include "ScriptedCreature.h"
 #include "Spell.h"
+#include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "SpellAuraEffects.h"
@@ -72,7 +74,8 @@ enum Texts
 {
     SAY_AGGRO       = 0,
     SAY_PHASE_TWO   = 1,
-    SAY_DEATH       = 2
+    SAY_DEATH       = 2,
+    SAY_SLAY        = 3
 };
 
 enum Events
@@ -132,6 +135,9 @@ enum Misc
     GAME_EVENT_WINTER_VEIL = 2
 };
 
+// The Gravity Wells of the heroic mode only vanish when they have killed enough Devout Followers
+static constexpr uint8 MAX_GRAVITY_WELLS = 12;
+
 Position const GroundPos = { 1331.82f, 980.314f, 207.542f };
 Position const AbovePlatformPos = { 1336.21f, 960.813f, 215.0f };
 
@@ -176,7 +182,13 @@ class boss_high_priestess_azil : public CreatureScript
 
                 DoCast(me, SPELL_ENERGY_SHIELD);
                 Talk(SAY_AGGRO);
-                SchedulePhaseOne();
+                SchedulePhaseOne(randtime(35s, 36s));
+            }
+
+            void KilledUnit(Unit* victim) override
+            {
+                if (victim->IsPlayer())
+                    Talk(SAY_SLAY);
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -259,7 +271,7 @@ class boss_high_priestess_azil : public CreatureScript
                         me->SetDisableGravity(false);
                         me->SetReactState(REACT_AGGRESSIVE);
                         DoStartMovement(me->GetVictim());
-                        SchedulePhaseOne();
+                        SchedulePhaseOne(60s);
                         break;
                     default:
                         break;
@@ -286,20 +298,30 @@ class boss_high_priestess_azil : public CreatureScript
                         case EVENT_CURSE_OF_BLOOD:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
                             {
-                                // Refused while the category cooldown of Force Grip or Gravity Well is running
-                                if (DoCast(target, SPELL_CURSE_OF_BLOOD) == SPELL_FAILED_NOT_READY)
+                                // Refused during Force Grip and while the category cooldown of Force Grip or Gravity Well is running
+                                if (DoCast(target, SPELL_CURSE_OF_BLOOD) != SPELL_CAST_OK)
                                 {
                                     events.Repeat(1s);
                                     break;
                                 }
                             }
-                            events.Repeat(13s, 15s);
+                            events.Repeat(14s, 17s);
                             break;
                         case EVENT_FORCE_GRIP:
+                            // No more grips right before she takes off, the grip and its category cooldown block the shield for 7.5 seconds
+                            if (events.GetTimeUntilEvent(EVENT_ENERGY_SHIELD) < 8 * IN_MILLISECONDS)
+                                break;
+
+                            if (me->GetSpellHistory()->HasCooldown(SPELL_FORCE_GRIP))
+                            {
+                                events.Repeat(1s);
+                                break;
+                            }
+
                             MakeInterruptable(true);
                             SetVehicleId(VEHICLE_ID_FORCE_GRIP);
                             DoCastVictim(SPELL_FORCE_GRIP);
-                            events.Repeat(13s, 15s);
+                            events.Repeat(15s, 18s);
                             break;
                         case EVENT_FORCE_GRIP_SMASH:
                             if (Vehicle* vehicle = me->GetVehicleKit())
@@ -320,20 +342,36 @@ class boss_high_priestess_azil : public CreatureScript
                                             passenger->CastSpell(me, spellId, true);
                             break;
                         case EVENT_SUMMON_GRAVITY_WELL:
+                            if (std::count_if(summons.begin(), summons.end(), EntryCheckPredicate(NPC_GRAVITY_WELL)) >= MAX_GRAVITY_WELLS)
+                            {
+                                events.Repeat(5s);
+                                break;
+                            }
+
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
                             {
                                 // Shares a category cooldown of 6 seconds with Force Grip
-                                if (DoCast(target, SPELL_SUMMON_GRAVITY_WELL) == SPELL_FAILED_NOT_READY)
+                                if (DoCast(target, SPELL_SUMMON_GRAVITY_WELL) != SPELL_CAST_OK)
                                 {
                                     events.Repeat(1s);
                                     break;
                                 }
                             }
-                            events.Repeat(13s, 15s);
+                            // A Force Grip in between delays the next one to about 7 seconds after the grip
+                            if (IsHeroic())
+                                events.Repeat(5s, 6s + 500ms);
+                            else
+                                events.Repeat(13s, 15s);
                             break;
                         case EVENT_ENERGY_SHIELD:
+                            // She does not take off without her shield, it has to wait for the end of Force Grip and the category cooldown
+                            if (DoCastSelf(SPELL_EARTH_FURY_ENERGY_SHIELD) != SPELL_CAST_OK)
+                            {
+                                events.Repeat(500ms);
+                                break;
+                            }
+
                             events.SetPhase(PHASE_TWO);
-                            DoCastSelf(SPELL_EARTH_FURY_ENERGY_SHIELD);
                             events.ScheduleEvent(EVENT_EARTH_FURY, 1ms, 0, PHASE_TWO);
                             events.ScheduleEvent(EVENT_SUMMON_FOLLOWERS, 3s + 800ms, 0, PHASE_TWO);
                             break;
@@ -392,6 +430,9 @@ class boss_high_priestess_azil : public CreatureScript
                         default:
                             break;
                     }
+
+                    if (me->HasUnitState(UNIT_STATE_CASTING) && !_isChannelingForceGrip)
+                        return;
                 }
 
                 DoMeleeAttackIfReady();
@@ -404,14 +445,14 @@ class boss_high_priestess_azil : public CreatureScript
                 me->CreateVehicleKit(id, me->GetEntry());
             }
 
-            void SchedulePhaseOne()
+            void SchedulePhaseOne(Milliseconds energyShieldTimer)
             {
                 events.SetPhase(PHASE_ONE);
                 events.ScheduleEvent(EVENT_INTRO_MOVE, 2s, 0, PHASE_ONE);
-                events.ScheduleEvent(EVENT_CURSE_OF_BLOOD, 6s, 0, PHASE_ONE);
-                events.ScheduleEvent(EVENT_FORCE_GRIP, 8s, 10s, 0, PHASE_ONE);
-                events.ScheduleEvent(EVENT_SUMMON_GRAVITY_WELL, 16s, 0, PHASE_ONE);
-                events.ScheduleEvent(EVENT_ENERGY_SHIELD, 35s, 36s, 0, PHASE_ONE);
+                events.ScheduleEvent(EVENT_CURSE_OF_BLOOD, 10s, 13s, 0, PHASE_ONE);
+                events.ScheduleEvent(EVENT_FORCE_GRIP, 10s, 13s + 500ms, 0, PHASE_ONE);
+                events.ScheduleEvent(EVENT_SUMMON_GRAVITY_WELL, IsHeroic() ? 6500ms : 10000ms, 0, PHASE_ONE);
+                events.ScheduleEvent(EVENT_ENERGY_SHIELD, energyShieldTimer, 0, PHASE_ONE);
                 events.ScheduleEvent(EVENT_SUMMON_FOLLOWERS, 22s + 500ms, 0, PHASE_ONE);
             }
 

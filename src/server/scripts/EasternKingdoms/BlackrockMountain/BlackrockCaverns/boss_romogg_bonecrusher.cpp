@@ -92,6 +92,7 @@ struct boss_romogg_bonecrusher : public BossAI
     void Initialize()
     {
         _killedElementals = 0;
+        _chainsOfWoeCount = 0;
     }
 
     void JustDied(Unit* /*killer*/) override
@@ -125,7 +126,6 @@ struct boss_romogg_bonecrusher : public BossAI
         Talk(SAY_EMOTE_CALL_FOR_HELP);
         DoCast(me, SPELL_CALL_FOR_HELP);
 
-        events.ScheduleEvent(EVENT_CHAINS_OF_WOE, 30s);
         events.ScheduleEvent(EVENT_WOUNDING_STRIKE, 16s);
         events.ScheduleEvent(EVENT_QUAKE, 24s);
     }
@@ -150,6 +150,15 @@ struct boss_romogg_bonecrusher : public BossAI
         }
     }
 
+    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+    {
+        if (_chainsOfWoeCount < 2 && me->HealthBelowPctDamaged(_chainsOfWoeCount ? 33 : 66, damage))
+        {
+            ++_chainsOfWoeCount;
+            events.ScheduleEvent(EVENT_CHAINS_OF_WOE, 1ms);
+        }
+    }
+
     uint32 GetData(uint32 type) const override
     {
         if (type == DATA_CRUSHING_BONES_AND_CRACKING_SKULLS)
@@ -170,6 +179,13 @@ struct boss_romogg_bonecrusher : public BossAI
 
         while (uint32 eventId = events.ExecuteEvent())
         {
+            // Nothing comes between the chains and their Skullcracker
+            if (eventId != EVENT_SKULLCRACKER && events.GetNextEventTime(EVENT_SKULLCRACKER))
+            {
+                events.Repeat(1s);
+                continue;
+            }
+
             switch (eventId)
             {
                 case EVENT_CHAINS_OF_WOE:
@@ -178,7 +194,6 @@ struct boss_romogg_bonecrusher : public BossAI
                     me->SetReactState(REACT_PASSIVE);
                     DoCast(me, SPELL_CHAINS_OF_WOE);
                     events.ScheduleEvent(EVENT_SKULLCRACKER, 3s);
-                    events.Repeat(35s);
                     break;
                 case EVENT_SKULLCRACKER:
                     Talk(SAY_ANNOUNCE_SKULLCRACKER);
@@ -196,12 +211,16 @@ struct boss_romogg_bonecrusher : public BossAI
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
 
         DoMeleeAttackIfReady();
     }
 private:
     uint8 _killedElementals;
+    uint8 _chainsOfWoeCount;
 };
 
 struct npc_romogg_chains_of_woe : public NullCreatureAI

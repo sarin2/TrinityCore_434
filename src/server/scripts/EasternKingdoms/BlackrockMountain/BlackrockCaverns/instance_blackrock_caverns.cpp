@@ -92,6 +92,14 @@ class instance_blackrock_caverns : public InstanceMapScript
                 }
             }
 
+            void OnUnitDeath(Unit* unit) override
+            {
+                // Summoned by a stalker for Karsh
+                if (unit->GetEntry() == NPC_BOUND_FLAMES)
+                    if (Creature* karsh = GetCreature(DATA_KARSH_STEELBENDER))
+                        karsh->AI()->SummonedCreatureDies(unit->ToCreature(), nullptr);
+            }
+
             uint32 GetData(uint32 type) const override
             {
                 if (type == DATA_RAZ_LAST_AREA_INDEX)
