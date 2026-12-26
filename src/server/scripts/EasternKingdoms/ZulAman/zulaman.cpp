@@ -21,6 +21,7 @@
 #include "ScriptedEscortAI.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -28,6 +29,7 @@
 #include "ScriptedGossip.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 #include "zulaman.h"
 
 namespace ZulAman
@@ -291,6 +293,296 @@ private:
     bool _actionTriggered;
 };
 
+enum AmanishiScout
+{
+    SAY_SCOUT_ALARM             = 0,
+
+    SPELL_ALERT_DRUMS           = 42177,
+    SPELL_SUMMON_SENTRY_LEFT    = 42181,
+    SPELL_SUMMON_SENTRY_RIGHT   = 42182,
+    SPELL_SCOUT_SHOOT           = 16496,
+    SPELL_SCOUT_MULTI_SHOT      = 43205,
+
+    POINT_ALERT_DRUM            = 1,
+
+    EVENT_SCOUT_IDLE            = 1,
+    EVENT_SCOUT_RUN_TO_DRUM,
+    EVENT_SCOUT_CALL_REINFORCEMENTS,
+    EVENT_SCOUT_SHOOT,
+    EVENT_SCOUT_MULTI_SHOT
+};
+
+float constexpr ALERT_DRUM_DISTANCE = 60.f;
+
+struct npc_zulaman_amanishi_scout : public ScriptedAI
+{
+    npc_zulaman_amanishi_scout(Creature* creature) : ScriptedAI(creature), _summons(creature) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _summons.DespawnAll();
+        me->SetReactState(REACT_AGGRESSIVE);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        Talk(SAY_SCOUT_ALARM);
+
+        if (me->FindNearestCreature(NPC_WORLD_TRIGGER, ALERT_DRUM_DISTANCE))
+            _events.ScheduleEvent(EVENT_SCOUT_IDLE, 1ms);
+        else
+            StartFighting();
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+        if (Unit* target = me->SelectNearestPlayer(100.f))
+            summon->AI()->AttackStart(target);
+    }
+
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (type != POINT_MOTION_TYPE || pointId != POINT_ALERT_DRUM)
+            return;
+
+        DoCastSelf(SPELL_ALERT_DRUMS);
+        _events.ScheduleEvent(EVENT_SCOUT_CALL_REINFORCEMENTS, 5s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_SCOUT_IDLE:
+                    // He idles for a moment before he runs to the next drum
+                    me->SetReactState(REACT_PASSIVE);
+                    me->AttackStop();
+                    me->GetMotionMaster()->Clear();
+                    me->StopMoving();
+                    _events.ScheduleEvent(EVENT_SCOUT_RUN_TO_DRUM, 1s);
+                    break;
+                case EVENT_SCOUT_RUN_TO_DRUM:
+                    if (Creature* drum = me->FindNearestCreature(NPC_WORLD_TRIGGER, ALERT_DRUM_DISTANCE))
+                        me->GetMotionMaster()->MovePoint(POINT_ALERT_DRUM, drum->GetPosition());
+                    else
+                        StartFighting();
+                    break;
+                case EVENT_SCOUT_CALL_REINFORCEMENTS:
+                    DoCastSelf(SPELL_SUMMON_SENTRY_LEFT, true);
+                    DoCastSelf(SPELL_SUMMON_SENTRY_RIGHT, true);
+                    StartFighting();
+                    break;
+                case EVENT_SCOUT_SHOOT:
+                    DoCastVictim(SPELL_SCOUT_SHOOT);
+                    _events.Repeat(4s, 5s);
+                    break;
+                case EVENT_SCOUT_MULTI_SHOT:
+                    DoCastVictim(SPELL_SCOUT_MULTI_SHOT);
+                    _events.Repeat(20s, 24s);
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    void StartFighting()
+    {
+        me->SetReactState(REACT_AGGRESSIVE);
+        _events.ScheduleEvent(EVENT_SCOUT_SHOOT, 2s);
+        _events.ScheduleEvent(EVENT_SCOUT_MULTI_SHOT, 6s);
+    }
+
+    EventMap _events;
+    SummonList _summons;
+};
+
+enum AmanishiLookout
+{
+    SAY_LOOKOUT_ALARM           = 0,
+
+    POINT_LOOKOUT_ESCAPE        = 1,
+
+    EVENT_LOOKOUT_ESCAPE        = 1,
+    EVENT_LOOKOUT_SEND_EAGLES,
+    EVENT_LOOKOUT_SEND_WARRIORS,
+    EVENT_LOOKOUT_CHECK_PLAYERS
+};
+
+uint8 constexpr GAUNTLET_EAGLES = 5;
+uint8 constexpr GAUNTLET_WARRIORS = 2;
+uint8 constexpr GAUNTLET_MAX_ATTACKERS = 10;
+float constexpr GAUNTLET_START_DISTANCE = 40.f;
+float constexpr GAUNTLET_RADIUS = 250.f;
+float constexpr GAUNTLET_BORDER_X = 190.f;
+
+Position const LookoutEscapePosition = { 301.122f, 1385.6f, 57.75f };
+
+// Warns Akil'zon about the invaders and sends attackers after them until the Tempest at the stairs is dead
+struct npc_zulaman_amanishi_lookout : public ScriptedAI
+{
+    npc_zulaman_amanishi_lookout(Creature* creature) : ScriptedAI(creature), _summons(creature), _started(false) { }
+
+    void InitializeAI() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
+    }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        if (_started || !who->IsPlayer() || !IsInGauntlet(who->ToPlayer()) || !me->IsWithinDist(who, GAUNTLET_START_DISTANCE) || !IsTempestAlive())
+            return;
+
+        _started = true;
+        me->setActive(true);
+        Talk(SAY_LOOKOUT_ALARM);
+        _events.ScheduleEvent(EVENT_LOOKOUT_ESCAPE, 2s);
+        _events.ScheduleEvent(EVENT_LOOKOUT_SEND_EAGLES, 30s, 34s);
+        _events.ScheduleEvent(EVENT_LOOKOUT_SEND_WARRIORS, 57s, 61s);
+        _events.ScheduleEvent(EVENT_LOOKOUT_CHECK_PLAYERS, 5s);
+    }
+
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (type == POINT_MOTION_TYPE && pointId == POINT_LOOKOUT_ESCAPE)
+            me->SetVisible(false);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+    }
+
+    void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
+    {
+        _summons.Despawn(summon);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_started)
+            return;
+
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_LOOKOUT_ESCAPE:
+                    me->GetMotionMaster()->MovePoint(POINT_LOOKOUT_ESCAPE, LookoutEscapePosition);
+                    break;
+                case EVENT_LOOKOUT_SEND_EAGLES:
+                    if (IsTempestAlive())
+                    {
+                        SendAttackers(NPC_AMANI_EAGLE, NPC_EAGLE_TRASH_AGGRO_TRIGGER, GAUNTLET_EAGLES);
+                        _events.Repeat(50s);
+                    }
+                    break;
+                case EVENT_LOOKOUT_SEND_WARRIORS:
+                    if (IsTempestAlive())
+                    {
+                        SendAttackers(NPC_AMANISHI_WARRIOR, NPC_EAGLE_TROLL_SPAWN_TARGET, GAUNTLET_WARRIORS);
+                        _events.Repeat(50s);
+                    }
+                    break;
+                case EVENT_LOOKOUT_CHECK_PLAYERS:
+                    if (!SelectGauntletPlayer())
+                    {
+                        ResetGauntlet();
+                        return;
+                    }
+                    _events.Repeat(5s);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+private:
+    bool IsInGauntlet(Player const* player) const
+    {
+        return player->IsAlive() && !player->IsGameMaster() && player->GetPositionX() > GAUNTLET_BORDER_X && player->GetExactDist2d(me->GetHomePosition()) < GAUNTLET_RADIUS;
+    }
+
+    bool IsTempestAlive() const
+    {
+        return me->FindNearestCreature(NPC_AMANISHI_TEMPEST, GAUNTLET_RADIUS) != nullptr;
+    }
+
+    Player* SelectGauntletPlayer() const
+    {
+        std::vector<Player*> players;
+        for (MapReference const& ref : me->GetMap()->GetPlayers())
+            if (Player* player = ref.GetSource())
+                if (IsInGauntlet(player))
+                    players.push_back(player);
+
+        return players.empty() ? nullptr : Trinity::Containers::SelectRandomContainerElement(players);
+    }
+
+    void SendAttackers(uint32 entry, uint32 spawnTargetEntry, uint8 count)
+    {
+        // Attackers without a target join the next wave
+        for (ObjectGuid const& guid : _summons)
+            if (Creature* attacker = ObjectAccessor::GetCreature(*me, guid))
+                if (attacker->IsAlive() && !attacker->IsEngaged())
+                    if (Player* target = SelectGauntletPlayer())
+                        attacker->AI()->AttackStart(target);
+
+        Player* target = SelectGauntletPlayer();
+        if (!target)
+            return;
+
+        Creature* spawnTarget = target->FindNearestCreature(spawnTargetEntry, GAUNTLET_RADIUS);
+        if (!spawnTarget)
+            return;
+
+        for (uint8 i = 0; i < count && _summons.size() < GAUNTLET_MAX_ATTACKERS; ++i)
+            if (Creature* attacker = me->SummonCreature(entry, spawnTarget->GetRandomNearPosition(6.f), TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10000))
+                if (Player* player = SelectGauntletPlayer())
+                    attacker->AI()->AttackStart(player);
+    }
+
+    void ResetGauntlet()
+    {
+        _started = false;
+        _events.Reset();
+        _summons.DespawnAll();
+        me->setActive(false);
+        me->GetMotionMaster()->Clear();
+        me->NearTeleportTo(me->GetHomePosition());
+
+        // He does not come back after the end of the gauntlet
+        if (IsTempestAlive())
+            me->SetVisible(true);
+    }
+
+    EventMap _events;
+    SummonList _summons;
+    bool _started;
+};
+
 Position const AmanishiGuardianPos1 = { 107.7912f, 1586.498f, 43.58794f };
 Position const AmanishiGuardianPos2 = { 131.8407f, 1590.247f, 43.61382f };
 
@@ -521,6 +813,8 @@ void AddSC_zulaman()
 {
     using namespace ZulAman;
     RegisterZulAamanCreatureAI(npc_zulaman_voljin);
+    RegisterZulAamanCreatureAI(npc_zulaman_amanishi_scout);
+    RegisterZulAamanCreatureAI(npc_zulaman_amanishi_lookout);
     RegisterZulAamanCreatureAI(npc_zulaman_amanishi_guardian);
     RegisterZulAamanCreatureAI(npc_zulaman_forest_frog);
 }

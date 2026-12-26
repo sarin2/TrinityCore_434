@@ -206,7 +206,7 @@ struct boss_hexlord_malacrass : public BossAI
             if (minion->IsAlive())
                 DoZoneInCombat(minion);
 
-        events.ScheduleEvent(EVENT_SPIRIT_BOLTS, 20s);
+        events.ScheduleEvent(EVENT_SPIRIT_BOLTS, 15s);
         events.ScheduleEvent(EVENT_BERSERK, 10min);
     }
 
@@ -269,7 +269,7 @@ struct boss_hexlord_malacrass : public BossAI
                     Talk(SAY_SPIRIT_BOLTS);
                     DoCastSelf(SPELL_SPIRIT_BOLTS);
                     events.ScheduleEvent(EVENT_SIPHON_SOUL, 6s);
-                    events.Repeat(40s);
+                    events.Repeat(36s);
                     break;
                 case EVENT_SIPHON_SOUL:
                     SiphonSoul();

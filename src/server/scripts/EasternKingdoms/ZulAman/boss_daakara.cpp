@@ -38,6 +38,8 @@ enum Texts
     SAY_LYNX_FORM                   = 4,
     SAY_DRAGONHAWK_FORM             = 5,
     SAY_FLAME_WHIRL                 = 6,
+    SAY_ANNOUNCE_BEAR_SPIRIT        = 8,
+    SAY_ANNOUNCE_EAGLE_SPIRIT       = 9,
     SAY_ANNOUNCE_LYNX_SPIRIT        = 10,
     SAY_ANNOUNCE_DRAGONHAWK_SPIRIT  = 11,
     SAY_DEATH                       = 12,
@@ -96,7 +98,9 @@ enum Events
     EVENT_FLAME_BREATH,
     EVENT_FLAME_WHIRL,
     EVENT_COLUMN_OF_FIRE,
-    EVENT_BERSERK
+    EVENT_BERSERK,
+    EVENT_ABSORB_SPIRIT,
+    EVENT_CHANGE_SHAPE
 };
 
 enum Phases
@@ -105,7 +109,8 @@ enum Phases
     PHASE_BEAR          = 2,
     PHASE_LYNX          = 3,
     PHASE_EAGLE         = 4,
-    PHASE_DRAGONHAWK    = 5
+    PHASE_DRAGONHAWK    = 5,
+    PHASE_TRANSFORMING  = 6
 };
 
 enum Creatures
@@ -147,7 +152,9 @@ struct boss_daakara : public BossAI
         _Reset();
         _stage = 1;
         _remainingAttacks = 0;
+        _pendingPhase = 0;
         SetCombatMovement(true);
+        me->SetReactState(REACT_AGGRESSIVE);
         RemoveAnimalForms();
         SetEquipmentSlots(true);
 
@@ -166,8 +173,8 @@ struct boss_daakara : public BossAI
         instance->DoUpdateWorldState(WORLD_STATE_ID_RING_OUT, 0);
         instance->TriggerGameEvent(GAME_EVENT_RING_OUT);
         events.SetPhase(PHASE_TROLL);
-        events.ScheduleEvent(EVENT_WHIRLWIND, 7s, 0, PHASE_TROLL);
-        events.ScheduleEvent(EVENT_GRIEVOUS_THROW, 10s, 0, PHASE_TROLL);
+        events.ScheduleEvent(EVENT_WHIRLWIND, 14s, 0, PHASE_TROLL);
+        events.ScheduleEvent(EVENT_GRIEVOUS_THROW, 12s, 0, PHASE_TROLL);
         events.ScheduleEvent(EVENT_BERSERK, 10min);
     }
 
@@ -211,7 +218,7 @@ struct boss_daakara : public BossAI
             _stage = 2;
             _pendingPhase = RAND(PHASE_BEAR, PHASE_LYNX);
         }
-        else if (_stage == 2 && me->HealthBelowPctDamaged(STAGE_THREE_HEALTH_PCT, damage))
+        else if (_stage == 2 && !events.IsInPhase(PHASE_TRANSFORMING) && me->HealthBelowPctDamaged(STAGE_THREE_HEALTH_PCT, damage))
         {
             _stage = 3;
             _pendingPhase = RAND(PHASE_EAGLE, PHASE_DRAGONHAWK);
@@ -246,13 +253,14 @@ struct boss_daakara : public BossAI
         {
             uint8 const phase = _pendingPhase;
             _pendingPhase = 0;
-            EnterAnimalPhase(phase);
+            StartTransformation(phase);
             return;
         }
 
         events.Update(diff);
 
-        if (me->HasUnitState(UNIT_STATE_CASTING))
+        // The Lightning Totem does not wait for the end of the Sweeping Winds
+        if (me->HasUnitState(UNIT_STATE_CASTING) && !IsCastingSweepingWinds())
             return;
 
         while (uint32 eventId = events.ExecuteEvent())
@@ -266,7 +274,7 @@ struct boss_daakara : public BossAI
                 case EVENT_GRIEVOUS_THROW:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 80.f, true, true, -SPELL_GRIEVOUS_THROW))
                         DoCast(target, SPELL_GRIEVOUS_THROW);
-                    events.Repeat(10s, 12s);
+                    events.Repeat(15s, 16s);
                     break;
                 case EVENT_SURGE:
                     if (Unit* target = SelectTarget(SELECT_TARGET_MAXDISTANCE, 0, 80.f, true))
@@ -279,18 +287,23 @@ struct boss_daakara : public BossAI
                     break;
                 case EVENT_CREEPING_PARALYSIS:
                     DoCastSelf(SPELL_CREEPING_PARALYSIS);
-                    events.Repeat(20s, 24s);
+                    events.Repeat(27s);
                     break;
                 case EVENT_CLAW_RAGE:
+                    if (_remainingAttacks)
+                    {
+                        events.Repeat(500ms);
+                        break;
+                    }
+
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 80.f, true))
                     {
                         _clawRageTargetGUID = target->GetGUID();
                         _remainingAttacks = CLAW_RAGE_HITS;
                         me->GetMotionMaster()->Clear();
                         DoCast(target, SPELL_CLAW_RAGE_CHARGE);
-                        events.DelayEvents(6s);
                         events.ScheduleEvent(EVENT_CLAW_RAGE_DAMAGE, 1s, 0, PHASE_LYNX);
-                        events.ScheduleEvent(EVENT_CLAW_RAGE, 26s, 0, PHASE_LYNX);
+                        events.ScheduleEvent(EVENT_CLAW_RAGE, 22s, 0, PHASE_LYNX);
                     }
                     else
                         events.ScheduleEvent(EVENT_CLAW_RAGE, 5s, 0, PHASE_LYNX);
@@ -310,11 +323,17 @@ struct boss_daakara : public BossAI
                     break;
                 }
                 case EVENT_LYNX_RUSH:
+                    if (_remainingAttacks)
+                    {
+                        events.Repeat(500ms);
+                        break;
+                    }
+
+                    // Alternates with Claw Rage
                     _remainingAttacks = LYNX_RUSH_CHARGES;
                     me->GetMotionMaster()->Clear();
-                    events.DelayEvents(7s);
                     events.ScheduleEvent(EVENT_LYNX_RUSH_CHARGE, 1ms, 0, PHASE_LYNX);
-                    events.ScheduleEvent(EVENT_LYNX_RUSH, 26s, 0, PHASE_LYNX);
+                    events.ScheduleEvent(EVENT_LYNX_RUSH, 22s, 0, PHASE_LYNX);
                     break;
                 case EVENT_LYNX_RUSH_CHARGE:
                 {
@@ -330,8 +349,9 @@ struct boss_daakara : public BossAI
                     break;
                 }
                 case EVENT_LIGHTNING_TOTEM:
-                    DoCastSelf(SPELL_LIGHTNING_TOTEM);
-                    events.Repeat(15s, 18s);
+                    // A second cast time would break the Sweeping Winds
+                    DoCastSelf(SPELL_LIGHTNING_TOTEM, IsCastingSweepingWinds());
+                    events.Repeat(17s);
                     break;
                 case EVENT_SWEEPING_WINDS:
                     DoCastSelf(SPELL_SWEEPING_WINDS);
@@ -358,6 +378,12 @@ struct boss_daakara : public BossAI
                 case EVENT_BERSERK:
                     DoCastSelf(SPELL_BERSERK, true);
                     break;
+                case EVENT_ABSORB_SPIRIT:
+                    AbsorbSpirit(_nextPhase);
+                    break;
+                case EVENT_CHANGE_SHAPE:
+                    EnterAnimalPhase(_nextPhase);
+                    break;
                 default:
                     break;
             }
@@ -366,11 +392,17 @@ struct boss_daakara : public BossAI
                 return;
         }
 
-        if (!events.IsInPhase(PHASE_EAGLE) && !_remainingAttacks)
+        if (!events.IsInPhase(PHASE_EAGLE) && !events.IsInPhase(PHASE_TRANSFORMING) && !_remainingAttacks)
             DoMeleeAttackIfReady();
     }
 
 private:
+    bool IsCastingSweepingWinds() const
+    {
+        Spell const* spell = me->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+        return spell && spell->GetSpellInfo()->Id == SPELL_SWEEPING_WINDS;
+    }
+
     void RemoveAnimalForms()
     {
         for (uint32 spellId : AnimalForms)
@@ -378,8 +410,31 @@ private:
         me->RemoveAurasDueToSpell(SPELL_ENERGY_STORM);
     }
 
-    void AbsorbSpirit(uint32 entry)
+    void AbsorbSpirit(uint8 phase)
     {
+        uint32 entry = 0;
+        switch (phase)
+        {
+            case PHASE_BEAR:
+                entry = NPC_AMANI_BEAR_SPIRIT;
+                Talk(SAY_ANNOUNCE_BEAR_SPIRIT);
+                break;
+            case PHASE_LYNX:
+                entry = NPC_AMANI_LYNX_SPIRIT;
+                Talk(SAY_ANNOUNCE_LYNX_SPIRIT);
+                break;
+            case PHASE_EAGLE:
+                entry = NPC_AMANI_EAGLE_SPIRIT;
+                Talk(SAY_ANNOUNCE_EAGLE_SPIRIT);
+                break;
+            case PHASE_DRAGONHAWK:
+                entry = NPC_AMANI_DRAGONHAWK_SPIRIT;
+                Talk(SAY_ANNOUNCE_DRAGONHAWK_SPIRIT);
+                break;
+            default:
+                return;
+        }
+
         if (Creature* spirit = me->FindNearestCreature(entry, 200.f))
             spirit->RemoveAurasDueToSpell(SPELL_SPIRIT_VISUAL);
     }
@@ -391,41 +446,66 @@ private:
             me->GetMotionMaster()->MoveChase(victim);
     }
 
-    void EnterAnimalPhase(uint8 phase)
+    // He speaks to the spirit in the center of the courtyard, absorbs it and takes its shape
+    void StartTransformation(uint8 phase)
     {
         me->InterruptNonMeleeSpells(true);
         RemoveAnimalForms();
         _remainingAttacks = 0;
+        _nextPhase = phase;
         SetEquipmentSlots(false, EQUIP_UNEQUIP, EQUIP_UNEQUIP, EQUIP_UNEQUIP);
+        me->AttackStop();
+        me->SetReactState(REACT_PASSIVE);
         me->GetMotionMaster()->Clear();
         me->NearTeleportTo(CourtyardCenter);
+        events.SetPhase(PHASE_TRANSFORMING);
+
+        switch (phase)
+        {
+            case PHASE_BEAR:
+                Talk(SAY_BEAR_FORM);
+                break;
+            case PHASE_LYNX:
+                Talk(SAY_LYNX_FORM);
+                break;
+            case PHASE_EAGLE:
+                Talk(SAY_EAGLE_FORM);
+                break;
+            case PHASE_DRAGONHAWK:
+                Talk(SAY_DRAGONHAWK_FORM);
+                break;
+            default:
+                break;
+        }
+
+        events.ScheduleEvent(EVENT_ABSORB_SPIRIT, 1s, 0, PHASE_TRANSFORMING);
+        events.ScheduleEvent(EVENT_CHANGE_SHAPE, 2500ms, 0, PHASE_TRANSFORMING);
+    }
+
+    // The shape itself needs a cast of one second
+    void EnterAnimalPhase(uint8 phase)
+    {
+        me->SetReactState(REACT_AGGRESSIVE);
         ResetThreatList();
         events.SetPhase(phase);
 
         switch (phase)
         {
             case PHASE_BEAR:
-                AbsorbSpirit(NPC_AMANI_BEAR_SPIRIT);
-                Talk(SAY_BEAR_FORM);
                 DoCastSelf(SPELL_SHAPE_OF_THE_BEAR);
                 events.ScheduleEvent(EVENT_OVERPOWER, 5s, 0, PHASE_BEAR);
                 events.ScheduleEvent(EVENT_SURGE, 9s, 0, PHASE_BEAR);
-                events.ScheduleEvent(EVENT_CREEPING_PARALYSIS, 12s, 0, PHASE_BEAR);
+                events.ScheduleEvent(EVENT_CREEPING_PARALYSIS, 4s, 0, PHASE_BEAR);
                 break;
             case PHASE_LYNX:
-                AbsorbSpirit(NPC_AMANI_LYNX_SPIRIT);
-                Talk(SAY_LYNX_FORM);
-                Talk(SAY_ANNOUNCE_LYNX_SPIRIT);
                 DoCastSelf(SPELL_SHAPE_OF_THE_LYNX);
                 for (uint8 i = 0; i < 2; ++i)
                     DoSummon(NPC_AMANI_LYNX, me, 5.f, 5000, TEMPSUMMON_CORPSE_TIMED_DESPAWN);
-                events.ScheduleEvent(EVENT_CLAW_RAGE, 5s, 0, PHASE_LYNX);
-                events.ScheduleEvent(EVENT_LYNX_RUSH, 14s, 0, PHASE_LYNX);
+                events.ScheduleEvent(EVENT_CLAW_RAGE, 20s, 0, PHASE_LYNX);
+                events.ScheduleEvent(EVENT_LYNX_RUSH, 12s, 0, PHASE_LYNX);
                 break;
             case PHASE_EAGLE:
             {
-                AbsorbSpirit(NPC_AMANI_EAGLE_SPIRIT);
-                Talk(SAY_EAGLE_FORM);
                 SetCombatMovement(false);
                 DoCastSelf(SPELL_SHAPE_OF_THE_EAGLE);
                 DoCastSelf(SPELL_ENERGY_STORM, true);
@@ -438,15 +518,12 @@ private:
                             DoSummon(NPC_FEATHER_VORTEX, me, 15.f, 0, TEMPSUMMON_MANUAL_DESPAWN);
 
                 events.ScheduleEvent(EVENT_SWEEPING_WINDS, 3s, 0, PHASE_EAGLE);
-                events.ScheduleEvent(EVENT_LIGHTNING_TOTEM, 12s, 0, PHASE_EAGLE);
+                events.ScheduleEvent(EVENT_LIGHTNING_TOTEM, 10s, 0, PHASE_EAGLE);
                 break;
             }
             case PHASE_DRAGONHAWK:
-                AbsorbSpirit(NPC_AMANI_DRAGONHAWK_SPIRIT);
-                Talk(SAY_DRAGONHAWK_FORM);
-                Talk(SAY_ANNOUNCE_DRAGONHAWK_SPIRIT);
                 DoCastSelf(SPELL_SHAPE_OF_THE_DRAGONHAWK);
-                events.ScheduleEvent(EVENT_FLAME_WHIRL, 5s, 0, PHASE_DRAGONHAWK);
+                events.ScheduleEvent(EVENT_FLAME_WHIRL, 12s, 0, PHASE_DRAGONHAWK);
                 events.ScheduleEvent(EVENT_FLAME_BREATH, 9s, 0, PHASE_DRAGONHAWK);
                 events.ScheduleEvent(EVENT_COLUMN_OF_FIRE, 11s, 0, PHASE_DRAGONHAWK);
                 break;
@@ -498,6 +575,7 @@ private:
     bool _isRingOut = false;
     uint32 _ringOutCheckTimer = 0;
     ObjectGuid _clawRageTargetGUID;
+    uint8 _nextPhase = 0;
 };
 
 // 97639, 43093 - Grievous Throw

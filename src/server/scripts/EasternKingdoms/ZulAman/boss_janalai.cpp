@@ -124,6 +124,9 @@ std::array<Position const, MaxAmanishPathPoints> AmanishiHatcherPath2 =
 
 Position const FireWallReferencePos = { -34.719f, 1149.689f };
 
+// Farther eggs belong to the other side of the platform
+float constexpr HATCHER_EGG_DISTANCE = 40.f;
+
 struct boss_janalai : public BossAI
 {
     boss_janalai(Creature* creature) : BossAI(creature, DATA_JANALAI), _frenzied(false), _hatchedAllEggs(false) { }
@@ -357,8 +360,22 @@ struct npc_janalai_amanishi_hatcher : public PassiveAI
                     break;
                 }
                 case EVENT_HATCH_EGGS:
+                    if (me->HasUnitState(UNIT_STATE_CASTING))
+                    {
+                        _events.Repeat(100ms);
+                        break;
+                    }
+
+                    if (!me->FindNearestCreature(NPC_DRAGONHAWK_EGG, HATCHER_EGG_DISTANCE))
+                    {
+                        // This side is empty, go on with the other one
+                        if (me->FindNearestCreature(NPC_DRAGONHAWK_EGG, 100.f))
+                            _events.ScheduleEvent(EVENT_MOVE_TO_EGGS, 1ms);
+                        break;
+                    }
+
                     DoCastAOE(SPELL_HATCH_EGGS);
-                    _events.Repeat(5s);
+                    _events.Repeat(1500ms);
                     break;
                 default:
                     break;

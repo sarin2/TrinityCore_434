@@ -423,7 +423,7 @@ struct boss_jindo_the_godbreaker : public BossAI
                 {
                     me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_NPC | UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_NOT_SELECTABLE);
                     me->RemoveAurasDueToSpell(SPELL_COSMETIC_ALPHA_STATE_25_PCT);
-                    events.ScheduleEvent(EVENT_TALK_INTRO, 11s, 0, PHASE_PRE_FIGHT);
+                    events.ScheduleEvent(EVENT_TALK_INTRO, 500ms, 0, PHASE_PRE_FIGHT);
                 }
                 break;
             case ACTION_DESPAWN_HAKKAR_AND_JINDO:

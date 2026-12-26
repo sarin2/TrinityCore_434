@@ -71,6 +71,9 @@ class instance_zulgurub : public InstanceMapScript
                 LoadBossBoundaries(boundaries);
                 _defeatedBossesCount = 0;
                 _killedGurubashiSpiritWarriorMask = 0;
+                _examinedArtifactsCount = 0;
+                _cacheOfMadnessBoss = RAND(NPC_GRILEK, NPC_HAZZARAH, NPC_RENATAKI, NPC_WUSHOOLAY);
+                _cacheOfMadnessState = NOT_STARTED;
             }
 
             void OnCreatureCreate(Creature* creature) override
@@ -96,6 +99,13 @@ class instance_zulgurub : public InstanceMapScript
                         _poisonPlantGUIDs.push_back(creature->GetGUID());
                         if (GetBossState(DATA_HIGH_PRIEST_VENOXIS) != DONE)
                             creature->CastSpell(creature, SPELL_POISON_CLOUD);
+                        break;
+                    case NPC_CURSED_ARTIFACT_1:
+                    case NPC_CURSED_ARTIFACT_2:
+                    case NPC_CURSED_ARTIFACT_3:
+                    case NPC_CURSED_ARTIFACT_4:
+                        if (_cacheOfMadnessState == DONE)
+                            creature->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
                         break;
                     case BOSS_JINDO_THE_GODBREAKER:
                         creature->setActive(true);
@@ -139,6 +149,16 @@ class instance_zulgurub : public InstanceMapScript
                     case NPC_HAKKARS_CHAINS:
                         if (Creature* jindo = GetCreature(DATA_JINDO_THE_GODBREAKER))
                             jindo->AI()->SummonedCreatureDies(unit->ToCreature(), nullptr);
+                        break;
+                    case NPC_GRILEK:
+                    case NPC_RENATAKI:
+                    case NPC_WUSHOOLAY:
+                        // The encounter of the client data only knows Hazza'rah
+                        UpdateEncounterStateForKilledCreature(NPC_HAZZARAH, unit);
+                        [[fallthrough]];
+                    case NPC_HAZZARAH:
+                        _cacheOfMadnessState = DONE;
+                        SaveToDB();
                         break;
                     default:
                         break;
@@ -189,6 +209,10 @@ class instance_zulgurub : public InstanceMapScript
                         _killedGurubashiSpiritWarriorMask = data;
                         SaveToDB();
                         break;
+                    case DATA_EXAMINED_ARTIFACTS:
+                        _examinedArtifactsCount = data;
+                        SaveToDB();
+                        break;
                     default:
                         break;
                 }
@@ -200,6 +224,10 @@ class instance_zulgurub : public InstanceMapScript
                 {
                     case DATA_KILLED_GURUBASHI_SPIRIT_WARRIORS:
                         return _killedGurubashiSpiritWarriorMask;
+                    case DATA_EXAMINED_ARTIFACTS:
+                        return _examinedArtifactsCount;
+                    case DATA_CACHE_OF_MADNESS_BOSS:
+                        return _cacheOfMadnessBoss;
                     default:
                         return 0;
                 }
@@ -208,14 +236,41 @@ class instance_zulgurub : public InstanceMapScript
 
             void WriteSaveDataMore(std::ostringstream& data) override
             {
-                data << _defeatedBossesCount << ' '
-                    << _killedGurubashiSpiritWarriorMask;
+                data << uint32(_defeatedBossesCount) << ' '
+                    << uint32(_killedGurubashiSpiritWarriorMask) << ' '
+                    << _cacheOfMadnessBoss << ' '
+                    << uint32(_cacheOfMadnessState);
             }
 
             void ReadSaveDataMore(std::istringstream& data) override
             {
-                data >> _defeatedBossesCount;
-                data >> _killedGurubashiSpiritWarriorMask;
+                uint32 defeatedBossesCount = 0;
+                uint32 killedGurubashiSpiritWarriorMask = 0;
+                uint32 cacheOfMadnessBoss = 0;
+                uint32 cacheOfMadnessState = 0;
+                data >> defeatedBossesCount >> killedGurubashiSpiritWarriorMask >> cacheOfMadnessBoss >> cacheOfMadnessState;
+
+                _defeatedBossesCount = 0;
+                for (uint32 bossId = 0; bossId < EncounterCount; ++bossId)
+                    if (GetBossState(bossId) == DONE)
+                        ++_defeatedBossesCount;
+
+                _killedGurubashiSpiritWarriorMask = killedGurubashiSpiritWarriorMask;
+
+                switch (cacheOfMadnessBoss)
+                {
+                    case NPC_GRILEK:
+                    case NPC_HAZZARAH:
+                    case NPC_RENATAKI:
+                    case NPC_WUSHOOLAY:
+                        _cacheOfMadnessBoss = cacheOfMadnessBoss;
+                        break;
+                    default:
+                        break;
+                }
+
+                if (cacheOfMadnessState == DONE)
+                    _cacheOfMadnessState = DONE;
             }
 
         private:
@@ -223,6 +278,9 @@ class instance_zulgurub : public InstanceMapScript
             GuidVector _poisonPlantGUIDs;
             uint8 _defeatedBossesCount;
             uint8 _killedGurubashiSpiritWarriorMask;
+            uint32 _examinedArtifactsCount;
+            uint32 _cacheOfMadnessBoss;
+            EncounterState _cacheOfMadnessState;
         };
 
         InstanceScript* GetInstanceScript(InstanceMap* map) const override

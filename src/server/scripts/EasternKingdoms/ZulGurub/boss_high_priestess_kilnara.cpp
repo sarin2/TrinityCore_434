@@ -145,7 +145,7 @@ struct boss_high_priestess_kilnara : public BossAI
 
         events.ScheduleEvent(EVENT_SHADOW_BOLT, 1s + 500ms);
         events.ScheduleEvent(EVENT_MAKE_PANTHERS_ATTACKABLE, 1s + 700ms);
-        events.ScheduleEvent(EVENT_TEARS_OF_BLOOD, 8s + 800ms);
+        events.ScheduleEvent(EVENT_TEARS_OF_BLOOD, 18s, 20s);
         events.ScheduleEvent(EVENT_LASH_OF_ANGUISH, 17s);
         events.ScheduleEvent(EVENT_WAVE_OF_AGONY, 29s + 500ms);
     }
@@ -244,7 +244,8 @@ struct boss_high_priestess_kilnara : public BossAI
                         events.Repeat(1s);
                         break;
                     }
-                    events.Repeat(21s, 24s);
+                    // Wave of Agony delays it by another 5 seconds
+                    events.Repeat(26s, 28s);
                     break;
                 case EVENT_LASH_OF_ANGUISH:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, NonTankTargetSelector(me)))
@@ -259,7 +260,7 @@ struct boss_high_priestess_kilnara : public BossAI
                         break;
                     }
                     events.DelayEvents(5s);
-                    events.Repeat(42s + 500ms);
+                    events.Repeat(31s, 33s);
                     break;
                 case EVENT_MAKE_PANTHERS_ATTACKABLE:
                     for (ObjectGuid guid : summons)
@@ -327,6 +328,9 @@ struct boss_high_priestess_kilnara : public BossAI
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
 
         if (_transformed)

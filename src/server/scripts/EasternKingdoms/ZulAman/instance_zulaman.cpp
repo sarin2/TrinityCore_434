@@ -55,10 +55,6 @@ DoorData const doorData[] =
     { GO_DOODAD_ZULAMAN_WIND_DOOR,      DATA_ALKILZON,          DOOR_TYPE_ROOM      },
     { GO_LYNX_TEMPLE_ENTRANCE,          DATA_HALAZZI,           DOOR_TYPE_ROOM      },
     { GO_LYNX_TEMPLE_EXIT,              DATA_HALAZZI,           DOOR_TYPE_PASSAGE   },
-    { GO_HEXLORD_ENTRANCE,              DATA_ALKILZON,          DOOR_TYPE_PASSAGE   },
-    { GO_HEXLORD_ENTRANCE,              DATA_NALORAKK,          DOOR_TYPE_PASSAGE   },
-    { GO_HEXLORD_ENTRANCE,              DATA_JANALAI,           DOOR_TYPE_PASSAGE   },
-    { GO_HEXLORD_ENTRANCE,              DATA_HALAZZI,           DOOR_TYPE_PASSAGE   },
     { GO_WOODEN_DOOR,                   DATA_HEXLORD_MALACRASS, DOOR_TYPE_PASSAGE   },
     { GO_DOODAD_ZULAMAN_FIRE_DOOR,      DATA_DAAKARA,           DOOR_TYPE_ROOM      },
     { 0,                                0,                      DOOR_TYPE_ROOM      } // END
@@ -66,8 +62,33 @@ DoorData const doorData[] =
 
 enum HexlordMalacrassTriggerTexts
 {
-    SAY_SPEEDRUN_STARTED = 0
+    SAY_SPEEDRUN_STARTED    = 0,
+    SAY_SPEEDRUN_COMPLETED  = 2
 };
+
+enum DaakaraTexts
+{
+    SAY_DAAKARA_INTRO       = 0
+};
+
+// While the group is on its way the bosses mock it from time to time
+struct BossTaunt
+{
+    uint32 BossId;
+    uint32 SpeakerId;
+    uint8 TextGroupId;
+};
+
+std::array<BossTaunt, 5> const BossTaunts =
+{{
+    { DATA_ALKILZON,            DATA_ALKILZON,                  5   },
+    { DATA_NALORAKK,            DATA_NALORAKK,                  12  },
+    { DATA_JANALAI,             DATA_JANALAI,                   0   },
+    { DATA_HALAZZI,             DATA_HALAZZI,                   6   },
+    { DATA_HEXLORD_MALACRASS,   DATA_HEXLORD_MALACRASS_TRIGGER, 1   }
+}};
+
+Seconds constexpr BOSS_TAUNT_INTERVAL = 190s;
 
 // The prisoners next to the first four bosses can be saved while the timed run is active
 struct PrisonerData
@@ -91,6 +112,9 @@ uint32 constexpr SPELL_BEAR_MOUNT_ACHIEVEMENT = 100938;
 
 Position const AmanishiGuardianDistanceCheckPos = { 120.223f, 1585.766f, 43.43f  };
 Position const AmanishiSavageDistanceCheckPos   = { 122.176f, 1528.203f, 21.233f };
+
+// Hex Lord Malacrass can be reached after two of the four avatars
+uint8 constexpr HEXLORD_ENTRANCE_KILLS = 2;
 
 class instance_zulaman : public InstanceMapScript
 {
@@ -184,6 +208,10 @@ public:
                         if ((_savedPrisoners & (1 << i)) && (Prisoners[i].CageEntry == go->GetEntry() || Prisoners[i].ChestEntry == go->GetEntry()))
                             UnlockPrisonerObject(go);
                     break;
+                case GO_HEXLORD_ENTRANCE:
+                    _hexlordEntranceGUID = go->GetGUID();
+                    go->SetGoState(CanEnterHexlordRoom() ? GO_STATE_ACTIVE : GO_STATE_READY);
+                    break;
                 default:
                     break;
             }
@@ -206,6 +234,7 @@ public:
                         DoUpdateWorldState(WORLD_STATE_ZULAMAN_TIMER_ENABLED, 1);
                         DoUpdateWorldState(WORLD_STATE_ZULAMAN_TIMER, _remainingSpeedRunTime);
                         events.ScheduleEvent(EVENT_UPDATE_SPEED_RUN_TIMER, 1min);
+                        events.ScheduleEvent(EVENT_BOSS_TAUNT, BOSS_TAUNT_INTERVAL);
                         SaveToDB();
                     }
                     break;
@@ -251,9 +280,31 @@ public:
                 return false;
 
             if (state == DONE && _speedRunState == IN_PROGRESS)
+            {
                 SavePrisoner(type);
+                if (_speedRunState == DONE)
+                    events.ScheduleEvent(EVENT_SPEED_RUN_COMPLETED, 20s);
+            }
+
+            // Daakara speaks while the group is leaving the room of the hex lord
+            if (type == DATA_HEXLORD_MALACRASS && state == DONE)
+                events.ScheduleEvent(EVENT_DAAKARA_INTRO, 8s);
+
+            if (CanEnterHexlordRoom())
+                if (GameObject* entrance = instance->GetGameObject(_hexlordEntranceGUID))
+                    entrance->SetGoState(GO_STATE_ACTIVE);
 
             return true;
+        }
+
+        bool CanEnterHexlordRoom() const
+        {
+            uint8 defeatedAvatars = 0;
+            for (PrisonerData const& prisoner : Prisoners)
+                if (GetBossState(prisoner.BossId) == DONE)
+                    ++defeatedAvatars;
+
+            return defeatedAvatars >= HEXLORD_ENTRANCE_KILLS;
         }
 
         void UnlockPrisonerObject(GameObject* go)
@@ -334,10 +385,37 @@ public:
                         }
                         SaveToDB();
                         break;
+                    case EVENT_SPEED_RUN_COMPLETED:
+                        if (Creature* trigger = GetCreature(DATA_HEXLORD_MALACRASS_TRIGGER))
+                            if (trigger->IsAIEnabled())
+                                trigger->AI()->Talk(SAY_SPEEDRUN_COMPLETED);
+                        break;
+                    case EVENT_DAAKARA_INTRO:
+                        if (Creature* daakara = GetCreature(DATA_DAAKARA))
+                            if (daakara->IsAlive() && daakara->IsAIEnabled() && !daakara->IsEngaged())
+                                daakara->AI()->Talk(SAY_DAAKARA_INTRO);
+                        break;
+                    case EVENT_BOSS_TAUNT:
+                        TauntPlayers();
+                        events.Repeat(BOSS_TAUNT_INTERVAL);
+                        break;
                     default:
                         break;
                 }
             }
+        }
+
+        void TauntPlayers()
+        {
+            // Nobody speaks when the chosen one is dead or busy
+            BossTaunt const& taunt = Trinity::Containers::SelectRandomContainerElement(BossTaunts);
+            EncounterState const state = GetBossState(taunt.BossId);
+            if (state == DONE || state == IN_PROGRESS)
+                return;
+
+            if (Creature* speaker = GetCreature(taunt.SpeakerId))
+                if (speaker->IsAlive() && speaker->IsAIEnabled())
+                    speaker->AI()->Talk(taunt.TextGroupId);
         }
 
         void WriteSaveDataMore(std::ostringstream& data) override
@@ -352,6 +430,9 @@ public:
             data >> _speedRunState;
             data >> _remainingSpeedRunTime;
             data >> _savedPrisoners;
+
+            if (_speedRunState != NOT_STARTED)
+                events.RescheduleEvent(EVENT_BOSS_TAUNT, BOSS_TAUNT_INTERVAL);
         }
 
     protected:
@@ -363,6 +444,7 @@ public:
         uint32 _savedPrisoners;
         std::array<uint32, 2> _malacrassMinions;
         std::unordered_map<uint32, ObjectGuid> _prisonerObjectGUIDs;
+        ObjectGuid _hexlordEntranceGUID;
         bool _savagesAtGateTriggered;
     };
 

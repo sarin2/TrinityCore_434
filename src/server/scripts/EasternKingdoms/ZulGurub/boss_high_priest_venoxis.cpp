@@ -229,8 +229,8 @@ struct boss_high_priest_venoxis : public BossAI
 
         events.ScheduleEvent(EVENT_VENOMOUS_EFFUSION, 2s + 200ms);
         events.ScheduleEvent(EVENT_WHISPERS_OF_HETHISS, 6s);
-        events.ScheduleEvent(EVENT_TOXIC_LINK, 14s + 400ms);
-        events.ScheduleEvent(EVENT_BLESSING_OF_THE_SNAKE_GOD, 34s);
+        events.ScheduleEvent(EVENT_TOXIC_LINK, 10s);
+        events.ScheduleEvent(EVENT_BLESSING_OF_THE_SNAKE_GOD, 32s);
         instance->TriggerGameEvent(GAME_EVENT_ENABLE_ACHIEVEMENT);
     }
 
@@ -341,11 +341,20 @@ struct boss_high_priest_venoxis : public BossAI
                         DoCast(target, SPELL_WHISPERS_OF_HETHISS);
                     }
 
-                    if (events.GetTimeUntilEvent(EVENT_BLESSING_OF_THE_SNAKE_GOD) > 8000) // Avoid some conflicts with phase 2
-                        events.Repeat(8s + 500ms, 9s);
+                    // Four times in the first maze
+                    if (events.GetTimeUntilEvent(EVENT_BLESSING_OF_THE_SNAKE_GOD) > 10000)
+                        events.Repeat(7s, 8s);
+
+                    // Neither the link nor the blessing waits for the end of the whispers
+                    if (uint32 const timeUntilNextCast = std::min(events.GetTimeUntilEvent(EVENT_TOXIC_LINK), events.GetTimeUntilEvent(EVENT_BLESSING_OF_THE_SNAKE_GOD)); timeUntilNextCast < 8000)
+                        me->m_Events.AddEventAtOffset([this]() { me->InterruptSpell(CURRENT_CHANNELED_SPELL); }, Milliseconds(timeUntilNextCast));
                     break;
                 case EVENT_TOXIC_LINK:
                     DoCastAOE(SPELL_TOXIC_LINK);
+
+                    // Twice in each phase one
+                    if (events.GetTimeUntilEvent(EVENT_BLESSING_OF_THE_SNAKE_GOD) > 16500)
+                        events.Repeat(16s, 17s);
                     break;
                 case EVENT_BLESSING_OF_THE_SNAKE_GOD:
                     events.Reset();
@@ -353,7 +362,7 @@ struct boss_high_priest_venoxis : public BossAI
                     DoCastSelf(SPELL_BLESSING_OF_THE_SNAKE_GOD);
                     events.ScheduleEvent(EVENT_POOL_OF_ACRID_TEARS, 3s + 500ms);
                     events.ScheduleEvent(EVENT_BREATH_OF_HETHISS, 8s + 500ms);
-                    events.ScheduleEvent(EVENT_PREPARE_BLOODVENOM, 24s);
+                    events.ScheduleEvent(EVENT_PREPARE_BLOODVENOM, 34s);
                     break;
                 case EVENT_POOL_OF_ACRID_TEARS:
                     if (Unit* target = SelectTarget(SELECT_TARGET_MAXDISTANCE, 0, 50.0f, true))
@@ -426,6 +435,9 @@ struct boss_high_priest_venoxis : public BossAI
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
 
         DoMeleeAttackIfReady();

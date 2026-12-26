@@ -19,12 +19,16 @@
 #include "ScriptedCreature.h"
 #include "zulgurub.h"
 #include "GridNotifiers.h"
+#include "InstanceScript.h"
 #include "MotionMaster.h"
 #include "MoveSplineInit.h"
+#include "ObjectAccessor.h"
+#include "Player.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 #include "Vehicle.h"
 
 namespace ZulGurub
@@ -562,6 +566,78 @@ class spell_zulgurub_ancient_guardian : public AuraScript
     }
 };
 
+enum CacheOfMadness
+{
+    SPELL_CURSED_ARTIFACT       = 97040,
+    SPELL_ARCANE_EXPLOSION      = 97032,
+
+    EVENT_SUMMON_GROUND_RUNE    = 1,
+    EVENT_ARCANE_EXPLOSION,
+    EVENT_SUMMON_BOSS
+};
+
+Position const CacheOfMadnessCenter = { -11880.5f, -1881.1f, 64.1f, 1.64f };
+
+// The fourth examined artifact awakens one of the four spirits of the Cache of Madness
+struct npc_zulgurub_cursed_artifact : public ScriptedAI
+{
+    npc_zulgurub_cursed_artifact(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()), _examined(false) { }
+
+    bool GossipSelect(Player* /*player*/, uint32 /*menuId*/, uint32 /*gossipListId*/) override
+    {
+        if (_examined)
+            return false;
+
+        _examined = true;
+        me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+        DoCastSelf(SPELL_CURSED_ARTIFACT);
+
+        uint32 const examinedArtifacts = _instance->GetData(DATA_EXAMINED_ARTIFACTS) + 1;
+        _instance->SetData(DATA_EXAMINED_ARTIFACTS, examinedArtifacts);
+        if (examinedArtifacts == CURSED_ARTIFACTS_COUNT)
+        {
+            _events.ScheduleEvent(EVENT_SUMMON_GROUND_RUNE, 2s);
+            _events.ScheduleEvent(EVENT_ARCANE_EXPLOSION, 8s);
+            _events.ScheduleEvent(EVENT_SUMMON_BOSS, 10s + 500ms);
+        }
+
+        return false;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_SUMMON_GROUND_RUNE:
+                    if (Creature* rune = me->SummonCreature(NPC_PURPLE_GROUND_RUNE, CacheOfMadnessCenter, TEMPSUMMON_TIMED_DESPAWN, 7s))
+                        _runeGUID = rune->GetGUID();
+                    break;
+                case EVENT_ARCANE_EXPLOSION:
+                    if (Creature* rune = ObjectAccessor::GetCreature(*me, _runeGUID))
+                        rune->CastSpell(rune, SPELL_ARCANE_EXPLOSION);
+                    break;
+                case EVENT_SUMMON_BOSS:
+                    if (Creature* boss = me->GetMap()->SummonCreature(_instance->GetData(DATA_CACHE_OF_MADNESS_BOSS), CacheOfMadnessCenter))
+                        if (Player* player = boss->SelectNearestPlayer(100.f))
+                            boss->AI()->AttackStart(player);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+private:
+    InstanceScript* _instance;
+    EventMap _events;
+    ObjectGuid _runeGUID;
+    bool _examined;
+};
+
 enum GurubashiBerserker
 {
     SAY_WHISPER_PURSUIT_PLAYER  = 0,
@@ -669,6 +745,7 @@ class spell_zulgurub_toad_explode : public SpellScript
 void AddSC_zulgurub()
 {
     using namespace ZulGurub;
+    RegisterZulGurubCreatureAI(npc_zulgurub_cursed_artifact);
     RegisterZulGurubCreatureAI(npc_zulgurub_berserking_boulder_roller);
     RegisterZulGurubCreatureAI(npc_zulgurub_venomguard_destroyer);
     RegisterZulGurubCreatureAI(npc_zulgurub_tiki_lord_mu_loa);

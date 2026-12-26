@@ -203,8 +203,8 @@ struct boss_halazzi : public BossAI
         me->SetFullHealth();
         me->SetReactState(REACT_AGGRESSIVE);
         DoSummon(NPC_SPIRIT_OF_THE_LYNX, me, 5.f, 0, TEMPSUMMON_MANUAL_DESPAWN);
-        events.ScheduleEvent(EVENT_SHOCK, 5s, 0, PHASE_SPLIT);
-        events.ScheduleEvent(EVENT_LIGHTNING_TOTEM, 10s, 0, PHASE_SPLIT);
+        events.ScheduleEvent(EVENT_SHOCK, 10s, 12s, 0, PHASE_SPLIT);
+        events.ScheduleEvent(EVENT_LIGHTNING_TOTEM, 13s, 0, PHASE_SPLIT);
     }
 
     void DoAction(int32 action) override
@@ -230,20 +230,26 @@ struct boss_halazzi : public BossAI
                 case EVENT_FRENZY:
                     Talk(SAY_FRENZY);
                     DoCastSelf(SPELL_FRENZY);
-                    events.Repeat(12s, 15s);
+                    events.Repeat(15s, 20s);
                     break;
                 case EVENT_WATER_TOTEM:
                     DoCastSelf(SPELL_REFRESHING_WATER_TOTEM);
-                    events.Repeat(30s);
+                    if (_splitCount < MAX_SPLITS)
+                        events.Repeat(16s, 17s);
+                    else
+                        events.Repeat(12s, 16s);
                     break;
                 case EVENT_LIGHTNING_TOTEM:
                     DoCastSelf(SPELL_LIGHTNING_TOTEM);
-                    events.Repeat(20s);
+                    if (events.IsInPhase(PHASE_SPLIT))
+                        events.Repeat(16s, 17s);
+                    else
+                        events.Repeat(12s, 16s);
                     break;
                 case EVENT_SHOCK:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 30.f, true))
                         DoCast(target, target->HasUnitState(UNIT_STATE_CASTING) ? SPELL_EARTH_SHOCK : SPELL_FLAME_SHOCK);
-                    events.Repeat(10s, 14s);
+                    events.Repeat(11s, 13s);
                     break;
                 case EVENT_FINISH_MERGE:
                     FinishMerge();
@@ -267,12 +273,12 @@ private:
     void ScheduleLynxPhase()
     {
         events.SetPhase(PHASE_LYNX);
-        events.ScheduleEvent(EVENT_FRENZY, 10s, 0, PHASE_LYNX);
+        events.ScheduleEvent(EVENT_FRENZY, 11s, 0, PHASE_LYNX);
+        events.ScheduleEvent(EVENT_WATER_TOTEM, 8s, 0, PHASE_LYNX);
 
-        if (_splitCount < MAX_SPLITS)
-            events.ScheduleEvent(EVENT_WATER_TOTEM, 6s, 0, PHASE_LYNX);
-        else
-            events.ScheduleEvent(EVENT_LIGHTNING_TOTEM, 6s, 0, PHASE_LYNX);
+        // Both totems are used after the last merge
+        if (_splitCount >= MAX_SPLITS)
+            events.ScheduleEvent(EVENT_LIGHTNING_TOTEM, 13s, 0, PHASE_LYNX);
     }
 
     void StartSplit()

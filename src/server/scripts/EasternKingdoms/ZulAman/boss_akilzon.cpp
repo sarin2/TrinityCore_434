@@ -49,6 +49,7 @@ enum Spells
     SPELL_CALL_LIGHTNING                = 43661,
     SPELL_GUST_OF_WIND                  = 43621,
     SPELL_ELECTRICAL_STORM              = 43648,
+    SPELL_BERSERK                       = 45078,
 
     // Soaring Eagle
     SPELL_EAGLE_SWOOP                   = 44732,
@@ -86,6 +87,7 @@ enum Events
     EVENT_START_RAIN,
     EVENT_END_RAIN,
     EVENT_SUMMON_SOARING_EAGLES,
+    EVENT_BERSERK,
 
     // Soaring Eagle
     EVENT_EAGLE_SWOOP,
@@ -307,6 +309,7 @@ struct boss_akilzon : public BossAI
         events.ScheduleEvent(EVENT_ELECTRICAL_STORM, 49s);
         events.ScheduleEvent(EVENT_START_RAIN, 41s);
         events.ScheduleEvent(EVENT_SUMMON_SOARING_EAGLES, 11s);
+        events.ScheduleEvent(EVENT_BERSERK, 10min);
     }
 
     void JustDied(Unit* /*killer*/) override
@@ -371,15 +374,18 @@ struct boss_akilzon : public BossAI
                     break;
                 case EVENT_ELECTRICAL_STORM:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, NonTankTargetSelector(me)))
+                    {
+                        Talk(SAY_ANNOUNCE_ELECTRICAL_STORM);
                         DoCast(target, SPELL_ELECTRICAL_STORM);
+                    }
 
                     events.RescheduleEvent(EVENT_STATIC_DISRUPTION, 14s + 500ms);
                     events.RescheduleEvent(EVENT_GUST_OF_WIND, 17s);
                     events.RescheduleEvent(EVENT_CALL_LIGHTNING, 18s);
                     events.ScheduleEvent(EVENT_END_RAIN, 8s);
-                    events.ScheduleEvent(EVENT_START_RAIN, 41s);
+                    events.ScheduleEvent(EVENT_START_RAIN, 46s);
                     events.ScheduleEvent(EVENT_SUMMON_SOARING_EAGLES, 19s);
-                    events.Repeat(49s);
+                    events.Repeat(54s, 55s);
                     break;
                 case EVENT_START_RAIN:
                     me->GetMap()->SetZoneWeather(ZONE_ID_ZULAMAN, WEATHER_STATE_MEDIUM_RAIN, 0.75f);
@@ -404,6 +410,9 @@ struct boss_akilzon : public BossAI
                                 eagle->AI()->DoAction(ACTION_DO_RANDOM_MOVEMENT);
                         }
                     }
+                    break;
+                case EVENT_BERSERK:
+                    DoCastSelf(SPELL_BERSERK, true);
                     break;
                 default:
                     break;

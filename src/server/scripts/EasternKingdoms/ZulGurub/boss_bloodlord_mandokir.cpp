@@ -170,7 +170,8 @@ struct boss_bloodlord_mandokir : public BossAI
         summons.Summon(summon);
         if (summon->GetEntry() == NPC_DEVASTATING_SLAM)
         {
-            DoCastSelf(SPELL_DEVASTATING_SLAM);
+            Talk(EMOTE_DEVASTATING_SLAM);
+            DoCastSelf(SPELL_DEVASTATING_SLAM, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
             me->SetFacingToObject(summon);
 
             float angle = me->GetAngle(summon);
@@ -199,6 +200,10 @@ struct boss_bloodlord_mandokir : public BossAI
             DoCast(me, SPELL_FRENZY, true);
             Talk(SAY_FRENZY);
             Talk(EMOTE_FRENZY);
+
+            // Only Decapitate is left, but he uses it much more often
+            events.CancelEvent(EVENT_BLOODLETTING);
+            events.CancelEvent(EVENT_DEVASTATING_SLAM);
         }
     }
 
@@ -207,7 +212,8 @@ struct boss_bloodlord_mandokir : public BossAI
         switch (action)
         {
             case ACTION_OHGAN_IS_DEATH:
-                events.ScheduleEvent(EVENT_REANIMATE_OHGAN, 4s);
+                // Later deaths only wait for the cooldown
+                events.ScheduleEvent(EVENT_REANIMATE_OHGAN, _ohganotSoFast ? 10s : 1s);
                 _ohganotSoFast = false;
                 break;
             case ACTION_START_REVIVE:
@@ -254,7 +260,7 @@ struct boss_bloodlord_mandokir : public BossAI
 
         events.Update(diff);
 
-        if (me->HasUnitState(UNIT_STATE_CASTING))
+        if (IsBusyCasting())
             return;
 
         while (uint32 eventId = events.ExecuteEvent())
@@ -273,7 +279,7 @@ struct boss_bloodlord_mandokir : public BossAI
                     break;
                 case EVENT_DECAPITATE:
                     // Shares a category cooldown of 6 seconds with Devastating Slam
-                    if (DoCastAOE(SPELL_DECAPITATE) == SPELL_FAILED_NOT_READY)
+                    if (DoCastAOE(SPELL_DECAPITATE, TRIGGERED_IGNORE_CAST_IN_PROGRESS) == SPELL_FAILED_NOT_READY)
                     {
                         events.Repeat(1s);
                         break;
@@ -291,33 +297,49 @@ struct boss_bloodlord_mandokir : public BossAI
                         events.Repeat(1s);
                     else
                     {
-                        DoCastAOE(SPELL_REANIMATE_OHGAN);
+                        DoCastAOE(SPELL_REANIMATE_OHGAN, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
                         Talk(SAY_REANIMATE_OHGAN);
                         // Cooldown
                         _reanimateOhganCooldown = true;
-                        events.ScheduleEvent(EVENT_REANIMATE_OHGAN_COOLDOWN, 20s);
+                        events.ScheduleEvent(EVENT_REANIMATE_OHGAN_COOLDOWN, 40s);
                     }
                     break;
                 case EVENT_REANIMATE_OHGAN_COOLDOWN:
                     _reanimateOhganCooldown = false;
                     break;
                 case EVENT_DEVASTATING_SLAM:
-                    if (DoCastAOE(SPELL_DEVASTATING_SLAM_TRIGGER) == SPELL_FAILED_NOT_READY)
+                    if (DoCastAOE(SPELL_DEVASTATING_SLAM_TRIGGER, TRIGGERED_IGNORE_CAST_IN_PROGRESS) == SPELL_FAILED_NOT_READY)
                     {
                         events.Repeat(1s);
                         break;
                     }
-                    events.Repeat(30s);
+                    events.Repeat(36s);
                     break;
                 default:
                     break;
             }
+
+            if (IsBusyCasting())
+                return;
         }
 
         DoMeleeAttackIfReady();
     }
 
 private:
+    // Bloodletting is channeled, but it does not keep him from other attacks
+    bool IsBusyCasting() const
+    {
+        if (!me->HasUnitState(UNIT_STATE_CASTING))
+            return false;
+
+        if (me->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+            return true;
+
+        Spell const* channeledSpell = me->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+        return !channeledSpell || channeledSpell->GetSpellInfo()->Id != SPELL_BLOODLETTING;
+    }
+
     bool _ohganotSoFast;
     bool _reanimateOhganCooldown;
     ObjectGuid _reviveGUID;
@@ -337,6 +359,13 @@ struct npc_mandokir_ohgan : public ScriptedAI
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage) override
     {
+        // Area damage still hits him while he is lying on the ground, he dies only once
+        if (!me->GetHealth())
+        {
+            damage = 0;
+            return;
+        }
+
         if (damage >= me->GetHealth())
         {
             damage = 0;

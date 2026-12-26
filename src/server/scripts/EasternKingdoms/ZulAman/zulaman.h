@@ -72,6 +72,14 @@ enum ZACreatureIds
     NPC_HEXLORD_MALACRASS_TRIGGER   = 24363,
     NPC_AMANISHI_GUARDIAN           = 23597,
     NPC_AMANISHI_SAVAGE             = 23889,
+    NPC_WORLD_TRIGGER               = 22515,
+
+    /*Gauntlet before Akil'zon*/
+    NPC_AMANI_EAGLE                 = 24159,
+    NPC_EAGLE_TRASH_AGGRO_TRIGGER   = 24223,
+    NPC_AMANISHI_WARRIOR            = 24225,
+    NPC_EAGLE_TROLL_SPAWN_TARGET    = 24325,
+    NPC_AMANISHI_TEMPEST            = 24549,
 
     /*Hex Lord Malacrass*/
     NPC_ALYSON_ANTILLE              = 24240,
@@ -119,6 +127,9 @@ enum ZAEvents
 {
     EVENT_RIUAL_OF_POWER            = 15897,
     EVENT_UPDATE_SPEED_RUN_TIMER    = 1,
+    EVENT_SPEED_RUN_COMPLETED,
+    EVENT_BOSS_TAUNT,
+    EVENT_DAAKARA_INTRO
 };
 
 enum ZAActions

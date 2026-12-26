@@ -52,8 +52,14 @@ enum ZGDataTypes
     DATA_JINDO_THE_GODBREAKER_SPIRIT_WORLD,
     DATA_SPIRIT_OF_HAKKAR,
     DATA_SHADOW_OF_HAKKAR,
-    DATA_KILLED_GURUBASHI_SPIRIT_WARRIORS
+    DATA_KILLED_GURUBASHI_SPIRIT_WARRIORS,
+
+    // Cache of Madness
+    DATA_EXAMINED_ARTIFACTS,
+    DATA_CACHE_OF_MADNESS_BOSS
 };
+
+uint32 constexpr CURSED_ARTIFACTS_COUNT = 4;
 
 enum ZGCreatureIds
 {
@@ -77,6 +83,11 @@ enum ZGCreatureIds
     NPC_RENATAKI                    = 52269,
     NPC_WUSHOOLAY                   = 52286,
     NPC_GRILEK                      = 52258,
+    NPC_CURSED_ARTIFACT_1           = 52446,
+    NPC_CURSED_ARTIFACT_2           = 52450,
+    NPC_CURSED_ARTIFACT_3           = 52452,
+    NPC_CURSED_ARTIFACT_4           = 52454,
+    NPC_PURPLE_GROUND_RUNE          = 52439,
 
     // Bloodlord Mandokir
     NPC_CHAINED_SPIRIT              = 52156,

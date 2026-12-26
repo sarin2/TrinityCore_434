@@ -31,6 +31,7 @@ enum Yells
 {
     SAY_AGGRO               = 0,
     SAY_SLEEP               = 1,
+    SAY_SLAY                = 2,
     SAY_DEATH               = 3
 };
 
@@ -83,11 +84,10 @@ struct boss_hazzarah : public BossAI
         events.ScheduleEvent(EVENT_EARTH_SHOCK, 12s);
     }
 
-    void EnterEvadeMode(EvadeReason /*why*/) override
+    void KilledUnit(Unit* victim) override
     {
-        summons.DespawnAll();
-        _EnterEvadeMode();
-        me->GetMotionMaster()->MoveTargetedHome();
+        if (victim->IsPlayer())
+            Talk(SAY_SLAY);
     }
 
     void JustDied(Unit* /*killer*/) override
