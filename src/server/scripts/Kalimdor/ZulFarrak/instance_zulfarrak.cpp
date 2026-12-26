@@ -20,6 +20,7 @@
 #include "InstanceScript.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "SharedDefines.h"
 #include "TemporarySummon.h"
 #include "zulfarrak.h"
 
@@ -116,6 +117,7 @@ public:
             minor_wave_Timer = 0;
             addGroupSize = 0;
             waypoint = 0;
+            crewCheckTimer = 3000;
         }
 
         uint32 GahzRillaEncounter;
@@ -131,6 +133,7 @@ public:
         uint32 minor_wave_Timer;
         uint32 addGroupSize;
         uint32 waypoint;
+        uint32 crewCheckTimer;
 
         void OnCreatureCreate(Creature* creature) override
         {
@@ -227,6 +230,20 @@ public:
                 case PYRAMID_NOT_STARTED:
                 case PYRAMID_KILLED_ALL_TROLLS:
                     break;
+                case PYRAMID_CAGES_OPEN:
+                    // A fight beside the cages ends the walk to the stairs and the crew would stay there for ever
+                    if (crewCheckTimer <= diff)
+                    {
+                        SendCrewToStairs(ENTRY_BLY, 1884.99f, 1263.0f, 41.52f);
+                        SendCrewToStairs(ENTRY_RAVEN, 1882.5f, 1263.0f, 41.52f);
+                        SendCrewToStairs(ENTRY_ORO, 1886.47f, 1270.68f, 41.68f);
+                        SendCrewToStairs(ENTRY_WEEGLI, 1890.0f, 1263.0f, 41.52f);
+                        SendCrewToStairs(ENTRY_MURTA, 1891.19f, 1272.03f, 41.60f);
+                        crewCheckTimer = 3000;
+                    }
+                    else
+                        crewCheckTimer -= diff;
+                    break;
                 case PYRAMID_ARRIVED_AT_STAIR:
                     SpawnPyramidWave(1);
                     SetData(EVENT_PYRAMID, PYRAMID_WAVE_1);
@@ -318,6 +335,19 @@ public:
                     npc->SetHomePosition(x, y, z, o);
                }
             }
+        }
+
+        // Sends a member of the crew on who stands around, the same way as the cage has done (go_troll_cage)
+        void SendCrewToStairs(uint32 entry, float x, float y, float z)
+        {
+            Creature* npc = instance->GetCreature(GetGuidData(entry));
+            if (!npc || !npc->IsAlive() || npc->IsInCombat() || !npc->IsStopped() || npc->GetExactDist(x, y, z) < 3.0f)
+                return;
+
+            npc->SetWalk(true);
+            npc->SetHomePosition(x, y, z, 0.0f);
+            npc->GetMotionMaster()->MovePoint(1, x, y, z);
+            npc->SetFaction(FACTION_ESCORTEE_N_NEUTRAL_ACTIVE); // Sergeant Bly loses it when he resets
         }
 
         void SpawnPyramidWave(uint32 wave)

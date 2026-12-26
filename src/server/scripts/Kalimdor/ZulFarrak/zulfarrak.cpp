@@ -214,6 +214,10 @@ public:
 
         bool GossipHello(Player* /*player*/) override
         {
+            // The first cage frees all of them, another one would start the event over again
+            if (instance->GetData(EVENT_PYRAMID) != PYRAMID_NOT_STARTED)
+                return false;
+
             instance->SetData(EVENT_PYRAMID, PYRAMID_CAGES_OPEN);
             //set bly & co to aggressive & start moving to top of stairs
             initBlyCrewMember(ENTRY_BLY, 1884.99f, 1263, 41.52f);
@@ -360,8 +364,8 @@ public:
 
         void MovementInform(uint32 type, uint32 /*id*/) override
         {
-            // The id of a finished chase is the guid of its target, not a point
-            if (type == CHASE_MOTION_TYPE)
+            // Only his own walks count, not a chase or a knockback
+            if (type != POINT_MOTION_TYPE)
                 return;
 
             if (instance->GetData(EVENT_PYRAMID) == PYRAMID_CAGES_OPEN)
