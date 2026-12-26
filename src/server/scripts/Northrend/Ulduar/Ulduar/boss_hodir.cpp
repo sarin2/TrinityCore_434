@@ -142,15 +142,11 @@ enum HodirActions
     ACTION_CHEESE_THE_FREEZE                     = 2,
 };
 
-#define ACHIEVEMENT_CHEESE_THE_FREEZE            RAID_MODE<uint8>(2961, 2962)
-#define ACHIEVEMENT_GETTING_COLD_IN_HERE         RAID_MODE<uint8>(2967, 2968)
-#define ACHIEVEMENT_THIS_CACHE_WAS_RARE          RAID_MODE<uint8>(3182, 3184)
-#define ACHIEVEMENT_COOLEST_FRIENDS              RAID_MODE<uint8>(2963, 2965)
 #define FRIENDS_COUNT                            RAID_MODE<uint8>(4, 8)
 
 enum Misc
 {
-    DATA_GETTING_COLD_IN_HERE                    = 29672968 // 2967, 2968 are achievement IDs
+    ACHIEV_TIMED_START_EVENT                     = 20905
 };
 
 Position const SummonPositions[8] =
@@ -362,6 +358,7 @@ class boss_hodir : public CreatureScript
             void JustEngagedWith(Unit* who) override
             {
                 BossAI::JustEngagedWith(who);
+                instance->TriggerGameEvent(ACHIEV_TIMED_START_EVENT);
                 me->SetReactState(REACT_AGGRESSIVE); // also needed when the raid attacks him instead of an ice block
                 Talk(SAY_AGGRO);
                 DoCast(me, SPELL_BITING_COLD, true);
@@ -410,6 +407,8 @@ class boss_hodir : public CreatureScript
 
                     DoCastAOE(SPELL_KILL_CREDIT, true); /// need to be cast before changing boss faction
                                                         /// spell will target enemies only
+                    // The credit spell applies no aura, the criteria of type "gain aura" have to be updated here
+                    instance->DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET2, SPELL_KILL_CREDIT, 0, me);
                     me->SetFaction(FACTION_FRIENDLY);
                     me->DespawnOrUnsummon(10000);
 
@@ -495,7 +494,7 @@ class boss_hodir : public CreatureScript
                         if (Player* target = pair.second->GetOther(me)->ToPlayer())
                             if (Aura* BitingColdAura = target->GetAura(SPELL_BITING_COLD_TRIGGERED))
                                 if (BitingColdAura->GetStackAmount() > 2)
-                                    SetData(DATA_GETTING_COLD_IN_HERE, 0);
+                                    gettingColdInHere = false;
                     gettingColdInHereTimer = 1000;
                 }
                 else
@@ -517,6 +516,25 @@ class boss_hodir : public CreatureScript
                     default:
                         break;
                 }
+            }
+
+            uint32 GetData(uint32 type) const override
+            {
+                switch (type)
+                {
+                    case DATA_HODIR_CHEESE_THE_FREEZE:
+                        return cheeseTheFreeze ? 1 : 0;
+                    case DATA_HODIR_COOLEST_FRIENDS:
+                        return iHaveTheCoolestFriends ? 1 : 0;
+                    case DATA_HODIR_GETTING_COLD_IN_HERE:
+                        return gettingColdInHere ? 1 : 0;
+                    case DATA_HODIR_RARE_CACHE:
+                        return iCouldSayThatThisCacheWasRare ? 1 : 0;
+                    default:
+                        break;
+                }
+
+                return 0;
             }
 
             void FlashFreeze()
@@ -766,8 +784,10 @@ class npc_hodir_shaman : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_STORM_CLOUD:
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
-                                DoCast(target, SPELL_STORM_CLOUD, true);
+                            // Players are only on the threat list of Hodir, not on the one of his opponents
+                            if (Creature* hodir = instance->GetCreature(DATA_HODIR))
+                                if (Unit* target = hodir->AI()->SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
+                                    DoCast(target, SPELL_STORM_CLOUD, true);
                             events.ScheduleEvent(EVENT_STORM_CLOUD, urand(15000, 20000));
                             break;
                         default:

@@ -60,6 +60,10 @@ enum TolBaradSpells
     SPELL_REWARD_TOWER_DAMAGED = 89795,
     SPELL_REWARD_TOWER_DESTROYED = 89796,
 
+    // Achievement credits, both spells are missing in the client data
+    SPELL_TOWER_DESTROYED_CREDIT = 95765, // Achievement 5415
+    SPELL_BATTLE_PARTICIPANT = 93820, // Achievements 5486 and 5488 start again when this aura is lost
+
     // Player buffs
     SPELL_TB_SLOW_FALL = 88473,
     SPELL_TB_VETERAN = 84655,

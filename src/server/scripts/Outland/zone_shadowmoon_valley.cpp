@@ -46,6 +46,7 @@ EndContentData */
 #include "ScriptedEscortAI.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
+#include "TaskScheduler.h"
 #include "TemporarySummon.h"
 
 namespace ShadowmoonValley
@@ -1677,11 +1678,194 @@ public:
         return new npc_shadowmoon_tuber_nodeAI(creature);
     }
 };
+
+/*######
+## Dragonmaw Races, quests 11064, 11067 to 11071 (achievement 1638)
+## The way over Netherwing Ledge, the speed and the rate of the projectiles are estimates
+######*/
+
+struct DragonmawRacer
+{
+    uint32 Entry;
+    uint32 QuestId;
+    uint32 TargetEntry;         // Dragonmaw Race: ... Target
+    uint32 ProjectileSpell;
+    uint32 ImpactSpell;         // dismounts and throws back everybody around the target
+    float Speed;
+    Milliseconds ProjectileInterval;
+};
+
+DragonmawRacer const DragonmawRacers[] =
+{
+    { 23340, 11064, 23356, 40890, 40905, 15.0f, 6000ms },   // Murg "Oldie" Muckjaw
+    { 23342, 11067, 23357, 40909, 40905, 17.0f, 5500ms },   // Trope the Filth-Belcher, his own impact spell is not in the client
+    { 23344, 11068, 23358, 40894, 40900, 19.0f, 5000ms },   // Corlok the Vet
+    { 23345, 11069, 23359, 40928, 40929, 21.0f, 4500ms },   // Wing Commander Ichman
+    { 23346, 11070, 23360, 40930, 40931, 23.0f, 4000ms },   // Wing Commander Mulverick
+    { 23348, 11071, 23361, 40945, 41064, 25.0f, 3500ms }    // Captain Skyshatter
+};
+
+Position const DragonmawRacePath[] =
+{
+    { -5070.0f, 640.0f, 125.0f },
+    { -4990.0f, 560.0f, 145.0f },
+    { -4920.0f, 430.0f, 135.0f },
+    { -4890.0f, 260.0f, 125.0f },
+    { -4940.0f, 100.0f, 130.0f },
+    { -5010.0f, -30.0f, 150.0f },
+    { -5120.0f, -90.0f, 135.0f },
+    { -5220.0f, 20.0f, 110.0f },
+    { -5270.0f, 180.0f, 115.0f },
+    { -5290.0f, 340.0f, 110.0f },
+    { -5230.0f, 460.0f, 120.0f },
+    { -5140.0f, 400.0f, 210.0f },
+    { -5100.0f, 270.0f, 235.0f },
+    { -5030.0f, 160.0f, 190.0f },
+    { -4960.0f, 260.0f, 160.0f },
+    { -4980.0f, 420.0f, 200.0f },
+    { -5080.0f, 520.0f, 150.0f },
+    { -5150.0f, 610.0f, 100.0f }
+};
+
+enum DragonmawRaceMisc
+{
+    POINT_DRAGONMAW_RACE_END        = 1
+};
+
+float constexpr DRAGONMAW_RACE_MAX_DISTANCE = 100.0f;
+
+// 23340, 23342, 23344, 23345, 23346, 23348 - Racers of the Dragonmaw
+struct npc_dragonmaw_racer : public ScriptedAI
+{
+    npc_dragonmaw_racer(Creature* creature) : ScriptedAI(creature), _racer(nullptr), _started(false)
+    {
+        for (DragonmawRacer const& racer : DragonmawRacers)
+            if (racer.Entry == creature->GetEntry())
+                _racer = &racer;
+    }
+
+    // The racer flies as a copy, so that others can start their race
+    void QuestAccept(Player* player, Quest const* quest) override
+    {
+        if (!_racer || quest->GetQuestId() != _racer->QuestId || me->IsSummon())
+            return;
+
+        if (Creature* copy = me->SummonCreature(me->GetEntry(), me->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 5 * MINUTE * IN_MILLISECONDS))
+            copy->AI()->SetGUID(player->GetGUID());
+    }
+
+    void SetGUID(ObjectGuid const& guid, int32 /*id*/) override
+    {
+        _playerGUID = guid;
+        me->SetUInt32Value(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_NONE);
+        me->SetReactState(REACT_PASSIVE);
+
+        // Time to mount
+        _scheduler.Schedule(6s, [this](TaskContext /*context*/)
+        {
+            _started = true;
+            me->GetMotionMaster()->MoveSmoothPath(POINT_DRAGONMAW_RACE_END, DragonmawRacePath, std::size(DragonmawRacePath), false, true, _racer->Speed);
+        })
+        .Schedule(10s, [this](TaskContext context)
+        {
+            ThrowProjectile();
+            context.Repeat(_racer->ProjectileInterval);
+        })
+        .Schedule(1s, [this](TaskContext context)
+        {
+            Player* player = ObjectAccessor::GetPlayer(*me, _playerGUID);
+            if (!player || player->GetQuestStatus(_racer->QuestId) != QUEST_STATUS_INCOMPLETE)
+                me->DespawnOrUnsummon();
+            else if (!player->IsAlive() || me->GetExactDist(player) > DRAGONMAW_RACE_MAX_DISTANCE)
+            {
+                player->FailQuest(_racer->QuestId);
+                me->DespawnOrUnsummon();
+            }
+            else
+                context.Repeat(1s);
+        });
+    }
+
+    void MovementInform(uint32 /*type*/, uint32 id) override
+    {
+        if (!_started || id != POINT_DRAGONMAW_RACE_END)
+            return;
+
+        _scheduler.CancelAll();
+        if (Player* player = ObjectAccessor::GetPlayer(*me, _playerGUID))
+        {
+            if (player->IsAlive() && me->GetExactDist(player) <= DRAGONMAW_RACE_MAX_DISTANCE)
+                player->AreaExploredOrEventHappens(_racer->QuestId);
+            else
+                player->FailQuest(_racer->QuestId);
+        }
+
+        me->DespawnOrUnsummon(3s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _scheduler.Update(diff);
+
+        if (!me->IsSummon() && UpdateVictim())
+            DoMeleeAttackIfReady();
+    }
+
+private:
+    void ThrowProjectile()
+    {
+        Player* player = ObjectAccessor::GetPlayer(*me, _playerGUID);
+        if (!player)
+            return;
+
+        // Aims at the place where the player will be
+        Position pos = player->GetPosition();
+        if (player->isMoving())
+        {
+            float const lead = player->GetSpeed(player->IsFlying() ? MOVE_FLIGHT : MOVE_RUN) * me->GetExactDist(player) / 20.0f * frand(0.5f, 1.2f);
+            pos.m_positionX += lead * std::cos(player->GetOrientation());
+            pos.m_positionY += lead * std::sin(player->GetOrientation());
+        }
+
+        if (Creature* target = me->SummonCreature(_racer->TargetEntry, pos, TEMPSUMMON_TIMED_DESPAWN, 10 * IN_MILLISECONDS))
+        {
+            target->SetDisableGravity(true);
+            me->CastSpell(target, _racer->ProjectileSpell, true);
+        }
+    }
+
+    DragonmawRacer const* _racer;
+    TaskScheduler _scheduler;
+    ObjectGuid _playerGUID;
+    bool _started;
+};
+
+// 23356 to 23361 - Dragonmaw Race: Targets
+struct npc_dragonmaw_race_target : public ScriptedAI
+{
+    npc_dragonmaw_race_target(Creature* creature) : ScriptedAI(creature) { }
+
+    void SpellHit(WorldObject* /*caster*/, SpellInfo const* spellInfo) override
+    {
+        for (DragonmawRacer const& racer : DragonmawRacers)
+        {
+            if (racer.TargetEntry != me->GetEntry() || racer.ProjectileSpell != spellInfo->Id)
+                continue;
+
+            DoCastSelf(racer.ImpactSpell, true);
+            me->DespawnOrUnsummon(2s);
+        }
+    }
+
+    void UpdateAI(uint32 /*diff*/) override { }
+};
 }
 
 void AddSC_shadowmoon_valley()
 {
     using namespace ShadowmoonValley;
+    RegisterCreatureAI(npc_dragonmaw_racer);
+    RegisterCreatureAI(npc_dragonmaw_race_target);
     new npc_invis_infernal_caster();
     new npc_infernal_attacker();
     new npc_mature_netherwing_drake();

@@ -143,12 +143,18 @@ struct AchievementCriteriaEntry
         // ACHIEVEMENT_CRITERIA_TYPE_HK_RACE                = 53
         uint32 RaceID;
 
+        // ACHIEVEMENT_CRITERIA_TYPE_OWN_RANK               = 44
+        uint32 Rank;
+
         // ACHIEVEMENT_CRITERIA_TYPE_DO_EMOTE               = 54
         uint32 EmoteID;
 
         // ACHIEVEMENT_CRITERIA_TYPE_USE_GAMEOBJECT         = 68
         // ACHIEVEMENT_CRITERIA_TYPE_FISH_IN_GAMEOBJECT     = 72
         uint32 GameObjectID;
+
+        // ACHIEVEMENT_CRITERIA_TYPE_PLAYER_TRIGGER_GAME_EVENT = 73
+        uint32 EventID;
 
         // ACHIEVEMENT_CRITERIA_TYPE_HIGHEST_POWER          = 96
         uint32 PowerType;

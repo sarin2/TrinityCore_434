@@ -25,6 +25,7 @@
 #include "InstanceScript.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 
 namespace Ankahet::JedogaShadowseeker
@@ -393,6 +394,9 @@ public:
             if (!killer || !instance)
                 return;
 
+            // pets and totems count for their owner
+            Player* player = killer->GetCharmerOrOwnerPlayerOrPlayerItself();
+
             if (bWalking)
             {
                 if (Creature* boss = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_JEDOGA_SHADOWSEEKER)))
@@ -400,7 +404,7 @@ public:
                     if (!ENSURE_AI(boss_jedoga_shadowseeker::boss_jedoga_shadowseekerAI, boss->AI())->bOpFerok)
                         ENSURE_AI(boss_jedoga_shadowseeker::boss_jedoga_shadowseekerAI, boss->AI())->bOpFerokFail = true;
 
-                    if (killer->GetTypeId() == TYPEID_PLAYER)
+                    if (player)
                         boss->AI()->DoAction(ACTION_INITIAND_KILLED);
                 }
 
@@ -408,8 +412,8 @@ public:
 
                 bWalking = false;
             }
-            if (killer->GetTypeId() == TYPEID_PLAYER)
-                instance->SetGuidData(DATA_PL_JEDOGA_TARGET, killer->GetGUID());
+            if (player)
+                instance->SetGuidData(DATA_PL_JEDOGA_TARGET, player->GetGUID());
         }
 
         void JustEngagedWith(Unit* /*who*/) override

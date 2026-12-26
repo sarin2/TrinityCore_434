@@ -149,6 +149,11 @@ enum Seats
     SEAT_PREPARE_THROW  = 2
 };
 
+enum SummonGroups
+{
+    SUMMON_GROUP_ID_MINE_RATS = 0
+};
+
 Position const LumberingOafSummonPosition   = { -302.3611f, -516.3455f, 52.03153f, 0.1745329f };
 Position const OafSmashStartigPosition      = { -289.8343f, -526.2162f, 49.83808f };
 Position const ChargePos                    = { -289.5868f, -489.5746f, 49.91263f };
@@ -365,6 +370,12 @@ struct npc_helix_lumbering_oaf : public ScriptedAI
             default:
                 break;
         }
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        if (summon->GetEntry() == NPC_MINE_RAT)
+            summon->GetMotionMaster()->MoveRandom(15.0f);
     }
 
     void PassengerBoarded(Unit* passenger, int8 seatId, bool apply) override
@@ -683,6 +694,9 @@ class spell_helix_oaf_smash : public SpellScript
             {
                 creature->SetReactState(REACT_AGGRESSIVE);
                 creature->setAttackTimer(BASE_ATTACK, creature->GetFloatValue(UNIT_FIELD_BASEATTACKTIME));
+
+                // Achievement "Rat Pack": the blow against the wall startles the rats
+                creature->SummonCreatureGroup(SUMMON_GROUP_ID_MINE_RATS);
             }
         }
     }

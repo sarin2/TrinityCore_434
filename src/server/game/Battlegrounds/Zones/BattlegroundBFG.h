@@ -33,6 +33,8 @@ enum BG_BFG_WorldStates
 {
     BG_BFG_OP_OCCUPIED_BASES_HORDE  = 1778,
     BG_BFG_OP_OCCUPIED_BASES_ALLY   = 1779,
+    BG_BFG_OP_HAD_500_DISADVANTAGE_ALLIANCE = 3644,
+    BG_BFG_OP_HAD_500_DISADVANTAGE_HORDE    = 3645,
     BG_BFG_OP_RESOURCES_ALLY        = 1776,
     BG_BFG_OP_RESOURCES_HORDE       = 1777,
     BG_BFG_OP_RESOURCES_MAX         = 1780,
@@ -157,8 +159,6 @@ enum BG_BFG_Sounds
 
 enum BG_BFG_Objectives
 {
-    BG_OBJECTIVE_ASSAULT_BASE   = 122,
-    BG_OBJECTIVE_DEFEND_BASE    = 123,
     BFG_OBJECTIVE_ASSAULT_BASE  = 370,
     BFG_OBJECTIVE_DEFEND_BASE   = 371,
 };
@@ -167,7 +167,7 @@ enum BG_BFG_Objectives
 #define BG_BFG_NotBGWeekendHonorTicks   330
 #define BG_BFG_BGWeekendHonorTicks      200
 
-#define BG_EVENT_START_BATTLE 5254 // Achievement: Newbs to Plowshares
+#define BG_EVENT_START_BATTLE 9158 // Achievement: Newbs to Plowshares
 
 struct BFGNodeInfo
 {

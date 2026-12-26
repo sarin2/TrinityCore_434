@@ -23,6 +23,7 @@
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 
 namespace DrakTharonKeep::Novos
 {
@@ -181,12 +182,20 @@ public:
         {
             BossAI::MoveInLineOfSight(who);
 
-            if (!_ohNovos || !who || who->GetTypeId() != TYPEID_UNIT || who->GetPositionY() > MAX_Y_COORD_OH_NOVOS)
+            // the minions come down the stairs from the south, the floor of the room begins at this coordinate
+            if (!_ohNovos || !who || who->GetTypeId() != TYPEID_UNIT || who->GetPositionY() < MAX_Y_COORD_OH_NOVOS)
                 return;
 
             uint32 entry = who->GetEntry();
-            if (entry == NPC_HULKING_CORPSE || entry == NPC_RISEN_SHADOWCASTER || entry == NPC_FETID_TROLL_CORPSE)
-                _ohNovos = false;
+            if (entry != NPC_HULKING_CORPSE && entry != NPC_RISEN_SHADOWCASTER && entry != NPC_FETID_TROLL_CORPSE)
+                return;
+
+            // the copies that Novos summons next to himself in the second phase did not come down the stairs
+            if (TempSummon* summon = who->ToTempSummon())
+                if (summon->GetSummonerGUID() == me->GetGUID())
+                    return;
+
+            _ohNovos = false;
         }
 
         uint32 GetData(uint32 type) const override

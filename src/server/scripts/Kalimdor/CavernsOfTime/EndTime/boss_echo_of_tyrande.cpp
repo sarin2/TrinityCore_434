@@ -47,6 +47,7 @@ enum Spells
     SPELL_LUNAR_GUIDANCE            = 102472,
     SPELL_TEARS_OF_ELUNE            = 102241,
     SPELL_ACHIEVEMENT_CREDIT        = 102542,
+    SPELL_ACHIEVEMENT_TRACKER       = 102491, // The healer fails the achievement when he is hit in melee
 
     // Pool of Moonlight
     SPELL_MOONLIGHT                 = 101946,
@@ -130,7 +131,8 @@ struct boss_echo_of_tyrande : public BossAI
         BossAI::JustEngagedWith(who);
         Talk(SAY_AGGRO);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
-        instance->SetData(DATA_TYRANDE_ACHIEVEMENT_FAILED, 0);
+        // Achievement "Moon Guard" has already been decided on the way to Tyrande
+        DoCastAOE(SPELL_ACHIEVEMENT_CREDIT, true);
         DoCastSelf(SPELL_DARK_MOONLIGHT, true);
         events.ScheduleEvent(EVENT_MOONBOLT, 1s);
         events.ScheduleEvent(EVENT_STARDUST, 8s);
@@ -151,7 +153,6 @@ struct boss_echo_of_tyrande : public BossAI
         _JustDied();
         Talk(SAY_DEATH);
         me->RemoveAllDynObjects();
-        DoCastAOE(SPELL_ACHIEVEMENT_CREDIT, true);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
     }
 
@@ -312,6 +313,8 @@ private:
             }
         }
 
+        instance->SetData(DATA_TYRANDE_ACHIEVEMENT_FAILED, 0);
+        DoCastAOE(SPELL_ACHIEVEMENT_TRACKER, true);
         ActivatePool();
     }
 
@@ -521,23 +524,40 @@ class spell_echo_of_tyrande_tears_of_elune : public SpellScript
     }
 };
 
-// 102149 - Moonlance
-// 102183 - Piercing Gaze of Elune
-// 102244 - Tears of Elune
-class spell_echo_of_tyrande_moon_guard : public SpellScript
+// 102491 - Tyrande Achievement Tracker
+class spell_echo_of_tyrande_achievement_tracker : public SpellScript
 {
-    void HandleHit()
+    static bool IsHealer(WorldObject const* target)
     {
-        if (!GetHitPlayer())
-            return;
+        Player const* player = target->ToPlayer();
+        if (!player)
+            return false;
 
-        if (InstanceScript* instance = GetCaster()->GetInstanceScript())
-            instance->SetData(DATA_TYRANDE_ACHIEVEMENT_FAILED, 1);
+        switch (player->GetPrimaryTalentTree(player->GetActiveSpec()))
+        {
+            case TALENT_TREE_PALADIN_HOLY:
+            case TALENT_TREE_PRIEST_DISCIPLINE:
+            case TALENT_TREE_PRIEST_HOLY:
+            case TALENT_TREE_SHAMAN_RESTORATION:
+            case TALENT_TREE_DRUID_RESTORATION:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([](WorldObject const* target) { return !target->IsPlayer(); });
+
+        // Everybody is responsible for himself in a party without a healer
+        if (std::any_of(targets.begin(), targets.end(), IsHealer))
+            targets.remove_if([](WorldObject const* target) { return !IsHealer(target); });
     }
 
     void Register() override
     {
-        AfterHit.Register(&spell_echo_of_tyrande_moon_guard::HandleHit);
+        OnObjectAreaTargetSelect.Register(&spell_echo_of_tyrande_achievement_tracker::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
     }
 };
 }
@@ -550,5 +570,5 @@ void AddSC_boss_echo_of_tyrande()
     RegisterEndTimeCreatureAI(npc_echo_of_tyrande_moonlance);
     RegisterEndTimeCreatureAI(npc_echo_of_tyrande_eye_of_elune);
     RegisterSpellScript(spell_echo_of_tyrande_tears_of_elune);
-    RegisterSpellScript(spell_echo_of_tyrande_moon_guard);
+    RegisterSpellScript(spell_echo_of_tyrande_achievement_tracker);
 }

@@ -111,6 +111,15 @@ enum EYBattlegroundObjectEntry
     BG_OBJECT_DR_TOWER_CAP_EY_ENTRY     = 184083            //Draenei Tower Cap Pt
 };
 
+// Speed, restoration and berserk buff of each base. Achievements 233 and 1258 need the aura of these berserk buffs (24378)
+uint32 const BG_EY_BuffEntries[4][3] =
+{
+    { 184964, 184965, 184966 },
+    { 184970, 184971, 184972 },
+    { 184973, 184974, 184975 },
+    { 184976, 184977, 184978 }
+};
+
 enum EYBattlegroundPointsTrigger
 {
     TR_BLOOD_ELF_POINT        = 4476,

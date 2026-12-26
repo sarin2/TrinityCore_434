@@ -501,7 +501,8 @@ void BattlegroundSA::TeleportToEntrancePosition(Player* player)
 
 void BattlegroundSA::ProcessEvent(WorldObject* obj, uint32 eventId, WorldObject* invoker /*= nullptr*/)
 {
-    if (GameObject* go = obj->ToGameObject())
+    // The events of the battleground itself (start of the achievement timers) have no object
+    if (GameObject* go = obj ? obj->ToGameObject() : nullptr)
     {
         switch (go->GetGoType())
         {
@@ -862,6 +863,10 @@ void BattlegroundSA::TitanRelicActivated(Player* clicker)
                             player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, 65246);
                 }
 
+                // Cast before the teams switch: the achievement Defense of the Ancients (1757, 2200) belongs to the defenders of this round
+                CastSpellOnTeam(SPELL_END_OF_ROUND, ALLIANCE);
+                CastSpellOnTeam(SPELL_END_OF_ROUND, HORDE);
+
                 Attackers = (Attackers == TEAM_ALLIANCE) ? TEAM_HORDE : TEAM_ALLIANCE;
                 Status = BG_SA_SECOND_WARMUP;
                 TotalTime = 0;
@@ -876,8 +881,6 @@ void BattlegroundSA::TitanRelicActivated(Player* clicker)
                 InitSecondRound = true;
                 ResetObjs();
                 GetBgMap()->UpdateAreaDependentAuras();
-                CastSpellOnTeam(SPELL_END_OF_ROUND, ALLIANCE);
-                CastSpellOnTeam(SPELL_END_OF_ROUND, HORDE);
             }
             else if (Status == BG_SA_ROUND_TWO)
             {

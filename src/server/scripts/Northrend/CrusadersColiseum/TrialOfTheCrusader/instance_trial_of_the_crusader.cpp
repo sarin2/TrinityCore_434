@@ -55,8 +55,6 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                 EventTimer = 1000;
                 NotOneButTwoJormungarsTimer = 0;
                 ResilienceWillFixItTimer = 0;
-                SnoboldCount = 0;
-                MistressOfPainCount = 0;
                 PlayerDeathCount = 0;
                 NeedSave = false;
                 DoUpdateWorldState(UPDATE_STATE_UI_SHOW, instance->IsHeroic() ? 1 : 0);
@@ -138,6 +136,12 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                     case NPC_ICEHOWL:
                         IcehowlGUID = creature->GetGUID();
                         break;
+                    case NPC_SNOBOLD_VASSAL:
+                        SnoboldGUIDs.insert(creature->GetGUID());
+                        break;
+                    case NPC_MISTRESS_OF_PAIN:
+                        MistressOfPainGUIDs.insert(creature->GetGUID());
+                        break;
                     case NPC_JARAXXUS:
                         JaraxxusGUID = creature->GetGUID();
                         break;
@@ -216,6 +220,14 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                 switch (type)
                 {
                     case BOSS_BEASTS:
+                        // the snobolds that jumped on players outlive Gormok and would count again in the next attempt
+                        if (state == FAIL)
+                        {
+                            for (ObjectGuid const& snoboldGUID : SnoboldGUIDs)
+                                if (Creature* snobold = instance->GetCreature(snoboldGUID))
+                                    snobold->DespawnOrUnsummon();
+                            SnoboldGUIDs.clear();
+                        }
                         break;
                     case BOSS_JARAXXUS:
                         // Cleanup Icehowl
@@ -423,19 +435,6 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                                 break;
                         }
                         break;
-                    //Achievements
-                    case DATA_SNOBOLD_COUNT:
-                        if (data == INCREASE)
-                            ++SnoboldCount;
-                        else if (data == DECREASE)
-                            --SnoboldCount;
-                        break;
-                    case DATA_MISTRESS_OF_PAIN_COUNT:
-                        if (data == INCREASE)
-                            ++MistressOfPainCount;
-                        else if (data == DECREASE)
-                            --MistressOfPainCount;
-                        break;
                     default:
                         break;
                 }
@@ -626,7 +625,7 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                 for (uint8 i = 0; i < MAX_ENCOUNTERS; ++i)
                     saveStream << GetBossState(i) << ' ';
 
-                saveStream << TrialCounter;
+                saveStream << TrialCounter << ' ' << PlayerDeathCount;
                 SaveDataBuffer = saveStream.str();
 
                 SaveToDB();
@@ -661,9 +660,26 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                 }
 
                 loadStream >> TrialCounter;
+                if (!(loadStream >> PlayerDeathCount)) // not part of older saves
+                    PlayerDeathCount = 0;
                 EventStage = 0;
 
+                // the tribute achievements read both world states
+                DoUpdateWorldState(UPDATE_STATE_UI_COUNT, TrialCounter);
+                DoUpdateWorldState(WORLD_STATE_PLAYER_DEATHS, PlayerDeathCount);
+
                 OUT_LOAD_INST_DATA_COMPLETE;
+            }
+
+            // Despawned ones do not count, neither those that left with a dead Gormok nor those of an earlier attempt
+            uint32 CountLiving(GuidSet const& guids) const
+            {
+                uint32 count = 0;
+                for (ObjectGuid const& guid : guids)
+                    if (Creature* creature = instance->GetCreature(guid))
+                        if (creature->IsAlive())
+                            ++count;
+                return count;
             }
 
             bool CheckAchievementCriteriaMeet(uint32 criteria_id, Player const* /*source*/, Unit const* /*target*/, uint32 /*miscvalue1*/) override
@@ -672,15 +688,20 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                 {
                     case UPPER_BACK_PAIN_10_PLAYER:
                     case UPPER_BACK_PAIN_10_PLAYER_HEROIC:
-                        return SnoboldCount >= 2;
+                        return CountLiving(SnoboldGUIDs) >= 2;
                     case UPPER_BACK_PAIN_25_PLAYER:
                     case UPPER_BACK_PAIN_25_PLAYER_HEROIC:
-                        return SnoboldCount >= 4;
+                        return CountLiving(SnoboldGUIDs) >= 4;
                     case THREE_SIXTY_PAIN_SPIKE_10_PLAYER:
                     case THREE_SIXTY_PAIN_SPIKE_10_PLAYER_HEROIC:
                     case THREE_SIXTY_PAIN_SPIKE_25_PLAYER:
                     case THREE_SIXTY_PAIN_SPIKE_25_PLAYER_HEROIC:
-                        return MistressOfPainCount >= 2;
+                        return CountLiving(MistressOfPainGUIDs) >= 2;
+                    case REALM_FIRST_GRAND_CRUSADER:
+                        return TrialCounter >= 50;
+                    case A_TRIBUTE_TO_IMMORTALITY_HORDE:
+                    case A_TRIBUTE_TO_IMMORTALITY_ALLIANCE:
+                        return TrialCounter >= 50 && !PlayerDeathCount;
                     case A_TRIBUTE_TO_DEDICATED_INSANITY:
                         return false/*uiGrandCrusaderAttemptsLeft == 50 && !bHasAtAnyStagePlayerEquippedTooGoodItem*/;
                     default:
@@ -725,8 +746,8 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                 // Achievement stuff
                 uint32 NotOneButTwoJormungarsTimer;
                 uint32 ResilienceWillFixItTimer;
-                uint8  SnoboldCount;
-                uint8  MistressOfPainCount;
+                GuidSet SnoboldGUIDs;
+                GuidSet MistressOfPainGUIDs;
                 int32 PlayerDeathCount;
         };
 

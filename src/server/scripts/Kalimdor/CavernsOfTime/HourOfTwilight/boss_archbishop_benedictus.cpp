@@ -79,7 +79,10 @@ enum Spells
     SPELL_WATER_SHELL_PROTECTION    = 103744,
 
     // Thrall
-    SPELL_LAVA_BURST_BENEDICTUS     = 108442
+    SPELL_LAVA_BURST_BENEDICTUS     = 108442,
+
+    // Achievement "Eclipse", restarts the criteria
+    SPELL_ECLIPSE_RESET             = 110260 // Not in DBC
 };
 
 enum Events
@@ -142,6 +145,13 @@ struct boss_archbishop_benedictus : public BossAI
     {
         BossAI::JustEngagedWith(who);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
+
+        // The ten Twilight Sparks have to be killed in the same attempt
+        instance->instance->DoOnPlayers([](Player* player)
+        {
+            player->FailAchievementCriteria(AchievementCriteriaFailEvent::BeSpellTarget, SPELL_ECLIPSE_RESET);
+        });
+
         NotifyThrall(ACTION_ENCOUNTER_STARTED);
         events.ScheduleEvent(EVENT_BOLT, 3s);
         events.ScheduleEvent(EVENT_SHEAR, 6s);

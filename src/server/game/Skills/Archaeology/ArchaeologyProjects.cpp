@@ -195,7 +195,8 @@ void Archaeology::CompleteProject(uint16 projectId)
     packet.Research.ProjectID = projectId;
     _player->SendDirectMessage(packet.Write());
 
-    if (_completedProjects.find(projectId) == _completedProjects.end())
+    bool const firstCompletion = _completedProjects.find(projectId) == _completedProjects.end();
+    if (firstCompletion)
     {
         _completedProjects[projectId].first = GameTime::GetGameTime();
         _completedProjects[projectId].second = 1;
@@ -210,7 +211,7 @@ void Archaeology::CompleteProject(uint16 projectId)
             _completedProjects[projectId].second, _player->GetGUID().GetCounter(), projectId);
     }
 
-    _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_COMPLETE_ARCHAEOLOGY_PROJECTS, projectId, 1);
+    _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_COMPLETE_ARCHAEOLOGY_PROJECTS, projectId, 1, firstCompletion ? 1 : 0);
 
     _archData.reset();
     ActivateBranch(project->branch, true);

@@ -3764,16 +3764,23 @@ void Spell::_cast(bool skipCheck)
 
     if (Player* player = m_caster->ToPlayer())
     {
+        // Spells without a unit target refer to the caster
+        WorldObject* achievementTarget = m_caster;
+        if (Unit* unitTarget = m_targets.GetUnitTarget())
+            achievementTarget = unitTarget;
+
         if (!(_triggeredCastFlags & TRIGGERED_IGNORE_CAST_ITEM) && m_CastItem)
         {
             player->StartAchievementCriteria(AchievementCriteriaStartEvent::UseItem, m_CastItem->GetEntry());
-            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_USE_ITEM, m_CastItem->GetEntry());
+            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_USE_ITEM, m_CastItem->GetEntry(), 0, 0, achievementTarget);
         }
 
         player->FailAchievementCriteria(AchievementCriteriaFailEvent::CastSpell, m_spellInfo->Id);
         player->StartAchievementCriteria(AchievementCriteriaStartEvent::CastSpell, m_spellInfo->Id);
-        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_CAST_SPELL, m_spellInfo->Id);
+        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_CAST_SPELL, m_spellInfo->Id, 0, 0, achievementTarget);
     }
+    else if (InstanceScript* instance = m_caster->GetInstanceScript())
+        instance->UpdateEncounterStateForSpellCast(m_spellInfo->Id, m_originalCaster);
 
     // Spells that don't create items can have this attribute - handle here
     if (m_CastItem && m_spellInfo->HasAttribute(SPELL_ATTR9_ITEM_CAST_GRANTS_SKILL_GAIN))

@@ -157,6 +157,8 @@ class instance_ulduar : public InstanceMapScript
                 conSpeedAtory = false;
                 lumberjacked = false;
                 Unbroken = true;
+                leviathanAttempted = false;
+                brundirLightningDamage = false;
                 IsDriveMeCrazyEligible = true;
                 _algalonSummoned = false;
                 _summonAlgalon = false;
@@ -172,7 +174,6 @@ class instance_ulduar : public InstanceMapScript
             ObjectGuid XTToyPileGUIDs[4];
 
             ObjectGuid ElderGUIDs[3];
-            ObjectGuid FreyaAchieveTriggerGUID;
             ObjectGuid MimironVehicleGUIDs[3];
             ObjectGuid KeeperGUIDs[4];
 
@@ -203,6 +204,8 @@ class instance_ulduar : public InstanceMapScript
             bool conSpeedAtory;
             bool lumberjacked;
             bool Unbroken;
+            bool leviathanAttempted;
+            bool brundirLightningDamage;
             bool IsDriveMeCrazyEligible;
 
             void OnPlayerEnter(Player* player) override
@@ -353,9 +356,6 @@ class instance_ulduar : public InstanceMapScript
                         ElderGUIDs[2] = creature->GetGUID();
                         if (GetBossState(DATA_FREYA) == DONE)
                             creature->DespawnOrUnsummon();
-                        break;
-                    case NPC_FREYA_ACHIEVE_TRIGGER:
-                        FreyaAchieveTriggerGUID = creature->GetGUID();
                         break;
 
                     // Mimiron
@@ -620,11 +620,21 @@ class instance_ulduar : public InstanceMapScript
                 switch (type)
                 {
                     case DATA_FLAME_LEVIATHAN:
-                        if (state == DONE)
+                        if (state == IN_PROGRESS)
+                        {
+                            // Unbroken has to be done with the first attempt
+                            if (leviathanAttempted)
+                                Unbroken = false;
+                            leviathanAttempted = true;
+                            SaveToDB();
+                        }
+                        else if (state == DONE)
                             _events.ScheduleEvent(EVENT_DESPAWN_LEVIATHAN_VEHICLES, 5 * IN_MILLISECONDS);
                         break;
                     case DATA_ASSEMBLY_OF_IRON:
-                        if (state == FAIL)
+                        if (state == IN_PROGRESS)
+                            brundirLightningDamage = false;
+                        else if (state == FAIL)
                         {
                             instance->SpawnGroupDespawn(SPAWN_GROUP_ASSEMBLY_OF_IRON);
                             _events.ScheduleEvent(EVENT_RESPAWN_ASSEMBLY_OF_IRON, 30s);
@@ -648,9 +658,9 @@ class instance_ulduar : public InstanceMapScript
                     case DATA_IRONBRANCH:
                     case DATA_STONEBARK:
                     case DATA_BRIGHTLEAF:
-                        if (GetBossState(DATA_BRIGHTLEAF) == DONE && GetBossState(DATA_IRONBRANCH) == DONE && GetBossState(DATA_STONEBARK) == DONE && GetBossState(DATA_FREYA) != DONE)
-                            if (Creature* trigger = instance->GetCreature(FreyaAchieveTriggerGUID))
-                                trigger->CastSpell(trigger, SPELL_LUMBERJACKED_CREDIT, true);
+                        // The credit spell has no effect and hits nobody, the criteria have to be updated directly
+                        if (state == DONE && GetBossState(DATA_BRIGHTLEAF) == DONE && GetBossState(DATA_IRONBRANCH) == DONE && GetBossState(DATA_STONEBARK) == DONE && GetBossState(DATA_FREYA) != DONE)
+                            DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, SPELL_LUMBERJACKED_CREDIT);
                         break;
                     case DATA_KOLOGARN:
                         if (state == DONE)
@@ -721,6 +731,10 @@ class instance_ulduar : public InstanceMapScript
                         }
                         else if (state == IN_PROGRESS)
                         {
+                            // every attempt counts for itself
+                            _maxArmorItemLevel = 0;
+                            _maxWeaponItemLevel = 0;
+
                             // get item level (armor cannot be swapped in combat)
                             Map::PlayerList const& players = instance->GetPlayers();
                             for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
@@ -769,7 +783,14 @@ class instance_ulduar : public InstanceMapScript
                         HodirRareCacheData = data;
                         break;
                     case DATA_UNBROKEN:
+                        if (Unbroken == (data != 0))
+                            break;
+
                         Unbroken = data != 0;
+                        SaveToDB();
+                        break;
+                    case DATA_BRUNDIR_LIGHTNING_DAMAGE:
+                        brundirLightningDamage = data != 0;
                         break;
                     case DATA_ILLUSION:
                         illusion = data;
@@ -864,6 +885,8 @@ class instance_ulduar : public InstanceMapScript
                         return HodirRareCacheData;
                     case DATA_UNBROKEN:
                         return uint32(Unbroken);
+                    case DATA_BRUNDIR_LIGHTNING_DAMAGE:
+                        return uint32(brundirLightningDamage);
                     case DATA_ILLUSION:
                         return illusion;
                     case DATA_KEEPERS_COUNT:
@@ -880,6 +903,11 @@ class instance_ulduar : public InstanceMapScript
                 switch (criteriaId)
                 {
                     case CRITERIA_HERALD_OF_TITANS:
+                        // Since patch 4.0.1 nobody in the raid may be above level 80
+                        for (MapReference const& ref : instance->GetPlayers())
+                            if (ref.GetSource()->getLevel() > MAX_HERALD_PLAYER_LEVEL)
+                                return false;
+
                         return _maxArmorItemLevel <= MAX_HERALD_ARMOR_ITEMLEVEL && _maxWeaponItemLevel <= MAX_HERALD_WEAPON_ITEMLEVEL;
                     case CRITERIA_WAITS_DREAMING_STORMWIND_25:
                     case CRITERIA_WAITS_DREAMING_STORMWIND_10:
@@ -893,6 +921,39 @@ class instance_ulduar : public InstanceMapScript
                     case CRITERIA_DRIVE_ME_CRAZY_10:
                     case CRITERIA_DRIVE_ME_CRAZY_25:
                         return IsDriveMeCrazyEligible;
+                    case CRITERIA_THREE_LIGHTS_IN_THE_DARKNESS_10:
+                    case CRITERIA_THREE_LIGHTS_IN_THE_DARKNESS_25:
+                        return keepersCount <= 3;
+                    case CRITERIA_TWO_LIGHTS_IN_THE_DARKNESS_10:
+                    case CRITERIA_TWO_LIGHTS_IN_THE_DARKNESS_25:
+                        return keepersCount <= 2;
+                    case CRITERIA_ONE_LIGHT_IN_THE_DARKNESS_10:
+                    case CRITERIA_ONE_LIGHT_IN_THE_DARKNESS_25:
+                        return keepersCount <= 1;
+                    case CRITERIA_ALONE_IN_THE_DARKNESS_10:
+                    case CRITERIA_ALONE_IN_THE_DARKNESS_25:
+                    case CRITERIA_REALM_FIRST_DEATHS_DEMISE:
+                        return keepersCount == 0;
+                    case CRITERIA_CHEESE_THE_FREEZE_10:
+                    case CRITERIA_CHEESE_THE_FREEZE_25:
+                        return GetHodirData(DATA_HODIR_CHEESE_THE_FREEZE);
+                    case CRITERIA_COOLEST_FRIENDS_10:
+                    case CRITERIA_COOLEST_FRIENDS_25:
+                        return GetHodirData(DATA_HODIR_COOLEST_FRIENDS);
+                    case CRITERIA_GETTING_COLD_IN_HERE_10:
+                    case CRITERIA_GETTING_COLD_IN_HERE_25:
+                        return GetHodirData(DATA_HODIR_GETTING_COLD_IN_HERE);
+                    case CRITERIA_THIS_CACHE_WAS_RARE_10:
+                    case CRITERIA_THIS_CACHE_WAS_RARE_25:
+                        return GetHodirData(DATA_HODIR_RARE_CACHE);
+                    // The client data already requires the two other auras on the player
+                    case CRITERIA_BUFFED_ALL_WINTER_FIRE_10:
+                    case CRITERIA_BUFFED_ALL_WINTER_STARLIGHT_10:
+                    case CRITERIA_BUFFED_ALL_WINTER_STORM_10:
+                    case CRITERIA_BUFFED_ALL_WINTER_FIRE_25:
+                    case CRITERIA_BUFFED_ALL_WINTER_STARLIGHT_25:
+                    case CRITERIA_BUFFED_ALL_WINTER_STORM_25:
+                        return true;
                     case CRITERIA_C_O_U_LEVIATHAN_10:
                     case CRITERIA_C_O_U_LEVIATHAN_25:
                         return (_CoUAchivePlayerDeathMask & (1 << DATA_FLAME_LEVIATHAN)) == 0;
@@ -937,6 +998,13 @@ class instance_ulduar : public InstanceMapScript
                 return false;
             }
 
+            // Asks the script of Hodir which hard modes of the running attempt are still intact
+            bool GetHodirData(uint32 type)
+            {
+                Creature* hodir = GetCreature(DATA_HODIR);
+                return hodir && hodir->IsAIEnabled() && hodir->AI()->GetData(type);
+            }
+
             void WriteSaveDataMore(std::ostringstream& data) override
             {
                 data << ColossusData << ' ' << _algalonTimer << ' ' << uint32(_algalonSummoned ? 1 : 0);
@@ -944,7 +1012,7 @@ class instance_ulduar : public InstanceMapScript
                 for (uint8 i = 0; i < 4; ++i)
                     data << ' ' << uint32(KeeperGUIDs[i] ? 1 : 0);
 
-                data << ' ' << _CoUAchivePlayerDeathMask;
+                data << ' ' << _CoUAchivePlayerDeathMask << ' ' << uint32(leviathanAttempted ? 1 : 0) << ' ' << uint32(Unbroken ? 1 : 0);
             }
 
             void ReadSaveDataMore(std::istringstream& data) override
@@ -983,6 +1051,14 @@ class instance_ulduar : public InstanceMapScript
                     _summonObservationRingKeeper[3] = true;
 
                 data >> _CoUAchivePlayerDeathMask;
+
+                // Older saves do not have these values
+                uint32 attempted = 0, unbroken = 0;
+                if (data >> attempted >> unbroken)
+                {
+                    leviathanAttempted = attempted != 0;
+                    Unbroken = unbroken != 0;
+                }
 
                 if (GetBossState(DATA_ASSEMBLY_OF_IRON) != DONE)
                     instance->SpawnGroupSpawn(SPAWN_GROUP_ASSEMBLY_OF_IRON, true);

@@ -2323,6 +2323,7 @@ class TC_GAME_API Player : public Unit, public GridObject<Player>
         void FailAchievementCriteria(AchievementCriteriaFailEvent condition, int32 failAsset);
         void UpdateAchievementCriteria(AchievementCriteriaTypes type, uint64 miscValue1 = 0, uint64 miscValue2 = 0, uint64 miscValue3 = 0, WorldObject* ref = nullptr, GameObject* go = nullptr);
         void StartAchievementCriteria(AchievementCriteriaStartEvent startEvent, uint32 entry, Milliseconds timeLost = Milliseconds::zero());
+        bool HasStartedAchievementCriteria(uint32 criteriaId) const;
         void CompletedAchievement(AchievementEntry const* entry);
 
         bool HasTitle(uint32 bitIndex) const;

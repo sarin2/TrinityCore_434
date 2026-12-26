@@ -198,6 +198,22 @@ class instance_ruby_sanctum : public InstanceMapScript
                 return BaltharusSharedHealth;
             }
 
+            bool CheckAchievementCriteriaMeet(uint32 criteriaId, Player const* /*source*/, Unit const* /*target*/, uint32 /*miscValue1*/) override
+            {
+                // The Twilight Destroyer counts for both difficulties of one raid size, the client data has no condition for it
+                switch (criteriaId)
+                {
+                    case CRITERIA_THE_TWILIGHT_DESTROYER_10M:
+                        return instance->GetMaxPlayers() == 10;
+                    case CRITERIA_THE_TWILIGHT_DESTROYER_25M:
+                        return instance->GetMaxPlayers() == 25;
+                    default:
+                        break;
+                }
+
+                return false;
+            }
+
         protected:
             ObjectGuid ZarithrianSpawnStalkerGUID[2];
             uint32 BaltharusSharedHealth;

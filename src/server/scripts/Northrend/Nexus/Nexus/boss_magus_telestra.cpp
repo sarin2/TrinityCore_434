@@ -173,7 +173,8 @@ public:
                     ++i;
 
                 time[i] = GameTime::GetGameTime();
-                if (i == 2 && (time[2] - time[1] < 5) && (time[1] - time[0] < 5))
+                // all images have to die within 5 seconds after the first one
+                if (i == 2 && time[2] - time[0] <= 5)
                     ++splitPersonality;
             }
         }

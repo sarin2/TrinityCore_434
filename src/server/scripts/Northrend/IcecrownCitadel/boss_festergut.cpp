@@ -129,6 +129,7 @@ class boss_festergut : public CreatureScript
 
                 me->setActive(true);
                 Talk(SAY_AGGRO);
+                _maxInoculatedStack = 0;    // spores of the last attempt may have expired after the evade
                 if (Creature* gasDummy = me->FindNearestCreature(NPC_GAS_DUMMY, 100.0f, true))
                     _gasDummyGUID = gasDummy->GetGUID();
                 if (Creature* professor = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_PROFESSOR_PUTRICIDE)))
@@ -453,9 +454,14 @@ class spell_festergut_blighted_spores : public SpellScriptLoader
             void ExtraEffect(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
             {
                 GetTarget()->CastSpell(GetTarget(), SPELL_INOCULATED, true);
+                // the stacks of Inoculated count for the achievement, not those of the spores
+                Aura const* inoculated = GetTarget()->GetAura(sSpellMgr->GetSpellIdForDifficulty(SPELL_INOCULATED, GetTarget()));
+                if (!inoculated)
+                    return;
+
                 if (InstanceScript* instance = GetTarget()->GetInstanceScript())
                     if (Creature* festergut = ObjectAccessor::GetCreature(*GetTarget(), instance->GetGuidData(DATA_FESTERGUT)))
-                        festergut->AI()->SetData(DATA_INOCULATED_STACK, GetStackAmount());
+                        festergut->AI()->SetData(DATA_INOCULATED_STACK, inoculated->GetStackAmount());
             }
 
             void Register() override

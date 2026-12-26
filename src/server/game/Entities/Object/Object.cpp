@@ -2057,6 +2057,11 @@ TempSummon* Map::SummonCreature(uint32 entry, Position const& pos, SummonCreatur
         }
     }
 
+    // A guardian, minion, puppet or totem cannot exist without an owner (ASSERT in their constructors).
+    // Game objects without an owner summon as well, for example the land mines near K3.
+    if (!summonArgs.Summoner)
+        mask = UNIT_MASK_SUMMON;
+
     TempSummon* summon = nullptr;
     switch (mask)
     {

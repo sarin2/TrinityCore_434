@@ -180,10 +180,27 @@ public:
         return new instance_dragon_soul_InstanceMapScript(map);
     }
 };
+
+// Criteria 18672 - Stood in the Fire: since patch 4.3.0 the achievement is granted for a death in one of the two battles against Deathwing
+class achievement_stood_in_the_fire : public AchievementCriteriaScript
+{
+public:
+    achievement_stood_in_the_fire() : AchievementCriteriaScript("achievement_stood_in_the_fire") { }
+
+    bool OnCheck(Player* source, Unit* /*target*/) override
+    {
+        if (!source || source->GetMapId() != 967)
+            return false;
+
+        InstanceScript* instance = source->GetInstanceScript();
+        return instance && (instance->GetBossState(DATA_SPINE_OF_DEATHWING) == IN_PROGRESS || instance->GetBossState(DATA_MADNESS_OF_DEATHWING) == IN_PROGRESS);
+    }
+};
 }
 
 void AddSC_instance_dragon_soul()
 {
     using namespace DragonSoul;
     new instance_dragon_soul();
+    new achievement_stood_in_the_fire();
 }

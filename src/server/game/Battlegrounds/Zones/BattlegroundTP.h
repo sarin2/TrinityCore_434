@@ -277,6 +277,9 @@ class BattlegroundTP : public Battleground
         void SetTeamPoint(uint32 TeamID, uint32 Points = 0) { m_TeamScores[GetTeamIndexByTeamId(TeamID)] = Points; }
         void RemovePoint(uint32 TeamID, uint32 Points = 1)  { m_TeamScores[GetTeamIndexByTeamId(TeamID)] -= Points; }
 
+        // The team was behind 0 to 2 during this battle (achievements 5231 and 5552)
+        bool HadTwoFlagDeficit(TeamId team) const { return _hadTwoFlagDeficit[team]; }
+
         uint32 GetPrematureWinner() override;
 
     private:
@@ -294,6 +297,7 @@ class BattlegroundTP : public Battleground
         bool _bothFlagsKept;
         uint8 _flagDebuffState;                            // 0 - no debuffs, 1 - focused assault, 2 - brutal assault
         uint8 _minutesElapsed;
+        bool _hadTwoFlagDeficit[2];
 
         void PostUpdateImpl(uint32 diff) override;
 

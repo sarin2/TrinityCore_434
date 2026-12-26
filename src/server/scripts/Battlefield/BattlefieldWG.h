@@ -64,6 +64,8 @@ enum WintergraspSpells
 
     // Reward spells
     SPELL_VICTORY_REWARD                        = 56902,
+    SPELL_TOWER_KILL_CREDIT                     = 20723, // Achievement 1727, towers of the keep
+    SPELL_SOUTHERN_TOWER_DESTRUCTION            = 60676, // Achievement 1727, southern towers
     SPELL_DEFEAT_REWARD                         = 58494,
     SPELL_DAMAGED_TOWER                         = 59135,
     SPELL_DESTROYED_TOWER                       = 59136,
@@ -99,6 +101,7 @@ enum WintergraspData
     BATTLEFIELD_WG_DATA_MAX_VEHICLE_H,
     BATTLEFIELD_WG_DATA_VEHICLE_A,
     BATTLEFIELD_WG_DATA_VEHICLE_H,
+    BATTLEFIELD_WG_DATA_FAST_VICTORY,                                // The attackers have won within 10 minutes (achievement 1755)
     BATTLEFIELD_WG_DATA_MAX,
 
     BATTLEFIELD_WG_MAPID                         = 571               // Northrend
@@ -360,6 +363,8 @@ class BattlefieldWG : public Battlefield
         uint32 m_tenacityStack;
 
         ObjectGuid m_titansRelicGUID;
+
+        time_t m_BattleStartTime = 0;
 };
 
 enum WintergraspGameObjectBuildingType

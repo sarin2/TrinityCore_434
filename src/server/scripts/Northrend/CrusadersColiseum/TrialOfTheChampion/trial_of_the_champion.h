@@ -43,7 +43,9 @@ enum TCDataTypes
     DATA_MAIN_GATE              = 5,
     DATA_TEAM_IN_INSTANCE       = 6,
     DATA_ARGENT_CHAMPION        = 7,
-    DATA_ARENA_MOUNTS           = 8
+    DATA_ARENA_MOUNTS           = 8,
+    DATA_SUPPRESSED_MEMORY      = 9,
+    DATA_GHOUL_EXPLOSION_HIT    = 10
 };
 
 enum TCActions
@@ -138,7 +140,16 @@ enum TCGameObjects
 enum TCEncounterCredits
 {
     SPELL_CREDIT_GRAND_CHAMPIONS    = 68572,
-    SPELL_CREDIT_ARGENT_CHALLENGE   = 68574
+    SPELL_CREDIT_ARGENT_CHALLENGE   = 68574,
+
+    // Used by achievements only
+    SPELL_CREDIT_EADRIC             = 68575,
+    SPELL_CREDIT_CONFESSOR          = 68206
+};
+
+enum TCAchievementCriteria
+{
+    CRITERIA_IVE_HAD_WORSE          = 11789
 };
 
 struct GrandChampionInfo
@@ -169,6 +180,42 @@ GrandChampionInfo const AllianceChampions[GRAND_CHAMPIONS_PER_FACTION] =
     { NPC_AMBROSE,  NPC_GNOMEREGAN_CHAMPION,    28571,  5 },
     { NPC_JACOB,    NPC_STORMWIND_CHAMPION,     29284,  6 },
     { NPC_LANA,     NPC_IRONFORGE_CHAMPION,     2787,   7 }
+};
+
+struct ConfessorCriteriaInfo
+{
+    uint32 CriteriaId;
+    uint32 MemoryEntry;
+};
+
+// Achievement 3802 (Argent Confessor) has one criterion for each memory, all of them use the same spell
+ConfessorCriteriaInfo const ConfessorCriteria[] =
+{
+    { 11863, 34942 }, // Hogger
+    { 11904, 35028 }, // VanCleef
+    { 11905, 35029 }, // Mutanus
+    { 11906, 35030 }, // Herod
+    { 11907, 35031 }, // Lucifron
+    { 11908, 35032 }, // Thunderaan
+    { 11909, 35033 }, // Chromaggus
+    { 11910, 35034 }, // Hakkar
+    { 11911, 35036 }, // Vek'nilash
+    { 11912, 35037 }, // Kalithresh
+    { 11913, 35038 }, // Malchezaar
+    { 11914, 35039 }, // Gruul
+    { 11915, 35040 }, // Vashj
+    { 11916, 35041 }, // Archimonde
+    { 11917, 35042 }, // Illidan
+    { 11918, 35043 }, // Delrissa
+    { 11919, 35044 }, // M'uru (Entropius)
+    { 11920, 35045 }, // Ingvar
+    { 11921, 35046 }, // Cyanigosa
+    { 11922, 35047 }, // Eck
+    { 11923, 35048 }, // Onyxia
+    { 11924, 35049 }, // Heigan
+    { 11925, 35050 }, // Ignis
+    { 11926, 35051 }, // Vezax
+    { 11927, 35052 }  // Algalon
 };
 
 Position const ArenaCenter      = { 746.88f,  618.74f,  411.06f, 4.712389f };

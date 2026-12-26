@@ -3316,6 +3316,10 @@ class spell_gen_turkey_marker : public AuraScript
 {
     void OnApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
     {
+        // losing an expired stack applies the effect again, that is not another turkey
+        if (_isRemovingStack)
+            return;
+
         // store stack apply times, so we can pop them while they expire
         _applyTimes.push_back(GameTime::GetGameTimeMS());
         Unit* target = GetTarget();
@@ -3332,7 +3336,12 @@ class spell_gen_turkey_marker : public AuraScript
 
         // pop stack if it expired for us
         if (_applyTimes.front() + GetMaxDuration() < GameTime::GetGameTimeMS())
+        {
+            _applyTimes.pop_front();
+            _isRemovingStack = true;
             ModStackAmount(-1, AuraRemoveFlags::Expired);
+            _isRemovingStack = false;
+        }
     }
 
     void Register() override
@@ -3342,6 +3351,7 @@ class spell_gen_turkey_marker : public AuraScript
     }
 
     std::list<uint32> _applyTimes;
+    bool _isRemovingStack = false;
 };
 
 enum FoamSword

@@ -79,6 +79,11 @@ void LfgPlayerData::SetComment(std::string const& comment)
     m_Comment = comment;
 }
 
+void LfgPlayerData::SetPremadePlayers(GuidSet const& players)
+{
+    m_PremadePlayers = players;
+}
+
 void LfgPlayerData::SetSelectedDungeons(LfgDungeonSet const& dungeons)
 {
     m_SelectedDungeons = dungeons;
@@ -122,6 +127,11 @@ uint8 LfgPlayerData::GetRoles() const
 std::string const& LfgPlayerData::GetComment() const
 {
     return m_Comment;
+}
+
+GuidSet const& LfgPlayerData::GetPremadePlayers() const
+{
+    return m_PremadePlayers;
 }
 
 LfgDungeonSet const& LfgPlayerData::GetSelectedDungeons() const

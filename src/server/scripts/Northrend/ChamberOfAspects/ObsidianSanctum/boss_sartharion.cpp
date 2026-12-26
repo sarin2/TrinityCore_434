@@ -78,7 +78,8 @@ enum Enums
 
 enum Misc
 {
-    DATA_CAN_LOOT           = 0
+    DATA_CAN_LOOT               = 0,
+    ACHIEV_VOLCANO_BLOWS_START  = 19800 // game event that starts the criteria of Volcano Blows, a hit by Lava Strike (57591) fails them
 };
 
 Position const FlameRight1Spawn     = { 3200.00f, 573.211f, 57.1551f, 0.0f };
@@ -171,6 +172,7 @@ public:
             Talk(SAY_SARTHARION_AGGRO);
             BossAI::JustEngagedWith(who);
             DoZoneInCombat();
+            instance->TriggerGameEvent(ACHIEV_VOLCANO_BLOWS_START);
 
             FetchDragons();
 

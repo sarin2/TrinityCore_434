@@ -81,6 +81,7 @@ enum Spells
     SPELL_TRIGGER_MIDDLE_STRAFE                     = 86138,
     SPELL_TRIGGER_TOP_STRAFE                        = 92751,
     SPELL_INSTAKILL_THERALION                       = 95742,
+    SPELL_DOUBLE_DRAGON_RESET                       = 94155, // Achievement 4852, not in DBC
 
     // Theralion and Valiona
     SPELL_TWILIGHT_SHIFT                            = 93053,
@@ -471,12 +472,19 @@ struct boss_valiona final : public BossAI
         events.ScheduleEvent(EVENT_DEVOURING_FLAMES, 25s);
         events.ScheduleEvent(EVENT_BERSERK, 10min);
 
+        // Achievement "Double Dragon": the fiends of an earlier attempt do not count. The client has no such spell
+        instance->instance->DoOnPlayers([](Player* player)
+        {
+            player->FailAchievementCriteria(AchievementCriteriaFailEvent::BeSpellTarget, SPELL_DOUBLE_DRAGON_RESET);
+        });
+
         if (IsHeroic())
             DoCastSelf(SPELL_TWILIGHT_SHIFT, true);
 
         if (Creature* valionaDummy = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_VALIONA_AURA_DUMMY)))
         {
             valionaDummy->AddAura(SPELL_SUMMON_TWILIGHT_PORTAL_DUMMY, valionaDummy);
+            valionaDummy->CastSpell(valionaDummy, SPELL_SUMMON_TWILIGHT_FIEND_PERIODIC_TRIGGER);
 
             if (IsHeroic())
             {

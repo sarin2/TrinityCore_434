@@ -57,6 +57,8 @@ void GameEvents::TriggerForPlayer(uint32 gameEventId, Player* source)
     Map* map = source->GetMap();
     if (map->Instanceable())
         source->StartAchievementCriteria(AchievementCriteriaStartEvent::SendEvent, gameEventId);
+
+    source->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_PLAYER_TRIGGER_GAME_EVENT, gameEventId, 0, 0, source);
 }
 
 void GameEvents::TriggerForMap(uint32 gameEventId, Map* map, WorldObject* source, WorldObject* target)

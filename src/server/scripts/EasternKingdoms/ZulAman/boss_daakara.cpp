@@ -130,6 +130,14 @@ uint32 const AnimalForms[] = { SPELL_SHAPE_OF_THE_BEAR, SPELL_SHAPE_OF_THE_LYNX,
 
 Position const CourtyardCenter = { 120.1488f, 703.7137f, 45.1115f, 1.5708f };
 
+// Achievement "Ring Out": the teal floor in the center of the courtyard, taken from the floor of the temple model.
+// Players who are standing on the edge are still within the area
+float constexpr TEAL_FLOOR_MIN_X = 105.7f;
+float constexpr TEAL_FLOOR_MAX_X = 134.8f;
+float constexpr TEAL_FLOOR_MIN_Y = 698.4f;
+float constexpr TEAL_FLOOR_MAX_Y = 714.4f;
+float constexpr TEAL_FLOOR_TOLERANCE = 1.5f;
+
 struct boss_daakara : public BossAI
 {
     boss_daakara(Creature* creature) : BossAI(creature, DATA_DAAKARA), _stage(1), _remainingAttacks(0) { }
@@ -153,6 +161,10 @@ struct boss_daakara : public BossAI
         BossAI::JustEngagedWith(who);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         Talk(SAY_AGGRO);
+        _isRingOut = false;
+        _ringOutCheckTimer = 1 * IN_MILLISECONDS;
+        instance->DoUpdateWorldState(WORLD_STATE_ID_RING_OUT, 0);
+        instance->TriggerGameEvent(GAME_EVENT_RING_OUT);
         events.SetPhase(PHASE_TROLL);
         events.ScheduleEvent(EVENT_WHIRLWIND, 7s, 0, PHASE_TROLL);
         events.ScheduleEvent(EVENT_GRIEVOUS_THROW, 10s, 0, PHASE_TROLL);
@@ -227,6 +239,8 @@ struct boss_daakara : public BossAI
     {
         if (!UpdateVictim())
             return;
+
+        CheckRingOut(diff);
 
         if (_pendingPhase)
         {
@@ -450,7 +464,39 @@ private:
 
     uint8 _stage;
     uint8 _remainingAttacks;
+    // Not a part of the event map because it must neither be delayed nor wait for casts
+    void CheckRingOut(uint32 diff)
+    {
+        if (_isRingOut)
+            return;
+
+        if (_ringOutCheckTimer > diff)
+        {
+            _ringOutCheckTimer -= diff;
+            return;
+        }
+
+        _ringOutCheckTimer = 1 * IN_MILLISECONDS;
+
+        for (MapReference const& ref : me->GetMap()->GetPlayers())
+        {
+            Player* player = ref.GetSource();
+            if (!player || player->IsGameMaster() || !player->IsAlive())
+                continue;
+
+            if (player->GetPositionX() < TEAL_FLOOR_MIN_X - TEAL_FLOOR_TOLERANCE || player->GetPositionX() > TEAL_FLOOR_MAX_X + TEAL_FLOOR_TOLERANCE
+                || player->GetPositionY() < TEAL_FLOOR_MIN_Y - TEAL_FLOOR_TOLERANCE || player->GetPositionY() > TEAL_FLOOR_MAX_Y + TEAL_FLOOR_TOLERANCE)
+            {
+                _isRingOut = true;
+                instance->DoUpdateWorldState(WORLD_STATE_ID_RING_OUT, 1);
+                return;
+            }
+        }
+    }
+
     uint8 _pendingPhase = 0;
+    bool _isRingOut = false;
+    uint32 _ringOutCheckTimer = 0;
     ObjectGuid _clawRageTargetGUID;
 };
 

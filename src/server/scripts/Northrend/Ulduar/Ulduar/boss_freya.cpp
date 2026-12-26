@@ -1603,7 +1603,7 @@ class achievement_getting_back_to_nature : public AchievementCriteriaScript
 
         bool OnCheck(Player* /*player*/, Unit* target) override
         {
-            return target && target->GetAI()->GetData(DATA_GETTING_BACK_TO_NATURE) >= 25;
+            return target && target->GetAI() && target->GetAI()->GetData(DATA_GETTING_BACK_TO_NATURE) >= 25;
         }
 };
 
@@ -1614,7 +1614,7 @@ class achievement_knock_on_wood : public AchievementCriteriaScript
 
        bool OnCheck(Player* /*player*/, Unit* target) override
        {
-           return target && target->GetAI()->GetData(DATA_KNOCK_ON_WOOD) >= 1;
+           return target && target->GetAI() && target->GetAI()->GetData(DATA_KNOCK_ON_WOOD) >= 1;
        }
 };
 
@@ -1625,7 +1625,7 @@ class achievement_knock_knock_on_wood : public AchievementCriteriaScript
 
        bool OnCheck(Player* /*player*/, Unit* target) override
        {
-           return target && target->GetAI()->GetData(DATA_KNOCK_ON_WOOD) >= 2;
+           return target && target->GetAI() && target->GetAI()->GetData(DATA_KNOCK_ON_WOOD) >= 2;
        }
 };
 
@@ -1636,7 +1636,7 @@ class achievement_knock_knock_knock_on_wood : public AchievementCriteriaScript
 
        bool OnCheck(Player* /*player*/, Unit* target) override
        {
-           return target && target->GetAI()->GetData(DATA_KNOCK_ON_WOOD) == 3;
+           return target && target->GetAI() && target->GetAI()->GetData(DATA_KNOCK_ON_WOOD) == 3;
        }
 };
 }

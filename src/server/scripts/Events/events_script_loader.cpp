@@ -16,13 +16,21 @@
  */
 
 // This is where scripts' loading functions should be declared:
+void AddSC_event_brewfest();
 void AddSC_event_childrens_week();
+void AddSC_event_darkmoon_faire();
 void AddSC_event_fireworks();
+void AddSC_event_hallows_end();
+void AddSC_event_winter_veil();
 
 // The name of this function should match:
 // void Add${NameOfDirectory}Scripts()
 void AddEventsScripts()
 {
+    AddSC_event_brewfest();
     AddSC_event_childrens_week();
+    AddSC_event_darkmoon_faire();
     AddSC_event_fireworks();
+    AddSC_event_hallows_end();
+    AddSC_event_winter_veil();
 }

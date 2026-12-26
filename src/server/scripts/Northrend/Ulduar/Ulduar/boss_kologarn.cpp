@@ -30,7 +30,7 @@
 /* ScriptData
 SDName: boss_kologarn
 SD%Complete: 90
-SDComment: @todo Achievements
+SDComment:
 SDCategory: Ulduar
 EndScriptData */
 
@@ -101,6 +101,14 @@ enum Yells
     EMOTE_STONE_GRIP                        = 8
 };
 
+enum KologarnData
+{
+    DATA_ARMS_DESTROYED = 1, // number of arms destroyed in this attempt
+    DATA_ARMS_ATTACHED,
+    DATA_EYEBEAM_HIT,
+    DATA_RUBBLE_COUNT
+};
+
 class boss_kologarn : public CreatureScript
 {
     public:
@@ -109,7 +117,7 @@ class boss_kologarn : public CreatureScript
         struct boss_kologarnAI : public BossAI
         {
             boss_kologarnAI(Creature* creature) : BossAI(creature, DATA_KOLOGARN),
-                left(false), right(false)
+                left(false), right(false), armsDestroyed(0), rubbleCount(0), eyebeamHit(false)
             {
                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                 me->SetControlled(true, UNIT_STATE_ROOT);
@@ -120,11 +128,18 @@ class boss_kologarn : public CreatureScript
             }
 
             bool left, right;
+            uint32 armsDestroyed;
+            uint32 rubbleCount;
+            bool eyebeamHit;
             ObjectGuid eyebeamTarget;
 
             void JustEngagedWith(Unit* who) override
             {
                 Talk(SAY_AGGRO);
+
+                armsDestroyed = 0;
+                rubbleCount = 0;
+                eyebeamHit = false;
 
                 events.ScheduleEvent(EVENT_MELEE_CHECK, 6000);
                 events.ScheduleEvent(EVENT_SMASH, 5000);
@@ -146,6 +161,48 @@ class boss_kologarn : public CreatureScript
                 _Reset();
                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                 eyebeamTarget.Clear();
+            }
+
+            void EnterEvadeMode(EvadeReason why) override
+            {
+                BossAI::EnterEvadeMode(why);
+
+                // The respawn events of destroyed arms are lost with the attempt
+                if (!me->IsAlive())
+                    return;
+
+                if (Vehicle* vehicle = me->GetVehicleKit())
+                {
+                    if (!vehicle->GetPassenger(0))
+                        vehicle->InstallAccessory(NPC_LEFT_ARM, 0, true, TEMPSUMMON_MANUAL_DESPAWN, 0);
+                    if (!vehicle->GetPassenger(1))
+                        vehicle->InstallAccessory(NPC_RIGHT_ARM, 1, true, TEMPSUMMON_MANUAL_DESPAWN, 0);
+                }
+            }
+
+            uint32 GetData(uint32 type) const override
+            {
+                switch (type)
+                {
+                    case DATA_ARMS_DESTROYED:
+                        return armsDestroyed;
+                    case DATA_ARMS_ATTACHED:
+                        return uint32(left) + uint32(right);
+                    case DATA_EYEBEAM_HIT:
+                        return eyebeamHit ? 1 : 0;
+                    case DATA_RUBBLE_COUNT:
+                        return rubbleCount;
+                    default:
+                        break;
+                }
+
+                return 0;
+            }
+
+            void SetData(uint32 type, uint32 data) override
+            {
+                if (type == DATA_EYEBEAM_HIT)
+                    eyebeamHit = data != 0;
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -192,6 +249,7 @@ class boss_kologarn : public CreatureScript
 
                 if (!apply)
                 {
+                    ++armsDestroyed; // before the damage of the arm, which may defeat him
                     who->CastSpell(me, SPELL_ARM_DEAD_DAMAGE, true);
 
                     if (Creature* rubbleStalker = who->FindNearestCreature(NPC_RUBBLE_STALKER, 70.0f))
@@ -203,8 +261,8 @@ class boss_kologarn : public CreatureScript
 
                     if (!right && !left)
                         events.ScheduleEvent(EVENT_STONE_SHOUT, 5000);
-
-                    instance->TriggerGameEvent(CRITERIA_DISARMED);
+                    else // the time of Disarmed runs from the first of the two arms
+                        instance->TriggerGameEvent(CRITERIA_DISARMED);
                 }
                 else
                 {
@@ -224,6 +282,7 @@ class boss_kologarn : public CreatureScript
                         summon->CastSpell(me, SPELL_FOCUSED_EYEBEAM_VISUAL_RIGHT, true);
                         break;
                     case NPC_RUBBLE:
+                        ++rubbleCount;
                         summons.Summon(summon);
                         [[fallthrough]];
                     default:
@@ -643,6 +702,72 @@ class spell_kologarn_summon_focused_eyebeam : public SpellScriptLoader
             return new spell_kologarn_summon_focused_eyebeam_SpellScript();
         }
 };
+
+// 63346, 63976 - Focused Eyebeam
+class spell_kologarn_focused_eyebeam_damage : public SpellScript
+{
+    void HandleHit()
+    {
+        // The hook is also called for a beam that has missed or was resisted
+        Player* player = GetHitPlayer();
+        if (!player || GetHitDamage() <= 0)
+            return;
+
+        if (InstanceScript* instance = player->GetInstanceScript())
+            if (Creature* kologarn = instance->GetCreature(DATA_KOLOGARN))
+                if (kologarn->IsAIEnabled())
+                    kologarn->AI()->SetData(DATA_EYEBEAM_HIT, 1);
+    }
+
+    void Register() override
+    {
+        OnHit.Register(&spell_kologarn_focused_eyebeam_damage::HandleHit);
+    }
+};
+
+class achievement_disarmed : public AchievementCriteriaScript
+{
+    public:
+        achievement_disarmed() : AchievementCriteriaScript("achievement_disarmed") { }
+
+        bool OnCheck(Player* /*source*/, Unit* target) override
+        {
+            return target && target->GetAI() && target->GetAI()->GetData(DATA_ARMS_ATTACHED) == 0;
+        }
+};
+
+class achievement_with_open_arms : public AchievementCriteriaScript
+{
+    public:
+        achievement_with_open_arms() : AchievementCriteriaScript("achievement_with_open_arms") { }
+
+        bool OnCheck(Player* /*source*/, Unit* target) override
+        {
+            return target && target->GetAI() && target->GetAI()->GetData(DATA_ARMS_DESTROYED) == 0;
+        }
+};
+
+class achievement_if_looks_could_kill : public AchievementCriteriaScript
+{
+    public:
+        achievement_if_looks_could_kill() : AchievementCriteriaScript("achievement_if_looks_could_kill") { }
+
+        bool OnCheck(Player* /*source*/, Unit* target) override
+        {
+            return target && target->GetAI() && !target->GetAI()->GetData(DATA_EYEBEAM_HIT);
+        }
+};
+
+class achievement_rubble_and_roll : public AchievementCriteriaScript
+{
+    public:
+        achievement_rubble_and_roll() : AchievementCriteriaScript("achievement_rubble_and_roll") { }
+
+        bool OnCheck(Player* /*source*/, Unit* target) override
+        {
+            return target && target->GetAI() && target->GetAI()->GetData(DATA_RUBBLE_COUNT) >= 25;
+        }
+};
 }
 
 void AddSC_boss_kologarn()
@@ -658,4 +783,9 @@ void AddSC_boss_kologarn()
     new spell_ulduar_stone_grip();
     new spell_kologarn_stone_shout();
     new spell_kologarn_summon_focused_eyebeam();
+    RegisterSpellScript(spell_kologarn_focused_eyebeam_damage);
+    new achievement_disarmed();
+    new achievement_with_open_arms();
+    new achievement_if_looks_could_kill();
+    new achievement_rubble_and_roll();
 }

@@ -44,6 +44,7 @@ class TC_GAME_API LfgPlayerData
         void SetRoles(uint8 roles);
         void SetComment(std::string const& comment);
         void SetSelectedDungeons(const LfgDungeonSet& dungeons);
+        void SetPremadePlayers(GuidSet const& players);
 
         // General
         WorldPackets::LFG::RideTicket const& GetTicket() const;
@@ -56,6 +57,7 @@ class TC_GAME_API LfgPlayerData
         uint8 GetRoles() const;
         std::string const& GetComment() const;
         LfgDungeonSet const& GetSelectedDungeons() const;
+        GuidSet const& GetPremadePlayers() const;
 
         // Shortage
         void SetEnligibleForShortageRewards(bool apply);
@@ -74,6 +76,7 @@ class TC_GAME_API LfgPlayerData
         uint8 m_Roles;                                     ///< Roles the player selected when joined LFG
         std::string m_Comment;                             ///< Player comment used when joined LFG
         LfgDungeonSet m_SelectedDungeons;                  ///< Selected Dungeons when joined LFG
+        GuidSet m_PremadePlayers;                          ///< Everyone who joined LFG together with the player, including himself
 
         // Shortage
         bool m_EnligibleForShortageRewards;                ///< Bonus reward state for shortage rewards

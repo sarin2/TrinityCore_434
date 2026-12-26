@@ -34,6 +34,7 @@ EndScriptData */
 #include "Player.h"
 #include "scarlet_monastery.h"
 #include "ScriptedCreature.h"
+#include "ScriptedGossip.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
@@ -920,6 +921,41 @@ class go_loosely_turned_soil : public GameObjectScript
         }
 };
 
+// Pumpkin Shrine. Since patch 4.x the horseman is called with a gossip option, the quest is not needed any more
+class go_headless_horseman_pumpkin_shrine : public GameObjectScript
+{
+    public:
+        go_headless_horseman_pumpkin_shrine() : GameObjectScript("go_headless_horseman_pumpkin_shrine") { }
+
+        struct go_headless_horseman_pumpkin_shrineAI : public GameObjectAI
+        {
+            go_headless_horseman_pumpkin_shrineAI(GameObject* go) : GameObjectAI(go), instance(go->GetInstanceScript()) { }
+
+            InstanceScript* instance;
+
+            bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 /*gossipListId*/) override
+            {
+                CloseGossipMenuFor(player);
+
+                EncounterState const state = instance->GetBossState(DATA_HORSEMAN_EVENT);
+                if (state == IN_PROGRESS || state == DONE || me->FindNearestCreature(HH_MOUNTED, 200.0f))
+                    return true;
+
+                if (Creature* horseman = me->SummonCreature(HH_MOUNTED, FlightPoint[20], TEMPSUMMON_MANUAL_DESPAWN, 0))
+                {
+                    ENSURE_AI(boss_headless_horseman::boss_headless_horsemanAI, horseman->AI())->PlayerGUID = player->GetGUID();
+                    ENSURE_AI(boss_headless_horseman::boss_headless_horsemanAI, horseman->AI())->FlyMode();
+                }
+                return true;
+            }
+        };
+
+        GameObjectAI* GetAI(GameObject* go) const override
+        {
+            return GetScarletMonasteryAI<go_headless_horseman_pumpkin_shrineAI>(go);
+        }
+};
+
 void npc_head::npc_headAI::Disappear()
 {
     if (withbody)
@@ -953,4 +989,5 @@ void AddSC_boss_headless_horseman()
     new npc_pulsing_pumpkin();
     new npc_wisp_invis();
     new go_loosely_turned_soil();
+    new go_headless_horseman_pumpkin_shrine();
 }

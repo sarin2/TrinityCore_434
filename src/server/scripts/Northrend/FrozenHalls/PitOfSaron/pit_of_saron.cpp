@@ -371,13 +371,9 @@ public:
 
     bool OnTrigger(Player* player, AreaTriggerEntry const* /*areaTrigger*/) override
     {
+        // The instance gives the credit of achievement 4525 as soon as the guards are dead as well
         if (InstanceScript* instance = player->GetInstanceScript())
-        {
-            instance->SetData(DATA_CAVERN_ACTIVE, 0);
-
-            if (!instance->GetData(DATA_ICE_SHARDS_HIT))
-                instance->DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, SPELL_DONT_LOOK_UP_ACHIEV_CREDIT, 0, player);
-        }
+            instance->SetData(DATA_CAVERN_END_REACHED, 1);
 
         return true;
     }

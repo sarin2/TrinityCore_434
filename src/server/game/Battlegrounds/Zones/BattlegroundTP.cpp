@@ -53,6 +53,8 @@ BattlegroundTP::BattlegroundTP()
     _flagSpellForceTimer = 0;
     _bothFlagsKept = false;
     _flagDebuffState = 0;
+    _hadTwoFlagDeficit[TEAM_ALLIANCE] = false;
+    _hadTwoFlagDeficit[TEAM_HORDE] = false;
     m_FlagKeepers[TEAM_ALLIANCE].Clear();
     m_FlagKeepers[TEAM_HORDE].Clear();
     m_DroppedFlagGUID[TEAM_ALLIANCE].Clear();
@@ -321,6 +323,8 @@ void BattlegroundTP::Reset()
     _flagState[TEAM_HORDE]           = BG_TP_FLAG_STATE_ON_BASE;
     m_TeamScores[TEAM_ALLIANCE]      = 0;
     m_TeamScores[TEAM_HORDE]         = 0;
+    _hadTwoFlagDeficit[TEAM_ALLIANCE] = false;
+    _hadTwoFlagDeficit[TEAM_HORDE]   = false;
 
     if (sBattlegroundMgr->IsBGWeekend(GetTypeID()))
     {
@@ -699,6 +703,11 @@ void BattlegroundTP::EventPlayerCapturedFlag(Player* player)
             AddPoint(HORDE, 1);
         PlaySoundToAll(BG_TP_SOUND_FLAG_CAPTURED_HORDE);
     }
+    if (GetTeamScore(TEAM_ALLIANCE) == 2 && GetTeamScore(TEAM_HORDE) == 0)
+        _hadTwoFlagDeficit[TEAM_HORDE] = true;
+    else if (GetTeamScore(TEAM_HORDE) == 2 && GetTeamScore(TEAM_ALLIANCE) == 0)
+        _hadTwoFlagDeficit[TEAM_ALLIANCE] = true;
+
     //for flag capture is reward 2 honorable kills
     RewardHonorToTeam(GetBonusHonorFromKill(2), player->GetTeam());
 

@@ -49,6 +49,7 @@ class instance_ahnkahet : public InstanceMapScript
                 LoadDoorData(doorData);
 
                 SwitchTrigger               = 0;
+                AllInitiandsKilled          = false;
 
                 SpheresState[0]             = 0;
                 SpheresState[1]             = 0;
@@ -74,11 +75,33 @@ class instance_ahnkahet : public InstanceMapScript
                         HeraldVolazjGUID = creature->GetGUID();
                         break;
                     case NPC_INITIAND:
-                        InitiandGUIDs.insert(creature->GetGUID());
+                        // the corpses vanish and the initiates come back as new objects, so only the living ones are kept
+                        if (creature->IsAlive())
+                        {
+                            InitiandGUIDs.insert(creature->GetGUID());
+                            AllInitiandsKilled = false;
+                        }
+                        InitiandSpawnIds.insert(creature->GetSpawnId());
                         break;
                     default:
                         break;
                 }
+            }
+
+            void OnCreatureRemove(Creature* creature) override
+            {
+                InstanceScript::OnCreatureRemove(creature);
+
+                if (creature->GetEntry() == NPC_INITIAND)
+                    InitiandGUIDs.erase(creature->GetGUID());
+            }
+
+            void OnUnitDeath(Unit* unit) override
+            {
+                InstanceScript::OnUnitDeath(unit);
+
+                if (unit->GetEntry() == NPC_INITIAND && InitiandGUIDs.erase(unit->GetGUID()) && InitiandGUIDs.empty())
+                    AllInitiandsKilled = true;
             }
 
             void OnGameObjectCreate(GameObject* go) override
@@ -140,15 +163,13 @@ class instance_ahnkahet : public InstanceMapScript
                         SwitchTrigger = data;
                         break;
                     case DATA_JEDOGA_RESET_INITIANDS:
+                        AllInitiandsKilled = false;
+                        for (ObjectGuid::LowType spawnId : InitiandSpawnIds)
+                            instance->Respawn(SPAWN_TYPE_CREATURE, spawnId);
                         for (ObjectGuid guid : InitiandGUIDs)
-                        {
                             if (Creature* creature = instance->GetCreature(guid))
-                            {
-                                creature->Respawn();
                                 if (!creature->IsInEvadeMode())
                                     creature->AI()->EnterEvadeMode();
-                            }
-                        }
                         break;
                     default:
                         break;
@@ -163,13 +184,8 @@ class instance_ahnkahet : public InstanceMapScript
                     case DATA_SPHERE_2:
                         return SpheresState[type - DATA_SPHERE_1];
                     case DATA_ALL_INITIAND_DEAD:
-                        for (ObjectGuid guid : InitiandGUIDs)
-                        {
-                            Creature* cr = instance->GetCreature(guid);
-                            if (!cr || cr->IsAlive())
-                                return 0;
-                        }
-                        return 1;
+                        // none was ever created: all of them had been killed before the instance was loaded
+                        return AllInitiandsKilled || InitiandSpawnIds.empty() ? 1 : 0;
                     case DATA_JEDOGA_TRIGGER_SWITCH:
                         return SwitchTrigger;
                     default:
@@ -278,6 +294,8 @@ class instance_ahnkahet : public InstanceMapScript
             ObjectGuid JedogaTarget;
 
             GuidSet InitiandGUIDs;
+            std::set<ObjectGuid::LowType> InitiandSpawnIds;
+            bool AllInitiandsKilled;
 
             uint32 SpheresState[2];
             uint8 SwitchTrigger;

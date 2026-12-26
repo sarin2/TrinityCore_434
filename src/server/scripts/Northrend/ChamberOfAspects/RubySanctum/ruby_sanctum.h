@@ -131,6 +131,12 @@ enum RSInstanceSpell
     SPELL_BERSERK                       = 26662
 };
 
+enum RSAchievementCriteriaIds
+{
+    CRITERIA_THE_TWILIGHT_DESTROYER_10M = 13453,
+    CRITERIA_THE_TWILIGHT_DESTROYER_25M = 13451
+};
+
 template <class AI, class T>
 inline AI* GetRubySanctumAI(T* obj)
 {

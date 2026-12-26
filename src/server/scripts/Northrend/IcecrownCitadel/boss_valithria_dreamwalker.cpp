@@ -316,6 +316,7 @@ class boss_valithria_dreamwalker : public CreatureScript
                 if (action != ACTION_ENTER_COMBAT)
                     return;
 
+                _missedPortals = 0; // portals of the last attempt may have expired after the reset
                 DoCastSelf(SPELL_COPY_DAMAGE);
                 _instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
                 _events.ScheduleEvent(EVENT_INTRO_TALK, 15s);
@@ -1452,7 +1453,7 @@ class achievement_portal_jockey : public AchievementCriteriaScript
 
         bool OnCheck(Player* /*source*/, Unit* target) override
         {
-            return target && !target->GetAI()->GetData(MISSED_PORTALS);
+            return target && target->GetAI() && !target->GetAI()->GetData(MISSED_PORTALS);
         }
 };
 }

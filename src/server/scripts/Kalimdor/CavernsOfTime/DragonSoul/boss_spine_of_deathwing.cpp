@@ -234,6 +234,8 @@ struct boss_spine_of_deathwing : public BossAI
             return;
 
         _isInProgress = true;
+        _dizzyRolls = 0;
+        instance->DoUpdateWorldState(WORLD_STATE_ID_MAYBE_HE_WILL_GET_DIZZY, 0);
 
         if (Creature* swayze = instance->GetCreature(DATA_SKY_CAPTAIN_SWAYZE))
             swayze->AI()->Talk(SAY_SWAYZE_TEAR_UP_THE_PLATES);
@@ -419,6 +421,7 @@ struct boss_spine_of_deathwing : public BossAI
                 Talk(_rollSide == Side::Left ? SAY_ANNOUNCE_ROLLS_LEFT : SAY_ANNOUNCE_ROLLS_RIGHT);
                 Talk(SAY_ROLL);
                 SendHeadAnimation(me, HEAD_ANIMATION_TALK);
+                CountDizzyRolls();
                 _throws = 0;
                 events.ScheduleEvent(EVENT_THROW_OFF, 1ms);
                 events.ScheduleEvent(EVENT_LEVEL_OUT, 5s);
@@ -685,6 +688,19 @@ private:
         events.ScheduleEvent(EVENT_ROLL, 5s);
     }
 
+    // Achievement "Maybe He'll Get Dizzy...": left, right, left and right
+    void CountDizzyRolls()
+    {
+        Side const expectedSide = _dizzyRolls % 2 ? Side::Right : Side::Left;
+        if (_rollSide == expectedSide)
+            ++_dizzyRolls;
+        else
+            _dizzyRolls = _rollSide == Side::Left ? 1 : 0;
+
+        if (_dizzyRolls == 4)
+            instance->DoUpdateWorldState(WORLD_STATE_ID_MAYBE_HE_WILL_GET_DIZZY, 1);
+    }
+
     void LevelOut()
     {
         _rollSide = Side::None;
@@ -751,6 +767,7 @@ private:
     Side _rollSide;
     uint8 _unbalancedChecks;
     uint8 _throws;
+    uint8 _dizzyRolls = 0;
     float _tendonHealthPct;
     ObjectGuid _tendons;
     std::array<ObjectGuid, PlateCount> _plates;

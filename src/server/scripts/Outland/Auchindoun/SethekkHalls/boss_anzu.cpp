@@ -83,8 +83,7 @@ class boss_anzu : public CreatureScript
 
             void Reset() override
             {
-                //_Reset();
-                events.Reset();
+                _Reset();
                 Initialize();
             }
 

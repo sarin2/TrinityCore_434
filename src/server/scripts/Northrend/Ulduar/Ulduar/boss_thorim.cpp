@@ -935,8 +935,9 @@ class boss_thorim : public CreatureScript
                         sif->InterruptNonMeleeSpells(false);
 
                     // Hard Mode
+                    // The credit spell has no effect and hits nobody, the criteria have to be updated directly
                     if (_hardMode)
-                        DoCastAOE(SPELL_CREDIT_SIFFED, true);
+                        instance->DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, SPELL_CREDIT_SIFFED, 0, me);
                 }
                 else if (me->HealthBelowPctDamaged(1, damage))
                 {
@@ -2141,7 +2142,7 @@ class achievement_dont_stand_in_the_lightning : public AchievementCriteriaScript
 
         bool OnCheck(Player* /*source*/, Unit* target) override
         {
-            return target && target->GetAI()->GetData(ACHIEVEMENT_DONT_STAND_IN_THE_LIGHTNING);
+            return target && target->GetAI() && target->GetAI()->GetData(ACHIEVEMENT_DONT_STAND_IN_THE_LIGHTNING);
         }
 };
 
@@ -2152,7 +2153,7 @@ class achievement_lose_your_illusion : public AchievementCriteriaScript
 
         bool OnCheck(Player* /*source*/, Unit* target) override
         {
-            return target && target->GetAI()->GetData(ACHIEVEMENT_LOSE_YOUR_ILLUSION);
+            return target && target->GetAI() && target->GetAI()->GetData(ACHIEVEMENT_LOSE_YOUR_ILLUSION);
         }
 };
 

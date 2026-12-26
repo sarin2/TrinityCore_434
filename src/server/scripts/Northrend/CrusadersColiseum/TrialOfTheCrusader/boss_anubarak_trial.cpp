@@ -479,10 +479,10 @@ class npc_swarm_scarab : public CreatureScript
                 }
             }
 
-            void JustDied(Unit* killer) override
+            void JustDied(Unit* /*killer*/) override
             {
-                if (killer)
-                    DoCast(killer, SPELL_TRAITOR_KING);
+                // counted for every player in the instance, the achievements of both raid sizes have a spell of their own
+                DoCastAOE(Is25ManRaid() ? SPELL_TRAITOR_KING_25 : SPELL_TRAITOR_KING_10);
             }
 
             void UpdateAI(uint32 diff) override

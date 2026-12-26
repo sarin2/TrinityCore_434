@@ -232,8 +232,13 @@ public:
     {
         npc_morriduneAI(Creature* creature) : EscortAI(creature)
         {
-            Talk(SAY_MORRIDUNE_1);
             me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+        }
+
+        void JustAppeared() override
+        {
+            EscortAI::JustAppeared();
+            Talk(SAY_MORRIDUNE_1);
             Start(false);
         }
 

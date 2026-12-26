@@ -62,6 +62,7 @@ enum Spells
     SPELL_ENGULFING_FLAMES_NEAR_VISUAL          = 99216,
     SPELL_LIVING_METEOR                         = 99267,
     SPELL_ACHIEVEMENT_CHECK                     = 101091,
+    SPELL_LAVALOGGED                            = 101088, // Applied to the Living Meteors by the Lava Waves
     SPELL_AWARD_REPUTATION_BOSS_KILL            = 101620,
     SPELL_HEART_OF_RAGNAROS                     = 101253,
     SPELL_RAGNAROS_KILL_CREDIT                  = 102237, // Serverside Spell
@@ -288,6 +289,12 @@ enum Actions
     ACTION_RAGNAROS_KILLED                  = 0,
 };
 
+enum RagnarosAchievement
+{
+    WORLD_STATE_ID_RAGNAR_OS    = 6002,
+    REQUIRED_LAVALOGGED_METEORS = 3
+};
+
 enum Phases
 {
     PHASE_INTRO             = 1,
@@ -424,6 +431,7 @@ struct boss_ragnaros_firelands : public BossAI
     void JustEngagedWith(Unit* who) override
     {
         BossAI::JustEngagedWith(who);
+        instance->DoUpdateWorldState(WORLD_STATE_ID_RAGNAR_OS, 0);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
         Talk(SAY_AGGRO, who);
         DoCastSelf(SPELL_BURNING_WOUND);
@@ -912,6 +920,15 @@ private:
 
     void EndEncounter(bool victorious)
     {
+        if (victorious)
+        {
+            std::vector<Creature*> meteors;
+            GetCreatureListWithEntryInGrid(meteors, me, NPC_LIVING_METEOR, 250.0f);
+            uint32 const lavaloggedSpellId = sSpellMgr->GetSpellIdForDifficulty(SPELL_LAVALOGGED, me);
+            if (std::count_if(meteors.begin(), meteors.end(), [lavaloggedSpellId](Creature const* meteor) { return meteor->IsAlive() && meteor->HasAura(lavaloggedSpellId); }) >= REQUIRED_LAVALOGGED_METEORS)
+                instance->DoUpdateWorldState(WORLD_STATE_ID_RAGNAR_OS, 1);
+        }
+
         EntryCheckPredicate pred(NPC_LAVA_SCION);
         summons.DoAction(ACTION_DISENGAGE, pred);
         summons.DespawnAll();

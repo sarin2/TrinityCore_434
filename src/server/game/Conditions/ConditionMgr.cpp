@@ -1100,7 +1100,14 @@ bool ConditionMgr::IsSpellUsedInSpellClickConditions(uint32 spellId) const
     // Blizzard has never shipped a proper PlayerCondition.dbc entry with Cataclysm and many of its entries are serverside. So we have to hardcode the checks on our own.
     switch (playerCondition->ID)
     {
+        case 923:   return player->GetTeam() == HORDE;
+        case 924:   return player->GetTeam() == ALLIANCE;
+        case 6686:  return player->HasTitle(36); // Champion of the Naaru
+        case 8127:  return player->getLevel() >= 18;
+        case 8128:  return player->getGender() == GENDER_FEMALE;
         case 9414:  return player->GetQuestStatus(46) == QUEST_STATUS_REWARDED;
+        case 11835: return player->GetBGTeam() == ALLIANCE;
+        case 11836: return player->GetBGTeam() == HORDE;
         case 12161: return player->GetQuestStatus(29279) == QUEST_STATUS_REWARDED;
         case 12163: return player->GetQuestStatus(29283) == QUEST_STATUS_REWARDED;
         case 12212: return player->GetQuestStatus(29281) == QUEST_STATUS_REWARDED;
@@ -1108,6 +1115,10 @@ bool ConditionMgr::IsSpellUsedInSpellClickConditions(uint32 spellId) const
         case 12252: return player->GetReputationRank(72) == REP_EXALTED;
         case 12380: return player->GetQuestStatus(29281) == QUEST_STATUS_REWARDED && player->GetQuestStatus(29283) == QUEST_STATUS_REWARDED && player->GetQuestStatus(29279) == QUEST_STATUS_REWARDED;
         case 12515: return player->GetQuestStatus(29201) == QUEST_STATUS_REWARDED;
+        case 12673: return player->HasTitle(30); // Duelist
+        case 12674: return player->HasTitle(31); // Rival
+        case 12675: return player->HasTitle(32); // Challenger
+        case 12676: return player->HasTitle(29); // Gladiator
         default:
             return true;
     }

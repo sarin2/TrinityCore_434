@@ -450,6 +450,7 @@ void BattlefieldTB::RemoveAurasFromPlayer(Player* player)
     player->RemoveAurasDueToSpell(SPELL_TB_VETERAN);
     player->RemoveAurasDueToSpell(SPELL_TOWER_ATTACK_BONUS);
     player->RemoveAurasDueToSpell(SPELL_TB_SPIRITUAL_IMMUNITY);
+    player->FailAchievementCriteria(AchievementCriteriaFailEvent::LoseAura, SPELL_BATTLE_PARTICIPANT);
 }
 
 void BattlefieldTB::OnStartGrouping()
@@ -861,13 +862,14 @@ void BattlefieldTB::TowerDestroyed(TBTowerId tbTowerId)
     sWorldStateMgr->SetValue(TBTowers[tbTowerId].wsDamaged[GetDefenderTeam()], 0, false, m_Map);
     sWorldStateMgr->SetValue(TBTowers[tbTowerId].wsDestroyed, 1, false, m_Map);
 
-    // Attack bonus buff, one stack per destroyed tower (the cast adds its stacks to the ones that are already there)
+    // Attack bonus buff, one stack per destroyed tower (the cast adds its stacks to the ones that are already there), and achievement credit
     for (ObjectGuid const& guid : m_PlayersInWar[GetAttackerTeam()])
     {
         if (Player* player = ObjectAccessor::FindPlayer(guid))
         {
             player->RemoveAurasDueToSpell(SPELL_TOWER_ATTACK_BONUS);
             player->CastSpell(player, SPELL_TOWER_ATTACK_BONUS, CastSpellExtraArgs(TRIGGERED_FULL_MASK).AddSpellMod(SPELLVALUE_AURA_STACK, towersDestroyed));
+            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, SPELL_TOWER_DESTROYED_CREDIT, 0, 0, player);
         }
     }
 

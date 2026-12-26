@@ -166,6 +166,8 @@ void AddSC_durotar();
 void AddSC_felwood();
 void AddSC_moonglade();
 void AddSC_mount_hyjal();
+void AddSC_mount_hyjal_firelands_invasion();
+void AddSC_molten_front();
 void AddSC_mulgore();
 void AddSC_silithus();
 void AddSC_tanaris();
@@ -330,6 +332,8 @@ void AddKalimdorScripts()
     AddSC_felwood();
     AddSC_moonglade();
     AddSC_mount_hyjal();
+    AddSC_mount_hyjal_firelands_invasion();
+    AddSC_molten_front();
     AddSC_mulgore();
     AddSC_silithus();
     AddSC_tanaris();

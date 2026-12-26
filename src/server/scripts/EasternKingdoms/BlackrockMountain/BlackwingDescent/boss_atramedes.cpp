@@ -921,6 +921,11 @@ class spell_atramedes_sound_bar : public AuraScript
         if (!instance)
             return;
 
+        // Achievement "Silence is Golden": no sound bar may go above 50%
+        if (target->GetPower(POWER_ALTERNATE_POWER) > 50)
+            if (!instance->instance->GetWorldStateValue(WORLD_STATE_ID_SILENCE_IS_GOLDEN))
+                instance->DoUpdateWorldState(WORLD_STATE_ID_SILENCE_IS_GOLDEN, 1);
+
         if (target->GetPower(POWER_ALTERNATE_POWER) == target->GetMaxPower(POWER_ALTERNATE_POWER))
         {
             if (!target->HasAura(SPELL_NOISY))
@@ -929,9 +934,6 @@ class spell_atramedes_sound_bar : public AuraScript
 
             target->CastSpell(target, SPELL_NOISY, aurEff);
         }
-        else if (target->GetPower(POWER_ALTERNATE_POWER) >= 50)
-            if (!instance->instance->GetWorldStateValue(WORLD_STATE_ID_SILENCE_IS_GOLDEN))
-                instance->DoUpdateWorldState(WORLD_STATE_ID_SILENCE_IS_GOLDEN, 1);
     }
 
     void Register() override

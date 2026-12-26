@@ -18,7 +18,7 @@
 #include "Arena.h"
 #include "ArenaScore.h"
 #include "ArenaTeamMgr.h"
-#include "GuildMgr.h"
+#include "Group.h"
 #include "Guild.h"
 #include "Log.h"
 #include "Map.h"
@@ -189,7 +189,12 @@ void Arena::RemovePlayerAtLeave(ObjectGuid guid, bool transport, bool sendPacket
             if (winnerArenaTeam && loserArenaTeam && winnerArenaTeam != loserArenaTeam)
             {
                 if (Player* player = _GetPlayer(itr->first, itr->second.OfflineRemoveTime != 0, "Arena::RemovePlayerAtLeave"))
+                {
                     loserArenaTeam->MemberLost(player, GetArenaMatchmakerRating(GetOtherTeam(team)));
+
+                    // Leaving counts as a loss, the streak of victories ends as well
+                    player->FailAchievementCriteria(AchievementCriteriaFailEvent::LoseRankedArenaMatchWithTeamSize, 0);
+                }
                 else
                     loserArenaTeam->OfflineMemberLost(guid, GetArenaMatchmakerRating(GetOtherTeam(team)));
             }
@@ -304,6 +309,8 @@ void Arena::EndBattleground(uint32 winner)
                 if (!player)
                     continue;
 
+                player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_PLAY_ARENA, GetMapId());
+
                 // per player calculation
                 if (team == winner)
                 {
@@ -318,12 +325,16 @@ void Arena::EndBattleground(uint32 winner)
                     if (GetArenaType() == ARENA_TYPE_5v5 && aliveWinners == 1 && player->IsAlive())
                         player->CastSpell(player, SPELL_LAST_MAN_STANDING, true);
 
+                    // Credited once for the guild, if the whole arena group belongs to it
                     if (!guildAwarded)
                     {
-                        guildAwarded = true;
-                        if (uint32 guildId = GetBgMap()->GetOwnerGuildId(player->GetBGTeam()))
-                            if (Guild* guild = sGuildMgr->GetGuildById(guildId))
-                                guild->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_WIN_RATED_ARENA, std::max<uint32>(winnerArenaTeam->GetRating(), 1), 0, 0, nullptr, player);
+                        Group* group = player->GetGroup();
+                        Guild* guild = player->GetGuild();
+                        if (group && guild && group->IsGuildGroupFor(player))
+                        {
+                            guildAwarded = true;
+                            guild->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_WIN_RATED_ARENA, std::max<uint32>(winnerArenaTeam->GetRating(), 1), 0, 0, nullptr, player);
+                        }
                     }
 
                     winnerArenaTeam->MemberWon(player, loserMatchmakerRating, winnerMatchmakerChange);

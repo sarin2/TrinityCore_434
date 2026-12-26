@@ -175,7 +175,8 @@ class boss_garfrost : public CreatureScript
 
             void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
             {
-                if (spell->Id == SPELL_PERMAFROST_HELPER && target->IsUnit())
+                // only the stacks of party members count, not those of their pets
+                if (spell->Id == SPELL_PERMAFROST_HELPER && target->IsPlayer())
                 {
                     if (Aura* aura = target->ToUnit()->GetAura(SPELL_PERMAFROST_HELPER))
                         _permafrostStack = std::max<uint32>(_permafrostStack, aura->GetStackAmount());

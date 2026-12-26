@@ -147,6 +147,12 @@ enum Actions
     ACTION_SHIELD_DESTROYED = 1
 };
 
+enum Data
+{
+    // SetGUID, the player who has been hit
+    DATA_HIT_BY_HOUR_OF_TWILIGHT = 1
+};
+
 enum MovePoints
 {
     POINT_WYRMREST_SUMMIT = 1
@@ -258,6 +264,8 @@ struct boss_ultraxion : public BossAI
 
         Talk(SAY_AGGRO);
         Talk(SAY_ANNOUNCE_HEROIC_WILL);
+        _hourOfTwilightHits.clear();
+        instance->DoUpdateWorldState(WORLD_STATE_ID_MINUTES_TO_MIDNIGHT, 0);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
         DoZoneInCombat();
 
@@ -303,6 +311,12 @@ struct boss_ultraxion : public BossAI
             alexstrasza->AI()->Talk(SAY_ALEXSTRASZA_VICTORY);
 
         SummonCache();
+    }
+
+    void SetGUID(ObjectGuid const& guid, int32 id) override
+    {
+        if (id == DATA_HIT_BY_HOUR_OF_TWILIGHT && ++_hourOfTwilightHits[guid] >= 2)
+            instance->DoUpdateWorldState(WORLD_STATE_ID_MINUTES_TO_MIDNIGHT, 1);
     }
 
     void KilledUnit(Unit* victim) override
@@ -492,6 +506,7 @@ private:
 
     EventMap _introEvents;
     uint8 _instability;
+    std::map<ObjectGuid, uint32> _hourOfTwilightHits;
 };
 
 // 56667 - Thrall
@@ -700,6 +715,13 @@ class spell_ultraxion_hour_of_twilight_damage : public SpellScript
             caster->AI()->DoAction(ACTION_SHIELD_DESTROYED);
     }
 
+    void CountHits()
+    {
+        if (Player* player = GetHitPlayer())
+            if (Creature* caster = GetCaster()->ToCreature())
+                caster->AI()->SetGUID(player->GetGUID(), DATA_HIT_BY_HOUR_OF_TWILIGHT);
+    }
+
     void ApplyLoomingDarkness()
     {
         if (GetCaster()->GetMap()->IsHeroic())
@@ -713,6 +735,7 @@ class spell_ultraxion_hour_of_twilight_damage : public SpellScript
         OnObjectAreaTargetSelect.Register(&spell_ultraxion_hour_of_twilight_damage::FilterDoomedTargets, EFFECT_1, TARGET_UNIT_SRC_AREA_ENTRY);
         OnObjectAreaTargetSelect.Register(&spell_ultraxion_hour_of_twilight_damage::FilterTargets, EFFECT_2, TARGET_UNIT_SRC_AREA_ENTRY);
         AfterCast.Register(&spell_ultraxion_hour_of_twilight_damage::CheckShield);
+        AfterHit.Register(&spell_ultraxion_hour_of_twilight_damage::CountHits);
         AfterHit.Register(&spell_ultraxion_hour_of_twilight_damage::ApplyLoomingDarkness);
     }
 

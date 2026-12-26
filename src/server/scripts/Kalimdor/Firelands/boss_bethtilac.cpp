@@ -140,7 +140,10 @@ enum MiscData
     // Beth'tilac loses all of her fire energy within this many seconds
     ENERGY_DURATION                     = 82,
     // Amount of seconds until a drone starts to climb up to Beth'tilac
-    DRONE_ENERGY_DURATION               = 65
+    DRONE_ENERGY_DURATION               = 65,
+
+    // A drone has been killed below the web
+    WORLD_STATE_ID_DEATH_FROM_ABOVE     = 5937
 };
 
 // Everything above this height is considered to be on top of the Cinderweb
@@ -219,6 +222,7 @@ struct boss_bethtilac : public BossAI
     void JustEngagedWith(Unit* who) override
     {
         BossAI::JustEngagedWith(who);
+        instance->DoUpdateWorldState(WORLD_STATE_ID_DEATH_FROM_ABOVE, 0);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
 
         events.SetPhase(PHASE_CINDERWEB);
@@ -600,6 +604,12 @@ struct npc_bethtilac_cinderweb_drone : public ScriptedAI
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override { }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        if (!IsOnWeb(me))
+            _instance->DoUpdateWorldState(WORLD_STATE_ID_DEATH_FROM_ABOVE, 1);
+    }
 
     bool CanAIAttack(Unit const* who) const override
     {

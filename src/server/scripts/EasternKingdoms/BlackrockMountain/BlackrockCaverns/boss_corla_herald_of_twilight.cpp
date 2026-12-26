@@ -176,9 +176,11 @@ struct boss_corla_herald_of_twilight : public BossAI
             me->MakeInterruptable(false);
     }
 
-    void SummonedCreatureDies(Creature* /*summon*/, Unit* /*killer*/) override
+    void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
     {
-        _killedZealots++;
+        // Achievement "Arrested Development": only zealots which have evolved are counted
+        if (summon->GetEntry() == NPC_EVOLVED_TWILIGHT_ZEALOT)
+            ++_killedZealots;
     }
 
     uint32 GetData(uint32 type) const override

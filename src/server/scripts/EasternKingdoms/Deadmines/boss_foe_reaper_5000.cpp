@@ -135,6 +135,7 @@ class boss_foe_reaper_5000 : public CreatureScript
             void Initialize()
             {
                 _safetyRestrictionsOffline = false;
+                _prototypeReaperDamaged = false;
             }
 
             void Reset() override
@@ -158,6 +159,7 @@ class boss_foe_reaper_5000 : public CreatureScript
                 BossAI::JustEngagedWith(who);
                 events.SetPhase(PHASE_1);
                 instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
+                instance->DoUpdateWorldState(WORLD_STATE_ID_PROTOTYPE_PRODIGY, 0);
                 events.ScheduleEvent(EVENT_OVERDRIVE, Seconds(9));
                 events.ScheduleEvent(EVENT_ACQUIRING_TARGET, Seconds(35));
                 if (IsHeroic())
@@ -283,6 +285,19 @@ class boss_foe_reaper_5000 : public CreatureScript
                 if (!UpdateVictim() && !events.IsInPhase(PHASE_INTRO))
                     return;
 
+                // Achievement "Prototype Prodigy". The Prototype Reaper is a vehicle, so its health is watched from here
+                if (IsHeroic() && !_prototypeReaperDamaged && events.IsInPhase(PHASE_1))
+                {
+                    if (Creature* prototypeReaper = instance->GetCreature(DATA_PROTOTYPE_REAPER))
+                    {
+                        if (prototypeReaper->HealthBelowPct(90))
+                        {
+                            _prototypeReaperDamaged = true;
+                            instance->DoUpdateWorldState(WORLD_STATE_ID_PROTOTYPE_PRODIGY, 1);
+                        }
+                    }
+                }
+
                 events.Update(diff);
 
                 while (uint32 eventId = events.ExecuteEvent())
@@ -390,6 +405,7 @@ class boss_foe_reaper_5000 : public CreatureScript
             }
         private:
             bool _safetyRestrictionsOffline;
+            bool _prototypeReaperDamaged;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

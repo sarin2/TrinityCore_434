@@ -85,6 +85,7 @@ enum Spells
     SPELL_OVERLOADED                = 105487,
     SPELL_LIGHTNING_CONDUIT_VISUAL  = 105367,
     SPELL_LIGHTNING_CONDUIT         = 105369,
+    SPELL_HOLDING_HANDS_CREDIT      = 110520, // Not in DBC
 
     // Ice Lance
     SPELL_ICE_LANCE_VISUAL          = 105269,
@@ -561,9 +562,26 @@ private:
         Talk(SAY_ANNOUNCE_OVERLOAD);
 
         if (std::all_of(_conductors.begin(), _conductors.end(), [](std::pair<ObjectGuid const, bool> const& itr) { return itr.second; }))
+        {
+            if (IsWholeRaidLinked())
+                instance->DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, SPELL_HOLDING_HANDS_CREDIT, 0, me);
             EndSpecial();
+        }
         else
             Talk(SAY_CONDUCTOR_OVERLOADED);
+    }
+
+    // Achievement "Holding Hands"
+    bool IsWholeRaidLinked() const
+    {
+        bool isLinked = true;
+        uint32 const conduitSpellId = sSpellMgr->GetSpellIdForDifficulty(SPELL_LIGHTNING_CONDUIT, me);
+        me->GetMap()->DoOnPlayers([&isLinked, conduitSpellId](Player* player)
+        {
+            if (!player->IsGameMaster() && !player->HasAura(conduitSpellId))
+                isLinked = false;
+        });
+        return isLinked;
     }
 
     // The electricity of every overloaded conductor jumps from player to player and charges the conductors in its reach

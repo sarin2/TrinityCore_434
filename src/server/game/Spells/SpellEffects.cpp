@@ -1425,7 +1425,9 @@ void Spell::DoCreateItem(uint32 /*i*/, uint32 itemtype)
             if (pProto->GetQuality() > ITEM_QUALITY_EPIC || (pProto->GetQuality() == ITEM_QUALITY_EPIC && pProto->GetBaseItemLevel() >= MinNewsItemLevel[sWorld->getIntConfig(CONFIG_EXPANSION)]))
                 guild->AddGuildNews(GUILD_NEWS_ITEM_CRAFTED, player->GetGUID(), 0, pProto->GetId());
 
-            guild->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_CRAFT_ITEMS_GUILD, pItem->GetEntry(), num_to_add, 0, nullptr, player);
+            // Food of a feast and flasks of a cauldron are created, too, but not crafted
+            if (m_spellInfo->HasAttribute(SPELL_ATTR0_IS_TRADESKILL))
+                guild->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_CRAFT_ITEMS_GUILD, pItem->GetEntry(), num_to_add, 0, nullptr, player);
         }
 
         // we succeeded in creating at least one item, so a levelup is possible
@@ -4302,7 +4304,10 @@ void Spell::EffectQuestComplete(SpellEffIndex effIndex)
         if (logSlot < MAX_QUEST_LOG_SIZE)
             player->AreaExploredOrEventHappens(questId);
         else if (quest->HasFlag(QUEST_FLAGS_TRACKING_EVENT)) // Check if the quest is used as a serverside flag.
+        {
             player->SetRewardedQuest(questId);          // If so, set status to rewarded without broadcasting it to client.
+            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_COMPLETE_QUEST, questId);
+        }
     }
 }
 

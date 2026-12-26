@@ -279,6 +279,7 @@ class TC_GAME_API AchievementMgr
         void UpdateTimedAchievementCriteria(Milliseconds timeDiff);
         void StartAchievementCriteria(AchievementCriteriaStartEvent startEvent, uint32 asset, Milliseconds timeLost = Milliseconds::zero());
         void FailAchievementCriteria(AchievementCriteriaFailEvent failEvent, uint32 asset);
+        bool HasStartedCriteria(uint32 criteriaId) const { return _startedCriteria.contains(criteriaId); }
 
         uint32 GetAchievementPoints() const { return _achievementPoints; }
     private:
@@ -352,15 +353,14 @@ class TC_GAME_API AchievementGlobalMgr
             return iter != m_criteriaDataMap.end() ? &iter->second : nullptr;
         }
 
+        // Criteria of these types are sent to the guild once by the group code instead of once per player
         bool IsGroupCriteriaType(AchievementCriteriaTypes type) const
         {
             switch (type)
             {
                 case ACHIEVEMENT_CRITERIA_TYPE_KILL_CREATURE:
                 case ACHIEVEMENT_CRITERIA_TYPE_WIN_BG:
-                case ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET:         // NYI
                 case ACHIEVEMENT_CRITERIA_TYPE_WIN_RATED_ARENA:
-                case ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET2:        // NYI
                 case ACHIEVEMENT_CRITERIA_TYPE_WIN_RATED_BATTLEGROUND:  // NYI
                     return true;
                 default:

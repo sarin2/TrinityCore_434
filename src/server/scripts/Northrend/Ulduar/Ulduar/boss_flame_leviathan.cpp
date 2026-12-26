@@ -139,6 +139,7 @@ enum Seats
 enum Vehicles
 {
     VEHICLE_SIEGE         = 33060,
+    VEHICLE_SIEGE_TURRET  = 33067,
     VEHICLE_CHOPPER       = 33062,
     VEHICLE_DEMOLISHER    = 33109,
 };
@@ -146,6 +147,7 @@ enum Vehicles
 enum Misc
 {
     DATA_SHUTOUT               = 29112912, // 2911, 2912 are achievement IDs
+    DATA_ACTIVE_TOWERS         = 29132918, // 2913 - 2918 are achievement IDs
     VEHICLE_SPAWNS             = 5,
     FREYA_SPAWNS               = 4
 
@@ -279,11 +281,11 @@ class boss_flame_leviathan : public CreatureScript
             void JustEngagedWith(Unit* who) override
             {
                 BossAI::JustEngagedWith(who);
+                Shutout = true;
                 me->SetReactState(REACT_PASSIVE);
                 events.ScheduleEvent(EVENT_PURSUE, 1);
                 events.ScheduleEvent(EVENT_MISSILE, urand(1500, 4*IN_MILLISECONDS));
                 events.ScheduleEvent(EVENT_VENT, 20*IN_MILLISECONDS);
-                events.ScheduleEvent(EVENT_SHUTDOWN, 150*IN_MILLISECONDS);
                 events.ScheduleEvent(EVENT_SPEED, 15*IN_MILLISECONDS);
                 events.ScheduleEvent(EVENT_SUMMON, 1*IN_MILLISECONDS);
                 ActiveTower(); //void ActiveTower
@@ -366,6 +368,8 @@ class boss_flame_leviathan : public CreatureScript
                         return Shutout ? 1 : 0;
                     case DATA_UNBROKEN:
                         return Unbroken ? 1 : 0;
+                    case DATA_ACTIVE_TOWERS:
+                        return ActiveTowers ? ActiveTowersCount : 0; // the towers only help him in the hard mode
                     default:
                         break;
                 }
@@ -443,7 +447,6 @@ class boss_flame_leviathan : public CreatureScript
                         case EVENT_REPAIR:
                             Talk(EMOTE_REPAIR);
                             me->ClearUnitState(UNIT_STATE_STUNNED | UNIT_STATE_ROOT);
-                            events.ScheduleEvent(EVENT_SHUTDOWN, 150*IN_MILLISECONDS);
                             events.CancelEvent(EVENT_REPAIR);
                             break;
                         case EVENT_THORIM_S_HAMMER: // Tower of Storms
@@ -1422,7 +1425,8 @@ class achievement_three_car_garage_siege : public AchievementCriteriaScript
         {
             if (Creature* vehicle = source->GetVehicleCreatureBase())
             {
-                if (vehicle->GetEntry() == VEHICLE_SIEGE)
+                // The gunner sits in the turret, which is a vehicle of its own
+                if (vehicle->GetEntry() == VEHICLE_SIEGE || vehicle->GetEntry() == VEHICLE_SIEGE_TURRET)
                     return true;
             }
 
@@ -1459,6 +1463,21 @@ class achievement_unbroken : public AchievementCriteriaScript
 
             return false;
         }
+};
+
+// Orbital Bombardment, Devastation and Nuke-age, Orbit-uary: the number of orbital defenses which are still active
+class achievement_orbital_defenses : public AchievementCriteriaScript
+{
+    public:
+        achievement_orbital_defenses(char const* name, uint8 towers) : AchievementCriteriaScript(name), _towers(towers) { }
+
+        bool OnCheck(Player* /*source*/, Unit* target) override
+        {
+            return target && target->GetAI() && target->GetAI()->GetData(DATA_ACTIVE_TOWERS) >= _towers;
+        }
+
+    private:
+        uint8 _towers;
 };
 
 class spell_load_into_catapult : public SpellScriptLoader
@@ -1809,6 +1828,10 @@ void AddSC_boss_flame_leviathan()
     new achievement_three_car_garage_siege();
     new achievement_shutout();
     new achievement_unbroken();
+    new achievement_orbital_defenses("achievement_orbital_bombardment", 1);
+    new achievement_orbital_defenses("achievement_orbital_devastation", 2);
+    new achievement_orbital_defenses("achievement_nuked_from_orbit", 3);
+    new achievement_orbital_defenses("achievement_orbit_uary", 4);
 
     new spell_load_into_catapult();
     new spell_auto_repair();

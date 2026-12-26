@@ -2703,7 +2703,7 @@ class achievement_setup_boom : public AchievementCriteriaScript
 
         bool OnCheck(Player* /*source*/, Unit* target) override
         {
-            return target && target->GetAI()->GetData(DATA_SETUP_BOMB);
+            return target && target->GetAI() && target->GetAI()->GetData(DATA_SETUP_BOMB);
         }
 };
 
@@ -2714,7 +2714,7 @@ class achievement_setup_mine : public AchievementCriteriaScript
 
         bool OnCheck(Player* /*source*/, Unit* target) override
         {
-            return target && target->GetAI()->GetData(DATA_SETUP_MINE);
+            return target && target->GetAI() && target->GetAI()->GetData(DATA_SETUP_MINE);
         }
 };
 
@@ -2725,7 +2725,7 @@ class achievement_setup_rocket : public AchievementCriteriaScript
 
         bool OnCheck(Player* /*source*/, Unit* target) override
         {
-            return target && target->GetAI()->GetData(DATA_SETUP_ROCKET);
+            return target && target->GetAI() && target->GetAI()->GetData(DATA_SETUP_ROCKET);
         }
 };
 
@@ -2736,7 +2736,7 @@ class achievement_firefighter : public AchievementCriteriaScript
 
         bool OnCheck(Player* /*source*/, Unit* target) override
         {
-            return target && target->GetAI()->GetData(DATA_FIREFIGHTER);
+            return target && target->GetAI() && target->GetAI()->GetData(DATA_FIREFIGHTER);
         }
 };
 }

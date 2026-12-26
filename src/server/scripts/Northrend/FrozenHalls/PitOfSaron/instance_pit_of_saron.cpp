@@ -53,6 +53,8 @@ class instance_pit_of_saron : public InstanceMapScript
                 _teamInInstance = 0;
                 _cavernActive = 0;
                 _shardsHit = 0;
+                _cavernEndReached = false;
+                _cavernCleared = false;
             }
 
             void OnPlayerEnter(Player* player) override
@@ -94,6 +96,9 @@ class instance_pit_of_saron : public InstanceMapScript
                     case NPC_CAVERN_EVENT_TRIGGER:
                         _cavernstriggersVector.push_back(creature->GetGUID());
                         break;
+                    case NPC_WRATHBONE_SORCERER:
+                        _cavernGuardGUIDs.push_back(creature->GetGUID());
+                        break;
                     case NPC_SYLVANAS_PART1:
                     case NPC_SYLVANAS_PART2:
                     case NPC_JAINA_PART1:
@@ -103,6 +108,12 @@ class instance_pit_of_saron : public InstanceMapScript
                     default:
                         break;
                 }
+            }
+
+            void OnUnitDeath(Unit* unit) override
+            {
+                if (unit->GetEntry() == NPC_WRATHBONE_SORCERER)
+                    CheckCavernCleared();
             }
 
             uint32 GetCreatureEntry(ObjectGuid::LowType /*guidLow*/, CreatureData const* data) override
@@ -227,16 +238,25 @@ class instance_pit_of_saron : public InstanceMapScript
                 switch (type)
                 {
                     case DATA_ICE_SHARDS_HIT:
+                        if (_shardsHit == data)
+                            break;
+
                         _shardsHit = data;
+                        SaveToDB();
                         break;
                     case DATA_CAVERN_ACTIVE:
                         if (data)
                         {
                             _cavernActive = data;
-                            HandleCavernEventTrigger(true);
+                            if (!_cavernCleared)
+                                HandleCavernEventTrigger(true);
                         }
                         else
                             HandleCavernEventTrigger(false);
+                        break;
+                    case DATA_CAVERN_END_REACHED:
+                        _cavernEndReached = data != 0;
+                        CheckCavernCleared();
                         break;
                     default:
                         break;
@@ -282,6 +302,40 @@ class instance_pit_of_saron : public InstanceMapScript
                     }
             }
 
+            // The guards stay dead when the instance is loaded again, the result of the cavern must not be forgotten either
+            void WriteSaveDataMore(std::ostringstream& data) override
+            {
+                data << uint32(_shardsHit) << ' ' << uint32(_cavernCleared ? 1 : 0);
+            }
+
+            void ReadSaveDataMore(std::istringstream& data) override
+            {
+                // Both stay 0 for saves without these values
+                uint32 shardsHit = 0, cavernCleared = 0;
+                data >> shardsHit >> cavernCleared;
+                _shardsHit = uint8(shardsHit);
+                _cavernCleared = cavernCleared != 0;
+            }
+
+            // The icicles fall until somebody has reached the end of the cavern and its guards are dead
+            void CheckCavernCleared()
+            {
+                if (!_cavernEndReached || _cavernCleared)
+                    return;
+
+                for (ObjectGuid guid : _cavernGuardGUIDs)
+                    if (Creature* guard = instance->GetCreature(guid))
+                        if (guard->IsAlive())
+                            return;
+
+                _cavernCleared = true;
+                SaveToDB();
+                HandleCavernEventTrigger(false);
+
+                if (!_shardsHit)
+                    DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, SPELL_DONT_LOOK_UP_ACHIEV_CREDIT);
+            }
+
         private:
             ObjectGuid _garfrostGUID;
             ObjectGuid _krickGUID;
@@ -293,10 +347,13 @@ class instance_pit_of_saron : public InstanceMapScript
             ObjectGuid _jainaOrSylvanas1GUID;
             ObjectGuid _jainaOrSylvanas2GUID;
             GuidVector _cavernstriggersVector;
+            GuidVector _cavernGuardGUIDs;
 
             uint32 _teamInInstance;
             uint8 _shardsHit;
             uint8 _cavernActive;
+            bool _cavernEndReached;
+            bool _cavernCleared;
         };
 
         InstanceScript* GetInstanceScript(InstanceMap* map) const override

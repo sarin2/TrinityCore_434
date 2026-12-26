@@ -147,6 +147,7 @@ struct boss_glubtok : public BossAI
         BossAI::JustEngagedWith(who);
         Talk(SAY_AGGRO);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
+        instance->TriggerGameEvent(GAME_EVENT_READY_FOR_RAIDING);
         events.SetPhase(PHASE_1);
         events.ScheduleEvent(EVENT_BLINK, 16s, 18s, 0, PHASE_1);
     }

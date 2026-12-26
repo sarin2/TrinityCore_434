@@ -164,7 +164,10 @@ void BattlegroundBFG::PostUpdateImpl(uint32 diff)
                 // we increased m_TeamScores[team] so we just need to check if it is 500 more than other teams resources
                 uint8 otherTeam = (team + 1) % BG_TEAMS_COUNT;
                 if (m_TeamScores[team] > m_TeamScores[otherTeam] + 500)
+                {
                     m_TeamScores500Disadvantage[otherTeam] = true;
+                    UpdateWorldState(otherTeam == TEAM_ALLIANCE ? BG_BFG_OP_HAD_500_DISADVANTAGE_ALLIANCE : BG_BFG_OP_HAD_500_DISADVANTAGE_HORDE, 1);
+                }
             }
         }
 
@@ -626,11 +629,9 @@ bool BattlegroundBFG::UpdatePlayerScore(Player* player, uint32 type, uint32 valu
     switch (type)
     {
         case SCORE_BASES_ASSAULTED:
-            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BG_OBJECTIVE_CAPTURE, BG_OBJECTIVE_ASSAULT_BASE);
             player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BG_OBJECTIVE_CAPTURE, BFG_OBJECTIVE_ASSAULT_BASE);
             break;
         case SCORE_BASES_DEFENDED:
-            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BG_OBJECTIVE_CAPTURE, BG_OBJECTIVE_DEFEND_BASE);
             player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BG_OBJECTIVE_CAPTURE, BFG_OBJECTIVE_DEFEND_BASE);
             break;
         default:

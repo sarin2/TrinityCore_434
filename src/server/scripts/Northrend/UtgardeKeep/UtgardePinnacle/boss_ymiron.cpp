@@ -19,6 +19,7 @@
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
+#include "Spell.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
@@ -29,7 +30,8 @@ namespace UtgardePinnacle::Ymiron
 enum Spells
 {
     SPELL_BANE                                = 48294,
-    SPELL_BANE_HIT                            = 59203, // Checked for King's Bane achievement.
+    SPELL_BANE_DAMAGE                         = 48295, // Checked for King's Bane achievement.
+    SPELL_BANE_DAMAGE_H                       = 59302,
     SPELL_DARK_SLASH                          = 48292,
     SPELL_FETID_ROT                           = 48291,
     SPELL_SCREAMS_OF_THE_DEAD                 = 51750,
@@ -150,9 +152,10 @@ public:
             events.ScheduleEvent(EVENT_ANCESTORS_VENGEANCE, DUNGEON_MODE(60000, 45000), EVENT_GROUP_BASE_SPELLS);
         }
 
-        void SpellHitTarget(WorldObject* who, SpellInfo const* spell) override
+        // The trigger itself fails the achievement, even if nobody stands close enough to be hit
+        void OnSpellCastFinished(SpellInfo const* spell, SpellFinishReason reason) override
         {
-            if (who && who->GetTypeId() == TYPEID_PLAYER && spell->Id == SPELL_BANE_HIT)
+            if (reason == SPELL_FINISHED_SUCCESSFUL_CAST && (spell->Id == SPELL_BANE_DAMAGE || spell->Id == SPELL_BANE_DAMAGE_H))
                 kingsBane = false;
         }
 

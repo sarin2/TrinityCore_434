@@ -936,8 +936,9 @@ void SmartAI::StopFollow(bool complete)
     Player* player = ObjectAccessor::GetPlayer(*me, followGuid);
     if (player && followCredit)
     {
+        // With the follower as source its own entry would be credited instead of the wanted one
         if (!followCreditType)
-            player->RewardPlayerAndGroupAtEvent(followCredit, me);
+            player->RewardPlayerAndGroupAtEvent(followCredit, player);
         else
             player->GroupEventHappens(followCredit, me);
     }

@@ -579,6 +579,8 @@ void BattlefieldWG::OnBattleStart()
     SetData(BATTLEFIELD_WG_DATA_BROKEN_TOWER_DEF, 0);
     SetData(BATTLEFIELD_WG_DATA_DAMAGED_TOWER_ATT, 0);
     SetData(BATTLEFIELD_WG_DATA_DAMAGED_TOWER_DEF, 0);
+    SetData(BATTLEFIELD_WG_DATA_FAST_VICTORY, 0);
+    m_BattleStartTime = GameTime::GetGameTime();
 
     // Update graveyard (in no war time all graveyard is to deffender, in war time, depend of base)
     for (WintergraspWorkshop* workshop : Workshops)
@@ -676,6 +678,9 @@ void BattlefieldWG::OnBattleEnd(bool endByTimer)
         if (GameObject* portal = GetGameObject(*itr))
             portal->SetRespawnTime(RESPAWN_ONE_DAY);
 
+    // Checked by the criteria script of achievement 1755 when the victory reward is cast
+    SetData(BATTLEFIELD_WG_DATA_FAST_VICTORY, !endByTimer && GameTime::GetGameTime() - m_BattleStartTime <= 10 * MINUTE ? 1 : 0);
+
     for (auto itr = m_PlayersInWar[GetDefenderTeam()].begin(); itr != m_PlayersInWar[GetDefenderTeam()].end(); ++itr)
     {
         if (Player* player = ObjectAccessor::FindPlayer(*itr))
@@ -687,9 +692,6 @@ void BattlefieldWG::OnBattleEnd(bool endByTimer)
             player->AreaExploredOrEventHappens(QUEST_VICTORY_WINTERGRASP_H);
             // Send Wintergrasp victory achievement
             DoCompleteOrIncrementAchievement(ACHIEVEMENTS_WIN_WG, player);
-            // Award achievement for succeeding in Wintergrasp in 10 minutes or less
-            if (!endByTimer && GetTimer() <= 10000)
-                DoCompleteOrIncrementAchievement(ACHIEVEMENTS_WIN_WG_TIMER_10, player);
         }
     }
 
@@ -1155,7 +1157,7 @@ void BattlefieldWG::UpdatedDestroyedTowerCount(TeamId team)
             {
                 player->CastSpell(player, SPELL_TOWER_CONTROL, true);
                 player->KilledMonsterCredit(QUEST_CREDIT_TOWERS_DESTROYED);
-                DoCompleteOrIncrementAchievement(ACHIEVEMENTS_WG_TOWER_DESTROY, player);
+                player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, SPELL_SOUTHERN_TOWER_DESTRUCTION, 0, 0, player);
             }
         }
 
@@ -1173,6 +1175,10 @@ void BattlefieldWG::UpdatedDestroyedTowerCount(TeamId team)
     {
         UpdateData(BATTLEFIELD_WG_DATA_DAMAGED_TOWER_DEF, -1);
         UpdateData(BATTLEFIELD_WG_DATA_BROKEN_TOWER_DEF, 1);
+
+        for (auto itr = m_PlayersInWar[GetAttackerTeam()].begin(); itr != m_PlayersInWar[GetAttackerTeam()].end(); ++itr)
+            if (Player* player = ObjectAccessor::FindPlayer(*itr))
+                player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, SPELL_TOWER_KILL_CREDIT, 0, 0, player);
     }
 }
 

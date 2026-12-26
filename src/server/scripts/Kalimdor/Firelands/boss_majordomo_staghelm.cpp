@@ -16,9 +16,11 @@
  */
 
 #include "firelands.h"
+#include "GameTime.h"
 #include "InstanceScript.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "PassiveAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptMgr.h"
@@ -49,6 +51,20 @@ enum Spells
     // Spirit of the Flame
     SPELL_STUN_AND_HATE             = 101224,
 
+    // Druid of the Flame
+    SPELL_BLAZING_CAT_FORM          = 99574,
+    SPELL_KNEEL_TO_THE_FLAME        = 99705,
+
+    // Fandral's Flame
+    SPELL_FANDRALS_FLAME            = 99795,
+    SPELL_FANDRALS_FLAME_ACTIVE     = 99796,
+    SPELL_ACHIEVEMENT_CHECK         = 99763,
+
+    // Druid of the Flame
+    SPELL_RECKLESS_LEAP             = 99629,
+    SPELL_RECKLESS_LEAP_STUN        = 99646,
+    SPELL_SUNFIRE                   = 99626,
+
     // Player
     SPELL_SEARING_SEED              = 98620,
     SPELL_UNCOMMON_CONCENTRTATION   = 98254,
@@ -66,7 +82,11 @@ enum Events
     EVENT_BALEROC_DIED_1,
     EVENT_BALEROC_DIED_2,
     EVENT_BALEROC_DIED_3,
-    EVENT_BERSERK
+    EVENT_BERSERK,
+
+    // Druid of the Flame
+    EVENT_RECKLESS_LEAP,
+    EVENT_SUNFIRE
 };
 
 enum Actions
@@ -81,6 +101,18 @@ enum Phases
 {
     PHASE_INTRO     = 1,
     PHASE_COMBAT    = 2
+};
+
+// Achievement "Only the Penitent..."
+enum OnlyThePenitent
+{
+    WORLD_STATE_ID_NOBODY_HIT       = 5926,
+    FLAME_REQUIRED_PLAYERS_10       = 3,    // Players who have to channel their will into each of the flames
+    FLAME_REQUIRED_PLAYERS_25       = 5,
+    FLAME_ACTIVE_DURATION           = 5000, // Duration of SPELL_FANDRALS_FLAME_ACTIVE
+
+    ACTION_FLAMES_APPEAR            = 1,
+    ACTION_FLAMES_VANISH            = 2
 };
 
 enum Texts
@@ -653,6 +685,220 @@ private:
     uint32 _currentConcentrationSpellId = 0;
 };
 
+// The druids are guarding the stairs to Sulfuron Keep. The one in humanoid shape keeps on demanding the submission of all intruders until the group is being attacked
+struct npc_firelands_druid_of_the_flame : public ScriptedAI
+{
+    npc_firelands_druid_of_the_flame(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()), _kneelTimer(1 * IN_MILLISECONDS) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+    }
+
+    void JustAppeared() override
+    {
+        ScriptedAI::JustAppeared();
+        OfferSubmission();
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        me->InterruptNonMeleeSpells(false);
+        NotifyFlames(ACTION_FLAMES_VANISH);
+
+        if (me->HasAura(SPELL_BLAZING_CAT_FORM))
+            _events.ScheduleEvent(EVENT_RECKLESS_LEAP, 6s, 12s);
+        else
+            _events.ScheduleEvent(EVENT_SUNFIRE, 1s, 3s);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type == EFFECT_MOTION_TYPE && id == EVENT_JUMP)
+            DoCastSelf(SPELL_RECKLESS_LEAP_STUN, true);
+    }
+
+    void JustReachedHome() override
+    {
+        OfferSubmission();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (UpdateVictim())
+        {
+            _events.Update(diff);
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+
+            while (uint32 eventId = _events.ExecuteEvent())
+            {
+                switch (eventId)
+                {
+                    case EVENT_RECKLESS_LEAP:
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 90.0f, true))
+                            DoCast(target, SPELL_RECKLESS_LEAP);
+                        _events.Repeat(16s, 22s);
+                        break;
+                    case EVENT_SUNFIRE:
+                        DoCastSelf(SPELL_SUNFIRE);
+                        _events.Repeat(6s, 9s);
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            DoMeleeAttackIfReady();
+            return;
+        }
+
+        if (me->HasAura(SPELL_BLAZING_CAT_FORM) || me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        if (_kneelTimer > diff)
+        {
+            _kneelTimer -= diff;
+            return;
+        }
+
+        _kneelTimer = 1 * IN_MILLISECONDS;
+        if (me->SelectNearestPlayer(KneelRange))
+            DoCastAOE(SPELL_KNEEL_TO_THE_FLAME);
+    }
+
+private:
+    // Covers the whole forecourt including both flames
+    static constexpr float const KneelRange = 60.0f;
+
+    // Without the druid in humanoid shape there is nobody left who could hit the raid
+    void OfferSubmission()
+    {
+        if (!me->HasAura(SPELL_BLAZING_CAT_FORM) && _instance->GetBossState(DATA_MAJORDOMO_STAGHELM) != DONE)
+            NotifyFlames(ACTION_FLAMES_APPEAR);
+    }
+
+    void NotifyFlames(int32 action)
+    {
+        _instance->DoUpdateWorldState(WORLD_STATE_ID_NOBODY_HIT, action == ACTION_FLAMES_APPEAR ? 1 : 0);
+
+        std::vector<Creature*> flames;
+        GetCreatureListWithEntryInGrid(flames, me, NPC_FANDRALS_FLAME, 100.0f);
+        for (Creature* flame : flames)
+            if (flame->IsAIEnabled())
+                flame->AI()->DoAction(action);
+    }
+
+    EventMap _events;
+    InstanceScript* _instance;
+    uint32 _kneelTimer;
+};
+
+// Both flames have to be activated at the same time while nobody gets hit by the druid
+struct npc_firelands_fandrals_flame : public NullCreatureAI
+{
+    npc_firelands_fandrals_flame(Creature* creature) : NullCreatureAI(creature), _instance(creature->GetInstanceScript()) { }
+
+    void JustAppeared() override
+    {
+        // The druids stay dead for hours, also when the instance has been unloaded in the meantime
+        bool active = false;
+        if (_instance->GetBossState(DATA_MAJORDOMO_STAGHELM) != DONE)
+        {
+            std::vector<Creature*> druids;
+            GetCreatureListWithEntryInGrid(druids, me, NPC_DRUID_OF_THE_FLAME, 100.0f);
+            active = std::any_of(druids.begin(), druids.end(), [](Creature const* druid)
+            {
+                return druid->IsAlive() && !druid->IsInCombat() && !druid->HasAura(SPELL_BLAZING_CAT_FORM);
+            });
+        }
+
+        SetActive(active);
+    }
+
+    void DoAction(int32 action) override
+    {
+        SetActive(action == ACTION_FLAMES_APPEAR);
+    }
+
+    void OnSpellClick(Unit* clicker, bool& /*result*/) override
+    {
+        if (!clicker->IsPlayer() || !clicker->IsAlive() || !me->IsWithinDistInMap(clicker, INTERACTION_DISTANCE))
+            return;
+
+        uint32 const now = GameTime::GetGameTimeMS();
+        _clickers[clicker->GetGUID()] = now;
+
+        uint32 const required = me->GetMap()->Is25ManRaid() ? FLAME_REQUIRED_PLAYERS_25 : FLAME_REQUIRED_PLAYERS_10;
+        uint32 const count = std::count_if(_clickers.begin(), _clickers.end(), [now](std::pair<ObjectGuid const, uint32> const& pair)
+        {
+            return getMSTimeDiff(pair.second, now) <= FLAME_ACTIVE_DURATION;
+        });
+
+        if (count < required)
+            return;
+
+        DoCastSelf(SPELL_FANDRALS_FLAME_ACTIVE, true);
+
+        std::vector<Creature*> flames;
+        GetCreatureListWithEntryInGrid(flames, me, NPC_FANDRALS_FLAME, 150.0f);
+        if (flames.size() < 2 || !std::all_of(flames.begin(), flames.end(), [](Creature const* flame) { return flame->HasAura(SPELL_FANDRALS_FLAME_ACTIVE); }))
+            return;
+
+        DoCastAOE(SPELL_ACHIEVEMENT_CHECK, true);
+    }
+
+private:
+    void SetActive(bool active)
+    {
+        _clickers.clear();
+        me->RemoveAurasDueToSpell(SPELL_FANDRALS_FLAME_ACTIVE);
+        me->SetVisible(active);
+
+        if (active)
+        {
+            me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+            DoCastSelf(SPELL_FANDRALS_FLAME, true);
+        }
+        else
+        {
+            me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+            me->RemoveAurasDueToSpell(SPELL_FANDRALS_FLAME);
+        }
+    }
+
+    InstanceScript* _instance;
+    std::unordered_map<ObjectGuid, uint32> _clickers;
+};
+
+// 99705, 100101 - Kneel to the Flame!
+class spell_firelands_kneel_to_the_flame : public SpellScript
+{
+    // Everyone who bows down before the flame is being spared
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([](WorldObject const* target)
+        {
+            Unit const* unit = target->ToUnit();
+            return unit && unit->IsPlayer() && !unit->IsStandState();
+        });
+    }
+
+    // The group attacks as soon as somebody refuses to submit
+    void HandleHit()
+    {
+        if (Creature* druid = GetCaster()->ToCreature())
+            if (Unit* target = GetHitUnit())
+                druid->EngageWithTarget(target);
+    }
+
+    void Register() override
+    {
+        AfterHit.Register(&spell_firelands_kneel_to_the_flame::HandleHit);
+        OnObjectAreaTargetSelect.Register(&spell_firelands_kneel_to_the_flame::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+};
+
 class spell_majordomo_staghelm_burning_orbs : public SpellScript
 {
     bool Validate(SpellInfo const* /*spell*/) override
@@ -690,5 +936,8 @@ void AddSC_boss_majordomo_staghelm()
     RegisterSpellScript(spell_majordomo_staghelm_flame_scythe);
     RegisterSpellAndAuraScriptPair(spell_majordomo_staghelm_searing_seeds, spell_majordomo_staghelm_searing_seeds_AuraScript);
     RegisterSpellScript(spell_majordomo_staghelm_concentration);
+    RegisterFirelandsCreatureAI(npc_firelands_druid_of_the_flame);
+    RegisterFirelandsCreatureAI(npc_firelands_fandrals_flame);
+    RegisterSpellScript(spell_firelands_kneel_to_the_flame);
     RegisterSpellScript(spell_majordomo_staghelm_burning_orbs);
 }

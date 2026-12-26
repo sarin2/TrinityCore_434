@@ -316,6 +316,7 @@ class npc_iron_construct : public CreatureScript
             void Initialize()
             {
                 _brittled = false;
+                _shattered = false;
             }
 
             void Reset() override
@@ -325,8 +326,10 @@ class npc_iron_construct : public CreatureScript
 
             void DamageTaken(Unit* /*attacker*/, uint32& damage) override
             {
-                if (me->HasAura(RAID_MODE(SPELL_BRITTLE, SPELL_BRITTLE_25)) && damage >= 5000)
+                // Several hits may land before the shattered construct is gone, it counts only once
+                if (!_shattered && me->HasAura(RAID_MODE(SPELL_BRITTLE, SPELL_BRITTLE_25)) && damage >= 5000)
                 {
+                    _shattered = true;
                     DoCast(SPELL_SHATTER);
                     if (Creature* ignis = _instance->GetCreature(DATA_IGNIS))
                         if (ignis->AI())
@@ -366,6 +369,7 @@ class npc_iron_construct : public CreatureScript
         private:
             InstanceScript* _instance;
             bool _brittled;
+            bool _shattered;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

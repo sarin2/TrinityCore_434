@@ -286,6 +286,15 @@ enum MiscData
     IMPRINTED_AURA_STATE        = 22,
 };
 
+// Achievement "Do a Barrel Roll!": a member of the raid has been hit by one of the avoidable attacks
+enum WorldStateIds
+{
+    WORLD_STATE_ID_HIT_BY_FIERY_TORNADO     = 5936,
+    WORLD_STATE_ID_HIT_BY_BRUSHFIRE         = 5938,
+    WORLD_STATE_ID_HIT_BY_LAVA_SPEW         = 5939,
+    WORLD_STATE_ID_HIT_BY_INCENDIARY_CLOUD  = 5940
+};
+
 class RespawnEggEvent : public BasicEvent
 {
     public:
@@ -1016,6 +1025,8 @@ struct boss_alysrazor : public BossAI
     {
         BossAI::JustEngagedWith(who);
         Talk(SAY_AGGRO);
+        for (uint32 worldStateId : { WORLD_STATE_ID_HIT_BY_FIERY_TORNADO, WORLD_STATE_ID_HIT_BY_BRUSHFIRE, WORLD_STATE_ID_HIT_BY_LAVA_SPEW, WORLD_STATE_ID_HIT_BY_INCENDIARY_CLOUD })
+            instance->DoUpdateWorldState(worldStateId, 0);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
         me->AttackStop();
         me->SetReactState(REACT_PASSIVE);
@@ -2332,6 +2343,47 @@ class spell_alysrazor_gushing_wound : public AuraScript
     }
 };
 
+// 98885, 100715, 100716, 100717 - Brushfire
+// 99336, 100725, 100726, 100727 - Lava Spew
+// 99427, 100729, 100730, 100731 - Incendiary Cloud
+// 99816, 100733, 100734, 100735 - Fiery Tornado
+class spell_alysrazor_avoidable_attack : public SpellScript
+{
+    void HandleHit()
+    {
+        Unit* caster = GetCaster();
+        if (!caster || !GetHitPlayer())
+            return;
+
+        InstanceScript* instance = caster->GetInstanceScript();
+        if (!instance)
+            return;
+
+        switch (caster->GetEntry())
+        {
+            case NPC_FIERY_TORNADO:
+                instance->DoUpdateWorldState(WORLD_STATE_ID_HIT_BY_FIERY_TORNADO, 1);
+                break;
+            case NPC_BRUSHFIRE:
+                instance->DoUpdateWorldState(WORLD_STATE_ID_HIT_BY_BRUSHFIRE, 1);
+                break;
+            case NPC_PLUMP_LAVA_WORM:
+                instance->DoUpdateWorldState(WORLD_STATE_ID_HIT_BY_LAVA_SPEW, 1);
+                break;
+            case NPC_INCENDIARY_CLOUD:
+                instance->DoUpdateWorldState(WORLD_STATE_ID_HIT_BY_INCENDIARY_CLOUD, 1);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void Register() override
+    {
+        AfterHit.Register(&spell_alysrazor_avoidable_attack::HandleHit);
+    }
+};
+
 // 100640 - Harsh Winds
 class spell_alysrazor_harsh_winds : public SpellScript
 {
@@ -2403,6 +2455,7 @@ void AddSC_boss_alysrazor()
     RegisterSpellScript(spell_alysrazor_cancel_molten_feathers);
     RegisterSpellScript(spell_alysrazor_blazing_power);
     RegisterSpellScript(spell_alysrazor_gushing_wound);
+    RegisterSpellScript(spell_alysrazor_avoidable_attack);
     RegisterSpellScript(spell_alysrazor_harsh_winds);
     RegisterSpellScript(spell_alysrazor_firestorm);
 }

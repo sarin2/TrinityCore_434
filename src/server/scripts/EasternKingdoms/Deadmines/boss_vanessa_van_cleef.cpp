@@ -534,6 +534,7 @@ class npc_vanessa_vanessa_van_cleef : public CreatureScript
                             break;
                         case EVENT_NIGHTMARE_ELIXIR:
                             DoCastAOE(SPELL_NIGHTMARE_ELIXIR);
+                            _instance->SetData(DATA_NIGHTMARE_ELIXIR, IN_PROGRESS);
                             DoCastAOE(SPELL_VANESSAS_BLACKOUT_AURA, true);
                             _events.ScheduleEvent(EVENT_ANNOUNCE_NIGHTMARE_ELIXIR, Milliseconds(200));
                             break;

@@ -60,7 +60,8 @@ enum EventIds
     EVENT_ANNOUNCE_SAVE_CALISSA_HARRINGTON,
     EVENT_ANNOUNCE_ELIXIR_WEARS_OFF,
     EVENT_SUMMON_VANESSA_VANCLEEF_BOSS,
-    EVENT_CHECK_DEAD_PLAYERS
+    EVENT_CHECK_DEAD_PLAYERS,
+    EVENT_VIGOROUS_VANCLEEF_VINDICATOR_FAILED
 };
 
 enum TextIds
@@ -597,6 +598,12 @@ class instance_deadmines : public InstanceMapScript
                             SaveToDB();
                         }
                         break;
+                    case DATA_NIGHTMARE_ELIXIR:
+                        // Achievement "Vigorous VanCleef Vindicator": Vanessa has to be engaged within five minutes
+                        TriggerGameEvent(GAME_EVENT_VIGOROUS_VANCLEEF_VINDICATOR);
+                        DoUpdateWorldState(WORLD_STATE_ID_VIGOROUS_VANCLEEF_VINDICATOR, 0);
+                        events.RescheduleEvent(EVENT_VIGOROUS_VANCLEEF_VINDICATOR_FAILED, 5min);
+                        break;
                     default:
                         break;
                 }
@@ -877,6 +884,9 @@ class instance_deadmines : public InstanceMapScript
                             }
                             break;
                         }
+                        case EVENT_VIGOROUS_VANCLEEF_VINDICATOR_FAILED:
+                            DoUpdateWorldState(WORLD_STATE_ID_VIGOROUS_VANCLEEF_VINDICATOR, 1);
+                            break;
                         default:
                             break;
                     }

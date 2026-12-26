@@ -899,7 +899,8 @@ void Aura::SetDuration(int32 duration, bool withMods)
 
 void Aura::RefreshDuration(bool resetPeriodicTimer /*= true*/)
 {
-    SetDuration(GetMaxDuration() + (resetPeriodicTimer ? 0 : CalcRolledOverDuration()));
+    // Permanent auras stay permanent, the time until the next tick must not turn -1 into a short duration
+    SetDuration(GetMaxDuration() + ((resetPeriodicTimer || IsPermanent()) ? 0 : CalcRolledOverDuration()));
 
     if (resetPeriodicTimer && m_spellInfo->ManaPerSecond)
         m_timeCla = 1 * IN_MILLISECONDS;

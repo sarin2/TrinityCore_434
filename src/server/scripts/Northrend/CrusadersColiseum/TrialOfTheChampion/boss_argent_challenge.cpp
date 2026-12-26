@@ -421,6 +421,7 @@ struct boss_paletress : public ArgentChampionAI
         ArgentChampionAI::Reset();
         _memorySummoned = false;
         DespawnMemory();
+        _instance->SetData(DATA_SUPPRESSED_MEMORY, 0);
     }
 
     void JustEngagedWith(Unit* /*who*/) override
@@ -442,10 +443,12 @@ struct boss_paletress : public ArgentChampionAI
     }
 
     // Called by the memory when it dies
-    void SetData(uint32 type, uint32 /*value*/) override
+    void SetData(uint32 type, uint32 value) override
     {
-        if (type != 1)
+        if (type != DATA_SUPPRESSED_MEMORY)
             return;
+
+        _instance->SetData(DATA_SUPPRESSED_MEMORY, value);
 
         me->RemoveAurasDueToSpell(SPELL_SHIELD);
         _events.CancelEvent(EVENT_RENEW);
@@ -581,7 +584,7 @@ public:
             if (TempSummon* summ = me->ToTempSummon())
                 if (Unit* summoner = summ->GetSummoner())
                     if (summoner->IsAlive())
-                        summoner->GetAI()->SetData(1, 0);
+                        summoner->GetAI()->SetData(DATA_SUPPRESSED_MEMORY, me->GetEntry());
         }
     };
 

@@ -85,7 +85,7 @@ enum Spells
     SPELL_UPPERCUT                              = 10966,
 
     // Scrabot:
-    SPELL_SCRAPBOT_RIDE_VEHICLE                 = 47020,
+    SPELL_SCRAP_REPAIR                          = 62832,
     SPELL_SUICIDE                               = 7,
 
     //------------------BOOMBOT-----------------------
@@ -131,6 +131,7 @@ enum Timers
 enum Actions
 {
     ACTION_ENTER_HARD_MODE,
+    ACTION_REPAIRED_BY_SCRAPBOT,
 };
 
 enum XT002Data
@@ -225,6 +226,7 @@ class boss_xt002 : public CreatureScript
                 events.ScheduleEvent(EVENT_TYMPANIC_TANTRUM, urand(TIMER_TYMPANIC_TANTRUM_MIN, TIMER_TYMPANIC_TANTRUM_MAX) * 2);
 
                 instance->TriggerGameEvent(ACHIEV_MUST_DECONSTRUCT_FASTER);
+                instance->DoUpdateWorldState(WORLD_STATE_XT002_NERF_GRAVITY_BOMBS, 1);
             }
 
             void DoAction(int32 action) override
@@ -233,6 +235,10 @@ class boss_xt002 : public CreatureScript
                 {
                     case ACTION_ENTER_HARD_MODE:
                         events.ScheduleEvent(EVENT_ENTER_HARD_MODE, 1);
+                        break;
+                    case ACTION_REPAIRED_BY_SCRAPBOT:
+                        Talk(EMOTE_SCRAPBOT);
+                        _healthRecovered = true;
                         break;
                 }
             }
@@ -314,16 +320,6 @@ class boss_xt002 : public CreatureScript
 
             void PassengerBoarded(Unit* who, int8 seatId, bool apply) override
             {
-                if (apply && who->GetEntry() == NPC_XS013_SCRAPBOT)
-                {
-                    // Need this so we can properly determine when to expose heart again in damagetaken hook
-                    if (me->GetHealthPct() > (25 * (4 - _heartExposed)))
-                        ++_heartExposed;
-
-                    Talk(EMOTE_SCRAPBOT);
-                    _healthRecovered = true;
-                }
-
                 if (apply && seatId == HEART_VEHICLE_SEAT_EXPOSED)
                     who->CastSpell(who, SPELL_EXPOSED_HEART);   // Channeled
             }
@@ -352,6 +348,7 @@ class boss_xt002 : public CreatureScript
                         break;
                     case DATA_GRAVITY_BOMB_CASUALTY:
                         _gravityBombCasualty = (data > 0) ? true : false;
+                        instance->DoUpdateWorldState(WORLD_STATE_XT002_NERF_GRAVITY_BOMBS, _gravityBombCasualty ? 0 : 1);
                         break;
                 }
             }
@@ -516,11 +513,12 @@ class npc_scrapbot : public CreatureScript
                 {
                     if (Creature* xt002 = _instance->GetCreature(DATA_XT002))
                     {
-                        if (me->IsWithinMeleeRange(xt002))
+                        if (me->IsAlive() && me->IsWithinMeleeRange(xt002))
                         {
-                            DoCast(xt002, SPELL_SCRAPBOT_RIDE_VEHICLE);
-                            // Unapply vehicle aura again
-                            xt002->RemoveAurasDueToSpell(SPELL_SCRAPBOT_RIDE_VEHICLE);
+                            // He uses the scrapbot up and heals himself with it
+                            xt002->CastSpell(me, SPELL_SCRAP_REPAIR, true);
+                            if (xt002->IsAIEnabled())
+                                xt002->AI()->DoAction(ACTION_REPAIRED_BY_SCRAPBOT);
                             me->DespawnOrUnsummon();
                         }
                     }
@@ -874,20 +872,22 @@ class spell_xt002_gravity_bomb_damage : public SpellScriptLoader
 
         class spell_xt002_gravity_bomb_damage_SpellScript : public SpellScript
         {
-            void HandleScript(SpellEffIndex /*eff*/)
+            // The bomb is cast by the player who carries it, so XT-002 has to be asked for
+            void HandleAfterHit()
             {
-                Unit* caster = GetCaster();
-                if (!caster)
+                Player* player = GetHitPlayer();
+                if (!player || player->IsAlive())
                     return;
 
-                if (GetHitDamage() >= int32(GetHitUnit()->GetHealth()))
-                    if (caster->GetAI())
-                        caster->GetAI()->SetData(DATA_GRAVITY_BOMB_CASUALTY, 1);
+                if (InstanceScript* instance = player->GetInstanceScript())
+                    if (Creature* xt002 = instance->GetCreature(DATA_XT002))
+                        if (xt002->IsAIEnabled())
+                            xt002->AI()->SetData(DATA_GRAVITY_BOMB_CASUALTY, 1);
             }
 
             void Register() override
             {
-                OnEffectHitTarget.Register(&spell_xt002_gravity_bomb_damage_SpellScript::HandleScript, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+                AfterHit.Register(&spell_xt002_gravity_bomb_damage_SpellScript::HandleAfterHit);
             }
         };
 

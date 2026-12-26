@@ -268,6 +268,7 @@ struct boss_warmaster_blackhorn : public BossAI
             return;
 
         Talk(SAY_INTRO);
+        instance->DoUpdateWorldState(WORLD_STATE_ID_DECK_DEFENDER, 0);
         if (Creature* skyfire = instance->GetCreature(DATA_SKYFIRE))
         {
             skyfire->SetFullHealth();
@@ -1106,6 +1107,12 @@ struct npc_blackhorn_the_skyfire : public NullCreatureAI
     {
         me->setRegeneratingHealth(false);
         me->setActive(true);
+    }
+
+    void SpellHit(WorldObject* /*caster*/, SpellInfo const* spellInfo) override
+    {
+        if (spellInfo->Id == SPELL_TWILIGHT_BARRAGE_SHIP)
+            _instance->DoUpdateWorldState(WORLD_STATE_ID_DECK_DEFENDER, 1);
     }
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage) override

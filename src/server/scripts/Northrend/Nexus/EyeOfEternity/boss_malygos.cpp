@@ -2394,9 +2394,9 @@ class achievement_denyin_the_scion : public AchievementCriteriaScript
 
         bool OnCheck(Player* source, Unit* /*target*/) override
         {
-            // Only melee disks can be used
+            // The disks of the Nexus Lords and those of the dead Scions can be used
             if (Unit* disk = source->GetVehicleBase())
-                if (disk->GetEntry() == NPC_HOVER_DISK_MELEE)
+                if (disk->GetEntry() == NPC_HOVER_DISK_MELEE || disk->GetEntry() == NPC_HOVER_DISK_CASTER)
                     return true;
 
             return false;

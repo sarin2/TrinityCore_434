@@ -146,9 +146,25 @@ static constexpr float const SeparationDistance = 60.0f;
 static constexpr float const TrapTriggerDistance = 2.5f;
 static constexpr float const SpearInteractionDistance = 4.0f;
 
+// Achievement "Bucket List": Shannox has to be led to all of these places during a single fight
+struct BucketListPlace
+{
+    uint32 AreaId;
+    uint32 WorldStateId;
+};
+
+std::array<BucketListPlace, 5> const BucketListPlaces =
+{{
+    { 5765, 5983 }, // Flame Breach
+    { 5764, 5984 }, // Beth'tilac's Lair
+    { 5766, 5985 }, // Shatterstone
+    { 5821, 5986 }, // Path of Corruption
+    { 5791, 5987 }  // Ridge of Ancient Flame
+}};
+
 struct boss_shannox : public BossAI
 {
-    boss_shannox(Creature* creature) : BossAI(creature, DATA_SHANNOX), _hunting(false), _hasSpear(true), _devoted(false), _huntTalkTimer(0) { }
+    boss_shannox(Creature* creature) : BossAI(creature, DATA_SHANNOX), _hunting(false), _hasSpear(true), _devoted(false), _huntTalkTimer(0), _visitedPlaces(0) { }
 
     void JustAppeared() override
     {
@@ -184,6 +200,10 @@ struct boss_shannox : public BossAI
         events.ScheduleEvent(EVENT_HURL_SPEAR, 20s);
         events.ScheduleEvent(EVENT_CHECK_HOUNDS, 1s);
         events.ScheduleEvent(EVENT_BERSERK, 10min);
+
+        _visitedPlaces = 0;
+        for (BucketListPlace const& place : BucketListPlaces)
+            instance->DoUpdateWorldState(place.WorldStateId, 0);
     }
 
     void EnterEvadeMode(EvadeReason why) override
@@ -401,6 +421,18 @@ struct boss_shannox : public BossAI
             }
         }
 
+        if (me->IsEngaged())
+        {
+            for (std::size_t i = 0; i < BucketListPlaces.size(); ++i)
+            {
+                if ((_visitedPlaces & (1 << i)) || me->GetAreaId() != BucketListPlaces[i].AreaId)
+                    continue;
+
+                _visitedPlaces |= 1 << i;
+                instance->DoUpdateWorldState(BucketListPlaces[i].WorldStateId, 1);
+            }
+        }
+
         BossAI::UpdateAI(diff);
     }
 
@@ -516,6 +548,7 @@ private:
     bool _devoted;
     ObjectGuid _spearGUID;
     uint32 _huntTalkTimer;
+    uint8 _visitedPlaces;
     WaypointPath _huntPath;
 };
 

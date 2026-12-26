@@ -64,6 +64,7 @@ enum Spells
     SPELL_CONDENSE_TRANSFORM_1              = 92016,
     SPELL_CONDENSE_TRANSFORM_2              = 92020,
     SPELL_VAPOR_ANIMUS                      = 92038,
+    SPELL_ITS_FROST_DAMAGE_CREDIT           = 95647,
 
     // General Purpose Bunny JMF
     SPELL_RIPSNARLS_FOG_AURA                = 89247
@@ -120,6 +121,7 @@ class boss_admiral_ripsnarl: public CreatureScript
                 Talk(SAY_AGGRO);
                 DoCastAOE(SPELL_RIPSNARL_CANNON_KILL, true);
                 instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
+                instance->TriggerGameEvent(GAME_EVENT_ITS_FROST_DAMAGE);
                 events.ScheduleEvent(EVENT_SWIPE, Seconds(3) + Milliseconds(500));
                 if (IsHeroic())
                     events.ScheduleEvent(EVENT_GO_FOR_THE_THROAT, Seconds(11));
@@ -319,7 +321,11 @@ class npc_ripsnarl_vapor : public CreatureScript
             void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_VAPOR_ANIMUS)
+                {
+                    // Coalesce kills the vapor
+                    DoCastAOE(SPELL_ITS_FROST_DAMAGE_CREDIT, true);
                     DoCastAOE(SPELL_COALESCE, true);
+                }
             }
 
             void UpdateAI(uint32 diff) override

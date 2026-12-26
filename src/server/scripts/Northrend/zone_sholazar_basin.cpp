@@ -323,6 +323,16 @@ public:
                 sayTimer -= diff;
         }
 
+        // Hadrius Harlowe is a stable master as well, he returns lost companions like npc_stable_master
+        bool GossipSelect(Player* player, uint32 menuId, uint32 gossipListId) override
+        {
+            static constexpr uint32 LostCompanionSpells[] = { 54573, 54611, 54619, 54631, 54634, 54677, 54688 };
+            if (menuId == 9820 && gossipListId < std::size(LostCompanionSpells))
+                player->CastSpell(player, LostCompanionSpells[gossipListId], false);
+
+            return false;
+        }
+
         void SpellHit(WorldObject* caster, SpellInfo const* spellInfo) override
         {
             if (spellInfo->Id != SPELL_OFFER)
@@ -337,7 +347,7 @@ public:
                 return;
 
             QuestStatusMap::const_iterator itr = player->getQuestStatusMap().find(QUEST_TASTE_TEST);
-            if (itr->second.Status != QUEST_STATUS_INCOMPLETE)
+            if (itr == player->getQuestStatusMap().end() || itr->second.Status != QUEST_STATUS_INCOMPLETE)
                 return;
 
             for (uint8 i = 0; i < 3; ++i)

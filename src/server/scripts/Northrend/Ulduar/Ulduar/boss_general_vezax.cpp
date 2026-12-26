@@ -258,7 +258,7 @@ class boss_general_vezax : public CreatureScript
                     case DATA_SHADOWDODGER:
                         return shadowDodger ? 1 : 0;
                     case DATA_SMELL_SARONITE:
-                        return smellSaronite ? 1 : 0;
+                        return smellSaronite && animusDead ? 1 : 0; // the animus has to be defeated first
                 }
 
                 return 0;

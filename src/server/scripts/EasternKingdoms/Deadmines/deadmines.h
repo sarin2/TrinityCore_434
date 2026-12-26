@@ -56,7 +56,8 @@ enum DMDataTypes
     DATA_EMME_HARRINGTON,
     DATA_ERIK_HARRINGTON,
     DATA_CALISSA_HARRINGTON,
-    DATA_SUMMON_ROPES
+    DATA_SUMMON_ROPES,
+    DATA_NIGHTMARE_ELIXIR
 };
 
 enum DMCreatures
@@ -82,6 +83,7 @@ enum DMCreatures
     NPC_FIRE_BLOSSOM_BUNNY              = 47282,
     NPC_FROST_BLOSSOM_BUNNY             = 47284,
     NPC_LUMBERING_OAF                   = 47297,
+    NPC_MINE_RAT                        = 51462,
     NPC_HELIX_CREW                      = 49139,
     NPC_STICKY_BOMB                     = 47314,
     NPC_DEFIAS_REAPER                   = 47403,
@@ -170,6 +172,20 @@ enum DMSpells
     SPELL_OFF_LINE                          = 88348,
     SPELL_NIGHTMARES_END                    = 92603,
     SPELL_CANCEL_NIGHTMARE_ELIXIR           = 92609,
+};
+
+// Start events of achievement criteria, sent to all players of the instance
+enum DMGameEvents
+{
+    GAME_EVENT_READY_FOR_RAIDING                = 28026, // Achievement 5366
+    GAME_EVENT_ITS_FROST_DAMAGE                 = 28179, // Achievement 5369
+    GAME_EVENT_VIGOROUS_VANCLEEF_VINDICATOR     = 27527  // Achievement 5371
+};
+
+enum DMWorldStates
+{
+    WORLD_STATE_ID_PROTOTYPE_PRODIGY            = 5718, // Achievement 5368, 1 = the Prototype Reaper has been below 90% health
+    WORLD_STATE_ID_VIGOROUS_VANCLEEF_VINDICATOR = 5743  // Achievement 5371, 1 = the five minutes are over
 };
 
 enum DMVanessasNightmareStages

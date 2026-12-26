@@ -1001,10 +1001,34 @@ class instance_icecrown_citadel : public InstanceMapScript
                     case CRITERIA_KILL_LANA_THEL_10M:
                     case CRITERIA_ONCE_BITTEN_TWICE_SHY_10N:
                     case CRITERIA_ONCE_BITTEN_TWICE_SHY_10V:
+                    case CRITERIA_LORD_MARROWGAR_10M:
+                    case CRITERIA_LADY_DEATHWHISPER_10M:
+                    case CRITERIA_GUNSHIP_BATTLE_10M:
+                    case CRITERIA_DEATHBRINGER_SAURFANG_10M:
+                    case CRITERIA_FESTERGUT_10M:
+                    case CRITERIA_ROTFACE_10M:
+                    case CRITERIA_PROFESSOR_PUTRICIDE_10M:
+                    case CRITERIA_BLOOD_PRINCE_COUNCIL_10M:
+                    case CRITERIA_BLOOD_QUEEN_LANA_THEL_10M:
+                    case CRITERIA_VALITHRIA_DREAMWALKER_10M:
+                    case CRITERIA_SINDRAGOSA_10M:
+                    case CRITERIA_THE_LICH_KING_10M:
                         return instance->ToInstanceMap()->GetMaxPlayers() == 10;
                     case CRITERIA_KILL_LANA_THEL_25M:
                     case CRITERIA_ONCE_BITTEN_TWICE_SHY_25N:
                     case CRITERIA_ONCE_BITTEN_TWICE_SHY_25V:
+                    case CRITERIA_LORD_MARROWGAR_25M:
+                    case CRITERIA_LADY_DEATHWHISPER_25M:
+                    case CRITERIA_GUNSHIP_BATTLE_25M:
+                    case CRITERIA_DEATHBRINGER_SAURFANG_25M:
+                    case CRITERIA_FESTERGUT_25M:
+                    case CRITERIA_ROTFACE_25M:
+                    case CRITERIA_PROFESSOR_PUTRICIDE_25M:
+                    case CRITERIA_BLOOD_PRINCE_COUNCIL_25M:
+                    case CRITERIA_BLOOD_QUEEN_LANA_THEL_25M:
+                    case CRITERIA_VALITHRIA_DREAMWALKER_25M:
+                    case CRITERIA_SINDRAGOSA_25M:
+                    case CRITERIA_THE_LICH_KING_25M:
                         return instance->ToInstanceMap()->GetMaxPlayers() == 25;
                     default:
                         break;

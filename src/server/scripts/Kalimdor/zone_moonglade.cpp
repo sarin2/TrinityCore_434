@@ -37,6 +37,9 @@ enum Omen
     SPELL_OMEN_STARFALL         = 26540,
     SPELL_OMEN_SUMMON_SPOTLIGHT = 26392,
     SPELL_ELUNE_CANDLE          = 26374,
+    SPELL_ELUNES_BLESSING       = 26394,
+
+    QUEST_ELUNES_BLESSING       = 8868,
 
     GO_ELUNE_TRAP_1             = 180876,
     GO_ELUNE_TRAP_2             = 180877,
@@ -44,6 +47,7 @@ enum Omen
     EVENT_CAST_CLEAVE           = 1,
     EVENT_CAST_STARFALL         = 2,
     EVENT_DESPAWN               = 3,
+    EVENT_ELUNES_BLESSING       = 4,
 };
 
 class npc_omen : public CreatureScript
@@ -143,24 +147,41 @@ public:
         {
             events.Reset();
             events.ScheduleEvent(EVENT_DESPAWN, 5*MINUTE*IN_MILLISECONDS);
+            events.ScheduleEvent(EVENT_ELUNES_BLESSING, 1000);
         }
 
         void UpdateAI(uint32 diff) override
         {
             events.Update(diff);
 
-            if (events.ExecuteEvent() == EVENT_DESPAWN)
+            switch (events.ExecuteEvent())
             {
-                if (GameObject* trap = me->FindNearestGameObject(GO_ELUNE_TRAP_1, 5.0f))
-                    trap->RemoveFromWorld();
+                case EVENT_ELUNES_BLESSING:
+                {
+                    // The spell of the trap only hits its caster, players in the moonlight have to cast it on themselves
+                    std::list<Player*> players;
+                    me->GetPlayerListInGrid(players, 4.0f);
+                    for (Player* player : players)
+                        if (player->GetQuestStatus(QUEST_ELUNES_BLESSING) == QUEST_STATUS_INCOMPLETE)
+                            player->CastSpell(player, SPELL_ELUNES_BLESSING, true);
 
-                if (GameObject* trap = me->FindNearestGameObject(GO_ELUNE_TRAP_2, 5.0f))
-                    trap->RemoveFromWorld();
+                    events.ScheduleEvent(EVENT_ELUNES_BLESSING, 1000);
+                    break;
+                }
+                case EVENT_DESPAWN:
+                    if (GameObject* trap = me->FindNearestGameObject(GO_ELUNE_TRAP_1, 5.0f))
+                        trap->RemoveFromWorld();
 
-                if (Creature* omen = me->FindNearestCreature(NPC_OMEN, 5.0f, false))
-                    omen->DespawnOrUnsummon();
+                    if (GameObject* trap = me->FindNearestGameObject(GO_ELUNE_TRAP_2, 5.0f))
+                        trap->RemoveFromWorld();
 
-                me->DespawnOrUnsummon();
+                    if (Creature* omen = me->FindNearestCreature(NPC_OMEN, 5.0f, false))
+                        omen->DespawnOrUnsummon();
+
+                    me->DespawnOrUnsummon();
+                    break;
+                default:
+                    break;
             }
         }
     };

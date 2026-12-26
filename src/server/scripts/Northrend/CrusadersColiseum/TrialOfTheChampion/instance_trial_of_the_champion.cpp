@@ -54,7 +54,7 @@ public:
     struct instance_trial_of_the_champion_InstanceMapScript : public InstanceScript
     {
         instance_trial_of_the_champion_InstanceMapScript(InstanceMap* map) : InstanceScript(map),
-            _teamInInstance(0), _argentChampion(RAND(NPC_EADRIC, NPC_PALETRESS)), _wipeCheckTimer(WIPE_CHECK_INTERVAL)
+            _teamInInstance(0), _argentChampion(RAND(NPC_EADRIC, NPC_PALETRESS)), _suppressedMemory(0), _wipeCheckTimer(WIPE_CHECK_INTERVAL)
         {
             SetHeaders(DataHeader);
             SetBossNumber(EncounterCount);
@@ -148,10 +148,20 @@ public:
                     case DATA_GRAND_CHAMPIONS:
                         SpawnCache(_championsCacheGUID);
                         UpdateEncounterStateForSpellCast(SPELL_CREDIT_GRAND_CHAMPIONS, GetCreature(DATA_ANNOUNCER));
+                        // The five criteria of a faction share the spell, any three champions complete all of them
+                        DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, SPELL_CREDIT_GRAND_CHAMPIONS, 0, GetCreature(DATA_ANNOUNCER));
                         break;
                     case DATA_ARGENT_CHALLENGE:
                         SpawnCache(_argentChampion == NPC_EADRIC ? _eadricsCacheGUID : _confessorsCacheGUID);
                         UpdateEncounterStateForSpellCast(SPELL_CREDIT_ARGENT_CHALLENGE, GetCreature(DATA_ANNOUNCER));
+                        if (_argentChampion == NPC_EADRIC)
+                            DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, SPELL_CREDIT_EADRIC, 0, GetCreature(DATA_ANNOUNCER));
+                        else
+                        {
+                            DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, SPELL_CREDIT_ARGENT_CHALLENGE, 0, GetCreature(DATA_ANNOUNCER));
+                            if (_suppressedMemory)
+                                DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, SPELL_CREDIT_CONFESSOR, 0, GetCreature(DATA_ANNOUNCER));
+                        }
                         break;
                     default:
                         break;
@@ -163,8 +173,32 @@ public:
 
         void SetData(uint32 type, uint32 data) override
         {
-            if (type == DATA_ARENA_MOUNTS)
-                SetArenaMountsAvailable(data != 0);
+            switch (type)
+            {
+                case DATA_ARENA_MOUNTS:
+                    SetArenaMountsAvailable(data != 0);
+                    break;
+                case DATA_SUPPRESSED_MEMORY:
+                    _suppressedMemory = data;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        bool CheckAchievementCriteriaMeet(uint32 criteriaId, Player const* /*source*/, Unit const* /*target*/, uint32 /*miscValue1*/) override
+        {
+            if (criteriaId == CRITERIA_IVE_HAD_WORSE)
+            {
+                Creature* blackKnight = GetCreature(DATA_BLACK_KNIGHT);
+                return blackKnight && blackKnight->IsAIEnabled() && !blackKnight->AI()->GetData(DATA_GHOUL_EXPLOSION_HIT);
+            }
+
+            for (ConfessorCriteriaInfo const& criteria : ConfessorCriteria)
+                if (criteria.CriteriaId == criteriaId)
+                    return criteria.MemoryEntry == _suppressedMemory;
+
+            return false;
         }
 
         uint32 GetData(uint32 type) const override
@@ -253,6 +287,7 @@ public:
 
         uint32 _teamInInstance;
         uint32 _argentChampion;
+        uint32 _suppressedMemory;
         uint32 _wipeCheckTimer;
         GuidSet _mountGUIDs;
         ObjectGuid _championsCacheGUID;

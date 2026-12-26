@@ -92,7 +92,8 @@ class boss_king_dred : public CreatureScript
 
             void DoAction(int32 action) override
             {
-                if (action == ACTION_RAPTOR_KILLED)
+                // only raptors killed during the fight count
+                if (action == ACTION_RAPTOR_KILLED && me->IsInCombat())
                     ++raptorsKilled;
             }
 

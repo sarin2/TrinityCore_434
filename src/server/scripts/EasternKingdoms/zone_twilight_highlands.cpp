@@ -25,6 +25,7 @@
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
+#include "TaskScheduler.h"
 
 namespace TwilightHighlands
 {
@@ -42,6 +43,8 @@ enum TwilightHightlandsArena
     QUEST_ID_COC_THE_DEADLY_DRAGONMAW   = 27864,
     QUEST_ID_COC_THE_WAYWARD_WILDHAMMER = 27865,
     QUEST_ID_COC_CALDERS_CREATION       = 27866,
+    QUEST_ID_COC_EARL_OF_EVISCERATION   = 27867,
+    QUEST_ID_COC_THE_TWILIGHT_TERROR    = 27868,
 
     // Events
     EVENT_SAY_REMEMBER = 1,
@@ -57,6 +60,15 @@ enum TwilightHightlandsArena
     EVENT_ANNOUNCE_BATTLE_3,
     EVENT_SUMMON_CADAVER_COLLAGE,
 
+    EVENT_ANNOUNCE_BATTLE_4,
+    EVENT_SUMMON_GEOFFERY_TULVAN,
+    EVENT_SAY_ONE_MORE_CHALLENGER,
+
+    EVENT_ANNOUNCE_BATTLE_5,
+    EVENT_SAY_START_BATTLE_5,
+    EVENT_SUMMON_EMBERSCAR,
+
+    EVENT_CHECK_ABANDONED,
 
     // Texts
     SAY_REMEMBER                    = 0,
@@ -75,12 +87,23 @@ enum TwilightHightlandsArena
     SAY_INTRO_BATTLE_3              = 9,
     SAY_START_BATTLE_3              = 10,
     SAY_CADAVER_COLLAGE_DEFEATED    = 11,
+    // Lord Geoffery Tulvan
+    SAY_INTRO_BATTLE_4              = 13,
+    SAY_GEOFFERY_DEFEATED           = 14,
+    SAY_ONE_MORE_CHALLENGER         = 15,
+    // Emberscar the Devourer
+    SAY_INTRO_BATTLE_5              = 16,
+    SAY_START_BATTLE_5              = 17,
+    SAY_EMBERSCAR_DEFEATED          = 18,
 
     // Creatures
     NPC_HURP_DERP                   = 46944,
     NPC_TORG_DRAKEFLAYER            = 46945,
     NPC_SULLY_KNEECAPPER            = 46946,
     NPC_CADAVER_COLLAGE             = 46947,
+    NPC_LORD_GEOFFERY_TULVAN        = 46948,
+    NPC_LORD_GEOFFERY_WILDWOLF      = 47517,
+    NPC_EMBERSCAR_THE_DEVOURER      = 46949,
 };
 
 Position const HurpDerpSpawnPosition        = { -4133.8647f, -5192.587f,    -9.481462f, 2.447715520858764648f };
@@ -90,6 +113,10 @@ Position const TorgDrakeflayerJumpPosition  = { -4168.87f,   -5145.91f,     -7.7
 Position const SullyKneecapperSpawnPosition = { -4235.0522f, -5133.8877f,   -4.938032f, 5.69227f };
 Position const CadaverCollageSpawnPosition  = { -4165.78f,   -5095.76f,     -11.078667f, 3.8550262451171875f };
 Position const CadaverCollageMovePosition   = { -4182.644f,  -5148.0923f,   -7.736145f };
+// The way into the arena of the last two challengers is not known, they use the entrances of Sully Kneecapper and Hurp'derp
+Position const GeofferyTulvanSpawnPosition  = { -4235.0522f, -5133.8877f,   -4.938032f, 5.69227f };
+Position const EmberscarSpawnPosition       = { -4133.8647f, -5192.587f,    -9.481462f, 2.447715520858764648f };
+Position const ArenaCenterPosition          = { -4182.394f,  -5148.4478f,   -7.7360706f };
 
 // 46935 - Gurgthock
 struct npc_th_gurgthock : public ScriptedAI
@@ -105,6 +132,7 @@ struct npc_th_gurgthock : public ScriptedAI
         me->setActive(true);
         me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
         _events.ScheduleEvent(EVENT_SAY_REMEMBER, 1ms);
+        _events.ScheduleEvent(EVENT_CHECK_ABANDONED, 1min);
 
         switch (quest->GetQuestId())
         {
@@ -120,9 +148,20 @@ struct npc_th_gurgthock : public ScriptedAI
             case QUEST_ID_COC_CALDERS_CREATION:
                 _events.ScheduleEvent(EVENT_ANNOUNCE_BATTLE_3, 10s);
                 break;
+            case QUEST_ID_COC_EARL_OF_EVISCERATION:
+                _events.ScheduleEvent(EVENT_ANNOUNCE_BATTLE_4, 8s + 500ms);
+                break;
+            case QUEST_ID_COC_THE_TWILIGHT_TERROR:
+                _events.ScheduleEvent(EVENT_ANNOUNCE_BATTLE_5, 8s + 500ms);
+                break;
             default:
                 break;
         }
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _challengerGUID = summon->GetGUID();
     }
 
     void SummonedCreatureDies(Creature* summon, Unit* killer) override
@@ -144,13 +183,21 @@ struct npc_th_gurgthock : public ScriptedAI
                 Talk(SAY_SULLY_KNEECAPPER_DEFEATED, killer);
                 CompleteQuest(summon, QUEST_ID_COC_THE_WAYWARD_WILDHAMMER);
                 break;
+            case NPC_LORD_GEOFFERY_TULVAN:
+            case NPC_LORD_GEOFFERY_WILDWOLF:
+                Talk(SAY_GEOFFERY_DEFEATED, killer);
+                _events.ScheduleEvent(EVENT_SAY_ONE_MORE_CHALLENGER, 7s);
+                CompleteQuest(summon, QUEST_ID_COC_EARL_OF_EVISCERATION);
+                break;
+            case NPC_EMBERSCAR_THE_DEVOURER:
+                Talk(SAY_EMBERSCAR_DEFEATED, killer);
+                CompleteQuest(summon, QUEST_ID_COC_THE_TWILIGHT_TERROR);
+                break;
             default:
                 break;
         }
 
-        me->setActive(false);
-        me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
-        _playerGUID.Clear();
+        ResetArena();
     }
 
     void SummonedCreatureDespawn(Creature* summon) override
@@ -178,13 +225,18 @@ struct npc_th_gurgthock : public ScriptedAI
                     else
                         FailQuest(summon, QUEST_ID_COC_CALDERS_CREATION);
                     break;
+                case NPC_LORD_GEOFFERY_TULVAN:
+                case NPC_LORD_GEOFFERY_WILDWOLF:
+                    FailQuest(summon, QUEST_ID_COC_EARL_OF_EVISCERATION);
+                    break;
+                case NPC_EMBERSCAR_THE_DEVOURER:
+                    FailQuest(summon, QUEST_ID_COC_THE_TWILIGHT_TERROR);
+                    break;
                 default:
                     break;
             }
 
-            me->setActive(false);
-            me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
-            _playerGUID.Clear();
+            ResetArena();
         }
     }
 
@@ -243,6 +295,44 @@ struct npc_th_gurgthock : public ScriptedAI
                     Talk(SAY_START_BATTLE_3);
                     DoSummon(NPC_CADAVER_COLLAGE, CadaverCollageSpawnPosition);
                     break;
+                case EVENT_ANNOUNCE_BATTLE_4:
+                    if (Unit const* player = ObjectAccessor::GetUnit(*me, _playerGUID))
+                        Talk(SAY_INTRO_BATTLE_4, player);
+                    _events.ScheduleEvent(EVENT_SUMMON_GEOFFERY_TULVAN, 8s);
+                    break;
+                case EVENT_SUMMON_GEOFFERY_TULVAN:
+                    DoSummon(NPC_LORD_GEOFFERY_TULVAN, GeofferyTulvanSpawnPosition);
+                    break;
+                case EVENT_SAY_ONE_MORE_CHALLENGER:
+                    Talk(SAY_ONE_MORE_CHALLENGER);
+                    break;
+                case EVENT_ANNOUNCE_BATTLE_5:
+                    if (Unit const* player = ObjectAccessor::GetUnit(*me, _playerGUID))
+                        Talk(SAY_INTRO_BATTLE_5, player);
+                    _events.ScheduleEvent(EVENT_SAY_START_BATTLE_5, 10s);
+                    break;
+                case EVENT_SAY_START_BATTLE_5:
+                    Talk(SAY_START_BATTLE_5);
+                    _events.ScheduleEvent(EVENT_SUMMON_EMBERSCAR, 6s);
+                    break;
+                case EVENT_SUMMON_EMBERSCAR:
+                    DoSummon(NPC_EMBERSCAR_THE_DEVOURER, EmberscarSpawnPosition);
+                    break;
+                case EVENT_CHECK_ABANDONED:
+                {
+                    // A challenger nobody fights would keep the arena closed for everybody else
+                    Unit const* player = ObjectAccessor::GetUnit(*me, _playerGUID);
+                    Creature* challenger = ObjectAccessor::GetCreature(*me, _challengerGUID);
+                    if (player && player->IsWithinDist(me, 150.0f))
+                        _events.Repeat(15s);
+                    else if (!challenger)
+                        ResetArena();
+                    else if (challenger->IsInCombat())
+                        _events.Repeat(15s);
+                    else
+                        challenger->DespawnOrUnsummon();
+                    break;
+                }
                 default:
                     break;
             }
@@ -252,6 +342,16 @@ struct npc_th_gurgthock : public ScriptedAI
 private:
     EventMap _events;
     ObjectGuid _playerGUID;
+    ObjectGuid _challengerGUID;
+
+    void ResetArena()
+    {
+        me->setActive(false);
+        me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
+        _playerGUID.Clear();
+        _challengerGUID.Clear();
+        _events.CancelEvent(EVENT_CHECK_ABANDONED);
+    }
 
     void CompleteQuest(Creature const* defeatedBoss, uint32 questId)
     {
@@ -282,6 +382,293 @@ private:
         }
         else
             player->FailQuest(questId);
+    }
+};
+
+enum LordGeofferyTulvan
+{
+    // Texts, the ones of the wolf belong to creature 47517
+    SAY_TULVAN_INTRO                = 0,
+    SAY_TULVAN_BEAST_WITHIN         = 1,
+    SAY_WILDWOLF_TRANSFORMED        = 0,
+    SAY_WILDWOLF_UNDYING_FRENZY     = 1,
+
+    SPELL_UPPERCUT                  = 80182,
+    SPELL_DEATH_BY_PEASANT          = 88619,
+    SPELL_UNDYING_FRENZY            = 88616,
+
+    POINT_TULVAN_ARENA              = 1
+};
+
+// Common part of the last two challengers: they walk into the arena, get attackable there and leave when nobody fights them any longer
+struct ArenaChallengerAI : public ScriptedAI
+{
+    ArenaChallengerAI(Creature* creature) : ScriptedAI(creature), _summons(creature) { }
+
+    void IsSummonedBy(Unit* /*summoner*/) override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        me->SetHomePosition(ArenaCenterPosition);
+        me->GetMotionMaster()->MovePoint(POINT_TULVAN_ARENA, ArenaCenterPosition);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type != POINT_MOTION_TYPE || id != POINT_TULVAN_ARENA || me->IsInCombat())
+            return;
+
+        Talk(0); // both speak their first text here
+
+        _introScheduler.Schedule(4s, [this](TaskContext /*context*/)
+        {
+            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
+            me->SetReactState(REACT_AGGRESSIVE);
+        })
+        .Schedule(3min, [this](TaskContext /*context*/)
+        {
+            // Nobody came
+            if (!me->IsInCombat())
+                me->DespawnOrUnsummon();
+        });
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 60.0f, true))
+            summon->AI()->AttackStart(target);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        _summons.DespawnAll();
+    }
+
+    void EnterEvadeMode(EvadeReason /*why*/) override
+    {
+        _summons.DespawnAll();
+        me->DespawnOrUnsummon();
+    }
+
+protected:
+    SummonList _summons;
+    TaskScheduler _introScheduler;
+    TaskScheduler _scheduler;
+};
+
+// 46948 - Lord Geoffery Tulvan, at 60% health he turns into 47517 - Lord Geoffery Wildwolf
+struct npc_th_lord_geoffery_tulvan : public ArenaChallengerAI
+{
+    npc_th_lord_geoffery_tulvan(Creature* creature) : ArenaChallengerAI(creature), _transformed(false) { }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _scheduler.Schedule(7s, [this](TaskContext context)
+        {
+            DoCastVictim(SPELL_UPPERCUT);
+            context.Repeat(15s, 20s);
+        })
+        .Schedule(12s, [this](TaskContext context)
+        {
+            if (_transformed)
+                return;
+
+            DoCast(me, SPELL_DEATH_BY_PEASANT);
+            context.Repeat(35s);
+        });
+    }
+
+    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+    {
+        if (_transformed || !me->HealthBelowPctDamaged(60, damage))
+            return;
+
+        _transformed = true;
+        damage = 0;
+        Talk(SAY_TULVAN_BEAST_WITHIN);
+
+        _scheduler.Schedule(3s, [this](TaskContext context)
+        {
+            // The other entry has the same health, it only must not be healed by the change
+            uint32 const health = me->GetHealth();
+            me->UpdateEntry(NPC_LORD_GEOFFERY_WILDWOLF);
+            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
+            me->SetHealth(std::max<uint32>(1, std::min<uint32>(health, me->GetMaxHealth())));
+            Talk(SAY_WILDWOLF_TRANSFORMED);
+
+            context.Schedule(8s, [this](TaskContext context)
+            {
+                Talk(SAY_WILDWOLF_UNDYING_FRENZY);
+                DoCastVictim(SPELL_UNDYING_FRENZY);
+                context.Repeat(20s, 25s);
+            });
+        });
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _introScheduler.Update(diff);
+
+        if (!UpdateVictim())
+            return;
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        _scheduler.Update(diff);
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    bool _transformed;
+};
+
+enum EmberscarTheDevourer
+{
+    SAY_EMBERSCAR_INTRO             = 0,
+    SAY_EMBERSCAR_POOLS             = 1,
+    SAY_EMBERSCAR_SKIES_BURN        = 2,
+
+    SPELL_EMBERSCAR_FIREBALL        = 90446,
+    SPELL_MAGMATIC_FAULT            = 90333,
+    SPELL_MAGMATIC_FAULT_ERUPTION   = 90334,
+    SPELL_ACTIVATE_POOLS            = 90409,
+    SPELL_POOL_OF_LAVA              = 90406,
+    SPELL_RAIN_OF_FIRE              = 90426,
+
+    NPC_POOL_OF_LAVA                = 48549,
+    NPC_EMBERSCAR_SKY_BUNNY         = 48560
+};
+
+// 46949 - Emberscar the Devourer
+struct npc_th_emberscar_the_devourer : public ArenaChallengerAI
+{
+    npc_th_emberscar_the_devourer(Creature* creature) : ArenaChallengerAI(creature), _skiesBurn(false) { }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _scheduler.Schedule(1s, [this](TaskContext context)
+        {
+            DoCastVictim(SPELL_EMBERSCAR_FIREBALL);
+            context.Repeat(4s);
+        })
+        .Schedule(9s, [this](TaskContext context)
+        {
+            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.0f, true))
+                DoCast(target, SPELL_MAGMATIC_FAULT);
+            context.Repeat(10s, 13s);
+        })
+        .Schedule(20s, [this](TaskContext context)
+        {
+            Talk(SAY_EMBERSCAR_POOLS);
+            DoCast(me, SPELL_ACTIVATE_POOLS);
+            context.Repeat(30s);
+        });
+    }
+
+    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+    {
+        if (_skiesBurn || !me->HealthBelowPctDamaged(10, damage))
+            return;
+
+        _skiesBurn = true;
+        Talk(SAY_EMBERSCAR_SKIES_BURN);
+        _scheduler.Schedule(1s, [this](TaskContext context)
+        {
+            std::vector<Creature*> bunnies;
+            me->GetCreatureListWithEntryInGrid(bunnies, NPC_EMBERSCAR_SKY_BUNNY, 200.0f);
+            if (!bunnies.empty())
+                Trinity::Containers::SelectRandomContainerElement(bunnies)->CastSpell(ArenaCenterPosition, SPELL_RAIN_OF_FIRE, true);
+            context.Repeat(2s);
+        });
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _introScheduler.Update(diff);
+
+        if (!UpdateVictim())
+            return;
+
+        _scheduler.Update(diff);
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    bool _skiesBurn;
+};
+
+// 48549 - Pool of Lava, how long a pool stays active and how large it is are estimates
+struct npc_th_pool_of_lava : public ScriptedAI
+{
+    npc_th_pool_of_lava(Creature* creature) : ScriptedAI(creature) { }
+
+    void SpellHit(WorldObject* /*caster*/, SpellInfo const* spellInfo) override
+    {
+        if (spellInfo->Id != SPELL_ACTIVATE_POOLS)
+            return;
+
+        _scheduler.CancelAll();
+        _scheduler.Schedule(2s, [this](TaskContext context)
+        {
+            DoCastSelf(SPELL_POOL_OF_LAVA, true);
+            if (context.GetRepeatCounter() < 13)
+                context.Repeat(1s);
+        });
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _scheduler.Update(diff);
+    }
+
+private:
+    TaskScheduler _scheduler;
+};
+
+// 90406 - Pool of Lava
+class spell_th_pool_of_lava : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        // The spell has no radius
+        targets.clear();
+        std::vector<Player*> players;
+        GetCaster()->GetPlayerListInGrid(players, 7.0f);
+        for (Player* player : players)
+            if (player->IsAlive() && GetCaster()->IsValidAttackTarget(player))
+                targets.push_back(player);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_th_pool_of_lava::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ENEMY);
+    }
+};
+
+// 90333 - Magmatic Fault
+class spell_th_magmatic_fault : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spell*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MAGMATIC_FAULT_ERUPTION });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        // The ground bursts two seconds later at the place where the target stood
+        Position const position = GetHitUnit()->GetPosition();
+        Unit* caster = GetCaster();
+        caster->m_Events.AddEventAtOffset([caster, position]()
+        {
+            if (caster->IsAlive())
+                caster->CastSpell(position, SPELL_MAGMATIC_FAULT_ERUPTION, true);
+        }, 2s);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_th_magmatic_fault::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };
 
@@ -401,12 +788,132 @@ class spell_th_poison : public AuraScript
         OnEffectPeriodic.Register(&spell_th_poison::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
     }
 };
+
+/*######
+## Skullcrusher the Mountain, quests 27787 and 27788 (achievements 5320 and 5321)
+## Alliance in phase 327, Horde in phase 328. The altars and the horn of the original battle are missing,
+## the share of the allies in the damage is an estimate
+######*/
+
+enum SkullcrusherTheMountain
+{
+    QUEST_SKULLCRUSHER_ALLIANCE             = 27787,
+    QUEST_SKULLCRUSHER_HORDE                = 27788,
+
+    NPC_SKULLCRUSHER_THE_MOUNTAIN           = 46732,
+    NPC_MASTER_MATHIAS_SHAW_SKULLCRUSHER    = 46892,
+    NPC_GARONA_HALFORCEN_SKULLCRUSHER       = 46893,
+    NPC_KURDRAN_WILDHAMMER_SKULLCRUSHER     = 46895,
+    NPC_WARLORD_ZAELA_SKULLCRUSHER          = 46897,
+    NPC_SURVIVE_THE_BACKHAND_CREDIT         = 46967,
+    NPC_CASSIUS_THE_WHITE_SKULLCRUSHER      = 47038
+};
+
+// 46732 - Skullcrusher the Mountain
+struct npc_skullcrusher_the_mountain : public ScriptedAI
+{
+    npc_skullcrusher_the_mountain(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        _scheduler.CancelAll();
+        _allies.clear();
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        static uint32 const allyEntries[] = { NPC_KURDRAN_WILDHAMMER_SKULLCRUSHER, NPC_WARLORD_ZAELA_SKULLCRUSHER, NPC_MASTER_MATHIAS_SHAW_SKULLCRUSHER,
+            NPC_GARONA_HALFORCEN_SKULLCRUSHER, NPC_CASSIUS_THE_WHITE_SKULLCRUSHER };
+
+        for (uint32 entry : allyEntries)
+        {
+            if (Creature* ally = me->FindNearestCreature(entry, 60.0f))
+            {
+                _allies.push_back(ally->GetGUID());
+                ally->AI()->AttackStart(me);
+                if (entry == NPC_KURDRAN_WILDHAMMER_SKULLCRUSHER || entry == NPC_WARLORD_ZAELA_SKULLCRUSHER)
+                    AddThreat(ally, 5000000.0f);
+            }
+        }
+
+        _scheduler.Schedule(3s, [this](TaskContext context)
+        {
+            // Everybody has to survive the first blow
+            for (Player* player : GetFighters())
+                player->KnockbackFrom(me->GetPositionX(), me->GetPositionY(), 10.0f, 15.0f);
+
+            context.Schedule(5s, [this](TaskContext /*context*/)
+            {
+                for (Player* player : GetFighters())
+                    player->KilledMonsterCredit(NPC_SURVIVE_THE_BACKHAND_CREDIT);
+            });
+        })
+        .Schedule(10s, [this](TaskContext context)
+        {
+            for (ObjectGuid const& guid : _allies)
+            {
+                Creature* ally = ObjectAccessor::GetCreature(*me, guid);
+                if (!ally || !ally->IsAlive() || !me->IsAlive())
+                    continue;
+
+                ally->SetFullHealth();
+                if (ally->GetVictim() != me)
+                    ally->AI()->AttackStart(me);
+
+                Unit::DealDamage(ally, me, uint32(me->CountPctFromMaxHealth(1) / 3));
+            }
+
+            context.Repeat(2s);
+        });
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        // The allies do most of the damage, the players get the credit in any case
+        for (Player* player : GetFighters())
+        {
+            player->KilledMonsterCredit(NPC_SURVIVE_THE_BACKHAND_CREDIT);
+            player->KilledMonsterCredit(NPC_SKULLCRUSHER_THE_MOUNTAIN);
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _scheduler.Update(diff);
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    std::vector<Player*> GetFighters() const
+    {
+        std::vector<Player*> players;
+        me->GetPlayerListInGrid(players, 80.0f);
+        players.erase(std::remove_if(players.begin(), players.end(), [](Player const* player)
+        {
+            return !player->IsAlive() || (player->GetQuestStatus(QUEST_SKULLCRUSHER_ALLIANCE) != QUEST_STATUS_INCOMPLETE
+                && player->GetQuestStatus(QUEST_SKULLCRUSHER_HORDE) != QUEST_STATUS_INCOMPLETE);
+        }), players.end());
+        return players;
+    }
+
+    TaskScheduler _scheduler;
+    std::vector<ObjectGuid> _allies;
+};
 }
 
 void AddSC_twilight_highlands()
 {
     using namespace TwilightHighlands;
     RegisterCreatureAI(npc_th_gurgthock);
+    RegisterCreatureAI(npc_th_lord_geoffery_tulvan);
+    RegisterCreatureAI(npc_th_emberscar_the_devourer);
+    RegisterCreatureAI(npc_th_pool_of_lava);
+    RegisterCreatureAI(npc_skullcrusher_the_mountain);
+    RegisterSpellScript(spell_th_pool_of_lava);
+    RegisterSpellScript(spell_th_magmatic_fault);
     RegisterSpellScript(spell_th_grab_targeting);
     RegisterSpellScript(spell_th_charge);
     RegisterSpellScript(spell_th_brawler_explosion);

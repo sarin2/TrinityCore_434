@@ -349,6 +349,8 @@ struct boss_sinestra final : public BossAI
     {
         if (events.IsInPhase(PHASE_ONE) && me->HealthBelowPctDamaged(30, damage))
             EnterPhaseTwo();
+        else if (events.IsInPhase(PHASE_THREE) && damage >= me->GetHealth() && HasDeadRaidMember())
+            instance->DoUpdateWorldState(WORLD_STATE_ID_CANT_HEAR_YOU_HOW_AWESOME_I_AM, 1);
     }
 
     void DoAction(int32 action) override
@@ -485,6 +487,16 @@ struct boss_sinestra final : public BossAI
     }
 
 private:
+    bool HasDeadRaidMember() const
+    {
+        for (MapReference const& ref : me->GetMap()->GetPlayers())
+            if (Player* player = ref.GetSource())
+                if (!player->IsGameMaster() && !player->IsAlive())
+                    return true;
+
+        return false;
+    }
+
     void ScheduleCombatEvents(uint8 phase)
     {
         // The third phase starts 5 seconds after her announcement

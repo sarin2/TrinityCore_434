@@ -45,6 +45,7 @@ enum Spells
     SPELL_REPENTANCE_PHASE_AURA                 = 82139,
     SPELL_WAIL_OF_DARKNESS                      = 82195,
     SPELL_BLAZE_OF_THE_HEAVENS                  = 91181,
+    SPELL_KILL_IT_WITH_FIRE_RESET               = 95745, // Achievement 5290
 
     // Repentance
     SPELL_REPENTANCE_SCRIPT_1                   = 82009,
@@ -153,6 +154,7 @@ struct boss_high_prophet_barim : public BossAI
         BossAI::JustEngagedWith(who);
         Talk(SAY_AGGRO);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
+        DoCastAOE(SPELL_KILL_IT_WITH_FIRE_RESET, true);
         events.ScheduleEvent(EVENT_FIFTY_LASHINGS, 8s);
         events.ScheduleEvent(EVENT_PLAGUE_OF_AGES, 8s);
         events.ScheduleEvent(EVENT_HEAVENS_FURY, 10s);

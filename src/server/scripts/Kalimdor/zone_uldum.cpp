@@ -718,6 +718,22 @@ class spell_uldum_devour : public SpellScript
         OnEffectHitTarget.Register(&spell_uldum_devour::HandleScriptEffect, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
     }
 };
+
+// 93269 - Dormus' Rage
+class spell_uldum_dormus_rage : public AuraScript
+{
+    // Dormus is only visible with this aura and escapes when its time is over. The phases are otherwise only updated when the area changes
+    void HandlePhases(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        PhasingHandler::OnConditionChange(GetTarget());
+    }
+
+    void Register() override
+    {
+        AfterEffectApply.Register(&spell_uldum_dormus_rage::HandlePhases, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove.Register(&spell_uldum_dormus_rage::HandlePhases, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
 }
 
 void AddSC_uldum()
@@ -740,4 +756,5 @@ void AddSC_uldum()
     RegisterSpellScript(spell_uldum_sweeping_attack);
     RegisterSpellScript(spell_uldum_sweeping_attack_damage);
     RegisterSpellScript(spell_uldum_devour);
+    RegisterSpellScript(spell_uldum_dormus_rage);
 }

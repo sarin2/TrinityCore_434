@@ -424,9 +424,10 @@ public:
             Start();
         }
 
-        void DamageTaken(Unit* /*done_by*/, uint32& /*damage*/) override
+        void DamageTaken(Unit* /*done_by*/, uint32& damage) override
         {
-            if (instance->GetBossState(DATA_TRIBUNAL_OF_AGES) == IN_PROGRESS)
+            // missed and absorbed attacks arrive here too, but do no damage
+            if (damage && instance->GetBossState(DATA_TRIBUNAL_OF_AGES) == IN_PROGRESS)
                 brannSparklinNews = false;
         }
 

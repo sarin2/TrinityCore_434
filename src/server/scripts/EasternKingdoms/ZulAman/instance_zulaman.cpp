@@ -87,6 +87,7 @@ PrisonerData const Prisoners[] =
 
 uint8 constexpr SPEEDRUN_EXTENDING_KILLS = 2;
 uint32 constexpr SPEEDRUN_EXTENSION_MINUTES = 5;
+uint32 constexpr SPELL_BEAR_MOUNT_ACHIEVEMENT = 100938;
 
 Position const AmanishiGuardianDistanceCheckPos = { 120.223f, 1585.766f, 43.43f  };
 Position const AmanishiSavageDistanceCheckPos   = { 122.176f, 1528.203f, 21.233f };
@@ -283,6 +284,7 @@ public:
                     _speedRunState = DONE;
                     events.CancelEvent(EVENT_UPDATE_SPEED_RUN_TIMER);
                     DoUpdateWorldState(WORLD_STATE_ZULAMAN_TIMER_ENABLED, 0);
+                    DoCastSpellOnPlayers(SPELL_BEAR_MOUNT_ACHIEVEMENT);
                 }
                 else if (savedCount <= SPEEDRUN_EXTENDING_KILLS)
                 {

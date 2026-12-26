@@ -105,6 +105,7 @@ enum Spells
 };
 
 #define SPELL_ACID_RAIN         RAID_MODE<uint32>(88290, 101451, 101452, 101453)
+#define SPELL_FEEDBACK_AURA     RAID_MODE<uint32>(87904, 101458, 101459, 101460)
 #define SPELL_ACID_RAIN_DAMAGE  RAID_MODE<uint32>(88301, 93279, 93280, 93281)
 
 enum Texts
@@ -394,6 +395,10 @@ struct boss_alakir : public BossAI
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage) override
     {
+        // Achievement "Four Play" checks for the 10 player spell only, the other difficulties have their own ones
+        if (damage >= me->GetHealth() && !me->HasAura(SPELL_FEEDBACK) && me->HasAura(SPELL_FEEDBACK_AURA))
+            me->AddAura(SPELL_FEEDBACK, me);
+
         if (me->HealthBelowPctDamaged(80, damage) && events.IsInPhase(PHASE_ONE))
         {
             DoCastSelf(SPELL_ACID_RAIN, true);

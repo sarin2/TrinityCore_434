@@ -71,7 +71,6 @@ enum Events
     // Halfus Wyrmbreaker
     EVENT_SHADOW_NOVA = 1,
     EVENT_FURIOUS_ROAR,
-    EVENT_RESET_ACHIEVEMENT,
     EVENT_BERSERK,
 
     // Proto-Behemoth
@@ -212,13 +211,17 @@ struct boss_halfus_wyrmbreaker final : public BossAI
                 {
                     _theOnlyEscapeAchievementState = IN_PROGRESS;
                     instance->DoUpdateWorldState(WORLD_STATE_ID_THE_ONLY_ESCAPE, 1);
-                    events.ScheduleEvent(EVENT_RESET_ACHIEVEMENT, 10s);
+                    // Not an event of the event map, these ones wait while Halfus is casting or stunned
+                    me->m_Events.AddEventAtOffset([this]()
+                    {
+                        if (_theOnlyEscapeAchievementState == IN_PROGRESS)
+                            _theOnlyEscapeAchievementState = NOT_STARTED;
+                    }, 10s);
                 }
                 else if (_theOnlyEscapeAchievementState == IN_PROGRESS)
                 {
                     _theOnlyEscapeAchievementState = DONE;
                     instance->DoUpdateWorldState(WORLD_STATE_ID_THE_ONLY_ESCAPE, 2);
-                    events.CancelEvent(EVENT_RESET_ACHIEVEMENT);
                 }
                 break;
             default:
@@ -272,9 +275,6 @@ struct boss_halfus_wyrmbreaker final : public BossAI
                         events.Repeat(25s);
                         _furiousRoarCount = 0;
                     }
-                    break;
-                case EVENT_RESET_ACHIEVEMENT:
-                    _theOnlyEscapeAchievementState = NOT_STARTED;
                     break;
                 case EVENT_BERSERK:
                     DoCastSelf(SPELL_BERSERK, true);

@@ -131,8 +131,25 @@ inline void KillRewarder::_InitXP(Player* player)
 inline void KillRewarder::_RewardHonor(Player* player)
 {
     // Rewarded player must be alive.
-    if (player->IsAlive())
-        player->RewardHonor(_victim, _count, -1, true);
+    if (!player->IsAlive())
+        return;
+
+    bool const isHonorableKill = player->RewardHonor(_victim, _count, -1, true);
+
+    Player* victim = _victim->ToPlayer();
+    if (!victim || victim == player)
+        return;
+
+    // Kill of an enemy player, there is no check for honor (kills in arenas count as well)
+    if (player->GetBGTeam() != victim->GetBGTeam() || sWorld->IsFFAPvPRealm())
+        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_SPECIAL_PVP_KILL, 1, 0, 0, victim);
+
+    // These two criteria types need the killing blow
+    if (isHonorableKill && player == _killer && !player->InArena())
+    {
+        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_HK_CLASS, victim->getClass(), 0, 0, victim);
+        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_HK_RACE, victim->getRace(), 0, 0, victim);
+    }
 }
 
 inline void KillRewarder::_RewardXP(Player* player, float rate)
@@ -251,7 +268,6 @@ void KillRewarder::_RewardGroup()
                     if (_killer == member || member->IsAtGroupRewardDistance(_victim))
                     {
                         _RewardPlayer(member, isDungeon);
-                        member->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_SPECIAL_PVP_KILL, 1, 0, 0, _victim);
 
                         bool guildAlreadyUpdated = false;
                         for (auto itr : guildList)

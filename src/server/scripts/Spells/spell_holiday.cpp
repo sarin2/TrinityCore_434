@@ -25,6 +25,7 @@
 #include "CellImpl.h"
 #include "CreatureAIImpl.h"
 #include "Containers.h"
+#include "GameEventMgr.h"
 #include "GridNotifiersImpl.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
@@ -114,6 +115,75 @@ class spell_love_is_in_the_air_romantic_picnic : public SpellScriptLoader
         {
             return new spell_love_is_in_the_air_romantic_picnic_AuraScript();
         }
+};
+
+/*######
+## Quests 24536, 24655: Something Stinks
+######*/
+enum SomethingStinks
+{
+    SPELL_SOMETHING_STINKS_KILL_CREDIT  = 5735,
+    SPELL_HEAVILY_PERFUMED              = 71507,
+    SPELL_RECENTLY_ANALYZED             = 71508
+};
+
+// 70192 - Fragrant Air Analysis
+class spell_love_is_in_the_air_fragrant_air_analysis : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SOMETHING_STINKS_KILL_CREDIT });
+    }
+
+    // Heavily Perfumed is removed from the target by spell_linked_spell
+    void HandleScriptEffect(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetCaster(), SPELL_SOMETHING_STINKS_KILL_CREDIT, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_love_is_in_the_air_fragrant_air_analysis::HandleScriptEffect, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 71507 - Heavily Perfumed
+class spell_love_is_in_the_air_heavily_perfumed : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_RECENTLY_ANALYZED });
+    }
+
+    void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->CastSpell(GetTarget(), SPELL_RECENTLY_ANALYZED, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove.Register(&spell_love_is_in_the_air_heavily_perfumed::AfterRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
+// 71508 - Recently Analyzed
+class spell_love_is_in_the_air_recently_analyzed : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_HEAVILY_PERFUMED });
+    }
+
+    void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode().HasFlag(AuraRemoveFlags::Expired) && IsHolidayActive(HOLIDAY_LOVE_IS_IN_THE_AIR))
+            GetTarget()->CastSpell(GetTarget(), SPELL_HEAVILY_PERFUMED, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove.Register(&spell_love_is_in_the_air_recently_analyzed::AfterRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 
 enum HallowEndCandysSpells
@@ -1500,6 +1570,271 @@ class spell_midsummer_braziers_hit : public SpellScriptLoader
         }
 };
 
+enum JugglingTorch
+{
+    SPELL_JUGGLE_TORCH_SLOW             = 45792,
+    SPELL_JUGGLE_TORCH_MEDIUM           = 45806,
+    SPELL_JUGGLE_TORCH_FAST             = 45816,
+    SPELL_JUGGLE_TORCH_SELF             = 45638,
+
+    SPELL_JUGGLE_TORCH_SHADOW_SLOW      = 46120,
+    SPELL_JUGGLE_TORCH_SHADOW_MEDIUM    = 46118,
+    SPELL_JUGGLE_TORCH_SHADOW_FAST      = 46117,
+    SPELL_JUGGLE_TORCH_SHADOW_SELF      = 46121,
+
+    SPELL_GIVE_TORCH                    = 45280,
+
+    QUEST_TORCH_CATCHING_A              = 11657,
+    QUEST_TORCH_CATCHING_H              = 11923,
+    QUEST_MORE_TORCH_CATCHING_A         = 11924,
+    QUEST_MORE_TORCH_CATCHING_H         = 11925
+};
+
+// 45819 - Throw Torch
+class spell_midsummer_juggle_torch : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+        {
+            SPELL_JUGGLE_TORCH_SLOW,
+            SPELL_JUGGLE_TORCH_MEDIUM,
+            SPELL_JUGGLE_TORCH_FAST,
+            SPELL_JUGGLE_TORCH_SELF,
+            SPELL_JUGGLE_TORCH_SHADOW_SLOW,
+            SPELL_JUGGLE_TORCH_SHADOW_MEDIUM,
+            SPELL_JUGGLE_TORCH_SHADOW_FAST,
+            SPELL_JUGGLE_TORCH_SHADOW_SELF
+        });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        if (!GetExplTargetDest())
+            return;
+
+        Position dest = GetExplTargetDest()->GetPosition();
+        float distance = GetCaster()->GetExactDist2d(dest);
+
+        uint32 torchSpellId = SPELL_JUGGLE_TORCH_FAST;
+        uint32 shadowSpellId = SPELL_JUGGLE_TORCH_SHADOW_FAST;
+
+        if (distance <= 1.5f)
+        {
+            torchSpellId = SPELL_JUGGLE_TORCH_SELF;
+            shadowSpellId = SPELL_JUGGLE_TORCH_SHADOW_SELF;
+            dest = GetCaster()->GetPosition();
+        }
+        else if (distance <= 10.0f)
+        {
+            torchSpellId = SPELL_JUGGLE_TORCH_SLOW;
+            shadowSpellId = SPELL_JUGGLE_TORCH_SHADOW_SLOW;
+        }
+        else if (distance <= 20.0f)
+        {
+            torchSpellId = SPELL_JUGGLE_TORCH_MEDIUM;
+            shadowSpellId = SPELL_JUGGLE_TORCH_SHADOW_MEDIUM;
+        }
+
+        GetCaster()->CastSpell(dest, torchSpellId, true);
+        GetCaster()->CastSpell(dest, shadowSpellId, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHit.Register(&spell_midsummer_juggle_torch::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 45644 - Juggle Torch (Catch)
+class spell_midsummer_torch_catch : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_GIVE_TORCH });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Player* player = GetHitPlayer();
+        if (!player)
+            return;
+
+        // Only players that learned to catch torches get it back
+        if (player->GetQuestStatus(QUEST_TORCH_CATCHING_A) == QUEST_STATUS_REWARDED || player->GetQuestStatus(QUEST_TORCH_CATCHING_H) == QUEST_STATUS_REWARDED)
+            player->CastSpell(player, SPELL_GIVE_TORCH, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_midsummer_torch_catch::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+enum FlingTorch
+{
+    SPELL_FLING_TORCH_TRIGGERED             = 45669,
+    SPELL_FLING_TORCH_SHADOW                = 46105,
+    SPELL_JUGGLE_TORCH_MISSED               = 45676,
+    SPELL_TORCHES_CAUGHT                    = 45693,
+    SPELL_TORCH_CATCHING_SUCCESS_ALLIANCE   = 46081,
+    SPELL_TORCH_CATCHING_SUCCESS_HORDE      = 46654,
+    SPELL_TORCH_CATCHING_REMOVE_TORCHES     = 46084
+};
+
+// 46747 - Fling Torch
+class spell_midsummer_fling_torch : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_FLING_TORCH_TRIGGERED, SPELL_FLING_TORCH_SHADOW });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Position dest = GetCaster()->GetFirstCollisionPosition(30.0f, rand_norm() * static_cast<float>(2 * M_PI));
+        GetCaster()->CastSpell(dest, SPELL_FLING_TORCH_TRIGGERED, true);
+        GetCaster()->CastSpell(dest, SPELL_FLING_TORCH_SHADOW, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHit.Register(&spell_midsummer_fling_torch::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 45669 - Fling Torch
+class spell_midsummer_fling_torch_triggered : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_JUGGLE_TORCH_MISSED });
+    }
+
+    void HandleTriggerMissile(SpellEffIndex effIndex)
+    {
+        WorldLocation const* dest = GetHitDest();
+        if (!dest || GetCaster()->GetExactDist2d(dest) <= 3.0f)
+            return;
+
+        // Nobody stands below the torch
+        PreventHitEffect(effIndex);
+        GetCaster()->CastSpell(dest->GetPosition(), SPELL_JUGGLE_TORCH_MISSED, true);
+        GetCaster()->RemoveAurasDueToSpell(SPELL_TORCHES_CAUGHT);
+    }
+
+    void Register() override
+    {
+        OnEffectHit.Register(&spell_midsummer_fling_torch_triggered::HandleTriggerMissile, EFFECT_0, SPELL_EFFECT_TRIGGER_MISSILE);
+    }
+};
+
+// 45671 - Juggle Torch (Catch, Quest)
+class spell_midsummer_fling_torch_catch : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+        {
+            SPELL_FLING_TORCH_TRIGGERED,
+            SPELL_FLING_TORCH_SHADOW,
+            SPELL_TORCHES_CAUGHT,
+            SPELL_TORCH_CATCHING_SUCCESS_ALLIANCE,
+            SPELL_TORCH_CATCHING_SUCCESS_HORDE,
+            SPELL_TORCH_CATCHING_REMOVE_TORCHES
+        });
+    }
+
+    void HandleScriptEffect(SpellEffIndex /*effIndex*/)
+    {
+        // Only the caster can catch the torch
+        Player* player = GetHitPlayer();
+        if (!player || player != GetCaster())
+            return;
+
+        // Catches before the last one: 4 catches for the first quest, 10 for the daily quest
+        uint32 previousCatches = 0;
+        if (player->GetQuestStatus(QUEST_TORCH_CATCHING_A) == QUEST_STATUS_INCOMPLETE || player->GetQuestStatus(QUEST_TORCH_CATCHING_H) == QUEST_STATUS_INCOMPLETE)
+            previousCatches = 3;
+        else if (player->GetQuestStatus(QUEST_MORE_TORCH_CATCHING_A) == QUEST_STATUS_INCOMPLETE || player->GetQuestStatus(QUEST_MORE_TORCH_CATCHING_H) == QUEST_STATUS_INCOMPLETE)
+            previousCatches = 9;
+        else
+            return;
+
+        if (player->GetAuraCount(SPELL_TORCHES_CAUGHT) >= previousCatches)
+        {
+            player->CastSpell(player, player->GetTeam() == ALLIANCE ? SPELL_TORCH_CATCHING_SUCCESS_ALLIANCE : SPELL_TORCH_CATCHING_SUCCESS_HORDE, true);
+            player->CastSpell(player, SPELL_TORCH_CATCHING_REMOVE_TORCHES, true);
+            player->RemoveAurasDueToSpell(SPELL_TORCHES_CAUGHT);
+        }
+        else
+        {
+            Position dest = player->GetFirstCollisionPosition(15.0f, rand_norm() * static_cast<float>(2 * M_PI));
+            player->CastSpell(player, SPELL_TORCHES_CAUGHT, true);
+            player->CastSpell(dest, SPELL_FLING_TORCH_TRIGGERED, true);
+            player->CastSpell(dest, SPELL_FLING_TORCH_SHADOW, true);
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_midsummer_fling_torch_catch::HandleScriptEffect, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 45676 - Juggle Torch (Quest, Missed)
+class spell_midsummer_fling_torch_missed : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        // This spell only hits the caster
+        targets.remove_if([caster = GetCaster()](WorldObject* target) { return target != caster; });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_midsummer_fling_torch_missed::FilterTargets, EFFECT_0, TARGET_UNIT_DEST_AREA_ENTRY);
+        OnObjectAreaTargetSelect.Register(&spell_midsummer_fling_torch_missed::FilterTargets, EFFECT_2, TARGET_UNIT_DEST_AREA_ENTRY);
+    }
+};
+
+enum CleansingFlames
+{
+    SPELL_CREATE_FLAME_OF_DARNASSUS         = 29099,
+    SPELL_CREATE_FLAME_OF_STORMWIND         = 29101,
+    SPELL_CREATE_FLAME_OF_IRONFORGE         = 29102,
+    SPELL_CREATE_FLAME_OF_ORGRIMMAR         = 29130,
+    SPELL_CREATE_FLAME_OF_THUNDER_BLUFF     = 29132,
+    SPELL_CREATE_FLAME_OF_THE_UNDERCITY     = 29133,
+    SPELL_CREATE_FLAME_OF_SILVERMOON        = 46689,
+    SPELL_CREATE_FLAME_OF_THE_EXODAR        = 46690
+};
+
+// 29126, 29135, 29136, 29137, 29138, 29139, 46671, 46672 - Cleansing Flames
+class spell_midsummer_cleansing_flames : public SpellScript
+{
+public:
+    explicit spell_midsummer_cleansing_flames(CleansingFlames createSpellId) : _createSpellId(createSpellId) { }
+
+private:
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ _createSpellId });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->CastSpell(GetHitUnit(), _createSpellId, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_midsummer_cleansing_flames::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+
+    uint32 _createSpellId;
+};
+
 enum RibbonPoleData
 {
     SPELL_HAS_FULL_MIDSUMMER_SET        = 58933,
@@ -1901,6 +2236,9 @@ void AddSC_holiday_spell_scripts()
     using namespace Spells::Holiday;
     // Love is in the Air
     new spell_love_is_in_the_air_romantic_picnic();
+    RegisterSpellScript(spell_love_is_in_the_air_fragrant_air_analysis);
+    RegisterSpellScript(spell_love_is_in_the_air_heavily_perfumed);
+    RegisterSpellScript(spell_love_is_in_the_air_recently_analyzed);
     // Hallow's End
     new spell_hallow_end_candy();
     new spell_hallow_end_candy_pirate();
@@ -1946,6 +2284,20 @@ void AddSC_holiday_spell_scripts()
     new spell_brewfest_barker_bunny();
     // Midsummer Fire Festival
     new spell_midsummer_braziers_hit();
+    RegisterSpellScript(spell_midsummer_juggle_torch);
+    RegisterSpellScript(spell_midsummer_torch_catch);
+    RegisterSpellScript(spell_midsummer_fling_torch);
+    RegisterSpellScript(spell_midsummer_fling_torch_triggered);
+    RegisterSpellScript(spell_midsummer_fling_torch_catch);
+    RegisterSpellScript(spell_midsummer_fling_torch_missed);
+    RegisterSpellScriptWithArgs(spell_midsummer_cleansing_flames, "spell_midsummer_cleansing_flames_darnassus", SPELL_CREATE_FLAME_OF_DARNASSUS);
+    RegisterSpellScriptWithArgs(spell_midsummer_cleansing_flames, "spell_midsummer_cleansing_flames_stormwind", SPELL_CREATE_FLAME_OF_STORMWIND);
+    RegisterSpellScriptWithArgs(spell_midsummer_cleansing_flames, "spell_midsummer_cleansing_flames_ironforge", SPELL_CREATE_FLAME_OF_IRONFORGE);
+    RegisterSpellScriptWithArgs(spell_midsummer_cleansing_flames, "spell_midsummer_cleansing_flames_orgrimmar", SPELL_CREATE_FLAME_OF_ORGRIMMAR);
+    RegisterSpellScriptWithArgs(spell_midsummer_cleansing_flames, "spell_midsummer_cleansing_flames_thunder_bluff", SPELL_CREATE_FLAME_OF_THUNDER_BLUFF);
+    RegisterSpellScriptWithArgs(spell_midsummer_cleansing_flames, "spell_midsummer_cleansing_flames_the_undercity", SPELL_CREATE_FLAME_OF_THE_UNDERCITY);
+    RegisterSpellScriptWithArgs(spell_midsummer_cleansing_flames, "spell_midsummer_cleansing_flames_silvermoon", SPELL_CREATE_FLAME_OF_SILVERMOON);
+    RegisterSpellScriptWithArgs(spell_midsummer_cleansing_flames, "spell_midsummer_cleansing_flames_the_exodar", SPELL_CREATE_FLAME_OF_THE_EXODAR);
     new spell_gen_ribbon_pole_dancer_check();
     // Darkmoon Island
     RegisterSpellScript(spell_darkmoon_island_deathmatch);

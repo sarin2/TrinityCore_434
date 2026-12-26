@@ -280,7 +280,11 @@ class spell_ioc_seaforium_blast_credit : public SpellScriptLoader
             void HandleAchievementCredit(SpellEffIndex /*effIndex*/)
             {
                 uint32 _creditSpell = 0;
+
+                // The bomb is a gameobject and casts the blast without an original caster, the credit belongs to the player who planted it
                 Unit* caster = GetOriginalCaster();
+                if (!caster && GetGObjCaster())
+                    caster = GetGObjCaster()->GetOwner();
                 if (!caster)
                     return;
 

@@ -459,11 +459,17 @@ void AchievementMgr<T>::RemoveCriteriaProgress(AchievementCriteriaEntry const* e
     if (criteriaProgress == m_criteriaProgress.end())
         return;
 
+    // Already empty, there is nothing to delete. Only the client still has to stop the timer of a timed criteria
+    if (!criteriaProgress->second.counter && !entry->TimerTime)
+        return;
+
     WorldPacket data(SMSG_CRITERIA_DELETED, 4);
     data << uint32(entry->ID);
     SendPacket(&data);
 
-    m_criteriaProgress.erase(criteriaProgress);
+    // Keep an empty entry until the next save, otherwise the old counter stays in the database and comes back with the next login
+    criteriaProgress->second.counter = 0;
+    criteriaProgress->second.changed = true;
 }
 
 template<>
@@ -589,7 +595,7 @@ void AchievementMgr<Player>::SaveToDB(CharacterDatabaseTransaction& trans)
                 stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_CHAR_ACHIEVEMENT_PROGRESS);
                 stmt->setUInt32(0, GetOwner()->GetGUID().GetCounter());
                 stmt->setUInt16(1, iter->first);
-                stmt->setUInt32(2, iter->second.counter);
+                stmt->setUInt64(2, iter->second.counter);
                 stmt->setUInt32(3, uint32(iter->second.date));
                 trans->Append(stmt);
             }
@@ -604,7 +610,7 @@ void AchievementMgr<Guild>::SaveToDB(CharacterDatabaseTransaction& trans)
 {
     CharacterDatabasePreparedStatement* stmt;
     std::ostringstream guidstr;
-    for (CompletedAchievementMap::const_iterator itr = m_completedAchievements.begin(); itr != m_completedAchievements.end(); ++itr)
+    for (CompletedAchievementMap::iterator itr = m_completedAchievements.begin(); itr != m_completedAchievements.end(); ++itr)
     {
         if (!itr->second.changed)
             continue;
@@ -625,9 +631,10 @@ void AchievementMgr<Guild>::SaveToDB(CharacterDatabaseTransaction& trans)
         trans->Append(stmt);
 
         guidstr.str("");
+        itr->second.changed = false;
     }
 
-    for (CriteriaProgressMap::const_iterator itr = m_criteriaProgress.begin(); itr != m_criteriaProgress.end(); ++itr)
+    for (CriteriaProgressMap::iterator itr = m_criteriaProgress.begin(); itr != m_criteriaProgress.end(); ++itr)
     {
         if (!itr->second.changed)
             continue;
@@ -644,6 +651,8 @@ void AchievementMgr<Guild>::SaveToDB(CharacterDatabaseTransaction& trans)
         stmt->setUInt32(3, itr->second.date);
         stmt->setUInt32(4, itr->second.CompletedGUID.GetCounter());
         trans->Append(stmt);
+
+        itr->second.changed = false;
     }
 }
 
@@ -734,7 +743,7 @@ void AchievementMgr<Guild>::LoadFromDB(PreparedQueryResult achievementResult, Pr
 
             CompletedAchievementData& ca = m_completedAchievements[achievementid];
             ca.date = time_t(fields[1].GetUInt32());
-            for (std::string_view guid : Trinity::Tokenize(fields[2].GetStringView(), ' ', false))
+            for (std::string_view guid : Trinity::Tokenize(fields[2].GetStringView(), ',', false))
                 if (Optional<ObjectGuid::LowType> parsedGuid = Trinity::StringTo<ObjectGuid::LowType>(guid))
                     ca.guids.insert(ObjectGuid(HighGuid::Player, *parsedGuid));
 
@@ -751,7 +760,7 @@ void AchievementMgr<Guild>::LoadFromDB(PreparedQueryResult achievementResult, Pr
         {
             Field* fields = criteriaResult->Fetch();
             uint32 id      = fields[0].GetUInt16();
-            uint32 counter = fields[1].GetUInt32();
+            uint64 counter = fields[1].GetUInt64();
             time_t date    = time_t(fields[2].GetUInt32());
             uint32 guid    = fields[3].GetUInt32();
 
@@ -1160,19 +1169,9 @@ void AchievementMgr<T>::UpdateAchievementCriteria(AchievementCriteriaTypes type,
         if (!CanUpdateCriteria(achievementCriteria, achievement, miscValue1, miscValue2, miscValue3, ref, referencePlayer, go))
             continue;
 
-        switch (type)
-        {
-            // special cases, db data is checked later
-            case ACHIEVEMENT_CRITERIA_TYPE_WIN_RATED_ARENA:
-            case ACHIEVEMENT_CRITERIA_TYPE_ROLL_NEED_ON_LOOT:
-            case ACHIEVEMENT_CRITERIA_TYPE_ROLL_GREED_ON_LOOT:
-                break;
-            default:
-                if (AchievementCriteriaDataSet const* data = sAchievementMgr->GetCriteriaDataSet(achievementCriteria))
-                    if (!data->Meets(referencePlayer, ref, miscValue1, miscValue2))
-                        continue;
-                break;
-        }
+        if (AchievementCriteriaDataSet const* data = sAchievementMgr->GetCriteriaDataSet(achievementCriteria))
+            if (!data->Meets(referencePlayer, ref, miscValue1, miscValue2))
+                continue;
 
         switch (type)
         {
@@ -1215,6 +1214,9 @@ void AchievementMgr<T>::UpdateAchievementCriteria(AchievementCriteriaTypes type,
             case ACHIEVEMENT_CRITERIA_TYPE_GET_KILLING_BLOWS:
             case ACHIEVEMENT_CRITERIA_TYPE_HONORABLE_KILL_AT_AREA:
             case ACHIEVEMENT_CRITERIA_TYPE_WIN_ARENA: // This also behaves like ACHIEVEMENT_CRITERIA_TYPE_WIN_RATED_ARENA
+            case ACHIEVEMENT_CRITERIA_TYPE_PLAY_ARENA:
+            case ACHIEVEMENT_CRITERIA_TYPE_WIN_RATED_BATTLEGROUND:
+            case ACHIEVEMENT_CRITERIA_TYPE_PLAYER_TRIGGER_GAME_EVENT:
             case ACHIEVEMENT_CRITERIA_TYPE_ON_LOGIN:
             case ACHIEVEMENT_CRITERIA_TYPE_HONORABLE_KILLS_GUILD:
             case ACHIEVEMENT_CRITERIA_TYPE_KILL_CREATURE_TYPE_GUILD:
@@ -1258,6 +1260,7 @@ void AchievementMgr<T>::UpdateAchievementCriteria(AchievementCriteriaTypes type,
             case ACHIEVEMENT_CRITERIA_TYPE_HIGHEST_HIT_RECEIVED:
             case ACHIEVEMENT_CRITERIA_TYPE_HIGHEST_HEAL_CAST:
             case ACHIEVEMENT_CRITERIA_TYPE_HIGHEST_HEALING_RECEIVED:
+            case ACHIEVEMENT_CRITERIA_TYPE_REACH_BG_RATING:
                 SetCriteriaProgress(achievementCriteria, miscValue1, referencePlayer, PROGRESS_HIGHEST);
                 break;
             case ACHIEVEMENT_CRITERIA_TYPE_REACH_LEVEL:
@@ -1292,8 +1295,12 @@ void AchievementMgr<T>::UpdateAchievementCriteria(AchievementCriteriaTypes type,
                     // 1st time. Start count.
                     progressType = PROGRESS_SET;
                 else if (progress->date < (nextDailyResetTime - 2 * DAY))
+                {
                     // last progress is older than 2 days. Player missed 1 day => Restart count.
+                    // SetCriteriaProgress ignores an unchanged counter, the new date would not be stored
+                    progress->counter = 0;
                     progressType = PROGRESS_SET;
+                }
                 else if (progress->date < (nextDailyResetTime - DAY))
                     // last progress is between 1 and 2 days. => 1st time of the day.
                     progressType = PROGRESS_ACCUMULATE;
@@ -1335,6 +1342,7 @@ void AchievementMgr<T>::UpdateAchievementCriteria(AchievementCriteriaTypes type,
             case ACHIEVEMENT_CRITERIA_TYPE_EQUIP_ITEM:
             case ACHIEVEMENT_CRITERIA_TYPE_COMPLETE_ACHIEVEMENT:
             case ACHIEVEMENT_CRITERIA_TYPE_BUY_GUILD_TABARD:
+            case ACHIEVEMENT_CRITERIA_TYPE_OWN_RANK:
                 SetCriteriaProgress(achievementCriteria, 1, referencePlayer);
                 break;
             case ACHIEVEMENT_CRITERIA_TYPE_BUY_BANK_SLOT:
@@ -1483,10 +1491,6 @@ void AchievementMgr<T>::UpdateAchievementCriteria(AchievementCriteriaTypes type,
                 break;
                 // FIXME: not triggered in code as result, need to implement
             case ACHIEVEMENT_CRITERIA_TYPE_COMPLETE_RAID:
-            case ACHIEVEMENT_CRITERIA_TYPE_PLAY_ARENA:
-            case ACHIEVEMENT_CRITERIA_TYPE_OWN_RANK:
-            case ACHIEVEMENT_CRITERIA_TYPE_WIN_RATED_BATTLEGROUND:
-            case ACHIEVEMENT_CRITERIA_TYPE_REACH_BG_RATING:
                 break;                                   // Not implemented yet :(
         }
 
@@ -1590,15 +1594,21 @@ bool AchievementMgr<T>::IsCompletedCriteria(AchievementCriteriaEntry const* achi
         case ACHIEVEMENT_CRITERIA_TYPE_CURRENCY:
         case ACHIEVEMENT_CRITERIA_TYPE_CRAFT_ITEMS_GUILD:
         case ACHIEVEMENT_CRITERIA_TYPE_CATCH_FROM_POOL:
+        case ACHIEVEMENT_CRITERIA_TYPE_WIN_RATED_BATTLEGROUND:
+        case ACHIEVEMENT_CRITERIA_TYPE_REACH_BG_RATING:
+        case ACHIEVEMENT_CRITERIA_TYPE_PLAYER_TRIGGER_GAME_EVENT:
             return progress->counter >= achievementCriteria->Quantity;
         case ACHIEVEMENT_CRITERIA_TYPE_EXPLORE_AREA:
         case ACHIEVEMENT_CRITERIA_TYPE_BUY_GUILD_TABARD:
         case ACHIEVEMENT_CRITERIA_TYPE_LEARN_SPELL:
+        case ACHIEVEMENT_CRITERIA_TYPE_OWN_RANK:
             return progress->counter >= 1;
         case ACHIEVEMENT_CRITERIA_TYPE_LEARN_SKILL_LEVEL:
             return progress->counter >= achievementCriteria->Quantity;
         case ACHIEVEMENT_CRITERIA_TYPE_EARN_ACHIEVEMENT_POINTS:
-            return progress->counter >= 9000;
+            // The only criteria of this type (12698) has no quantity in the client data
+            return progress->counter >= (achievementCriteria->Quantity ? achievementCriteria->Quantity : 9000);
+        case ACHIEVEMENT_CRITERIA_TYPE_HIGHEST_TEAM_RATING: // statistic of players, but guild achievement 4955 needs a rating
         case ACHIEVEMENT_CRITERIA_TYPE_WIN_ARENA:
         case ACHIEVEMENT_CRITERIA_TYPE_LOOT_EPIC_ITEM:
             return achievementCriteria->Quantity && progress->counter >= achievementCriteria->Quantity;
@@ -1612,7 +1622,6 @@ bool AchievementMgr<T>::IsCompletedCriteria(AchievementCriteriaEntry const* achi
         case ACHIEVEMENT_CRITERIA_TYPE_KILLED_BY_CREATURE:
         case ACHIEVEMENT_CRITERIA_TYPE_KILLED_BY_PLAYER:
         case ACHIEVEMENT_CRITERIA_TYPE_DEATHS_FROM:
-        case ACHIEVEMENT_CRITERIA_TYPE_HIGHEST_TEAM_RATING:
         case ACHIEVEMENT_CRITERIA_TYPE_MONEY_FROM_VENDORS:
         case ACHIEVEMENT_CRITERIA_TYPE_GOLD_SPENT_FOR_TALENTS:
         case ACHIEVEMENT_CRITERIA_TYPE_NUMBER_OF_TALENT_RESETS:
@@ -1843,19 +1852,30 @@ void AchievementMgr<Player>::StartAchievementCriteria(AchievementCriteriaStartEv
             continue;
 
         AchievementEntry const* achievement = sAchievementMgr->GetAchievement(criteria->AchievementID);
-        bool canStart = !IsCompletedCriteria(criteria, achievement);
+        if (!achievement || HasAchieved(achievement->ID))
+            continue;
 
-        if (!canStart)
+        // A completed criteria of a not yet earned achievement has to be done again when it is bound to a single attempt
+        if (IsCompletedCriteria(criteria, achievement) && !(criteria->Flags & ACHIEVEMENT_CRITERIA_FLAG_RESET_ON_START))
             continue;
 
         auto [itr, isNew] = _startedCriteria.try_emplace(criteria->ID, timeLimit);
         if (!isNew)
         {
-            if (!(criteria->Flags & ACHIEVEMENT_CRITERIA_FLAG_HIDDEN))
+            if (!(criteria->Flags & ACHIEVEMENT_CRITERIA_FLAG_RESET_ON_START))
                 continue;
 
             itr->second = timeLimit;
         }
+
+        // Streaks of daily quests and rated arena matches last longer than a login session.
+        // Their progress is only reset by the fail event or, in case of the daily quests, by the update itself
+        if (startEvent == AchievementCriteriaStartEvent::CompleteDailyQuest || startEvent == AchievementCriteriaStartEvent::WinRankedArenaMatchWithTeamSize)
+            continue;
+
+        // The progress of guild criterias is stored by the guild, the player only keeps track of the running timer (see ConditionsSatisfied)
+        if (achievement->Flags & ACHIEVEMENT_FLAG_GUILD)
+            continue;
 
         SetCriteriaProgress(criteria, 0, GetOwner(), PROGRESS_SET);
     }
@@ -1871,7 +1891,18 @@ void AchievementMgr<T>::FailAchievementCriteria(AchievementCriteriaFailEvent fai
     for (AchievementCriteriaEntry const* criteria : *criteriaList)
     {
         _startedCriteria.erase(criteria->ID);
+
+        // Do not touch the progress of achievements that have been earned already
+        if (HasAchieved(criteria->AchievementID))
+            continue;
+
         RemoveCriteriaProgress(criteria);
+
+        // One failed criteria fails the whole attempt
+        if (criteria->Flags & ACHIEVEMENT_CRITERIA_FLAG_FAIL_ACHIEVEMENT)
+            if (AchievementCriteriaEntryList const* achievementCriteriaList = sAchievementMgr->GetAchievementCriteriaByAchievement(criteria->AchievementID))
+                for (AchievementCriteriaEntry const* achievementCriteria : *achievementCriteriaList)
+                    RemoveCriteriaProgress(achievementCriteria);
     }
 }
 
@@ -1993,7 +2024,8 @@ void AchievementMgr<Guild>::CompletedAchievement(AchievementEntry const* achieve
                         ca.guids.insert(groupMember->GetGUID());
     }
 
-    sAchievementMgr->SetRealmCompleted(achievement);
+    if (achievement->Flags & (ACHIEVEMENT_FLAG_REALM_FIRST_REACH | ACHIEVEMENT_FLAG_REALM_FIRST_KILL))
+        sAchievementMgr->SetRealmCompleted(achievement);
 
     _achievementPoints += achievement->Points;
 
@@ -2374,9 +2406,11 @@ bool AchievementMgr<T>::CanUpdateCriteria(AchievementCriteriaEntry const* criter
 }
 
 template<class T>
-bool AchievementMgr<T>::ConditionsSatisfied(AchievementCriteriaEntry const* criteria, Player* /*referencePlayer*/) const
+bool AchievementMgr<T>::ConditionsSatisfied(AchievementCriteriaEntry const* criteria, Player* referencePlayer) const
 {
-    if (criteria->StartEvent && !_startedCriteria.contains(criteria->ID))
+    // Timed criterias may only progress as long as their timer is running.
+    // The start events are always sent to players, so the started criterias of a guild are tracked by the players as well
+    if ((criteria->StartEvent || criteria->TimerTime) && !referencePlayer->HasStartedAchievementCriteria(criteria->ID))
         return false;
 
     return true;
@@ -2425,6 +2459,8 @@ bool AchievementMgr<T>::RequirementsSatisfied(AchievementCriteriaEntry const* ac
         case ACHIEVEMENT_CRITERIA_TYPE_SPENT_GOLD_GUILD_REPAIRS:
         case ACHIEVEMENT_CRITERIA_TYPE_BUY_GUILD_BANK_SLOTS:
         case ACHIEVEMENT_CRITERIA_TYPE_EARN_GUILD_ACHIEVEMENT_POINTS:
+        case ACHIEVEMENT_CRITERIA_TYPE_WIN_RATED_BATTLEGROUND:
+        case ACHIEVEMENT_CRITERIA_TYPE_REACH_BG_RATING:
             if (!miscValue1)
                 return false;
             break;
@@ -2600,6 +2636,12 @@ bool AchievementMgr<T>::RequirementsSatisfied(AchievementCriteriaEntry const* ac
             if (!referencePlayer->HasSpell(achievementCriteria->Asset.SpellID))
                 return false;
             break;
+        case ACHIEVEMENT_CRITERIA_TYPE_COMPLETE_ARCHAEOLOGY_PROJECTS:
+            // miscValue1 = projectId, miscValue3 = first completion of this project
+            // Achievements of players ask for different artifacts, the one of guilds counts every project
+            if (!miscValue1 || (!miscValue3 && !std::is_same_v<T, Guild>))
+                return false;
+            break;
         case ACHIEVEMENT_CRITERIA_TYPE_LOOT_TYPE:
             // miscValue1 = itemId - miscValue2 = count of item loot
             // miscValue3 = loot_type (note: 0 = LOOT_CORPSE and then it ignored)
@@ -2622,7 +2664,7 @@ bool AchievementMgr<T>::RequirementsSatisfied(AchievementCriteriaEntry const* ac
         {
             WorldMapOverlayEntry const* worldOverlayEntry = sWorldMapOverlayStore.LookupEntry(achievementCriteria->Asset.WorldMapOverlayID);
             if (!worldOverlayEntry)
-                break;
+                return false;
 
             bool matchFound = false;
             for (int j = 0; j < MAX_WORLD_MAP_OVERLAY_AREA_IDX; ++j)
@@ -2741,9 +2783,18 @@ bool AchievementMgr<T>::RequirementsSatisfied(AchievementCriteriaEntry const* ac
                 return false;
             break;
         case ACHIEVEMENT_CRITERIA_TYPE_WIN_ARENA:
+        case ACHIEVEMENT_CRITERIA_TYPE_PLAY_ARENA:
             if (miscValue1 != achievementCriteria->Asset.MapID)
                 return false;
             break;
+        case ACHIEVEMENT_CRITERIA_TYPE_PLAYER_TRIGGER_GAME_EVENT:
+            if (!miscValue1 || miscValue1 != achievementCriteria->Asset.EventID)
+                return false;
+            break;
+        case ACHIEVEMENT_CRITERIA_TYPE_OWN_RANK:
+            // Ranks of the honor system before patch 2.0, they cannot be earned any more.
+            // The titles are no proof for such a rank, since patch 4.0 they are also the reward of rated battleground achievements (5330 - 5359)
+            return false;
         case ACHIEVEMENT_CRITERIA_TYPE_CATCH_FROM_POOL:
         {
             if (!go || go->GetGoType() != GAMEOBJECT_TYPE_FISHINGHOLE)
@@ -2870,6 +2921,13 @@ bool AchievementMgr<T>::AdditionalRequirementsSatisfied(AchievementCriteriaEntry
                 if (uint32(referencePlayer->GetMap()->GetDifficulty()) != reqValue)
                     return false;
                 break;
+            case ACHIEVEMENT_CRITERIA_ADDITIONAL_CONDITION_ARENA_TYPE: // 24
+            {
+                Battleground const* battleground = referencePlayer->GetBattleground();
+                if (!battleground || !battleground->isArena() || battleground->GetArenaType() != reqValue)
+                    return false;
+                break;
+            }
             case ACHIEVEMENT_CRITERIA_ADDITIONAL_CONDITION_SOURCE_RACE: // 25
                 if (referencePlayer->getRace() != reqValue)
                     return false;
@@ -2924,9 +2982,14 @@ bool AchievementMgr<T>::AdditionalRequirementsSatisfied(AchievementCriteriaEntry
                     return false;
                 break;
             }
+            case ACHIEVEMENT_CRITERIA_ADDITIONAL_CONDITION_MIN_PERSONAL_RATING: // 37
+                // miscValue1 is the personal rating of the arena bracket, the condition is used by won rated arena matches only
+                if (miscValue1 < reqValue)
+                    return false;
+                break;
             case ACHIEVEMENT_CRITERIA_ADDITIONAL_CONDITION_TITLE_BIT_INDEX: // 38
-                // miscValue1 is title's bit index
-                if (miscValue1 != reqValue)
+                // used by ACHIEVEMENT_CRITERIA_TYPE_ON_LOGIN only
+                if (!referencePlayer->HasTitle(reqValue))
                     return false;
                 break;
             case ACHIEVEMENT_CRITERIA_ADDITIONAL_CONDITION_SOURCE_LEVEL: // 39
@@ -2961,6 +3024,17 @@ bool AchievementMgr<T>::AdditionalRequirementsSatisfied(AchievementCriteriaEntry
                     return false;
                 break;
             }
+            case ACHIEVEMENT_CRITERIA_ADDITIONAL_CONDITION_REQUIRES_LFG_GROUP: // 58
+                if (!referencePlayer->GetGroup() || !referencePlayer->GetGroup()->isLFGGroup())
+                    return false;
+                break;
+            case ACHIEVEMENT_CRITERIA_ADDITIONAL_CONDITION_RATED_ARENA: // 60
+            {
+                Battleground const* battleground = referencePlayer->GetBattleground();
+                if (!battleground || !battleground->isArena() || !battleground->isRated())
+                    return false;
+                break;
+            }
             case ACHIEVEMENT_CRITERIA_ADDITIONAL_CONDITION_REQUIRES_GUILD_GROUP: // 61
             {
                 Guild* guild = referencePlayer->GetGuild();
@@ -2973,6 +3047,13 @@ bool AchievementMgr<T>::AdditionalRequirementsSatisfied(AchievementCriteriaEntry
                 if (referencePlayer->GetReputation(FACTION_GUILD) < reqValue)
                     return false;
                 break;
+            case ACHIEVEMENT_CRITERIA_ADDITIONAL_CONDITION_RATED_BATTLEGROUND: // 63
+            {
+                Battleground const* battleground = referencePlayer->GetBattleground();
+                if (!battleground || !battleground->isBattleground() || !battleground->isRated())
+                    return false;
+                break;
+            }
             case ACHIEVEMENT_CRITERIA_ADDITIONAL_CONDITION_PROJECT_RARITY: // 65
             {
                 if (!miscValue1)
@@ -3281,6 +3362,7 @@ inline bool IsAchievementCriteriaTypeStoredByMiscValue(AchievementCriteriaTypes 
         case ACHIEVEMENT_CRITERIA_TYPE_USE_GAMEOBJECT:
         case ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET2:
         case ACHIEVEMENT_CRITERIA_TYPE_FISH_IN_GAMEOBJECT:
+        case ACHIEVEMENT_CRITERIA_TYPE_PLAYER_TRIGGER_GAME_EVENT:
         case ACHIEVEMENT_CRITERIA_TYPE_LEARN_SKILLLINE_SPELLS:
         case ACHIEVEMENT_CRITERIA_TYPE_LOOT_TYPE:
         case ACHIEVEMENT_CRITERIA_TYPE_LAND_TARGETED_SPELL_ON_SPELL_TARGET:
@@ -3410,12 +3492,9 @@ void AchievementGlobalMgr::LoadAchievementCriteriaList()
             else
             {
                 WorldMapOverlayEntry const* worldOverlayEntry = sWorldMapOverlayStore.LookupEntry(criteria->Asset.WorldMapOverlayID);
-                if (!worldOverlayEntry)
-                    break;
-
                 for (uint8 j = 0; j < MAX_WORLD_MAP_OVERLAY_AREA_IDX; ++j)
                 {
-                    if (worldOverlayEntry->AreaID[j])
+                    if (worldOverlayEntry && worldOverlayEntry->AreaID[j])
                     {
                         bool valid = true;
                         for (uint8 i = 0; i < j; ++i)
@@ -3437,6 +3516,11 @@ void AchievementGlobalMgr::LoadAchievementCriteriaList()
             AchievementCriteriaStartEvent startEvent = ToStartEvent(criteria->TimerStartEvent);
             if (startEvent != AchievementCriteriaStartEvent::None)
                 _criteriasByStartEvent[AsUnderlyingType(startEvent)][criteria->TimerAsset].push_back(criteria);
+
+            // The spell hit is reported before the aura is applied. Start these timers with the hit already, otherwise the first hit would not be counted.
+            // It also covers the flag pickup spells of the battlegrounds which do not exist in the client data
+            if (startEvent == AchievementCriteriaStartEvent::GainAura)
+                _criteriasByStartEvent[AsUnderlyingType(AchievementCriteriaStartEvent::BeSpellTarget)][criteria->TimerAsset].push_back(criteria);
         }
 
         if (criteria->FailEvent)
@@ -3551,6 +3635,18 @@ void AchievementGlobalMgr::LoadCompletedAchievements()
         if (AchievementEntry const* achievement = sAchievementStore.LookupEntry(i))
             if (achievement->Flags & (ACHIEVEMENT_FLAG_REALM_FIRST_REACH | ACHIEVEMENT_FLAG_REALM_FIRST_KILL))
                 _allCompletedAchievements[achievement->ID] = std::chrono::system_clock::time_point::min();
+
+    // The realm first achievements of guilds are stored in a table of their own
+    if (QueryResult guildResult = CharacterDatabase.Query("SELECT achievement FROM guild_achievement GROUP BY achievement"))
+    {
+        do
+        {
+            uint32 achievementId = guildResult->Fetch()[0].GetUInt16();
+            if (AchievementEntry const* achievement = sAchievementMgr->GetAchievement(achievementId))
+                if (achievement->Flags & (ACHIEVEMENT_FLAG_REALM_FIRST_REACH | ACHIEVEMENT_FLAG_REALM_FIRST_KILL))
+                    _allCompletedAchievements[achievementId] = std::chrono::system_clock::time_point::max();
+        } while (guildResult->NextRow());
+    }
 
     QueryResult result = CharacterDatabase.Query("SELECT achievement FROM character_achievement GROUP BY achievement");
 

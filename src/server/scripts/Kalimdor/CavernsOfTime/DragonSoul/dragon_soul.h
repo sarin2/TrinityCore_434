@@ -234,6 +234,24 @@ enum DSMapObjIds
     MAP_OBJ_ID_SKYFIRE_SKYBOX           = 6858573
 };
 
+// Conditions of the raid achievements
+enum DSWorldStateIds
+{
+    WORLD_STATE_ID_MINUTES_TO_MIDNIGHT          = 6131, // A player has been hit twice by Ultraxion's Hour of Twilight
+    WORLD_STATE_ID_DECK_DEFENDER                = 6205, // The Skyfire has been damaged by a Twilight Barrage
+    WORLD_STATE_ID_PING_PONG_CHAMPION           = 6218, // The Void of the Unmaking has bounced ten times
+    WORLD_STATE_ID_BLACK_AND_YELLOW             = 6221, // Colors of the globules which have been absorbed by Yor'sahj together
+    WORLD_STATE_ID_RED_AND_GREEN                = 6222,
+    WORLD_STATE_ID_BLACK_AND_BLUE               = 6223,
+    WORLD_STATE_ID_PURPLE_AND_YELLOW            = 6224,
+    WORLD_STATE_ID_MAYBE_HE_WILL_GET_DIZZY      = 6234, // Deathwing has rolled left, right, left and right
+    WORLD_STATE_ID_ALEXSTRASZA_ASSAULTED_FIRST  = 6258, // The platform where the fight against Deathwing has been started
+    WORLD_STATE_ID_NOZDORMU_ASSAULTED_FIRST     = 6259,
+    WORLD_STATE_ID_YSERA_ASSAULTED_FIRST        = 6260,
+    WORLD_STATE_ID_KALECGOS_ASSAULTED_FIRST     = 6261,
+    WORLD_STATE_ID_DONT_STAND_SO_CLOSE_TO_ME    = 6269  // Players stood too close to each other during the Black Blood of the Earth
+};
+
 // The arenas of the two generals are deep below the maws
 Position const ZonozzCenterPosition     = { -1766.f, -3034.f, -182.4f, 3.5514f };
 Position const YorsahjCenterPosition    = { -1769.f, -1919.f, -226.3f, 1.25664f };

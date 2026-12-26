@@ -147,7 +147,7 @@ public:
             {
                 case DATA_ONYXIA:
                     if (state == IN_PROGRESS)
-                        SetBossState(DATA_SHE_DEEP_BREATH_MORE, IN_PROGRESS);
+                        SetData(DATA_SHE_DEEP_BREATH_MORE, IN_PROGRESS);
                     break;
             }
             return true;

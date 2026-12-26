@@ -119,6 +119,7 @@ class instance_bastion_of_twilight final : public InstanceMapScript
                 LoadDoorData(doorData);
                 LoadObjectData(creatureData, gameobjectData);
                 _activeDragonFlags = DRAGON_FLAG_ALL_ACTIVE;
+                _sinestraAttemptFailed = false;
                 _hallSpeechCount = 0;
 
                 if (!map->IsHeroic())
@@ -268,6 +269,14 @@ class instance_bastion_of_twilight final : public InstanceMapScript
                         if (state == DONE)
                             if (GameObject* cache = GetGameObject(DATA_CACHE_OF_THE_BROODMOTHER))
                                 DoRespawnGameObject(cache->GetGUID(), DAY);
+
+                        // The achievement of the first attempt is lost for the whole lockout
+                        if (state == FAIL && !_sinestraAttemptFailed)
+                        {
+                            _sinestraAttemptFailed = true;
+                            DoUpdateWorldState(WORLD_STATE_ID_CANT_HEAR_YOU_HOW_AWESOME_I_AM, 1);
+                            SaveToDB();
+                        }
                         break;
                     default:
                         break;
@@ -469,6 +478,19 @@ class instance_bastion_of_twilight final : public InstanceMapScript
                 }
             }
 
+            void WriteSaveDataMore(std::ostringstream& data) override
+            {
+                data << uint32(_sinestraAttemptFailed);
+            }
+
+            void ReadSaveDataMore(std::istringstream& data) override
+            {
+                uint32 sinestraAttemptFailed = 0;
+                data >> sinestraAttemptFailed;
+                _sinestraAttemptFailed = sinestraAttemptFailed != 0;
+                DoUpdateWorldState(WORLD_STATE_ID_CANT_HEAR_YOU_HOW_AWESOME_I_AM, _sinestraAttemptFailed);
+            }
+
         private:
             EventMap events;
             GuidSet _dancingFlamesInvisibleStalkerGUIDs;
@@ -477,6 +499,7 @@ class instance_bastion_of_twilight final : public InstanceMapScript
             GuidSet _collapsingTwilightPortalGUIDs;
             ObjectGuid _valionaAuraDummyGUID;
             uint8 _activeDragonFlags;
+            bool _sinestraAttemptFailed;
             uint8 _hallSpeechCount;
         };
 

@@ -52,8 +52,8 @@ enum Spells
 
     // Player
     SPELL_NAUSEATED                                 = 89732,
-    SPELL_NAUSEATED_HC                              = 92066
-
+    SPELL_NAUSEATED_HC                              = 92066,
+    SPELL_REMOVE_COOKIE_ACHIEVEMENT_AURA            = 95651
 };
 
 enum Events
@@ -348,6 +348,27 @@ class spell_cookie_satiated : public SpellScriptLoader
             return new spell_cookie_satiated_SpellScript();
         }
 };
+
+// 89732, 92066 - Nauseated
+class spell_cookie_nauseated : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_REMOVE_COOKIE_ACHIEVEMENT_AURA });
+    }
+
+    // Achievement "I'm on a Diet"
+    void HandleStacks(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetStackAmount() >= 2)
+            GetTarget()->CastSpell(GetTarget(), SPELL_REMOVE_COOKIE_ACHIEVEMENT_AURA, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply.Register(&spell_cookie_nauseated::HandleStacks, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+    }
+};
 }
 
 void AddSC_boss_captain_cookie()
@@ -357,4 +378,5 @@ void AddSC_boss_captain_cookie()
     new boss_captain_cookie();
     new spell_cookie_throw_food_targeting();
     new spell_cookie_satiated();
+    RegisterSpellScript(spell_cookie_nauseated);
 }

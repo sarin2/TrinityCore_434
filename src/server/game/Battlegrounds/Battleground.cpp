@@ -877,14 +877,14 @@ void Battleground::EndBattleground(uint32 winner)
             else // 50cp awarded for each non-rated battleground won
                 player->ModifyCurrency(CURRENCY_TYPE_CONQUEST_META_ARENA, sWorld->getIntConfig(CONFIG_BG_REWARD_WINNER_CONQUEST_LAST));
 
-            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_WIN_BG, 1);
+            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_WIN_BG, player->GetMapId(), 0, 0, player);
             if (!guildAwarded)
             {
                 guildAwarded = true;
                 if (uint32 guildId = GetBgMap()->GetOwnerGuildId(player->GetBGTeam()))
                 {
                     if (Guild* guild = sGuildMgr->GetGuildById(guildId))
-                        guild->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_WIN_BG, player->GetMapId(), 0, 0, nullptr, player);
+                        guild->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_WIN_BG, player->GetMapId(), 0, 0, player, player);
                 }
             }
         }
@@ -905,7 +905,7 @@ void Battleground::EndBattleground(uint32 winner)
         sBattlegroundMgr->BuildBattlegroundStatusPacket(&data, this, player, player->GetBattlegroundQueueIndex(bgQueueTypeId), STATUS_IN_PROGRESS, player->GetBattlegroundQueueJoinTime(GetTypeID()), GetElapsedTime(), GetArenaType());
         player->SendDirectMessage(&data);
 
-        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_COMPLETE_BATTLEGROUND, player->GetMapId());
+        player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_COMPLETE_BATTLEGROUND, player->GetMapId(), 0, 0, player);
     }
 }
 
@@ -1025,7 +1025,7 @@ void Battleground::RemovePlayerAtLeave(ObjectGuid guid, bool Transport, bool Sen
         player->SetBGTeam(0);
 
         // remove all criterias on bg leave
-        player->FailAchievementCriteria(AchievementCriteriaFailEvent::LeaveBattleground, 0);
+        player->FailAchievementCriteria(AchievementCriteriaFailEvent::LeaveBattleground, GetMapId());
 
         player->RemoveBattlegroundQueueJoinTime(bgTypeId);
 
@@ -1093,6 +1093,9 @@ void Battleground::AddPlayer(Player* player)
     uint32 team = player->GetBGTeam();
     int32  primaryTree = player->GetPrimaryTalentTree(player->GetActiveSpec());
 
+    // Members who come back after a logout have their achievement criterias restored in EventPlayerLoggedIn
+    bool const isRejoining = IsPlayerInBattleground(player->GetGUID());
+
     BattlegroundPlayer bp;
     bp.OfflineRemoveTime = 0;
     bp.Team = team;
@@ -1148,6 +1151,10 @@ void Battleground::AddPlayer(Player* player)
     // setup BG group membership
     PlayerAddedToBGCheckIfBGIsRunning(player);
     AddOrSetPlayerToCorrectBgGroup(player, team);
+
+    // The battleground is running already, the event has been missed
+    if (!isRejoining && GetStatus() == STATUS_IN_PROGRESS)
+        player->StartAchievementCriteria(AchievementCriteriaStartEvent::StartBattleground, GetMapId());
 }
 
 // this method adds player to his team's bg group, or sets his correct group if player is already in bg group
@@ -1197,6 +1204,17 @@ void Battleground::EventPlayerLoggedIn(Player* player)
     }
     m_Players[guid].OfflineRemoveTime = 0;
     PlayerAddedToBGCheckIfBGIsRunning(player);
+
+    // Started criterias do not survive a logout
+    if (GetStatus() == STATUS_IN_PROGRESS)
+    {
+        player->StartAchievementCriteria(AchievementCriteriaStartEvent::StartBattleground, GetMapId());
+
+        // Do not forget about deaths that happened before the logout
+        BattlegroundScoreMap::const_iterator score = PlayerScores.find(guid.GetCounter());
+        if (score != PlayerScores.end() && score->second->GetDeaths())
+            player->FailAchievementCriteria(AchievementCriteriaFailEvent::Death, 0);
+    }
     // if battleground is starting, then add preparation aura
     // we don't have to do that, because preparation aura isn't removed when player logs out
 }
@@ -1215,6 +1233,10 @@ void Battleground::EventPlayerLoggedOut(Player* player)
     {
         // drop flag and handle other cleanups
         RemovePlayer(player, guid, GetPlayerTeam(guid));
+
+        // Offline members are treated as losers of a rated match, the streak of victories ends for them as well
+        if (isArena() && isRated())
+            player->FailAchievementCriteria(AchievementCriteriaFailEvent::LoseRankedArenaMatchWithTeamSize, 0);
 
         // 1 player is logging out, if it is the last, then end arena!
         if (isArena())
@@ -1752,18 +1774,33 @@ void Battleground::HandleTriggerBuff(ObjectGuid go_guid)
 
     // Randomly select new buff
     uint8 buff = urand(0, 2);
-    uint32 entry = obj->GetEntry();
-    if (m_BuffChange && entry != Buff_Entries[buff])
+    // Some battlegrounds have their own buff objects, the spell of the trap tells the type (same order as in Buff_Entries)
+    uint8 currentBuff = 3;
+    switch (obj->GetGOInfo()->trap.spell)
+    {
+        case 23451: // Speed
+        case 23978:
+            currentBuff = 0;
+            break;
+        case 23493: // Restoration
+        case 24379:
+            currentBuff = 1;
+            break;
+        case 23505: // Berserking
+        case 24378:
+            currentBuff = 2;
+            break;
+        default:
+            break;
+    }
+
+    if (m_BuffChange && currentBuff < 3 && currentBuff != buff)
     {
         // Despawn current buff
         SpawnBGObject(index, RESPAWN_ONE_DAY);
         // Set index for new one
-        for (uint8 currBuffTypeIndex = 0; currBuffTypeIndex < 3; ++currBuffTypeIndex)
-            if (entry == Buff_Entries[currBuffTypeIndex])
-            {
-                index -= currBuffTypeIndex;
-                index += buff;
-            }
+        index -= currentBuff;
+        index += buff;
     }
 
     SpawnBGObject(index, BUFF_RESPAWN_TIME);

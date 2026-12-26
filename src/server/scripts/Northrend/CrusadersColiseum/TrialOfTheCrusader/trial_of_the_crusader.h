@@ -43,12 +43,6 @@ enum TCRDataTypes
     TYPE_EVENT_TIMER            = 101,
     TYPE_EVENT_NPC              = 102,
     TYPE_NORTHREND_BEASTS       = 103,
-
-    DATA_SNOBOLD_COUNT          = 301,
-    DATA_MISTRESS_OF_PAIN_COUNT = 302,
-
-    INCREASE                    = 501,
-    DECREASE                    = 502,
 };
 
 enum TCRSpellIds
@@ -117,8 +111,10 @@ enum TCRCreatureIds
     NPC_GORMOK                  = 34796,
     NPC_DREADSCALE              = 34799,
     NPC_ACIDMAW                 = 35144,
+    NPC_SNOBOLD_VASSAL          = 34800,
 
     NPC_JARAXXUS                = 34780,
+    NPC_MISTRESS_OF_PAIN        = 34826,
 
     NPC_CHAMPIONS_CONTROLLER    = 34781,
 
@@ -215,7 +211,8 @@ enum TCRAchievementData
     SPELL_WORMS_KILLED_IN_10_SECONDS        = 68523,
     SPELL_CHAMPIONS_KILLED_IN_MINUTE        = 68620,
     SPELL_DEFEAT_FACTION_CHAMPIONS          = 68184,
-    SPELL_TRAITOR_KING                      = 68186,
+    SPELL_TRAITOR_KING_10                   = 68186,
+    SPELL_TRAITOR_KING_25                   = 68515,
 
     // Timed events
     EVENT_START_TWINS_FIGHT                 = 21853

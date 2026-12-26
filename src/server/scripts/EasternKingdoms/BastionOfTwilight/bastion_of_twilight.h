@@ -224,7 +224,10 @@ enum BoTWorldStates
     WORLD_STATE_ID_ELEMENTARY                           = 5621,
 
     // Cho'Gall
-    WORLD_STATE_ID_THE_ABYSS_WILL_GAZE_BACK_INTO_YOU    = 5659
+    WORLD_STATE_ID_THE_ABYSS_WILL_GAZE_BACK_INTO_YOU    = 5659,
+
+    // Sinestra
+    WORLD_STATE_ID_CANT_HEAR_YOU_HOW_AWESOME_I_AM       = 5620
 };
 
 enum BoTHalfusDragonFlags : uint8

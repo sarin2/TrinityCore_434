@@ -167,6 +167,7 @@ class boss_lord_marrowgar : public CreatureScript
                 me->setActive(true);
                 DoZoneInCombat();
                 instance->SetBossState(DATA_LORD_MARROWGAR, IN_PROGRESS);
+                instance->SetData(DATA_BONED_ACHIEVEMENT, uint32(true));    // reset, a spike of the last attempt may have failed it after the evade
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -488,7 +489,10 @@ class npc_bone_spike : public CreatureScript
 
                 if (_events.ExecuteEvent() == EVENT_FAIL_BONED)
                     if (InstanceScript* instance = me->GetInstanceScript())
-                        instance->SetData(DATA_BONED_ACHIEVEMENT, uint32(false));
+                        if (TempSummon* summ = me->ToTempSummon())
+                            if (Unit* trapped = summ->GetSummoner())
+                                if (trapped->HasAura(SPELL_IMPALED)) // not if he died on the spike before
+                                    instance->SetData(DATA_BONED_ACHIEVEMENT, uint32(false));
             }
 
         private:

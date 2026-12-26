@@ -85,6 +85,13 @@ public:
             Talk(SAY_SUMMON);
         }
 
+        void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+        {
+            // A strong hit must not kill him, he is only beaten free: UpdateAI ends the fight below 30% health
+            if (damage >= me->GetHealth())
+                damage = me->GetHealth() - 1;
+        }
+
         void UpdateAI(uint32 diff) override
         {
             if (faction_Timer)
@@ -159,17 +166,18 @@ public:
     {
         npc_ancestral_wolfAI(Creature* creature) : EscortAI(creature)
         {
-            if (creature->GetOwner() && creature->GetOwner()->GetTypeId() == TYPEID_PLAYER)
-                Start(false, false, creature->GetOwner()->GetGUID());
-            else
-                TC_LOG_ERROR("scripts", "TRINITY: npc_ancestral_wolf can not obtain owner or owner is not a player.");
-
             creature->SetSpeedRate(MOVE_WALK, 1.5f);
-            Reset();
         }
 
-        void Reset() override
+        // The constructor is too early for the start, EscortAI::InitializeAI clears the escort state after it. The base function
+        // stays out because it would let the wolf follow the player instead of leading.
+        void JustAppeared() override
         {
+            Unit* owner = me->GetOwner();
+            if (owner && owner->GetTypeId() == TYPEID_PLAYER)
+                Start(false, false, owner->GetGUID());
+            else
+                TC_LOG_ERROR("scripts", "TRINITY: npc_ancestral_wolf can not obtain owner or owner is not a player.");
         }
 
         // Override Evade Mode event, recast buff that was removed by standard handler

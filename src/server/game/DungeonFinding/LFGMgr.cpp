@@ -574,6 +574,11 @@ void LFGMgr::JoinLfg(Player* player, uint8 roles, LfgDungeonSet& dungeons, const
         return;
     }
 
+    // A group which is looking for replacements keeps the players it has been started with
+    if (!isContinue)
+        for (ObjectGuid playerGuid : players)
+            PlayersStore[playerGuid].SetPremadePlayers(players);
+
     SetComment(guid, comment);
     if (rDungeonId && !grp && GetShortageRoleMask(rDungeonId) & roles)
         SetEnligibleForShortageRewards(guid, true);
@@ -1572,7 +1577,17 @@ void LFGMgr::FinishDungeon(ObjectGuid gguid, const uint32 dungeonId, Map const* 
 
         // Update achievements
         if (dungeon->difficulty == DUNGEON_DIFFICULTY_HEROIC)
-            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_USE_LFD_TO_GROUP_WITH_PLAYERS, 1);
+        {
+            // Only players who have been found by the dungeon finder are counted
+            GuidSet const& premadePlayers = PlayersStore[guid].GetPremadePlayers();
+            uint32 randomPlayers = std::count_if(players.begin(), players.end(), [&premadePlayers, guid](ObjectGuid member)
+            {
+                return member != guid && !premadePlayers.count(member);
+            });
+
+            if (randomPlayers)
+                player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_USE_LFD_TO_GROUP_WITH_PLAYERS, randomPlayers);
+        }
 
         LfgReward const* reward = GetRandomDungeonReward(rDungeonId, player->getLevel());
         if (!reward)

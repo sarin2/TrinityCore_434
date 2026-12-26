@@ -49,8 +49,7 @@ enum Summons
     NPC_LEGION_FLAME     = 34784,
     NPC_INFERNAL_VOLCANO = 34813,
     NPC_FEL_INFERNAL     = 34815, // immune to all CC on Heroic (stuns, banish, interrupt, etc)
-    NPC_NETHER_PORTAL    = 34825,
-    NPC_MISTRESS_OF_PAIN = 34826
+    NPC_NETHER_PORTAL    = 34825
 };
 
 enum BossSpells
@@ -429,7 +428,6 @@ class npc_mistress_of_pain : public CreatureScript
             npc_mistress_of_painAI(Creature* creature) : ScriptedAI(creature)
             {
                 _instance = creature->GetInstanceScript();
-                _instance->SetData(DATA_MISTRESS_OF_PAIN_COUNT, INCREASE);
             }
 
             void Reset() override
@@ -439,11 +437,6 @@ class npc_mistress_of_pain : public CreatureScript
                 if (IsHeroic())
                     _events.ScheduleEvent(EVENT_MISTRESS_KISS, 15*IN_MILLISECONDS);
                 DoZoneInCombat();
-            }
-
-            void JustDied(Unit* /*killer*/) override
-            {
-                _instance->SetData(DATA_MISTRESS_OF_PAIN_COUNT, DECREASE);
             }
 
             void UpdateAI(uint32 diff) override

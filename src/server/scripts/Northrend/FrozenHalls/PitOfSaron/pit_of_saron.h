@@ -43,7 +43,8 @@ enum POSDataTypes
     DATA_TYRANNUS_EVENT     = 7,
     DATA_TEAM_IN_INSTANCE   = 8,
     DATA_ICE_SHARDS_HIT     = 9,
-    DATA_CAVERN_ACTIVE      = 10
+    DATA_CAVERN_ACTIVE      = 10,
+    DATA_CAVERN_END_REACHED = 11
 };
 
 enum POSCreatureIds
@@ -94,7 +95,8 @@ enum POSCreatureIds
     NPC_EXPLODING_ORB                           = 36610,
     NPC_YMIRJAR_DEATHBRINGER                    = 36892,
     NPC_ICY_BLAST                               = 36731,
-    NPC_CAVERN_EVENT_TRIGGER                    = 32780
+    NPC_CAVERN_EVENT_TRIGGER                    = 32780,
+    NPC_WRATHBONE_SORCERER                      = 37728
 };
 
 enum POSGameObjectIds

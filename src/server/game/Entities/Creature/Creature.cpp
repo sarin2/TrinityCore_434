@@ -2035,6 +2035,10 @@ void Creature::setDeathState(DeathState s)
 
 void Creature::Respawn(bool force)
 {
+    // The map cannot respawn a summoned creature because it has no spawn id, the creature itself has to come back
+    if (!m_spawnId)
+        SetRespawnCompatibilityMode();
+
     if (force)
     {
         if (IsAlive())

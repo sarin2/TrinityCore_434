@@ -140,6 +140,22 @@ static GlobuleInfo const GlobuleData[MAX_GLOBULES] =
     { NPC_ACIDIC_GLOBULE,   SPELL_ACIDIC_BLOOD,   1.17f }
 };
 
+// Achievement "Taste the Rainbow!"
+struct ColorPair
+{
+    uint32 WorldStateId;
+    uint32 FirstEntry;
+    uint32 SecondEntry;
+};
+
+static ColorPair const ColorPairs[] =
+{
+    { WORLD_STATE_ID_BLACK_AND_YELLOW,  NPC_DARK_GLOBULE,     NPC_GLOWING_GLOBULE },
+    { WORLD_STATE_ID_RED_AND_GREEN,     NPC_CRIMSON_GLOBULE,  NPC_ACIDIC_GLOBULE  },
+    { WORLD_STATE_ID_BLACK_AND_BLUE,    NPC_DARK_GLOBULE,     NPC_COBALT_GLOBULE  },
+    { WORLD_STATE_ID_PURPLE_AND_YELLOW, NPC_SHADOWED_GLOBULE, NPC_GLOWING_GLOBULE }
+};
+
 // The last color only appears in heroic difficulty. The order equals the order of the emotes
 static constexpr std::array<std::array<Globules, 4>, 6> const ColorCombinations =
 {{
@@ -167,6 +183,9 @@ struct boss_yorsahj_the_unsleeping : public BossAI
             return;
 
         TalkWithTranslation(me, SAY_AGGRO, SAY_AGGRO + 1);
+        _absorbedGlobules.clear();
+        for (ColorPair const& pair : ColorPairs)
+            instance->DoUpdateWorldState(pair.WorldStateId, 0);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
         events.ScheduleEvent(EVENT_VOID_BOLT, 6s);
         events.ScheduleEvent(EVENT_SUMMON_GLOBULES, 22s);
@@ -229,6 +248,11 @@ struct boss_yorsahj_the_unsleeping : public BossAI
         for (GlobuleInfo const& globule : GlobuleData)
             if (globule.Entry == value)
                 DoCastSelf(globule.PowerSpellId, true);
+
+        _absorbedGlobules.insert(value);
+        for (ColorPair const& pair : ColorPairs)
+            if (_absorbedGlobules.count(pair.FirstEntry) && _absorbedGlobules.count(pair.SecondEntry))
+                instance->DoUpdateWorldState(pair.WorldStateId, 1);
 
         // Glowing Blood changes the frequency of the other powers, so they start after all the globules have arrived
         switch (value)
@@ -350,6 +374,8 @@ private:
 
     void SummonGlobules()
     {
+        _absorbedGlobules.clear();
+
         // The same combination does not appear twice in a row
         uint32 combination = urand(0, ColorCombinations.size() - 1);
         if (combination == _lastCombination)
@@ -380,6 +406,7 @@ private:
     }
 
     uint32 _lastCombination;
+    std::set<uint32> _absorbedGlobules; // Entries of the current wave
 };
 
 // 55862, 55863, 55864, 55865, 55866, 55867 - Globules of the Maw of Shu'ma

@@ -28,6 +28,7 @@
 #include "Spell.h"
 #include "Player.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
 #include "MotionMaster.h"
 
@@ -59,6 +60,7 @@ enum Spells
     SPELL_ICE_PATCH                     = 86122,
     SPELL_SLEET_STORM                   = 84644,
     SPELL_STAY_CHILL_ACHIEVEMENT_CREDIT = 94119,
+    SPELL_WIND_CHILL_10_NORMAL          = 84645,
 
     // Rohash
     SPELL_PRE_FIGHT_VISUAL_EAST         = 85538,
@@ -164,6 +166,7 @@ enum Data
 
 #define MAX_HOME_POSITION_DISTANCE 65.0f
 #define NURTURE_RADIUS 25.0f
+#define STAY_CHILL_REQUIRED_STACKS 7
 
 // A collection of helpers that all creatures related to the encounter can access
 namespace ConclaveHandler
@@ -175,6 +178,25 @@ namespace ConclaveHandler
             return false;
 
         return target->GetExactDist2d(attackerPosition) < MAX_HOME_POSITION_DISTANCE;
+    }
+
+    // Achievement "Stay Chill": everyone in the raid needs at least 7 stacks of Wind Chill when the council is defeated
+    bool IsRaidChilled(Creature* nezir)
+    {
+        uint32 windChillSpellId = sSpellMgr->GetSpellIdForDifficulty(SPELL_WIND_CHILL_10_NORMAL, nezir);
+        bool isRaidChilled = false;
+        for (MapReference const& ref : nezir->GetMap()->GetPlayers())
+        {
+            Player* player = ref.GetSource();
+            if (!player || player->IsGameMaster())
+                continue;
+
+            if (player->GetAuraCount(windChillSpellId) < STAY_CHILL_REQUIRED_STACKS)
+                return false;
+
+            isRaidChilled = true;
+        }
+        return isRaidChilled;
     }
 
     bool KillConclaveIfAllowed(Unit* councillor)
@@ -199,6 +221,10 @@ namespace ConclaveHandler
 
             if (weakenedCouncillorCount == 2)
             {
+                // The death of Anshal removes Wind Chill from all players
+                if (IsRaidChilled(nezir))
+                    nezir->CastSpell(nullptr, SPELL_STAY_CHILL_ACHIEVEMENT_CREDIT, true);
+
                 anshal->KillSelf();
                 nezir->KillSelf();
                 rohash->KillSelf();

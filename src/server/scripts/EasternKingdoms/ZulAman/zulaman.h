@@ -77,7 +77,10 @@ enum ZACreatureIds
     NPC_ALYSON_ANTILLE              = 24240,
     NPC_SLITHER                     = 24242,
     NPC_GAZAKROTH                   = 24244,
-    NPC_DARKHEART                   = 24246
+    NPC_DARKHEART                   = 24246,
+
+    // Hexed victims
+    NPC_FOREST_FROG                 = 24396
 };
 
 // Two of them are chosen at random for each instance
@@ -105,6 +108,13 @@ enum ZAGameObjectIds
     GO_BAKKALZUS_SATCHEL        = 187021
 };
 
+enum ZAGameEvents
+{
+    // Start events of achievements, sent when the encounter begins
+    GAME_EVENT_TUNNEL_VISION        = 15872,
+    GAME_EVENT_RING_OUT             = 15863
+};
+
 enum ZAEvents
 {
     EVENT_RIUAL_OF_POWER            = 15897,
@@ -122,6 +132,8 @@ enum ZAWorldStates
 {
     WORLD_STATE_ZULAMAN_TIMER_ENABLED   = 3104,
     WORLD_STATE_ZULAMAN_TIMER           = 3106,
+    WORLD_STATE_ID_RING_OUT             = 5846,
+    WORLD_STATE_ID_TUNNEL_VISION        = 5861
 };
 
 template <class AI, class T>

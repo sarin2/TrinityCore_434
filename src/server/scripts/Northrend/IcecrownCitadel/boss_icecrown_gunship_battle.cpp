@@ -2440,7 +2440,7 @@ class achievement_im_on_a_boat : public AchievementCriteriaScript
 
         bool OnCheck(Player* /*source*/, Unit* target) override
         {
-            return target->GetAI() && target->GetAI()->GetData(ACTION_SHIP_VISITS) <= 2;
+            return target && target->GetAI() && target->GetAI()->GetData(ACTION_SHIP_VISITS) <= 2;
         }
 };
 }

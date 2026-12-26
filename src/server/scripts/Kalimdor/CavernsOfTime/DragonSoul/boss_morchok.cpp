@@ -108,6 +108,7 @@ static constexpr uint8 const CrystalsPerCycle           = 3;
 static constexpr float const IntroDistance              = 100.f;
 static constexpr float const CrystalMinDistance         = 15.f;
 static constexpr float const CrystalMaxDistance         = 35.f;
+static constexpr float const PersonalSpace              = 5.f;
 
 // Behavior which is shared by Morchok and his twin
 struct boss_morchok_base : public BossAI
@@ -224,6 +225,7 @@ struct boss_morchok : public boss_morchok_base
     void JustEngagedWith(Unit* who) override
     {
         BossAI::JustEngagedWith(who);
+        instance->DoUpdateWorldState(WORLD_STATE_ID_DONT_STAND_SO_CLOSE_TO_ME, 0);
         Talk(SAY_AGGRO);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
         events.ScheduleEvent(EVENT_CRUSH_ARMOR, 6s);
@@ -743,8 +745,35 @@ class spell_morchok_black_blood_of_the_earth : public SpellScript
         });
     }
 
+    // Achievement "Don't Stand So Close to Me": the blood pulses every second as long as Morchok is channeling
+    void CheckDistances()
+    {
+        InstanceScript* instance = GetCaster()->GetInstanceScript();
+        if (!instance)
+            return;
+
+        std::vector<Player*> players;
+        instance->instance->DoOnPlayers([&players](Player* player)
+        {
+            if (player->IsAlive() && !player->IsGameMaster())
+                players.push_back(player);
+        });
+
+        // Two players are too close to each other in a raid of 10 players, three in a raid of 25 players
+        int32 const allowedNeighbors = instance->instance->Is25ManRaid() ? 1 : 0;
+        for (Player const* player : players)
+        {
+            if (std::count_if(players.begin(), players.end(), [player](Player const* other) { return other != player && player->GetExactDist2d(other) < PersonalSpace; }) > allowedNeighbors)
+            {
+                instance->DoUpdateWorldState(WORLD_STATE_ID_DONT_STAND_SO_CLOSE_TO_ME, 1);
+                return;
+            }
+        }
+    }
+
     void Register() override
     {
+        AfterCast.Register(&spell_morchok_black_blood_of_the_earth::CheckDistances);
         OnObjectAreaTargetSelect.Register(&spell_morchok_black_blood_of_the_earth::FilterTargets, EFFECT_ALL, TARGET_UNIT_DEST_AREA_ENEMY);
     }
 };

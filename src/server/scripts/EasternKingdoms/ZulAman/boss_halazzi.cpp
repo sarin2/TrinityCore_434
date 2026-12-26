@@ -86,7 +86,9 @@ enum Phases
 enum Creatures
 {
     NPC_SPIRIT_OF_THE_LYNX      = 24143,
-    NPC_HALAZZI_WORSHIPPER      = 24144
+    NPC_HALAZZI_WORSHIPPER      = 24144,
+    NPC_LIGHTNING_TOTEM         = 24224,
+    NPC_REFRESHING_WATER_TOTEM  = 52755
 };
 
 enum Actions
@@ -116,6 +118,8 @@ struct boss_halazzi : public BossAI
         BossAI::JustEngagedWith(who);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         Talk(SAY_AGGRO);
+        instance->DoUpdateWorldState(WORLD_STATE_ID_TUNNEL_VISION, 0);
+        instance->TriggerGameEvent(GAME_EVENT_TUNNEL_VISION);
         ScheduleLynxPhase();
         events.ScheduleEvent(EVENT_BERSERK, 10min);
     }
@@ -153,6 +157,12 @@ struct boss_halazzi : public BossAI
         }
 
         DoZoneInCombat(summon);
+    }
+
+    void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
+    {
+        if (summon->GetEntry() == NPC_LIGHTNING_TOTEM || summon->GetEntry() == NPC_REFRESHING_WATER_TOTEM)
+            instance->DoUpdateWorldState(WORLD_STATE_ID_TUNNEL_VISION, 1);
     }
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage) override

@@ -486,6 +486,19 @@ class achievement_wg_didnt_stand_a_chance : public AchievementCriteriaScript
         }
 };
 
+// Criteria 7666 - Within Our Grasp
+class achievement_wg_within_our_grasp : public AchievementCriteriaScript
+{
+    public:
+        achievement_wg_within_our_grasp() : AchievementCriteriaScript("achievement_wg_within_our_grasp") { }
+
+        bool OnCheck(Player* source, Unit* /*target*/) override
+        {
+            Battlefield* wintergrasp = sBattlefieldMgr->GetBattlefieldByBattleId(source->GetMap(), BATTLEFIELD_BATTLEID_WG);
+            return wintergrasp && wintergrasp->GetData(BATTLEFIELD_WG_DATA_FAST_VICTORY) != 0;
+        }
+};
+
 enum WgTeleport
 {
     SPELL_WINTERGRASP_TELEPORT_TRIGGER = 54643,
@@ -591,6 +604,7 @@ void AddSC_wintergrasp()
     new spell_wintergrasp_force_building();
     new spell_wintergrasp_grab_passenger();
     new achievement_wg_didnt_stand_a_chance();
+    new achievement_wg_within_our_grasp();
     new spell_wintergrasp_defender_teleport();
     new spell_wintergrasp_defender_teleport_trigger();
     new condition_is_wintergrasp_horde();

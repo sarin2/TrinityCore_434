@@ -147,6 +147,7 @@ enum FLCreatureIds
     NPC_SPIRIT_OF_THE_FLAME                 = 52593,
     NPC_BURNING_ORB                         = 53216,
     NPC_DRUID_OF_THE_FLAME                  = 53619,
+    NPC_FANDRALS_FLAME                      = 53696,
 
     // Ragnaros
     NPC_MAGMA_TRAP                          = 53086,
@@ -168,6 +169,7 @@ enum FLCreatureIds
     NPC_CLOUDBURST                          = 54147,
     NPC_BREADTH_OF_FROST                    = 53953,
     NPC_MAGMA                               = 53729,
+    NPC_LIVING_METEOR                       = 53500,
 
     // Quest line of the legendary staff
     NPC_MOLTEN_LORD                         = 53115,

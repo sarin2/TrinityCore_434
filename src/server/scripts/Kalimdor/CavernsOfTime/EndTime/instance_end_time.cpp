@@ -74,9 +74,16 @@ enum ETWorldStates
     WORLD_STATE_ID_MOON_GUARD_FAILED                = 6044  // Achievement 5995 - Moon Guard
 };
 
+enum ETPoolsOfMoonlight
+{
+    POOLS_CLEARED                   = 1,
+    POOLS_CLEARED_MOON_GUARD_FAILED = 2
+};
+
 enum ETMapEvents
 {
-    MAP_EVENT_AZURE_DRAGONSHRINE_ENTERED = 29225
+    MAP_EVENT_AZURE_DRAGONSHRINE_ENTERED = 29225,
+    MAP_EVENT_MOON_GUARD_FAILED          = 29235  // Sent when the healer is hit on the way to the Echo of Tyrande
 };
 
 enum ETSpells
@@ -129,6 +136,8 @@ public:
             _echoes[0] = firstEcho;
             _echoes[1] = secondEcho;
             _poolsOfMoonlightCleared = poolsOfMoonlightCleared;
+            if (_poolsOfMoonlightCleared == POOLS_CLEARED_MOON_GUARD_FAILED)
+                SetData(DATA_TYRANDE_ACHIEVEMENT_FAILED, 1);
         }
 
         void WriteSaveDataMore(std::ostringstream& data) override
@@ -148,6 +157,9 @@ public:
                         break;
                     DoUpdateWorldState(WORLD_STATE_ID_SHOW_COLLECTED_STAVE_FRAGMENTS, 1);
                     break;
+                case MAP_EVENT_MOON_GUARD_FAILED:
+                    SetData(DATA_TYRANDE_ACHIEVEMENT_FAILED, 1);
+                    return;
                 default:
                     break;
             }
@@ -284,10 +296,11 @@ public:
             switch (type)
             {
                 case DATA_TYRANDE_POOLS_OF_MOONLIGHT:
-                    _poolsOfMoonlightCleared = 1;
+                    _poolsOfMoonlightCleared = _moonGuardFailed ? POOLS_CLEARED_MOON_GUARD_FAILED : POOLS_CLEARED;
                     SaveToDB();
                     break;
                 case DATA_TYRANDE_ACHIEVEMENT_FAILED:
+                    _moonGuardFailed = value != 0;
                     DoUpdateWorldState(WORLD_STATE_ID_MOON_GUARD_FAILED, value);
                     break;
                 case DATA_COLLECTED_FRAGMENT_OF_JAINAS_STAFF:
@@ -332,6 +345,7 @@ public:
         uint8 _killedInfiniteDragonkins;
         uint8 _collectedStaffFragments;
         uint32 _poolsOfMoonlightCleared;
+        bool _moonGuardFailed = false;
         std::array<uint32, 4> _echoes;
 
         std::unordered_set<uint32> _executedMapEvents;

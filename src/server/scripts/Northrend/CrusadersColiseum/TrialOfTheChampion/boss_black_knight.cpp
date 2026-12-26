@@ -19,6 +19,7 @@
 #include "InstanceScript.h"
 #include "MotionMaster.h"
 #include "ScriptedCreature.h"
+#include "SpellInfo.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "trial_of_the_champion.h"
@@ -65,7 +66,8 @@ enum Spells
     // Ghouls
     SPELL_CLAW              = 67774,
     SPELL_LEAP              = 67749,
-    SPELL_EXPLODE           = 67729
+    SPELL_EXPLODE           = 67729,
+    SPELL_EXPLODE_H         = 67886
 };
 
 enum Events
@@ -108,7 +110,7 @@ enum Phases
 
 struct boss_black_knight : public BossAI
 {
-    boss_black_knight(Creature* creature) : BossAI(creature, DATA_BLACK_KNIGHT), _phase(PHASE_UNDEAD), _resurrecting(false), _introDone(false) { }
+    boss_black_knight(Creature* creature) : BossAI(creature, DATA_BLACK_KNIGHT), _phase(PHASE_UNDEAD), _resurrecting(false), _introDone(false), _ghoulExplosionHit(false) { }
 
     void JustAppeared() override
     {
@@ -121,6 +123,7 @@ struct boss_black_knight : public BossAI
         _Reset();
         _phase = PHASE_UNDEAD;
         _resurrecting = false;
+        _ghoulExplosionHit = false;
         me->SetDisplayId(me->GetNativeDisplayId());
         me->SetStandState(UNIT_STAND_STATE_STAND);
 
@@ -141,6 +144,17 @@ struct boss_black_knight : public BossAI
             me->SetFacingToObject(announcer);
         Talk(SAY_INTRO_1);
         events.ScheduleEvent(EVENT_KILL_ANNOUNCER, 2s);
+    }
+
+    void SetData(uint32 type, uint32 value) override
+    {
+        if (type == DATA_GHOUL_EXPLOSION_HIT)
+            _ghoulExplosionHit = value != 0;
+    }
+
+    uint32 GetData(uint32 type) const override
+    {
+        return type == DATA_GHOUL_EXPLOSION_HIT ? uint32(_ghoulExplosionHit) : 0;
     }
 
     void JustEngagedWith(Unit* who) override
@@ -364,6 +378,7 @@ private:
     uint8 _phase;
     bool _resurrecting;
     bool _introDone;
+    bool _ghoulExplosionHit;
 };
 
 struct npc_risen_ghoul : public ScriptedAI
@@ -373,6 +388,17 @@ struct npc_risen_ghoul : public ScriptedAI
     void Reset() override
     {
         _events.Reset();
+    }
+
+    // Achievement 3804 (I've Had Worse)
+    void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
+    {
+        if ((spell->Id != SPELL_EXPLODE && spell->Id != SPELL_EXPLODE_H) || !target->IsPlayer())
+            return;
+
+        if (InstanceScript* instance = me->GetInstanceScript())
+            if (Creature* blackKnight = instance->GetCreature(DATA_BLACK_KNIGHT))
+                blackKnight->AI()->SetData(DATA_GHOUL_EXPLOSION_HIT, 1);
     }
 
     void JustEngagedWith(Unit* /*who*/) override

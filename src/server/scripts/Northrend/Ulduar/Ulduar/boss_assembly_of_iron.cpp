@@ -886,6 +886,25 @@ class spell_assembly_lightning_tendrils_visual : public SpellScript
     }
 };
 
+// 61879, 63479 - Chain Lightning
+// 61916, 63482 - Lightning Whirl
+class spell_assembly_brundir_lightning_damage : public SpellScript
+{
+    void HandleHit()
+    {
+        if (!GetHitPlayer() || GetHitDamage() <= 0)
+            return;
+
+        if (InstanceScript* instance = GetHitUnit()->GetInstanceScript())
+            instance->SetData(DATA_BRUNDIR_LIGHTNING_DAMAGE, 1);
+    }
+
+    void Register() override
+    {
+        OnHit.Register(&spell_assembly_brundir_lightning_damage::HandleHit);
+    }
+};
+
 class achievement_assembly_i_choose_you : public AchievementCriteriaScript
 {
     public:
@@ -893,7 +912,23 @@ class achievement_assembly_i_choose_you : public AchievementCriteriaScript
 
         bool OnCheck(Player* /*player*/, Unit* target) override
         {
-            return target && target->GetAI()->GetData(DATA_PHASE_3);
+            return target && target->GetAI() && target->GetAI()->GetData(DATA_PHASE_3);
+        }
+};
+
+class achievement_cant_do_that_while_stunned : public AchievementCriteriaScript
+{
+    public:
+        achievement_cant_do_that_while_stunned() : AchievementCriteriaScript("achievement_cant_do_that_while_stunned") { }
+
+        bool OnCheck(Player* /*player*/, Unit* target) override
+        {
+            // Only the last member of the council counts
+            if (!target || !target->GetAI() || !target->GetAI()->GetData(DATA_PHASE_3))
+                return false;
+
+            InstanceScript* instance = target->GetInstanceScript();
+            return instance && !instance->GetData(DATA_BRUNDIR_LIGHTNING_DAMAGE);
         }
 };
 }
@@ -913,5 +948,7 @@ void AddSC_boss_assembly_of_iron()
     RegisterSpellScript(spell_assembly_supercharge);
     RegisterSpellScript(spell_assembly_berserk);
     RegisterSpellScript(spell_assembly_lightning_tendrils_visual);
+    RegisterSpellScript(spell_assembly_brundir_lightning_damage);
     new achievement_assembly_i_choose_you();
+    new achievement_cant_do_that_while_stunned();
 }

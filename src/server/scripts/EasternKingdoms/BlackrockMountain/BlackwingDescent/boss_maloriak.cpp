@@ -53,6 +53,7 @@ enum Spells
     SPELL_THROW_BLUE_BOTTLE_TRIGGERED   = 77934,
     SPELL_THROW_GREEN_BOTTLE_TRIGGERED  = 77938,
     SPELL_RELEASE_ABERRATIONS           = 77569,
+    SPELL_ABERRANT_BEHAVIOR_RESET       = 94148, // Achievement 5310
     SPELL_RELEASE_ALL_MINIONS           = 77991,
     SPELL_SCORCHING_BLAST               = 77679,
     SPELL_BITING_CHILL                  = 77760,
@@ -278,6 +279,7 @@ struct boss_maloriak : public BossAI
         BossAI::JustEngagedWith(who);
         Talk(SAY_AGGRO);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
+        DoCastAOE(SPELL_ABERRANT_BEHAVIOR_RESET, true);
         events.SetPhase(PHASE_ONE);
         events.ScheduleEvent(EVENT_ARCANE_STORM, 12s, 0, PHASE_ONE);
         events.ScheduleEvent(EVENT_RELEASE_ABERRATIONS, 15s, 0, PHASE_ONE);

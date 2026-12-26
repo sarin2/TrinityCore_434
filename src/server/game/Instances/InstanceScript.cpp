@@ -711,6 +711,10 @@ void InstanceScript::UpdateEncounterState(EncounterCreditType type, uint32 credi
         if (encounter->creditType != type || encounter->creditEntry != creditEntry)
             continue;
 
+        // The credit spell may be cast more than once, some scripts also report it on their own
+        if (type == ENCOUNTER_CREDIT_CAST_SPELL && (completedEncounters & (1 << encounter->dbcEntry->Bit)))
+            continue;
+
         completedEncounters |= 1 << encounter->dbcEntry->Bit;
         encounterId = encounter->dbcEntry->ID;
 
@@ -740,6 +744,10 @@ void InstanceScript::UpdateEncounterState(EncounterCreditType type, uint32 credi
             }
         }
     }
+
+    // Nothing new has been completed
+    if (!encounterId)
+        return;
 
     bool LFGRewarded = false;
     std::unordered_map<ObjectGuid::LowType /*guildId*/, uint8 /*minPlayerLevel*/> minlevelByGuild;

@@ -96,6 +96,8 @@ enum AuriayaActions
 
 #define SENTRY_NUMBER                            RAID_MODE<uint8>(2, 4)
 
+ObjectGuid::LowType const SanctumSentrySpawnIds[] = { 137490, 137491 };
+
 enum Mis
 {
     DATA_NINE_LIVES                             = 30763077,
@@ -117,7 +119,7 @@ class boss_auriaya : public CreatureScript
             void Initialize()
             {
                 DefenderGUID.Clear();
-                defenderLives = 8;
+                defenderLives = 9; // the first life and eight stacks of Feral Essence
                 crazyCatLady = true;
                 nineLives = false;
             }
@@ -126,6 +128,10 @@ class boss_auriaya : public CreatureScript
             {
                 _Reset();
                 Initialize();
+
+                // Her sentries come back with her, they must not be missing in the next attempt
+                for (ObjectGuid::LowType spawnId : SanctumSentrySpawnIds)
+                    instance->instance->Respawn(SPAWN_TYPE_CREATURE, spawnId);
             }
 
             void JustEngagedWith(Unit* who) override
@@ -162,7 +168,7 @@ class boss_auriaya : public CreatureScript
                 {
                     if (!summoned->IsInCombat() && me->GetVictim())
                         summoned->AI()->AttackStart(me->GetVictim());
-                    summoned->SetAuraStack(SPELL_FERAL_ESSENCE, summoned, 9);
+                    summoned->SetAuraStack(SPELL_FERAL_ESSENCE, summoned, defenderLives - 1); // one essence is used up by each return
                     DefenderGUID = summoned->GetGUID();
                     DoZoneInCombat(summoned);
                 }
@@ -180,6 +186,8 @@ class boss_auriaya : public CreatureScript
                         if (!defenderLives)
                         {
                             SetData(DATA_NINE_LIVES, 1);
+                            if (Creature* defender = ObjectAccessor::GetCreature(*me, DefenderGUID))
+                                defender->DespawnOrUnsummon(30s); // it used up all lives and must not respawn by itself
                             break;
                         }
                         events.ScheduleEvent(EVENT_RESPAWN_DEFENDER, 30000);
@@ -258,8 +266,8 @@ class boss_auriaya : public CreatureScript
                             if (Creature* Defender = ObjectAccessor::GetCreature(*me, DefenderGUID))
                             {
                                 Defender->Respawn();
-                                if (defenderLives)
-                                    Defender->SetAuraStack(SPELL_FERAL_ESSENCE, Defender, defenderLives);
+                                if (defenderLives > 1)
+                                    Defender->SetAuraStack(SPELL_FERAL_ESSENCE, Defender, defenderLives - 1);
                                 DoZoneInCombat(Defender);
                                 if (!Defender->IsInCombat())
                                     Defender->AI()->AttackStart(me->GetVictim());
@@ -435,6 +443,14 @@ class npc_feral_defender : public CreatureScript
             npc_feral_defenderAI(Creature* creature) : ScriptedAI(creature)
             {
                 instance = me->GetInstanceScript();
+            }
+
+            void IsSummonedBy(Unit* summoner) override
+            {
+                // The summon spell is cast by the stalker next to Auriaya, but the defender belongs to her
+                if (Creature* auriaya = instance->GetCreature(DATA_AURIAYA))
+                    if (auriaya != summoner && auriaya->IsAIEnabled())
+                        auriaya->AI()->JustSummoned(me);
             }
 
             void Reset() override

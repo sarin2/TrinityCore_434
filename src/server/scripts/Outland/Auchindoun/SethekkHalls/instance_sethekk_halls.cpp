@@ -52,13 +52,9 @@ class instance_sethekk_halls : public InstanceMapScript
 
             void OnCreatureCreate(Creature* creature) override
             {
-                if (creature->GetEntry() == NPC_ANZU)
-                {
-                    if (GetBossState(DATA_ANZU) == DONE)
-                        creature->DisappearAndDie();
-                    else
-                        SetBossState(DATA_ANZU, IN_PROGRESS);
-                }
+                // Since patch 4.0.1 Anzu is a permanent boss of the heroic mode, he does not have to be summoned any more
+                if (creature->GetEntry() == NPC_ANZU && GetBossState(DATA_ANZU) == DONE)
+                    creature->DisappearAndDie();
             }
 
             bool SetBossState(uint32 type, EncounterState state) override

@@ -16,6 +16,7 @@
  */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "CreatureTextMgr.h"
 #include "ScriptedEscortAI.h"
 #include "GameObject.h"
@@ -25,6 +26,7 @@
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
+#include "SpellInfo.h"
 #include "SpellScript.h"
 #include "zulaman.h"
 
@@ -458,6 +460,61 @@ private:
     bool _enraged;
     bool _firstGuardian;
 };
+
+enum ForestFrogSpells
+{
+    SPELL_REMOVE_AMANI_CURSE    = 43732
+};
+
+struct HexedVictim
+{
+    uint32 Entry;
+    uint32 CreditSpellId;
+};
+
+// Achievement "Hex Mess"
+HexedVictim const HexedVictims[] =
+{
+    { 52947, 97905 }, // Melissa
+    { 52920, 97906 }, // Mawago
+    { 52909, 97907 }, // Tyllan
+    { 52910, 97908 }, // Micah
+    { 52919, 97909 }, // Arinoth
+    { 52918, 97910 }, // Kaldrick
+    { 52917, 97911 }, // Lenzo
+    { 52916, 97912 }, // Melasong
+    { 52915, 97913 }, // Harald
+    { 52912, 97914 }, // Relissa
+    { 52914, 97915 }, // Eulinda
+    { 52905, 97916 }  // Rosa
+};
+
+struct npc_zulaman_forest_frog : public ScriptedAI
+{
+    npc_zulaman_forest_frog(Creature* creature) : ScriptedAI(creature) { }
+
+    void SpellHit(WorldObject* caster, SpellInfo const* spellInfo) override
+    {
+        if (spellInfo->Id != SPELL_REMOVE_AMANI_CURSE || !caster->IsPlayer() || me->GetEntry() != NPC_FOREST_FROG)
+            return;
+
+        // Nobody is rescued twice in the same instance
+        std::vector<HexedVictim> victims;
+        for (HexedVictim const& victim : HexedVictims)
+            if (!me->FindNearestCreature(victim.Entry, 500.f))
+                victims.push_back(victim);
+
+        if (victims.empty())
+            return;
+
+        HexedVictim const victim = Trinity::Containers::SelectRandomContainerElement(victims);
+        me->GetMotionMaster()->Clear();
+        me->GetMotionMaster()->MoveIdle();
+        me->UpdateEntry(victim.Entry);
+        me->SetFacingToObject(caster);
+        DoCastSelf(victim.CreditSpellId, true);
+    }
+};
 }
 
 void AddSC_zulaman()
@@ -465,4 +522,5 @@ void AddSC_zulaman()
     using namespace ZulAman;
     RegisterZulAamanCreatureAI(npc_zulaman_voljin);
     RegisterZulAamanCreatureAI(npc_zulaman_amanishi_guardian);
+    RegisterZulAamanCreatureAI(npc_zulaman_forest_frog);
 }

@@ -62,7 +62,8 @@ enum Yells
 enum Misc
 {
     DATA_INTENSE_COLD                             = 1,
-    DATA_CONTAINMENT_SPHERES                      = 3
+    DATA_CONTAINMENT_SPHERES                      = 3,
+    ACHIEV_INTENSE_COLD_START_EVENT               = 20542
 };
 
 class boss_keristrasza : public CreatureScript
@@ -99,6 +100,7 @@ class boss_keristrasza : public CreatureScript
                 Talk(SAY_AGGRO);
                 DoCastAOE(SPELL_INTENSE_COLD);
                 BossAI::JustEngagedWith(who);
+                instance->TriggerGameEvent(ACHIEV_INTENSE_COLD_START_EVENT);
 
                 events.ScheduleEvent(EVENT_CRYSTAL_FIRE_BREATH, 14000);
                 events.ScheduleEvent(EVENT_CRYSTAL_CHAINS_CRYSTALIZE, DUNGEON_MODE(30000, 11000));
@@ -257,6 +259,7 @@ public:
     }
 };
 
+// 48095 - Intense Cold
 class spell_intense_cold : public SpellScriptLoader
 {
     public:
@@ -264,20 +267,21 @@ class spell_intense_cold : public SpellScriptLoader
 
         class spell_intense_cold_AuraScript : public AuraScript
         {
-            void HandlePeriodicTick(AuraEffect const* aurEff)
+            void AfterApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
             {
-                if (aurEff->GetBase()->GetStackAmount() < 2)
+                // the achievement allows two stacks
+                if (GetStackAmount() <= 2)
                     return;
-                Unit* caster = GetCaster();
-                /// @todo the caster should be boss but not the player
-                if (!caster || !caster->GetAI())
-                    return;
-                caster->GetAI()->SetGUID(GetTarget()->GetGUID(), DATA_INTENSE_COLD);
+
+                // the area aura is triggered by the player himself, so the caster is not Keristrasza
+                if (InstanceScript* instance = GetTarget()->GetInstanceScript())
+                    if (Creature* keristrasza = ObjectAccessor::GetCreature(*GetTarget(), instance->GetGuidData(DATA_KERISTRASZA)))
+                        keristrasza->AI()->SetGUID(GetTarget()->GetGUID(), DATA_INTENSE_COLD);
             }
 
             void Register() override
             {
-                OnEffectPeriodic.Register(&spell_intense_cold_AuraScript::HandlePeriodicTick, EFFECT_1, SPELL_AURA_PERIODIC_DAMAGE);
+                AfterEffectApply.Register(&spell_intense_cold_AuraScript::AfterApply, EFFECT_1, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
             }
         };
 

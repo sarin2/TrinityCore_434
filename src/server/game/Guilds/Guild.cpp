@@ -1357,6 +1357,9 @@ bool Guild::Create(Player* pLeader, std::string const& name)
     TC_LOG_DEBUG("guild", "GUILD: creating guild [%s] for leader %s (%u)",
         name.c_str(), pLeader->GetName().c_str(), m_leaderGuid.GetCounter());
 
+    // The id of the last disbanded guild is used again after a restart, do not take over its achievements
+    AchievementMgr<Guild>::DeleteFromDB(GetGUID());
+
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_GUILD_MEMBERS);
@@ -1720,6 +1723,8 @@ void Guild::HandleSetEmblem(WorldSession* session, EmblemInfo const& emblemInfo)
         m_emblemInfo.SaveToDB(m_id);
 
         SendSaveEmblemResult(session, ERR_GUILDEMBLEM_SUCCESS); // "Guild Emblem saved."
+
+        UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BUY_GUILD_TABARD, 0, 0, 0, nullptr, player);
 
         SendQueryResponse(session);
     }

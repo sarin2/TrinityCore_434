@@ -104,35 +104,59 @@ public:
             UnkorUnfriendly_Timer = 60000;
         }
 
-        void DamageTaken(Unit* done_by, uint32 &damage) override
+        // The player has killed the invaders and beats Unkor now, or has done so before and lost him before the quest was handed in
+        static bool HasDefeatedInvaders(Player const* player)
         {
-            if (!done_by || !me->HealthBelowPctDamaged(30, damage))
+            switch (player->GetQuestStatus(QUEST_DONTKILLTHEFATONE))
+            {
+                case QUEST_STATUS_INCOMPLETE:
+                    return player->GetReqKillOrCastCurrentCount(QUEST_DONTKILLTHEFATONE, NPC_BOULDERFIST_INVADER) >= REQUIRED_KILL_COUNT;
+                case QUEST_STATUS_COMPLETE:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        void DamageTaken(Unit* attacker, uint32& damage) override
+        {
+            // He has given up already
+            if (CanDoQuest)
+            {
+                damage = 0;
+                return;
+            }
+
+            if (!attacker || !me->HealthBelowPctDamaged(30, damage))
                 return;
 
-            if (Player* player = done_by->ToPlayer())
+            Player* player = attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
+            if (!player)
+                return;
+
+            if (Group* group = player->GetGroup())
             {
-                if (Group* group = player->GetGroup())
+                for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
                 {
-                    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
-                    {
-                        Player* groupie = itr->GetSource();
-                        if (groupie && groupie->IsInMap(player) &&
-                            groupie->GetQuestStatus(QUEST_DONTKILLTHEFATONE) == QUEST_STATUS_INCOMPLETE &&
-                            groupie->GetReqKillOrCastCurrentCount(QUEST_DONTKILLTHEFATONE, NPC_BOULDERFIST_INVADER) == REQUIRED_KILL_COUNT)
-                        {
-                            groupie->AreaExploredOrEventHappens(QUEST_DONTKILLTHEFATONE);
-                            if (!CanDoQuest)
-                                CanDoQuest = true;
-                        }
-                    }
-                }
-                else if (player->GetQuestStatus(QUEST_DONTKILLTHEFATONE) == QUEST_STATUS_INCOMPLETE &&
-                    player->GetReqKillOrCastCurrentCount(QUEST_DONTKILLTHEFATONE, NPC_BOULDERFIST_INVADER) == REQUIRED_KILL_COUNT)
-                {
-                    player->AreaExploredOrEventHappens(QUEST_DONTKILLTHEFATONE);
+                    Player* member = itr->GetSource();
+                    if (!member || !member->IsInMap(player) || !HasDefeatedInvaders(member))
+                        continue;
+
+                    if (member->GetQuestStatus(QUEST_DONTKILLTHEFATONE) == QUEST_STATUS_INCOMPLETE)
+                        member->AreaExploredOrEventHappens(QUEST_DONTKILLTHEFATONE);
                     CanDoQuest = true;
                 }
             }
+            else if (HasDefeatedInvaders(player))
+            {
+                if (player->GetQuestStatus(QUEST_DONTKILLTHEFATONE) == QUEST_STATUS_INCOMPLETE)
+                    player->AreaExploredOrEventHappens(QUEST_DONTKILLTHEFATONE);
+                CanDoQuest = true;
+            }
+
+            // A strong hit must not kill him, he takes the quest back
+            if (CanDoQuest && damage >= me->GetHealth())
+                damage = me->GetHealth() - 1;
         }
 
         void UpdateAI(uint32 diff) override

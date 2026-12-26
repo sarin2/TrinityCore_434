@@ -70,7 +70,8 @@ static Position SpawnLoc[]=
 
 enum Misc
 {
-    DATA_SNAKES_WHYD_IT_HAVE_TO_BE_SNAKES       = 1
+    DATA_SNAKES_WHYD_IT_HAVE_TO_BE_SNAKES       = 1,
+    ACHIEV_SNAKES_START_EVENT                   = 20573
 };
 
 class boss_slad_ran : public CreatureScript
@@ -114,6 +115,7 @@ public:
         {
             BossAI::JustEngagedWith(who);
             Talk(SAY_AGGRO);
+            instance->TriggerGameEvent(ACHIEV_SNAKES_START_EVENT);
         }
 
         void UpdateAI(uint32 diff) override

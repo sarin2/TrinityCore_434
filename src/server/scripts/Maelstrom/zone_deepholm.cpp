@@ -20,6 +20,8 @@
 #include "SpellScript.h"
 #include "MotionMaster.h"
 #include "PassiveAI.h"
+#include "Player.h"
+#include "TaskScheduler.h"
 #include "Vehicle.h"
 
 namespace Deepholm
@@ -283,11 +285,139 @@ class spell_deepholm_twilight_buffet_targeting : public SpellScript
         OnEffectHitTarget.Register(&spell_deepholm_twilight_buffet_targeting::HandleDummyEffect, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };
+
+/*######
+## Fungalmancer Glop, daily quest 28390 (achievement 5445)
+######*/
+
+enum FungalmancerGlop
+{
+    QUEST_GLOP_SON_OF_GLOP          = 28390,
+
+    SPELL_FUNGAL_EVOLUTION          = 81304,
+    SPELL_BOOMSHROOM_EXPLOSION      = 81319,
+    SPELL_THROW_BOOMSHROOM          = 81320,
+    SPELL_FUNGALOPHOBIA_CHECK       = 95540,
+
+    SAY_GLOP_AGGRO                  = 0,
+    SAY_GLOP_MUSHROOMS              = 1,
+    SAY_GLOP_DEATH                  = 2
+};
+
+// 43372 - Fungalmancer Glop
+struct npc_fungalmancer_glop : public ScriptedAI
+{
+    npc_fungalmancer_glop(Creature* creature) : ScriptedAI(creature), _summons(creature) { }
+
+    void Reset() override
+    {
+        _scheduler.CancelAll();
+        _summons.DespawnAll();
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        Talk(SAY_GLOP_AGGRO);
+
+        // Achievement check: whoever keeps this aura until the end was not hit by a Boomshroom
+        std::vector<Player*> players;
+        me->GetPlayerListInGrid(players, 100.0f);
+        for (Player* player : players)
+            if (player->GetQuestStatus(QUEST_GLOP_SON_OF_GLOP) == QUEST_STATUS_INCOMPLETE)
+                player->CastSpell(player, SPELL_FUNGALOPHOBIA_CHECK, true);
+
+        _scheduler.Schedule(5s, [this](TaskContext context)
+        {
+            DoCastVictim(SPELL_THROW_BOOMSHROOM);
+            context.Repeat(7s, 9s);
+        })
+        .Schedule(20s, [this](TaskContext /*context*/) { Talk(SAY_GLOP_MUSHROOMS); });
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        Talk(SAY_GLOP_DEATH);
+        _summons.DespawnAll();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _scheduler.Update(diff);
+        if (!me->HasUnitState(UNIT_STATE_CASTING))
+            DoMeleeAttackIfReady();
+    }
+
+private:
+    TaskScheduler _scheduler;
+    SummonList _summons;
+};
+
+// 43501 - Boomshroom, it explodes when it has grown to its normal size. The time is an estimate
+struct npc_glop_boomshroom : public ScriptedAI
+{
+    npc_glop_boomshroom(Creature* creature) : ScriptedAI(creature), _step(0) { }
+
+    void IsSummonedBy(Unit* /*summoner*/) override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        me->SetControlled(true, UNIT_STATE_ROOT);
+        me->SetObjectScale(0.2f);
+        DoCastSelf(SPELL_FUNGAL_EVOLUTION, true);
+
+        _scheduler.Schedule(1s, [this](TaskContext context)
+        {
+            if (++_step < 8)
+            {
+                me->SetObjectScale(0.2f + 0.1f * _step);
+                context.Repeat(1s);
+                return;
+            }
+
+            me->SetObjectScale(1.0f);
+            DoCastSelf(SPELL_BOOMSHROOM_EXPLOSION, true);
+            me->DespawnOrUnsummon(1s);
+        });
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _scheduler.Update(diff);
+    }
+
+private:
+    TaskScheduler _scheduler;
+    uint8 _step;
+};
+
+// 81319 - Boomshroom Explosion
+class spell_glop_boomshroom_explosion : public SpellScript
+{
+    void HandleHit(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->RemoveAurasDueToSpell(SPELL_FUNGALOPHOBIA_CHECK);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_glop_boomshroom_explosion::HandleHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
 }
 
 void AddSC_deepholm()
 {
     using namespace Deepholm;
+    RegisterCreatureAI(npc_fungalmancer_glop);
+    RegisterCreatureAI(npc_glop_boomshroom);
+    RegisterSpellScript(spell_glop_boomshroom_explosion);
     RegisterCreatureAI(npc_deepholm_xariona);
     RegisterCreatureAI(npc_deepholm_wyvern);
     RegisterSpellScript(spell_deepholm_twilight_buffet_targeting);

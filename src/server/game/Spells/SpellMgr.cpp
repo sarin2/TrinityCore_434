@@ -2967,6 +2967,19 @@ void SpellMgr::LoadSpellInfoCorrections()
 {
     uint32 oldMSTime = getMSTime();
 
+    // Battery Shock (quest 28736 "Fire From the Sky"). The size of the targets is not added to the radius of 6 yards,
+    // a platoon of ten infantrymen (achievement 5317) could never be hit by one shell
+    ApplySpellFix({ 91108 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->Effects[EFFECT_1].TargetBRadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_8_YARDS);
+    });
+
+    // Toss Frog (quest 29361 "Moat Monster!"). The target is the Moat Monster, a creature
+    ApplySpellFix({ 99508 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->AttributesEx3 &= ~SPELL_ATTR3_ONLY_ON_PLAYER;
+    });
+
     ApplySpellFix({
         63026, // Force Cast (HACK: Target shouldn't be changed)
         63137  // Force Cast (HACK: Target shouldn't be changed; summon position should be untied from spell destination)

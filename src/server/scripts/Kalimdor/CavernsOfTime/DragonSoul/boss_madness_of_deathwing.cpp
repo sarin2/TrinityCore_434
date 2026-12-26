@@ -414,6 +414,15 @@ std::array<Position const, MAX_DRAGON_ASPECTS> LimbTentacleSummonPositions =
     Position(-11941.15f, 12248.89f, 12.14991f, 1.989675f)
 };
 
+// Achievement "Chromatic Champion", the order equals the order of the aspects
+std::array<uint32 const, MAX_DRAGON_ASPECTS> AssaultedFirstWorldStateIds =
+{
+    WORLD_STATE_ID_YSERA_ASSAULTED_FIRST,
+    WORLD_STATE_ID_KALECGOS_ASSAULTED_FIRST,
+    WORLD_STATE_ID_NOZDORMU_ASSAULTED_FIRST,
+    WORLD_STATE_ID_ALEXSTRASZA_ASSAULTED_FIRST
+};
+
 std::array<Position const, MAX_DRAGON_ASPECTS> PlatformForAspectReferencePositions =
 {
     Position(-12098.29f, 12160.51f),
@@ -507,6 +516,9 @@ struct boss_madness_of_deathwing : public BossAI
         DoSummon(NPC_TAIL_TENTACLE, TailTentacleSummonPosition, 0, TEMPSUMMON_MANUAL_DESPAWN);
 
         Talk(SAY_AGGRO);
+        _firstPlatformAssaulted = false;
+        for (uint32 worldStateId : AssaultedFirstWorldStateIds)
+            instance->DoUpdateWorldState(worldStateId, 0);
         SetupLimbs();
         DoCastSelf(SPELL_SHARE_HEALTH_1);
         me->PlayOneShotAnimKitId(ANIM_KIT_EMERGE_DEATHWING);
@@ -837,6 +849,7 @@ struct boss_madness_of_deathwing : public BossAI
 
 private:
     bool _firstAssault;
+    bool _firstPlatformAssaulted = false;
     uint8 _assaultedDragonAspect;
     uint8 _aspectForKilledTentacle;
     LimbTentacleData _limbData;
@@ -935,6 +948,12 @@ private:
 
     void AssaultAspect(uint8 aspectId)
     {
+        if (!_firstPlatformAssaulted)
+        {
+            _firstPlatformAssaulted = true;
+            instance->DoUpdateWorldState(AssaultedFirstWorldStateIds[aspectId], 1);
+        }
+
         uint8 announcementTextID = 0;
         switch (aspectId)
         {

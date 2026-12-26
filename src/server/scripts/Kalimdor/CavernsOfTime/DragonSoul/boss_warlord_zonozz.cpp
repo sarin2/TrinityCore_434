@@ -106,6 +106,7 @@ static constexpr float const VoidSpeed              = 7.f;
 static constexpr float const VoidContactDistance    = 4.f;
 static constexpr uint32 const VoidBounceCooldown    = 5 * IN_MILLISECONDS;
 static constexpr uint32 const VoidCheckInterval     = 100;
+static constexpr uint32 const PingPongBounces       = 10;
 static constexpr float const EyeDistance            = 60.f;
 static constexpr float const TentacleDistance       = 35.f;
 
@@ -120,6 +121,7 @@ struct boss_warlord_zonozz : public BossAI
             return;
 
         TalkWithTranslation(me, SAY_AGGRO, SAY_AGGRO + 1);
+        instance->DoUpdateWorldState(WORLD_STATE_ID_PING_PONG_CHAMPION, 0);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
         events.ScheduleEvent(EVENT_VOID_OF_THE_UNMAKING, 5s + 500ms);
         events.ScheduleEvent(EVENT_FOCUSED_ANGER, 10s + 500ms);
@@ -323,7 +325,8 @@ struct npc_zonozz_void_of_the_unmaking : public ScriptedAI
 
         if (!_bounceCooldown && HasContactWithPlayer())
         {
-            ++_bounces;
+            if (++_bounces == PingPongBounces)
+                _instance->DoUpdateWorldState(WORLD_STATE_ID_PING_PONG_CHAMPION, 1);
             _bounceCooldown = VoidBounceCooldown;
             DoCastAOE(SPELL_VOID_DIFFUSION, true);
             _direction = Position::NormalizeOrientation(_direction + float(M_PI));

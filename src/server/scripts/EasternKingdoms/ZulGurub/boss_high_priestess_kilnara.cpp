@@ -23,6 +23,7 @@
 #include "Spell.h"
 #include "InstanceScript.h"
 #include "ObjectAccessor.h"
+#include "Player.h"
 #include "SpellScript.h"
 #include "zulgurub.h"
 
@@ -64,7 +65,23 @@ enum Spells
 
     // Pride of Bethekk
     SPELL_DARK_SLUMBER              = 96446,
-    SPELL_GAPING_WOUND              = 97355
+    SPELL_GAPING_WOUND              = 97355,
+    SPELL_RAT_POUNCE                = 98241,
+    SPELL_BLOOD_FRENZY              = 98239,
+    SPELL_CAT_FED_CREDIT            = 98258, // Achievement 5765, not in DBC
+
+    // Temple Rat
+    SPELL_CREATE_RAT                = 98178
+};
+
+enum KilnaraItems
+{
+    ITEM_TEMPLE_RAT                 = 69724
+};
+
+enum KilnaraData
+{
+    DATA_IS_FED = 1
 };
 
 enum Events
@@ -321,7 +338,37 @@ private:
 
 struct npc_kilnara_pride_of_bethekk : public ScriptedAI
 {
-    npc_kilnara_pride_of_bethekk(Creature* creature) : ScriptedAI(creature) { }
+    npc_kilnara_pride_of_bethekk(Creature* creature) : ScriptedAI(creature), _isFed(false) { }
+
+    uint32 GetData(uint32 type) const override
+    {
+        return type == DATA_IS_FED ? _isFed : 0;
+    }
+
+    // A rat has been thrown next to the cat
+    void SetGUID(ObjectGuid const& guid, int32 /*id*/) override
+    {
+        Creature* rat = ObjectAccessor::GetCreature(*me, guid);
+        if (_isFed || !rat)
+            return;
+
+        _isFed = true;
+        me->RemoveAurasDueToSpell(SPELL_DARK_SLUMBER);
+        DoCast(rat, SPELL_RAT_POUNCE, true);
+
+        if (InstanceScript* instance = me->GetInstanceScript())
+            instance->DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, SPELL_CAT_FED_CREDIT, 0, me);
+
+        // The cat needs 3 seconds to eat the rat
+        me->m_Events.AddEventAtOffset([this]()
+        {
+            if (!me->IsAlive())
+                return;
+
+            DoCastSelf(SPELL_BLOOD_FRENZY, true);
+            DoZoneInCombat();
+        }, 3s);
+    }
 
     void JustEngagedWith(Unit* /*who*/) override
     {
@@ -356,6 +403,51 @@ struct npc_kilnara_pride_of_bethekk : public ScriptedAI
     }
 private:
     EventMap _events;
+    bool _isFed;
+};
+
+// The rats which are running around in the temple
+struct npc_kilnara_temple_rat : public ScriptedAI
+{
+    npc_kilnara_temple_rat(Creature* creature) : ScriptedAI(creature) { }
+
+    void OnSpellClick(Unit* clicker, bool& /*result*/) override
+    {
+        // Only a single rat can be carried
+        Player* player = clicker->ToPlayer();
+        if (!player || player->HasItemCount(ITEM_TEMPLE_RAT))
+            return;
+
+        player->CastSpell(player, SPELL_CREATE_RAT, true);
+        if (player->HasItemCount(ITEM_TEMPLE_RAT))
+            me->DespawnOrUnsummon(0s, 1min);
+    }
+};
+
+// The rat which has been thrown by a player
+struct npc_kilnara_dropped_temple_rat : public ScriptedAI
+{
+    npc_kilnara_dropped_temple_rat(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* /*summoner*/) override
+    {
+        InstanceScript* instance = me->GetInstanceScript();
+        if (!instance || instance->GetBossState(DATA_HIGH_PRIESTESS_KILNARA) != IN_PROGRESS)
+            return;
+
+        std::vector<Creature*> cats;
+        me->GetCreatureListWithEntryInGrid(cats, NPC_PRIDE_OF_BETHEKK, 30.0f);
+        cats.erase(std::remove_if(cats.begin(), cats.end(), [](Creature* cat)
+        {
+            return !cat->IsAlive() || !cat->IsAIEnabled() || cat->AI()->GetData(DATA_IS_FED);
+        }), cats.end());
+
+        if (cats.empty())
+            return;
+
+        Creature* cat = *std::min_element(cats.begin(), cats.end(), Trinity::ObjectDistanceOrderPred(me));
+        cat->AI()->SetGUID(me->GetGUID());
+    }
 };
 
 class spell_kilnara_tears_of_blood : public AuraScript
@@ -484,6 +576,8 @@ void AddSC_boss_high_priestess_kilnara()
     using namespace ZulGurub::HighPriestesKilnara;
     RegisterZulGurubCreatureAI(boss_high_priestess_kilnara);
     RegisterZulGurubCreatureAI(npc_kilnara_pride_of_bethekk);
+    RegisterZulGurubCreatureAI(npc_kilnara_temple_rat);
+    RegisterZulGurubCreatureAI(npc_kilnara_dropped_temple_rat);
 
     RegisterSpellScript(spell_kilnara_tears_of_blood);
     RegisterSpellScript(spell_kilnara_wave_of_agony);

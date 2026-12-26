@@ -138,6 +138,7 @@ class boss_rotface : public CreatureScript
 
                 me->setActive(true);
                 Talk(SAY_AGGRO);
+                instance->SetData(DATA_OOZE_DANCE_ACHIEVEMENT, uint32(true));   // reset, oozes of the last attempt may have exploded after the evade
                 if (Creature* professor = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_PROFESSOR_PUTRICIDE)))
                     professor->AI()->DoAction(ACTION_ROTFACE_COMBAT);
 

@@ -63,7 +63,6 @@ enum Model
 
 enum BeastSummons
 {
-    NPC_SNOBOLD_VASSAL   = 34800,
     NPC_FIRE_BOMB        = 34854,
     NPC_SLIME_POOL       = 35176,
     MAX_SNOBOLDS         = 4
@@ -327,7 +326,6 @@ class npc_snobold_vassal : public CreatureScript
         {
             npc_snobold_vassalAI(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()), _isActive(false)
             {
-                _instance->SetData(DATA_SNOBOLD_COUNT, INCREASE);
                 SetCombatMovement(false);
             }
 
@@ -343,7 +341,6 @@ class npc_snobold_vassal : public CreatureScript
             {
                 if (Unit* target = ObjectAccessor::GetPlayer(*me, _targetGUID))
                     target->RemoveAurasDueToSpell(SPELL_SNOBOLLED);
-                _instance->SetData(DATA_SNOBOLD_COUNT, DECREASE);
             }
 
             void DoAction(int32 action) override

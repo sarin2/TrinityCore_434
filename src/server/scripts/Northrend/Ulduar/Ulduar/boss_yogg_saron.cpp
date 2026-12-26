@@ -3126,6 +3126,19 @@ class spell_yogg_saron_hodirs_protective_gaze : public SpellScriptLoader     // 
             return new spell_yogg_saron_hodirs_protective_gaze_AuraScript();
         }
 };
+
+// 14243 - Alone in the Darkness Guild Edition
+class achievement_yogg_saron_no_keepers : public AchievementCriteriaScript
+{
+    public:
+        achievement_yogg_saron_no_keepers() : AchievementCriteriaScript("achievement_yogg_saron_no_keepers") { }
+
+        bool OnCheck(Player* /*player*/, Unit* target) override
+        {
+            InstanceScript* instance = target ? target->GetInstanceScript() : nullptr;
+            return instance && instance->GetData(DATA_KEEPERS_COUNT) == 0;
+        }
+};
 }
 
 void AddSC_boss_yogg_saron()
@@ -3182,4 +3195,5 @@ void AddSC_boss_yogg_saron()
     new spell_yogg_saron_in_the_maws_of_the_old_god();
     new spell_yogg_saron_titanic_storm();
     new spell_yogg_saron_hodirs_protective_gaze();
+    new achievement_yogg_saron_no_keepers();
 }

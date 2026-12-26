@@ -1577,7 +1577,8 @@ class spell_omnotron_flamethrower : public SpellScript
 {
     void FilterTargets(std::list<WorldObject*>& targets)
     {
-        if (targets.size() >= 2)
+        // Achievement "Achieve-a-tron": only players count, not their pets
+        if (std::count_if(targets.begin(), targets.end(), [](WorldObject const* target) { return target->IsPlayer(); }) >= 2)
             if (InstanceScript* instance = GetCaster()->GetInstanceScript())
                 if (!instance->instance->GetWorldStateValue(WORLD_STATE_ID_FLAMETHROWER))
                     instance->DoUpdateWorldState(WORLD_STATE_ID_FLAMETHROWER, 1);
