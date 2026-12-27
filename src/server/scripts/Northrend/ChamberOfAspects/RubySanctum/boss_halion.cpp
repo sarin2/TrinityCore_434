@@ -361,14 +361,14 @@ class boss_halion : public CreatureScript
                                 me->CastSpell(Position{ _meteorStrikePos.GetPositionX(), _meteorStrikePos.GetPositionY(), _meteorStrikePos.GetPositionZ() }, SPELL_METEOR_STRIKE, me->GetGUID());
                                 Talk(SAY_METEOR_STRIKE);
                             }
-                            events.ScheduleEvent(EVENT_METEOR_STRIKE, Seconds(38));
+                            events.ScheduleEvent(EVENT_METEOR_STRIKE, Seconds(40));
                             break;
                         }
                         case EVENT_FIERY_COMBUSTION:
                         {
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 0.0f, true, true, -SPELL_TWILIGHT_REALM))
                                 me->CastSpell(target, SPELL_FIERY_COMBUSTION, TRIGGERED_IGNORE_SET_FACING);
-                            events.ScheduleEvent(EVENT_FIERY_COMBUSTION, Seconds(25));
+                            events.ScheduleEvent(EVENT_FIERY_COMBUSTION, IsHeroic() ? Milliseconds(20500) : Seconds(25));
                             break;
                         }
                         default:
@@ -432,7 +432,7 @@ class boss_twilight_halion : public CreatureScript
                 BossAI::JustEngagedWith(who);
                 me->AddAura(SPELL_TWILIGHT_PRECISION, me);
                 events.ScheduleEvent(EVENT_CLEAVE, Seconds(3));
-                events.ScheduleEvent(EVENT_BREATH, Seconds(12));
+                events.ScheduleEvent(EVENT_BREATH, randtime(Seconds(18), Seconds(20)));
 
                 instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 2);
             }
@@ -536,12 +536,13 @@ class boss_twilight_halion : public CreatureScript
                             break;
                         case EVENT_BREATH:
                             DoCastSelf(SPELL_DARK_BREATH);
-                            events.ScheduleEvent(EVENT_BREATH, randtime(Seconds(10), Seconds(14)));
+                            // the timers stand still while he casts, 2 seconds for each spell
+                            events.ScheduleEvent(EVENT_BREATH, IsHeroic() ? randtime(Seconds(11), Seconds(17)) : randtime(Seconds(17), Seconds(23)));
                             break;
                         case EVENT_SOUL_CONSUMPTION:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 0.0f, true, true, SPELL_TWILIGHT_REALM))
                                 me->CastSpell(target, SPELL_SOUL_CONSUMPTION, TRIGGERED_IGNORE_SET_FACING);
-                            events.ScheduleEvent(EVENT_SOUL_CONSUMPTION, Seconds(20));
+                            events.ScheduleEvent(EVENT_SOUL_CONSUMPTION, IsHeroic() ? Seconds(18) : Seconds(24));
                             break;
                         default:
                             break;
@@ -605,8 +606,16 @@ class npc_halion_controller : public CreatureScript
             {
                 _events.Reset();
                 _summons.DespawnAll();
+                RemoveMarks();
 
                 DoCastSelf(SPELL_CLEAR_DEBUFFS);
+            }
+
+            // A mark that runs out later would leave its circle in the room, nobody despawns it anymore
+            void RemoveMarks()
+            {
+                for (uint32 spell : { SPELL_MARK_OF_COMBUSTION, SPELL_MARK_OF_CONSUMPTION, SPELL_FIERY_COMBUSTION, SPELL_SOUL_CONSUMPTION })
+                    _instance->DoRemoveAurasDueToSpellOnPlayers(spell);
             }
 
             void JustEngagedWith(Unit* /*who*/) override
@@ -637,6 +646,8 @@ class npc_halion_controller : public CreatureScript
 
                 _instance->SetBossState(DATA_HALION, FAIL);
                 _summons.DespawnAll();
+
+                RemoveMarks();
 
                 me->DespawnOrUnsummon(0, 30s);
             }
@@ -685,7 +696,7 @@ class npc_halion_controller : public CreatureScript
                         _instance->DoUpdateWorldState(WORLDSTATE_CORPOREALITY_MATERIAL, 50);
                         _instance->DoUpdateWorldState(WORLDSTATE_CORPOREALITY_TWILIGHT, 50);
 
-                        _events.ScheduleEvent(EVENT_CHECK_CORPOREALITY, Seconds(7));
+                        _events.ScheduleEvent(EVENT_CHECK_CORPOREALITY, Seconds(15));
                         break;
                     }
                     case ACTION_ACTIVATE_EMBERS:
@@ -751,7 +762,7 @@ class npc_halion_controller : public CreatureScript
                             break;
                         case EVENT_CHECK_CORPOREALITY:
                             UpdateCorporeality();
-                            _events.ScheduleEvent(EVENT_CHECK_CORPOREALITY, Seconds(5));
+                            _events.ScheduleEvent(EVENT_CHECK_CORPOREALITY, Seconds(15));
                             break;
                         case EVENT_ACTIVATE_EMBERS:
                             _summons.DoZoneInCombat(NPC_LIVING_EMBER);

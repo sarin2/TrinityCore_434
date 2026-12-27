@@ -830,10 +830,10 @@ class boss_the_lich_king : public CreatureScript
                         events.ScheduleEvent(EVENT_PAIN_AND_SUFFERING, 4000, 0, PHASE_TRANSITION);
                         events.ScheduleEvent(EVENT_SUMMON_ICE_SPHERE, 8000, 0, PHASE_TRANSITION);
                         events.ScheduleEvent(EVENT_SUMMON_RAGING_SPIRIT, 6000, 0, PHASE_TRANSITION);
-                        events.ScheduleEvent(EVENT_SUMMON_VALKYR, 78000, 0, PHASE_TWO);
-                        events.ScheduleEvent(EVENT_INFEST, 70000, 0, PHASE_TWO);
-                        events.ScheduleEvent(EVENT_DEFILE, 97000, 0, PHASE_TWO);
-                        events.ScheduleEvent(EVENT_SOUL_REAPER, 94000, 0, PHASE_TWO);
+                        events.ScheduleEvent(EVENT_SUMMON_VALKYR, 83500, 0, PHASE_TWO);
+                        events.ScheduleEvent(EVENT_INFEST, 76000, 0, PHASE_TWO);
+                        events.ScheduleEvent(EVENT_DEFILE, 101000, 0, PHASE_TWO);
+                        events.ScheduleEvent(EVENT_SOUL_REAPER, 103500, 0, PHASE_TWO);
                         break;
                     case POINT_CENTER_2:
                         me->SetFacingTo(0.0f);
@@ -844,11 +844,11 @@ class boss_the_lich_king : public CreatureScript
                         events.ScheduleEvent(EVENT_QUAKE_2, 62500, 0, PHASE_TRANSITION);
                         events.ScheduleEvent(EVENT_PAIN_AND_SUFFERING, 6000, 0, PHASE_TRANSITION);
                         events.ScheduleEvent(EVENT_SUMMON_ICE_SPHERE, 8000, 0, PHASE_TRANSITION);
-                        events.ScheduleEvent(EVENT_SUMMON_RAGING_SPIRIT_2, 5000, 0, PHASE_TRANSITION);
-                        events.ScheduleEvent(EVENT_DEFILE, 95500, 0, PHASE_THREE);
-                        events.ScheduleEvent(EVENT_SOUL_REAPER, 99500, 0, PHASE_THREE);
-                        events.ScheduleEvent(EVENT_VILE_SPIRITS, 79500, EVENT_GROUP_VILE_SPIRITS, PHASE_THREE);
-                        events.ScheduleEvent(IsHeroic() ? EVENT_HARVEST_SOULS : EVENT_HARVEST_SOUL, 73500, 0, PHASE_THREE);
+                        events.ScheduleEvent(EVENT_SUMMON_RAGING_SPIRIT_2, 6000, 0, PHASE_TRANSITION);
+                        events.ScheduleEvent(EVENT_DEFILE, 101000, 0, PHASE_THREE);
+                        events.ScheduleEvent(EVENT_SOUL_REAPER, 103500, 0, PHASE_THREE);
+                        events.ScheduleEvent(EVENT_VILE_SPIRITS, 81500, EVENT_GROUP_VILE_SPIRITS, PHASE_THREE);
+                        events.ScheduleEvent(IsHeroic() ? EVENT_HARVEST_SOULS : EVENT_HARVEST_SOUL, 75000, 0, PHASE_THREE);
                         break;
                     case POINT_LK_OUTRO_1:
                         events.ScheduleEvent(EVENT_OUTRO_TALK_4, 1, 0, PHASE_OUTRO);
@@ -962,7 +962,10 @@ class boss_the_lich_king : public CreatureScript
                             break;
                         case EVENT_HARVEST_SOUL:
                             Talk(SAY_LK_HARVEST_SOUL);
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, SpellTargetSelector(me, SPELL_HARVEST_SOUL)))
+                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [this, selector = SpellTargetSelector(me, SPELL_HARVEST_SOUL)](Unit* unit)
+                                {
+                                    return selector(unit) && !IsTankingRagingSpirit(unit);
+                                }))
                                 DoCast(target, SPELL_HARVEST_SOUL);
                             events.ScheduleEvent(EVENT_HARVEST_SOUL, 75000, 0, PHASE_THREE);
                             break;
@@ -983,7 +986,7 @@ class boss_the_lich_king : public CreatureScript
                         case EVENT_SUMMON_RAGING_SPIRIT_2:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
                                 me->CastSpell(target, SPELL_RAGING_SPIRIT, TRIGGERED_NONE);
-                            events.ScheduleEvent(EVENT_SUMMON_RAGING_SPIRIT, 18000, 0, PHASE_TRANSITION);
+                            events.ScheduleEvent(EVENT_SUMMON_RAGING_SPIRIT_2, 17500, 0, PHASE_TRANSITION);
                             break;
                         case EVENT_QUAKE:
                             events.SetPhase(PHASE_TWO);
@@ -1013,7 +1016,7 @@ class boss_the_lich_king : public CreatureScript
                         case EVENT_VILE_SPIRITS:
                             me->GetMap()->SetZoneMusic(AREA_ICECROWN_CITADEL, MUSIC_SPECIAL);
                             DoCastAOE(SPELL_VILE_SPIRITS);
-                            events.ScheduleEvent(EVENT_VILE_SPIRITS, urand(35000, 40000), EVENT_GROUP_VILE_SPIRITS, PHASE_THREE);
+                            events.ScheduleEvent(EVENT_VILE_SPIRITS, IsHeroic() ? 31000 : urand(35000, 40000), EVENT_GROUP_VILE_SPIRITS, PHASE_THREE);
                             break;
                         case EVENT_HARVEST_SOULS:
                             Talk(SAY_LK_HARVEST_SOUL);
@@ -1022,9 +1025,10 @@ class boss_the_lich_king : public CreatureScript
                             events.SetPhase(PHASE_FROSTMOURNE); // will stop running UpdateVictim (no evading)
                             me->SetReactState(REACT_PASSIVE);
                             me->AttackStop();
-                            events.DelayEvents(50000, EVENT_GROUP_VILE_SPIRITS);
-                            events.RescheduleEvent(EVENT_DEFILE, 50000, 0, PHASE_THREE);
-                            events.RescheduleEvent(EVENT_SOUL_REAPER, urand(57000, 62000), 0, PHASE_THREE);
+                            events.RescheduleEvent(EVENT_DEFILE, 52000, 0, PHASE_THREE);
+                            events.RescheduleEvent(EVENT_SOUL_REAPER, 55000, 0, PHASE_THREE);
+                            // Harvest Souls blocks the category of Vile Spirits for 60 seconds
+                            events.RescheduleEvent(EVENT_VILE_SPIRITS, 60500, EVENT_GROUP_VILE_SPIRITS, PHASE_THREE);
                             events.ScheduleEvent(EVENT_START_ATTACK, 49000);
                             events.ScheduleEvent(EVENT_FROSTMOURNE_HEROIC, 6500);
                             for (ObjectGuid guid : summons)
@@ -1135,6 +1139,16 @@ class boss_the_lich_king : public CreatureScript
             }
 
         private:
+            bool IsTankingRagingSpirit(Unit const* unit) const
+            {
+                for (ObjectGuid guid : summons)
+                    if (Creature* summon = ObjectAccessor::GetCreature(*me, guid))
+                        if (summon->GetEntry() == NPC_RAGING_SPIRIT && summon->IsAlive() && summon->GetVictim() == unit)
+                            return true;
+
+                return false;
+            }
+
             uint32 _necroticPlagueStack;
             uint32 _vileSpiritExplosions;
         };
@@ -1652,6 +1666,8 @@ class npc_strangulate_vehicle : public CreatureScript
                     {
                         DoCast(summoner, SPELL_HARVEST_SOUL_TELEPORT_BACK);
                         summoner->RemoveAurasDueToSpell(SPELL_HARVEST_SOUL_DAMAGE_AURA);
+                        // would last until the client has confirmed the teleport, the Lich King ignores everybody who has it
+                        summoner->RemoveAurasDueToSpell(SPELL_IN_FROSTMOURNE_ROOM);
                         // The teleport ends the combat of the player. In heroic mode this happens to everybody
                         // at the same time and the Lich King would reset
                         if (lichKing && lichKing->IsEngaged() && summoner->IsAlive() && !summoner->IsInCombatWith(lichKing))
@@ -2637,19 +2653,20 @@ class spell_the_lich_king_vile_spirits : public SpellScriptLoader
         public:
             spell_the_lich_king_vile_spirits_AuraScript()
             {
-                _is25Man = false;
+                _allSpirits = false;
             }
 
         private:
             bool Load() override
             {
-                _is25Man = GetUnitOwner()->GetMap()->Is25ManRaid();
+                // only 10 player normal mode has less spirits
+                _allSpirits = GetUnitOwner()->GetMap()->Is25ManRaid() || GetUnitOwner()->GetMap()->IsHeroic();
                 return true;
             }
 
             void OnPeriodic(AuraEffect const* aurEff)
             {
-                if (_is25Man || ((aurEff->GetTickNumber() - 1) % 5))
+                if (_allSpirits || ((aurEff->GetTickNumber() - 1) % 5))
                     GetTarget()->CastSpell(nullptr, GetSpellInfo()->Effects[aurEff->GetEffIndex()].TriggerSpell, CastSpellExtraArgs(aurEff).SetOriginalCaster(GetCasterGUID()));
             }
 
@@ -2658,7 +2675,7 @@ class spell_the_lich_king_vile_spirits : public SpellScriptLoader
                 OnEffectPeriodic.Register(&spell_the_lich_king_vile_spirits_AuraScript::OnPeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
             }
 
-            bool _is25Man;
+            bool _allSpirits;
         };
 
         AuraScript* GetAuraScript() const override

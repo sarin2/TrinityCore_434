@@ -92,7 +92,8 @@ enum ICCTexts
     SAY_CROK_INTRO_3                = 1, // Enough idle banter! Our champions have arrived - support them as we push our way through the hall!
     SAY_SVALNA_EVENT_START          = 0, // You may have once fought beside me, Crok, but now you are nothing more than a traitor. Come, your second death approaches!
     SAY_CROK_COMBAT_WP_0            = 2, // Draw them back to us, and we'll assist you.
-    SAY_CROK_COMBAT_WP_1            = 3, // Quickly, push on!
+    SAY_CROK_COMBAT_WP_1            = 9, // Push forward!
+    SAY_CROK_COMBAT_WP_4            = 3, // Quickly, push on!
     SAY_CROK_FINAL_WP               = 4, // Her reinforcements will arrive shortly, we must bring her down quickly!
     SAY_SVALNA_RESURRECT_CAPTAINS   = 2, // Foolish Crok. You brought my reinforcements with you. Arise, Argent Champions, and serve the Lich King in death!
     SAY_CROK_COMBAT_SVALNA          = 5, // I'll draw her attacks. Return our brothers to their graves, then help me bring her down!
@@ -105,6 +106,9 @@ enum ICCTexts
     SAY_CROK_WEAKENING_GAUNTLET     = 6,
     SAY_CROK_WEAKENING_SVALNA       = 7,
     SAY_CROK_DEATH                  = 8,
+    SAY_CROK_FAREWELL               = 10, // I'll remain and inform Tirion of our progress. You must press on and bring down Sindragosa. Lok'tar, champions!
+    SAY_CROK_ARRIVAL                = 11, // Our champions have lost much blood in the struggle to activate this Scourge transporter. We must be prepared to return the favor. Follow me, men!
+    SAY_CAPTAIN_ARRIVAL             = 5,  // Brandon and Rupert
 };
 
 enum ICCSpells
@@ -132,6 +136,9 @@ enum ICCSpells
     SPELL_REVIVE_CHAMPION           = 70053,
     SPELL_UNDEATH                   = 70089,
     SPELL_IMPALING_SPEAR            = 71443,
+
+    // Ymirjar of the Frostwing Halls
+    SPELL_FROZEN_ORB_MISSILE        = 71285,
     SPELL_AETHER_SHIELD             = 71463,
     SPELL_HURL_SPEAR                = 71466,
     SPELL_DIVINE_SURGE              = 71465,
@@ -268,6 +275,9 @@ enum ICCEventTypes
     EVENT_FROSTWYRM_BLIZZARD            = 59,
     EVENT_FROSTWYRM_CLEAVE              = 60,
     EVENT_FROSTWYRM_FROST_BREATH        = 61,
+
+    // Sister Svalna
+    EVENT_SVALNA_REVIVE                 = 62,
 };
 
 enum ICCDataTypes
@@ -283,7 +293,12 @@ enum ICCActions
     ACTION_RESURRECT_CAPTAINS   = 3,
     ACTION_CAPTAIN_DIES         = 4,
     ACTION_RESET_EVENT          = 5,
+    ACTION_SVALNA_DIES          = 6,
+    ACTION_ARRIVE               = 7,
 };
+
+// Scourge transporter of the Upper Spire
+Position const CrokArrivalPos = { 4203.0f, 2769.42f, 350.98f, 0.0f };
 
 enum ICCEventIds
 {
@@ -861,6 +876,10 @@ class boss_sister_svalna : public CreatureScript
                 _JustDied();
                 Talk(SAY_SVALNA_DEATH);
 
+                if (Creature* crok = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_CROK_SCOURGEBANE)))
+                    if (crok->IsAlive())
+                        crok->AI()->DoAction(ACTION_SVALNA_DIES);
+
                 uint64 delay = 1;
                 for (uint32 i = 0; i < 4; ++i)
                 {
@@ -878,8 +897,7 @@ class boss_sister_svalna : public CreatureScript
             void JustEngagedWith(Unit* who) override
             {
                 BossAI::JustEngagedWith(who);
-                if (Creature* crok = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_CROK_SCOURGEBANE)))
-                    crok->AI()->Talk(SAY_CROK_COMBAT_SVALNA);
+                Talk(SAY_SVALNA_AGGRO);
                 DoCastSelf(SPELL_DIVINE_SURGE, true);
                 events.ScheduleEvent(EVENT_SVALNA_COMBAT, 9000);
                 events.ScheduleEvent(EVENT_IMPALING_SPEAR, urand(40000, 50000));
@@ -937,7 +955,16 @@ class boss_sister_svalna : public CreatureScript
                         events.ScheduleEvent(EVENT_SVALNA_RESURRECT, 7000);
                         break;
                     case ACTION_CAPTAIN_DIES:
-                        Talk(SAY_SVALNA_CAPTAIN_DEATH);
+                        // only after the last one
+                        for (uint32 i = 0; i < 4; ++i)
+                            if (Creature* captain = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_CAPTAIN_ARNATH + i)))
+                                if (captain->IsAlive() && captain->GetEntry() != captain->GetCreatureData()->id)
+                                    return;
+
+                        scheduler.Schedule(Seconds(5), [this](TaskContext /*context*/)
+                        {
+                            Talk(SAY_SVALNA_CAPTAIN_DEATH);
+                        });
                         break;
                     case ACTION_RESET_EVENT:
                         me->setActive(false);
@@ -988,6 +1015,8 @@ class boss_sister_svalna : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
+                scheduler.Update(diff);
+
                 if (!UpdateVictim() && !_isEventInProgress)
                     return;
 
@@ -1005,11 +1034,15 @@ class boss_sister_svalna : public CreatureScript
                             break;
                         case EVENT_SVALNA_RESURRECT:
                             Talk(SAY_SVALNA_RESURRECT_CAPTAINS);
+                            events.ScheduleEvent(EVENT_SVALNA_REVIVE, 5000);
+                            break;
+                        case EVENT_SVALNA_REVIVE:
                             me->CastSpell(me, SPELL_REVIVE_CHAMPION, false);
+                            if (Creature* crok = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_CROK_SCOURGEBANE)))
+                                crok->AI()->DoAction(ACTION_RESURRECT_CAPTAINS);
                             break;
                         case EVENT_SVALNA_COMBAT:
                             me->SetReactState(REACT_DEFENSIVE);
-                            Talk(SAY_SVALNA_AGGRO);
                             break;
                         case EVENT_IMPALING_SPEAR:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 0.0f, true, true, -SPELL_IMPALING_SPEAR))
@@ -1056,6 +1089,7 @@ class npc_crok_scourgebane : public CreatureScript
                 SetDespawnAtFar(false);
                 _isEventActive = false;
                 _isEventDone = _instance->GetBossState(DATA_SISTER_SVALNA) == DONE;
+                _isArriving = false;
                 _currentWPid = 0;
             }
 
@@ -1076,10 +1110,21 @@ class npc_crok_scourgebane : public CreatureScript
 
             void DoAction(int32 action) override
             {
-                if (action == ACTION_START_GAUNTLET)
+                if (action == ACTION_ARRIVE)
+                {
+                    if (_isEventDone || !me->IsAlive() || me->IsInCombat())
+                        return;
+
+                    Arrive();
+                }
+                else if (action == ACTION_START_GAUNTLET)
                 {
                     if (_isEventDone || !me->IsAlive())
                         return;
+
+                    // the raid was faster
+                    if (_isArriving)
+                        FinishArrival();
 
                     _isEventActive = true;
                     _isEventDone = true;
@@ -1105,6 +1150,34 @@ class npc_crok_scourgebane : public CreatureScript
                     me->SetFarVisible(false);
                     _aliveTrash.clear();
                     _currentWPid = 0;
+                    _scheduler.CancelAll();
+                }
+                else if (action == ACTION_RESURRECT_CAPTAINS)
+                {
+                    // the champions rise after 4 seconds
+                    _scheduler.Schedule(Seconds(18), [this](TaskContext context)
+                    {
+                        Creature* svalna = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_SISTER_SVALNA));
+                        if (!svalna || !svalna->IsAlive())
+                            return;
+
+                        // he finishes the champion he is fighting with first
+                        if (me->GetVictim() && me->GetVictim() != svalna)
+                        {
+                            context.Repeat(Seconds(1));
+                            return;
+                        }
+
+                        Talk(SAY_CROK_COMBAT_SVALNA);
+                        AttackStart(svalna);
+                    });
+                }
+                else if (action == ACTION_SVALNA_DIES)
+                {
+                    _scheduler.Schedule(Seconds(30), [this](TaskContext /*context*/)
+                    {
+                        Talk(SAY_CROK_FAREWELL);
+                    });
                 }
             }
 
@@ -1146,7 +1219,9 @@ class npc_crok_scourgebane : public CreatureScript
                             SetEscortPaused(true);
                         break;
                     case 4:
-                        if (_aliveTrash.empty() && _isEventActive)
+                        if (!_aliveTrash.empty())
+                            Talk(SAY_CROK_COMBAT_WP_4);
+                        else if (_isEventActive)
                         {
                             _isEventActive = false;
                             me->setActive(false);
@@ -1253,6 +1328,8 @@ class npc_crok_scourgebane : public CreatureScript
 
             void UpdateEscortAI(uint32 diff) override
             {
+                _scheduler.Update(diff);
+
                 if (_wipeCheckTimer <= diff)
                     _wipeCheckTimer = 0;
                 else
@@ -1318,14 +1395,81 @@ class npc_crok_scourgebane : public CreatureScript
 
         private:
             EventMap _events;
+            TaskScheduler _scheduler;
             GuidSet _aliveTrash;
             InstanceScript* _instance;
             uint32 _currentWPid;
             uint32 _wipeCheckTimer;
+            // Crok and the captains
+            template <class Worker>
+            void DoWithGroup(Worker&& worker)
+            {
+                worker(me);
+                for (uint32 i = 0; i < 4; ++i)
+                    if (Creature* captain = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_CAPTAIN_ARNATH + i)))
+                        if (captain->IsAlive())
+                            worker(captain);
+            }
+
+            // They come through the transporter and run ahead to the entrance of the Frostwing Halls
+            void Arrive()
+            {
+                _isArriving = true;
+                DoWithGroup([this](Creature* member)
+                {
+                    Position pos = CrokArrivalPos;
+                    if (member != me)
+                        pos.RelocateOffset({ -4.0f, 3.0f * (int32(member->GetEntry() - NPC_CAPTAIN_ARNATH) - 1.5f), 0.0f, 0.0f });
+
+                    member->setActive(true);
+                    member->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_NPC);
+                    member->SetReactState(REACT_PASSIVE);
+                    member->NearTeleportTo(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), pos.GetOrientation());
+                });
+
+                for (uint32 captain : { DATA_CAPTAIN_BRANDON, DATA_CAPTAIN_RUPERT })
+                    _scheduler.Schedule(Seconds(captain == DATA_CAPTAIN_BRANDON ? 2 : 8), [this, captain](TaskContext /*context*/)
+                    {
+                        if (Creature* speaker = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(captain)))
+                            speaker->AI()->Talk(SAY_CAPTAIN_ARRIVAL);
+                    });
+
+                _scheduler.Schedule(Seconds(15), [this](TaskContext /*context*/)
+                {
+                    Talk(SAY_CROK_ARRIVAL);
+                }).Schedule(Seconds(23), [this](TaskContext /*context*/)
+                {
+                    DoWithGroup([](Creature* member)
+                    {
+                        member->GetMotionMaster()->MovePoint(0, member->GetHomePosition());
+                    });
+                }).Schedule(Seconds(55), [this](TaskContext /*context*/)
+                {
+                    FinishArrival();
+                });
+            }
+
+            void FinishArrival()
+            {
+                _isArriving = false;
+                _scheduler.CancelAll();
+                DoWithGroup([this](Creature* member)
+                {
+                    member->GetMotionMaster()->Clear();
+                    member->GetMotionMaster()->MoveIdle();
+                    member->NearTeleportTo(member->GetHomePosition());
+                    member->SetReactState(member == me ? REACT_DEFENSIVE : REACT_AGGRESSIVE);
+                    if (member != me)
+                        member->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_NPC);
+                    member->setActive(false);
+                });
+            }
+
             uint32 const _respawnTime;
             uint32 const _corpseDelay;
             bool _isEventActive;
             bool _isEventDone;
+            bool _isArriving;
             bool _didUnderTenPercentText;
         };
 
@@ -1353,7 +1497,11 @@ struct npc_argent_captainAI : public ScriptedAI
                 Talk(SAY_CAPTAIN_DEATH);
             }
             else
+            {
                 Talk(SAY_CAPTAIN_SECOND_DEATH);
+                if (Creature* svalna = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_SISTER_SVALNA)))
+                    svalna->AI()->DoAction(ACTION_CAPTAIN_DIES);
+            }
         }
 
         void KilledUnit(Unit* victim) override
@@ -2260,6 +2408,52 @@ SpellScript* spell_trigger_spell_from_caster::GetSpellScript() const
     return new spell_trigger_spell_from_caster_SpellScript(_triggerId, _triggerFlags);
 }
 
+// 71303 - Summon Ymirjar
+class spell_icc_summon_ymirjar : public SpellScript
+{
+    // "Summons 5 Zombies to assist the caster", the summoning spell would only leave them 3 seconds
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Creature* caster = GetCaster()->ToCreature();
+        if (!caster)
+            return;
+
+        for (uint8 i = 0; i < 5; ++i)
+            if (Creature* zombie = caster->SummonCreature(NPC_CORRUPTED_YMIRJAR, caster->GetRandomNearPosition(10.0f), TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 10000))
+                if (Unit* target = caster->GetVictim())
+                    zombie->AI()->AttackStart(target);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_icc_summon_ymirjar::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 71274 - Frozen Orb
+class spell_icc_frozen_orb : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_FROZEN_ORB_MISSILE });
+    }
+
+    // the triggered spell has no effect in the client data
+    void OnPeriodic(AuraEffect const* /*aurEff*/)
+    {
+        PreventDefaultAction();
+        if (Creature* caster = GetTarget()->ToCreature())
+            if (caster->IsAIEnabled())
+                if (Unit* target = caster->AI()->SelectTarget(SELECT_TARGET_RANDOM, 0, 50.0f, true))
+                    caster->CastSpell(target->GetPosition(), SPELL_FROZEN_ORB_MISSILE, true);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_icc_frozen_orb::OnPeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
 class at_icc_saurfang_portal : public AreaTriggerScript
 {
     public:
@@ -2302,7 +2496,17 @@ class at_icc_shutdown_traps : public AreaTriggerScript
         bool OnTrigger(Player* player, AreaTriggerEntry const* /*areaTrigger*/) override
         {
             if (InstanceScript* instance = player->GetInstanceScript())
+            {
+                if (instance->GetData(DATA_UPPERSPIRE_TELE_ACT) != DONE)
+                {
+                    // Load Grid with Crok Scourgebane
+                    player->GetMap()->LoadGrid(4356.9f, 2673.27f);
+                    if (Creature* crok = ObjectAccessor::GetCreature(*player, instance->GetGuidData(DATA_CROK_SCOURGEBANE)))
+                        crok->AI()->DoAction(ACTION_ARRIVE);
+                }
+
                 instance->SetData(DATA_UPPERSPIRE_TELE_ACT, DONE);
+            }
 
             return true;
         }
@@ -2344,6 +2548,8 @@ void AddSC_icecrown_citadel()
     RegisterSpellScript(spell_icc_geist_alarm);
     RegisterSpellScript(spell_icc_darkfallen_blood_mirror);
     new spell_trigger_spell_from_caster("spell_svalna_caress_of_death", SPELL_IMPALING_SPEAR_KILL);
+    RegisterSpellScript(spell_icc_summon_ymirjar);
+    RegisterSpellScript(spell_icc_frozen_orb);
     new spell_svalna_revive_champion();
     new spell_svalna_impaling_spear();
     new spell_svalna_remove_spear();

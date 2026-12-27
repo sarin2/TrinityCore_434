@@ -96,7 +96,7 @@ class boss_saviana_ragefire : public CreatureScript
                 events.Reset();
                 events.ScheduleEvent(EVENT_ENRAGE, Seconds(20), EVENT_GROUP_LAND_PHASE);
                 events.ScheduleEvent(EVENT_FLAME_BREATH, Seconds(14), EVENT_GROUP_LAND_PHASE);
-                events.ScheduleEvent(EVENT_FLIGHT, Seconds(60), EVENT_GROUP_LAND_PHASE);
+                events.ScheduleEvent(EVENT_FLIGHT, Seconds(30), EVENT_GROUP_LAND_PHASE);
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -125,7 +125,6 @@ class boss_saviana_ragefire : public CreatureScript
                         me->SetReactState(REACT_AGGRESSIVE);
                         events.ScheduleEvent(EVENT_ENRAGE, Seconds(1), EVENT_GROUP_LAND_PHASE);
                         events.ScheduleEvent(EVENT_FLAME_BREATH, Seconds(2), Seconds(4), EVENT_GROUP_LAND_PHASE);
-                        events.ScheduleEvent(EVENT_FLIGHT, Seconds(50), EVENT_GROUP_LAND_PHASE);
                         break;
                     case POINT_TAKEOFF:
                         events.ScheduleEvent(EVENT_AIR_MOVEMENT, Milliseconds(1));
@@ -171,6 +170,8 @@ class boss_saviana_ragefire : public CreatureScript
                             pos.m_positionZ += 10.0f;
                             me->GetMotionMaster()->MoveTakeoff(POINT_TAKEOFF, pos);
                             events.CancelEventGroup(EVENT_GROUP_LAND_PHASE);
+                            // 50 seconds from take-off to take-off
+                            events.ScheduleEvent(EVENT_FLIGHT, Seconds(50));
                             break;
                         }
                         case EVENT_CONFLAGRATION:

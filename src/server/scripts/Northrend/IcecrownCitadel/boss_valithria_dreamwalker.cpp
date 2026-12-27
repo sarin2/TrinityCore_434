@@ -154,6 +154,7 @@ enum Misc
     ACTION_DEATH           = 3,
     ACTION_SETUP_ARCHMAGES = 4,
     DATA_SUPPRESSERS_COUNT = 4,
+    DATA_SUMMON_LIMIT      = 5,
     POINT_VALITHRIA        = 42,
     SUMMON_GROUP_ALL       = 1,
     SUMMON_GROUP_10        = 2,
@@ -574,18 +575,21 @@ class npc_the_lich_king_controller : public CreatureScript
 
         struct npc_the_lich_king_controllerAI : public ScriptedAI
         {
-            npc_the_lich_king_controllerAI(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript())
+            // Far more than a raid which fights them ever sees at once, the waves have no end
+            static constexpr uint32 MAX_LIVING_SUMMONS = 80;
+
+            npc_the_lich_king_controllerAI(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()), _summons(creature)
             {
             }
 
             void Reset() override
             {
                 _events.Reset();
-                _events.ScheduleEvent(EVENT_GLUTTONOUS_ABOMINATION_SUMMONER, 5s);
-                _events.ScheduleEvent(EVENT_SUPPRESSER_SUMMONER, 10s);
-                _events.ScheduleEvent(EVENT_BLISTERING_ZOMBIE_SUMMONER, 15s);
-                _events.ScheduleEvent(EVENT_RISEN_ARCHMAGE_SUMMONER, 20s);
-                _events.ScheduleEvent(EVENT_BLAZING_SKELETON_SUMMONER, 30s);
+                _events.ScheduleEvent(EVENT_GLUTTONOUS_ABOMINATION_SUMMONER, 25s);
+                _events.ScheduleEvent(EVENT_SUPPRESSER_SUMMONER, 29s);
+                _events.ScheduleEvent(EVENT_BLISTERING_ZOMBIE_SUMMONER, 35s);
+                _events.ScheduleEvent(EVENT_RISEN_ARCHMAGE_SUMMONER, 40s);
+                _events.ScheduleEvent(EVENT_BLAZING_SKELETON_SUMMONER, 50s);
                 me->SetReactState(REACT_PASSIVE);
             }
 
@@ -603,13 +607,26 @@ class npc_the_lich_king_controller : public CreatureScript
             uint32 GetData(uint32 data) const override
             {
                 if (data == DATA_SUPPRESSERS_COUNT)
-                    return RAID_MODE<uint32>(4, 6, 4, 6);
+                    return _summons.size() < MAX_LIVING_SUMMONS ? RAID_MODE<uint32>(4, 6, 4, 6) : 0;
+                else if (data == DATA_SUMMON_LIMIT)
+                    return _summons.size() >= MAX_LIVING_SUMMONS;
                 else
                     return 0;
             }
 
+            void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
+            {
+                _summons.Despawn(summon);
+            }
+
+            void SummonedCreatureDespawn(Creature* summon) override
+            {
+                _summons.Despawn(summon);
+            }
+
             void JustSummoned(Creature* summon) override
             {
+                _summons.Summon(summon);
                 // must not be in dream phase
                 PhasingHandler::RemovePhase(summon, 173, true);
                 DoZoneInCombat(summon);
@@ -659,6 +676,7 @@ class npc_the_lich_king_controller : public CreatureScript
         private:
             EventMap _events;
             InstanceScript* _instance;
+            SummonList _summons;
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -1158,27 +1176,35 @@ class spell_dreamwalker_decay_periodic_timer : public SpellScriptLoader
 
         class spell_dreamwalker_decay_periodic_timer_AuraScript : public AuraScript
         {
-            bool Load() override
-            {
-                _decayRate = GetId() != SPELL_TIMER_BLAZING_SKELETON ? 1000 : 5000;
-                return true;
-            }
+            static constexpr int32 MIN_SUMMON_INTERVAL = 15000;
 
+            // The waves come faster and faster, the periodic timer runs up to the period: what is added here is missing in the next wait
             void DecayPeriodicTimer(AuraEffect* aurEff)
             {
-                int32 timer = aurEff->GetPeriodicTimer();
-                if (timer <= 5)
-                    return;
+                int32 tick = int32(aurEff->GetTickNumber());
+                int32 decay = 0;
+                switch (GetId())
+                {
+                    case SPELL_TIMER_BLAZING_SKELETON:          // 60, 55, 50, 45...
+                        decay = tick * 5000;
+                        break;
+                    case SPELL_TIMER_GLUTTONOUS_ABOMINATION:    // 60, 55, 55, 55, 50, 45...
+                        decay = std::max(tick - 2, 1) * 5000;
+                        break;
+                    case SPELL_TIMER_SUPPRESSER:                // 60, 58, 56, 54...
+                        decay = tick * 2000;
+                        break;
+                    default:
+                        break;
+                }
 
-                aurEff->SetPeriodicTimer(timer - _decayRate);
+                aurEff->SetPeriodicTimer(aurEff->GetPeriodicTimer() + std::min(decay, aurEff->GetPeriod() - MIN_SUMMON_INTERVAL));
             }
 
             void Register() override
             {
                 OnEffectUpdatePeriodic.Register(&spell_dreamwalker_decay_periodic_timer_AuraScript::DecayPeriodicTimer, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
             }
-
-            int32 _decayRate = 0;
         };
 
         AuraScript* GetAuraScript() const override
@@ -1203,6 +1229,10 @@ class spell_dreamwalker_summoner : public SpellScriptLoader
 
             void FilterTargets(std::list<WorldObject*>& targets)
             {
+                Unit* caster = GetCaster();
+                if (caster->IsAIEnabled() && caster->GetAI()->GetData(DATA_SUMMON_LIMIT))
+                    targets.clear();
+
                 targets.remove_if(Trinity::UnitAuraCheck(true, SPELL_RECENTLY_SPAWNED));
                 if (targets.empty())
                     return;

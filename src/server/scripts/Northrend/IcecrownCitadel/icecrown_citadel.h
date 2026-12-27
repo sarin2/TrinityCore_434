@@ -311,6 +311,13 @@ enum ICCreaturesIds
     NPC_ICY_BLAST                               = 38223,
     NPC_FROST_BOMB                              = 37186,
     NPC_ICE_TOMB                                = 36980,
+    NPC_CORRUPTED_YMIRJAR                       = 38184,
+    NPC_SINDRAGOSAS_WARD                        = 37503,
+    NPC_NERUBAR_CHAMPION                        = 37501,
+    NPC_NERUBAR_WEBWEAVER                       = 37502,
+    NPC_NERUBAR_BROODLING                       = 37232,
+    NPC_FROSTWARDEN_WARRIOR                     = 37228,
+    NPC_FROSTWARDEN_SORCERESS                   = 37229,
 
     // The Lich King
     NPC_THE_LICH_KING                           = 36597,

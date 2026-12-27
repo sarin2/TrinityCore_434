@@ -93,6 +93,19 @@ enum Spells
     SPELL_ORDER_WHELP           = 71357,
     SPELL_CONCUSSIVE_SHOCK      = 71337,
 
+    // Frostwing Whelp
+    SPELL_FROST_BLAST           = 71361,
+
+    // Defenders of the room before the lair
+    SPELL_WEB_BEAM              = 69887,
+    SPELL_RUSH                  = 71801,
+    SPELL_CRYPT_SCARABS         = 71326,
+    SPELL_WEB                   = 71327,
+    SPELL_GLACIAL_STRIKE        = 71316,
+    SPELL_FROSTBOLT             = 71318,
+    SPELL_FROST_NOVA            = 71320,
+    SPELL_ICE_TOMB_SORCERESS    = 71331,
+
     // Frost Infusion
     SPELL_FROST_INFUSION_CREDIT = 72289,
     SPELL_FROST_IMBUED_BLADE    = 72290,
@@ -132,6 +145,21 @@ enum Events
     // Trash
     EVENT_FROSTWARDEN_ORDER_WHELP   = 19,
     EVENT_CONCUSSIVE_SHOCK          = 20,
+    EVENT_FROST_BLAST               = 25,
+
+    // Sindragosa's Ward
+    EVENT_WARD_WAVE                 = 26,
+    EVENT_WARD_BROODLINGS           = 27,
+    EVENT_WARD_CHECK                = 28,
+
+    // Defenders of the room before the lair
+    EVENT_RUSH                      = 29,
+    EVENT_CRYPT_SCARABS             = 30,
+    EVENT_WEB                       = 31,
+    EVENT_GLACIAL_STRIKE            = 32,
+    EVENT_FROSTBOLT                 = 33,
+    EVENT_FROST_NOVA                = 34,
+    EVENT_ICE_TOMB_SORCERESS        = 35,
 
     // event groups
     EVENT_GROUP_LAND_PHASE          = 1,
@@ -156,6 +184,15 @@ enum MovementPoints
     POINT_LAND              = 5,
     POINT_AIR_PHASE_FAR     = 6,
     POINT_LAND_GROUND       = 7,
+    POINT_WEB_LAND          = 8,
+};
+
+enum SindragosasWard
+{
+    SAY_WARD_INTRUDERS      = 0,
+
+    WARD_WAVES              = 3,
+    WARD_WALL_ARCHES        = 8
 };
 
 enum Shadowmourne
@@ -470,11 +507,13 @@ class boss_sindragosa : public CreatureScript
                         case EVENT_UNCHAINED_MAGIC:
                             Talk(SAY_UNCHAINED_MAGIC);
                             DoCast(me, SPELL_UNCHAINED_MAGIC);
-                            events.ScheduleEvent(EVENT_UNCHAINED_MAGIC, urand(30000, 35000), EVENT_GROUP_LAND_PHASE);
+                            events.ScheduleEvent(EVENT_UNCHAINED_MAGIC, _isThirdPhase ? urand(80000, 85000) : urand(30000, 35000), EVENT_GROUP_LAND_PHASE);
                             break;
                         case EVENT_ICY_GRIP:
                             DoCast(me, SPELL_ICY_GRIP);
                             events.ScheduleEvent(EVENT_BLISTERING_COLD, 1000, EVENT_GROUP_LAND_PHASE);
+                            if (_isThirdPhase)
+                                events.ScheduleEvent(EVENT_ICY_GRIP, urand(65000, 70000), EVENT_GROUP_LAND_PHASE);
                             break;
                         case EVENT_BLISTERING_COLD:
                             Talk(EMOTE_WARN_BLISTERING_COLD);
@@ -980,12 +1019,16 @@ class npc_sindragosa_trash : public CreatureScript
 
             void Reset() override
             {
+                _events.Reset();
+
                 // This is shared AI for handler and whelps
                 if (me->GetEntry() == NPC_FROSTWARDEN_HANDLER)
                 {
                     _events.ScheduleEvent(EVENT_FROSTWARDEN_ORDER_WHELP, 3000);
                     _events.ScheduleEvent(EVENT_CONCUSSIVE_SHOCK, urand(8000, 10000));
                 }
+                else
+                    _events.ScheduleEvent(EVENT_FROST_BLAST, urand(5000, 10000));
 
                 Initialize();
             }
@@ -1036,9 +1079,16 @@ class npc_sindragosa_trash : public CreatureScript
                             DoCast(me, SPELL_CONCUSSIVE_SHOCK);
                             _events.ScheduleEvent(EVENT_CONCUSSIVE_SHOCK, urand(10000, 13000));
                             break;
+                        case EVENT_FROST_BLAST:
+                            DoCastVictim(SPELL_FROST_BLAST);
+                            _events.ScheduleEvent(EVENT_FROST_BLAST, urand(15000, 20000));
+                            break;
                         default:
                             break;
                     }
+
+                    if (me->HasUnitState(UNIT_STATE_CASTING))
+                        return;
                 }
 
                 DoMeleeAttackIfReady();
@@ -1055,6 +1105,297 @@ class npc_sindragosa_trash : public CreatureScript
         {
             return GetIcecrownCitadelAI<npc_sindragosa_trashAI>(creature);
         }
+};
+
+// 37503 - Sindragosa's Ward
+struct npc_sindragosas_ward : public ScriptedAI
+{
+    npc_sindragosas_ward(Creature* creature) : ScriptedAI(creature), _summons(creature), _wave(0) { }
+
+    void Reset() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action != ACTION_START_FROSTWYRM || _wave)
+            return;
+
+        _wave = 1;
+        me->setActive(true);
+        Talk(SAY_WARD_INTRUDERS);
+        _events.ScheduleEvent(EVENT_WARD_WAVE, 1500);
+        _events.ScheduleEvent(EVENT_WARD_BROODLINGS, urand(15000, 20000));
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        _summons.Despawn(summon);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_WARD_WAVE:
+                    if (_wave == 2)
+                    {
+                        // they come in through the passages in the west and the east
+                        for (uint8 i = 0; i < 6; ++i)
+                        {
+                            float const side = i < 3 ? 1.0f : -1.0f;
+                            SummonDefender(i % 3 ? NPC_FROSTWARDEN_WARRIOR : NPC_FROSTWARDEN_SORCERESS, side * (i % 3 ? 56.0f : 60.0f), (i % 3) * 4.0f - (i % 3 ? 6.0f : 0.0f), false);
+                        }
+                    }
+                    else
+                        for (uint8 i = 0; i < WARD_WALL_ARCHES; ++i)
+                            SummonSpider(i % 2 ? NPC_NERUBAR_WEBWEAVER : NPC_NERUBAR_CHAMPION, i);
+                    _events.ScheduleEvent(EVENT_WARD_CHECK, 1000);
+                    break;
+                case EVENT_WARD_BROODLINGS:
+                {
+                    // players may leave them alive
+                    uint32 const living = std::count_if(_summons.begin(), _summons.end(), [this](ObjectGuid const& guid)
+                    {
+                        Creature* summon = ObjectAccessor::GetCreature(*me, guid);
+                        return summon && summon->IsAlive() && summon->GetEntry() == NPC_NERUBAR_BROODLING;
+                    });
+                    if (living < 15)
+                        for (uint32 i = urand(3, 5); i > 0; --i)
+                            SummonSpider(NPC_NERUBAR_BROODLING, urand(0, WARD_WALL_ARCHES - 1));
+                    _events.ScheduleEvent(EVENT_WARD_BROODLINGS, urand(15000, 20000));
+                    break;
+                }
+                case EVENT_WARD_CHECK:
+                    if (!me->SelectNearestPlayer(150.0f))
+                    {
+                        _summons.DespawnAll();
+                        _events.Reset();
+                        _wave = 0;
+                        me->setActive(false);
+                        return;
+                    }
+
+                    if (IsWaveAlive())
+                        _events.ScheduleEvent(EVENT_WARD_CHECK, 1000);
+                    else if (_wave < WARD_WAVES)
+                    {
+                        ++_wave;
+                        _events.ScheduleEvent(EVENT_WARD_WAVE, 3000);
+                    }
+                    else // the respawn time keeps the room empty for this raid
+                    {
+                        me->DespawnOrUnsummon();
+                        return;
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+private:
+    void SummonDefender(uint32 entry, float x, float y, bool onThread)
+    {
+        Position pos = me->GetPosition();
+        pos.Relocate(pos.GetPositionX() + x, pos.GetPositionY() + y, pos.GetPositionZ() + (onThread ? 30.0f : 0.0f), std::atan2(-y, -x));
+        me->SummonCreature(entry, pos, entry == NPC_NERUBAR_BROODLING ? TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT : TEMPSUMMON_DEAD_DESPAWN, 10000);
+    }
+
+    void SummonSpider(uint32 entry, uint8 arch)
+    {
+        float const angle = float(M_PI) * (2 * arch + 1) / float(WARD_WALL_ARCHES);
+        float const dist = entry == NPC_NERUBAR_BROODLING ? frand(38.0f, 48.0f) : 45.0f;
+        SummonDefender(entry, dist * std::cos(angle), dist * std::sin(angle), true);
+    }
+
+    // They follow the raid out of the room, whoever has lost his enemies looks for the next one
+    bool IsWaveAlive() const
+    {
+        bool alive = false;
+        for (ObjectGuid const& guid : _summons)
+        {
+            Creature* summon = ObjectAccessor::GetCreature(*me, guid);
+            if (!summon || !summon->IsAlive())
+                continue;
+
+            if (summon->GetEntry() != NPC_NERUBAR_BROODLING)
+                alive = true;
+
+            if (summon->HasReactState(REACT_AGGRESSIVE) && !summon->IsInCombat() && !summon->IsInEvadeMode())
+                if (Player* player = summon->SelectNearestPlayer(150.0f))
+                    summon->AI()->AttackStart(player);
+        }
+
+        return alive;
+    }
+
+    EventMap _events;
+    SummonList _summons;
+    uint8 _wave;
+};
+
+// 37501 - Nerub'ar Champion, 37502 - Nerub'ar Webweaver, 37232 - Nerub'ar Broodling, 37228 - Frostwarden Warrior, 37229 - Frostwarden Sorceress
+struct npc_sindragosas_ward_defender : public ScriptedAI
+{
+    npc_sindragosas_ward_defender(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* /*summoner*/) override
+    {
+        switch (me->GetEntry())
+        {
+            case NPC_NERUBAR_CHAMPION:
+            case NPC_NERUBAR_WEBWEAVER:
+            case NPC_NERUBAR_BROODLING:
+            {
+                me->SetReactState(REACT_PASSIVE);
+                me->SetDisableGravity(true);
+                DoCastSelf(SPELL_WEB_BEAM);
+
+                Position pos = me->GetPosition();
+                me->UpdateGroundPositionZ(pos.GetPositionX(), pos.GetPositionY(), pos.m_positionZ);
+                me->SetHomePosition(pos);
+                me->GetMotionMaster()->MoveLand(POINT_WEB_LAND, pos);
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    void MovementInform(uint32 type, uint32 point) override
+    {
+        if (type != EFFECT_MOTION_TYPE || point != POINT_WEB_LAND)
+            return;
+
+        me->CastStop();
+        me->SetDisableGravity(false);
+        me->SetReactState(REACT_AGGRESSIVE);
+        if (Player* player = me->SelectNearestPlayer(150.0f))
+            AttackStart(player);
+    }
+
+    void AttackStart(Unit* who) override
+    {
+        if (me->GetEntry() == NPC_NERUBAR_WEBWEAVER || me->GetEntry() == NPC_FROSTWARDEN_SORCERESS)
+            AttackStartCaster(who, 25.0f);
+        else
+            ScriptedAI::AttackStart(who);
+    }
+
+    void Reset() override
+    {
+        _events.Reset();
+        switch (me->GetEntry())
+        {
+            case NPC_NERUBAR_CHAMPION:
+                _events.ScheduleEvent(EVENT_RUSH, urand(1000, 3000));
+                break;
+            case NPC_NERUBAR_WEBWEAVER:
+                _events.ScheduleEvent(EVENT_CRYPT_SCARABS, 1000);
+                _events.ScheduleEvent(EVENT_WEB, urand(5000, 10000));
+                break;
+            case NPC_FROSTWARDEN_WARRIOR:
+                _events.ScheduleEvent(EVENT_GLACIAL_STRIKE, urand(4000, 8000));
+                break;
+            case NPC_FROSTWARDEN_SORCERESS:
+                _events.ScheduleEvent(EVENT_FROSTBOLT, 1000);
+                _events.ScheduleEvent(EVENT_FROST_NOVA, urand(8000, 12000));
+                if (Is25ManRaid())
+                    _events.ScheduleEvent(EVENT_ICE_TOMB_SORCERESS, urand(8000, 12000));
+                break;
+            default:
+                break;
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_RUSH:
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit* unit)
+                        {
+                            return unit->GetTypeId() == TYPEID_PLAYER && !me->IsWithinCombatRange(unit, 8.0f) && me->IsWithinCombatRange(unit, 25.0f);
+                        }))
+                    {
+                        DoCast(target, SPELL_RUSH);
+                        _events.ScheduleEvent(EVENT_RUSH, urand(12000, 18000));
+                    }
+                    else
+                        _events.ScheduleEvent(EVENT_RUSH, 1000);
+                    break;
+                case EVENT_CRYPT_SCARABS:
+                    if (DoCastVictim(SPELL_CRYPT_SCARABS) == SPELL_CAST_OK)
+                        _events.ScheduleEvent(EVENT_CRYPT_SCARABS, urand(4000, 6000));
+                    else
+                        _events.ScheduleEvent(EVENT_CRYPT_SCARABS, 1000);
+                    break;
+                case EVENT_WEB:
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 30.0f, true))
+                        DoCast(target, SPELL_WEB);
+                    _events.ScheduleEvent(EVENT_WEB, urand(12000, 18000));
+                    break;
+                case EVENT_GLACIAL_STRIKE:
+                    if (DoCastVictim(SPELL_GLACIAL_STRIKE) == SPELL_CAST_OK)
+                        _events.ScheduleEvent(EVENT_GLACIAL_STRIKE, urand(12000, 18000));
+                    else
+                        _events.ScheduleEvent(EVENT_GLACIAL_STRIKE, 1000);
+                    break;
+                case EVENT_FROSTBOLT:
+                    if (DoCastVictim(SPELL_FROSTBOLT) == SPELL_CAST_OK)
+                        _events.ScheduleEvent(EVENT_FROSTBOLT, urand(3000, 4000));
+                    else
+                        _events.ScheduleEvent(EVENT_FROSTBOLT, 1000);
+                    break;
+                case EVENT_FROST_NOVA:
+                    if (me->SelectNearestPlayer(10.0f))
+                    {
+                        DoCastAOE(SPELL_FROST_NOVA);
+                        _events.ScheduleEvent(EVENT_FROST_NOVA, urand(20000, 25000));
+                    }
+                    else
+                        _events.ScheduleEvent(EVENT_FROST_NOVA, 1000);
+                    break;
+                case EVENT_ICE_TOMB_SORCERESS:
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 20.0f, true))
+                        DoCast(target, SPELL_ICE_TOMB_SORCERESS);
+                    _events.ScheduleEvent(EVENT_ICE_TOMB_SORCERESS, urand(20000, 25000));
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    EventMap _events;
 };
 
 class spell_sindragosa_s_fury : public SpellScriptLoader
@@ -1618,6 +1959,25 @@ class at_sindragosa_lair : public AreaTriggerScript
         }
 };
 
+class at_sindragosas_ward : public AreaTriggerScript
+{
+    public:
+        at_sindragosas_ward() : AreaTriggerScript("at_sindragosas_ward") { }
+
+        bool OnTrigger(Player* player, AreaTriggerEntry const* /*areaTrigger*/) override
+        {
+            if (!player->IsAlive() || player->IsGameMaster())
+                return true;
+
+            InstanceScript* instance = player->GetInstanceScript();
+            if (instance && instance->GetBossState(DATA_SINDRAGOSA) != DONE)
+                if (Creature* ward = player->FindNearestCreature(NPC_SINDRAGOSAS_WARD, 50.0f))
+                    ward->AI()->DoAction(ACTION_START_FROSTWYRM);
+
+            return true;
+        }
+};
+
 class achievement_all_you_can_eat : public AchievementCriteriaScript
 {
     public:
@@ -1655,6 +2015,9 @@ void AddSC_boss_sindragosa()
     new spell_trigger_spell_from_caster("spell_sindragosa_ice_tomb", SPELL_ICE_TOMB_DUMMY, TRIGGERED_IGNORE_SET_FACING);
     new spell_trigger_spell_from_caster("spell_sindragosa_ice_tomb_dummy", SPELL_FROST_BEACON);
     new spell_sindragosa_ice_tomb_target();
+    RegisterCreatureAIWithFactory(npc_sindragosas_ward, GetIcecrownCitadelAI);
+    RegisterCreatureAIWithFactory(npc_sindragosas_ward_defender, GetIcecrownCitadelAI);
     new at_sindragosa_lair();
+    new at_sindragosas_ward();
     new achievement_all_you_can_eat();
 }
