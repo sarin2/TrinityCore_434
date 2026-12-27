@@ -76,6 +76,9 @@ enum ICCTexts
     // Deathbound Ward
     SAY_TRAP_ACTIVATE               = 0,
 
+    // Vengeful Fleshreaper
+    SAY_GEIST_ALARM                 = 0,
+
     // Sister Svalna
     SAY_SVALNA_KILL_CAPTAIN         = 1, // happens when she kills a captain
     SAY_SVALNA_KILL                 = 4,
@@ -110,6 +113,10 @@ enum ICCSpells
     SPELL_FROSTWYRM_CLEAVE          = 70361,
     SPELL_FROSTWYRM_BLIZZARD        = 70362,
     SPELL_FROSTWYRM_FROST_BREATH    = 70116,
+
+    // Darkfallen Blood Knight
+    SPELL_BLOOD_MIRROR_SHARE        = 70445,
+    SPELL_BLOOD_MIRROR_LINK         = 70451,
 
     // Frost Freeze Trap
     SPELL_COLDFLAME_JETS            = 70460,
@@ -284,6 +291,11 @@ enum ICCEventIds
     EVENT_AWAKEN_WARD_2 = 22907,
     EVENT_AWAKEN_WARD_3 = 22908,
     EVENT_AWAKEN_WARD_4 = 22909,
+};
+
+enum ICCTrashMisc
+{
+    GEIST_ALARM_PACK = 12
 };
 
 enum ICCMovementPoints
@@ -1956,6 +1968,83 @@ class spell_icc_sprit_alarm : public SpellScriptLoader
         }
 };
 
+// 70739, 70740 - Geist Alarm
+class spell_icc_geist_alarm : public SpellScript
+{
+    // The geists come from behind the raid, the corridor runs from west to east
+    void HandleEvent(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+        GameObject* trap = GetGObjCaster();
+        if (!trap)
+            return;
+
+        Player* victim = trap->SelectNearestPlayer(20.0f);
+        float const side = victim && std::cos(victim->GetOrientation()) > 0.0f ? -1.0f : 1.0f;
+        for (uint8 i = 0; i < GEIST_ALARM_PACK; ++i)
+        {
+            Position pos = { trap->GetPositionX() + side * (14.0f + (i / 3) * 3.0f), trap->GetPositionY() + (i % 3) * 4.0f - 4.0f, trap->GetPositionZ() + 0.5f, side > 0.0f ? float(M_PI) : 0.0f };
+            trap->UpdateGroundPositionZ(pos.GetPositionX(), pos.GetPositionY(), pos.m_positionZ);
+            Creature* geist = trap->SummonCreature(NPC_VENGEFUL_FLESHREAPER, pos, TEMPSUMMON_DEAD_DESPAWN);
+            if (!geist)
+                continue;
+
+            if (i == 0)
+                geist->AI()->Talk(SAY_GEIST_ALARM);
+            if (Player* target = geist->SelectNearestPlayer(60.0f))
+                geist->AI()->AttackStart(target);
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHit.Register(&spell_icc_geist_alarm::HandleEvent, EFFECT_2, SPELL_EFFECT_SEND_EVENT);
+    }
+};
+
+// 70450 - Blood Mirror (Darkfallen Blood Knight)
+class spell_icc_darkfallen_blood_mirror : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_BLOOD_MIRROR_SHARE, SPELL_BLOOD_MIRROR_LINK });
+    }
+
+    // The player who stands next to the tank is linked with him, two knights must not link two tanks with each other
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Unit* tank = GetCaster()->GetVictim();
+        targets.remove_if([tank](WorldObject* target)
+        {
+            return target->GetTypeId() != TYPEID_PLAYER || target == tank || target->ToPlayer()->HasAura(SPELL_BLOOD_MIRROR_SHARE);
+        });
+        if (!tank || targets.empty())
+        {
+            targets.clear();
+            return;
+        }
+
+        targets.sort(Trinity::ObjectDistanceOrderPred(tank));
+        targets.resize(1);
+    }
+
+    // He takes a part of the damage which the tank takes
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        if (Unit* tank = GetCaster()->GetVictim())
+        {
+            GetHitUnit()->CastSpell(tank, SPELL_BLOOD_MIRROR_SHARE, true);
+            tank->CastSpell(GetHitUnit(), SPELL_BLOOD_MIRROR_LINK, true);
+        }
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_icc_darkfallen_blood_mirror::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget.Register(&spell_icc_darkfallen_blood_mirror::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 class AliveCheck
 {
     public:
@@ -2252,6 +2341,8 @@ void AddSC_icecrown_citadel()
     new npc_arthas_teleport_visual();
     new spell_icc_stoneform();
     new spell_icc_sprit_alarm();
+    RegisterSpellScript(spell_icc_geist_alarm);
+    RegisterSpellScript(spell_icc_darkfallen_blood_mirror);
     new spell_trigger_spell_from_caster("spell_svalna_caress_of_death", SPELL_IMPALING_SPEAR_KILL);
     new spell_svalna_revive_champion();
     new spell_svalna_impaling_spear();

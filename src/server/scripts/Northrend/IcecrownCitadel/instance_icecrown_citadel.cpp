@@ -37,7 +37,9 @@ enum EventIds
     EVENT_PLAYERS_GUNSHIP_SAURFANG  = 22665,
     EVENT_ENEMY_GUNSHIP_COMBAT      = 22860,
     EVENT_ENEMY_GUNSHIP_DESPAWN     = 22861,
+    EVENT_OOZE_RELEASE_VALVE        = 23426,
     EVENT_QUAKE                     = 23437,
+    EVENT_GAS_RELEASE_VALVE         = 23438,
     EVENT_SECOND_REMORSELESS_WINTER = 23507,
     EVENT_TELEPORT_TO_FROSTMOURNE   = 23617
 };
@@ -47,6 +49,12 @@ enum TimedEvents
     EVENT_QUAKE_SHATTER         = 2,
     EVENT_REBUILD_PLATFORM      = 3,
     EVENT_RESPAWN_GUNSHIP       = 4
+};
+
+enum PutricideValves
+{
+    VALVE_GAS   = 0, // guarded by Festergut
+    VALVE_OOZE  = 1  // guarded by Rotface
 };
 
 enum ArthasPlatformDisplayIds
@@ -168,6 +176,8 @@ class instance_icecrown_citadel : public InstanceMapScript
                 IsOrbWhispererEligible = true;
                 ColdflameJetsState = NOT_STARTED;
                 UpperSpireTeleporterActiveState = NOT_STARTED;
+                PutricideTrapState = NOT_STARTED;
+                PutricideValvesTurned = 0;
                 BloodPrinceIntro = 1;
                 SindragosaIntro = 1;
             }
@@ -481,7 +491,6 @@ class instance_icecrown_citadel : public InstanceMapScript
                     case GO_ORATORY_OF_THE_DAMNED_ENTRANCE:
                     case GO_ORANGE_PLAGUE_MONSTER_ENTRANCE:
                     case GO_GREEN_PLAGUE_MONSTER_ENTRANCE:
-                    case GO_SCIENTIST_ENTRANCE:
                     case GO_CRIMSON_HALL_DOOR:
                     case GO_BLOOD_ELF_COUNCIL_DOOR:
                     case GO_BLOOD_ELF_COUNCIL_DOOR_RIGHT:
@@ -496,6 +505,11 @@ class instance_icecrown_citadel : public InstanceMapScript
                     case GO_SINDRAGOSA_SHORTCUT_EXIT_DOOR:
                     case GO_ICE_WALL:
                         AddDoor(go, true);
+                        break;
+                    case GO_SCIENTIST_ENTRANCE:
+                        PutricideEntranceGUID = go->GetGUID();
+                        AddDoor(go, true);
+                        UpdateLaboratoryDoor(go);
                         break;
                     // these 2 gates are functional only on 25man modes
                     case GO_DOODAD_ICECROWN_ROOSTPORTCULLIS_01:
@@ -584,32 +598,34 @@ class instance_icecrown_citadel : public InstanceMapScript
                         break;
                     case GO_SCIENTIST_AIRLOCK_DOOR_COLLISION:
                         PutricideCollisionGUID = go->GetGUID();
-                        if (GetBossState(DATA_FESTERGUT) == DONE && GetBossState(DATA_ROTFACE) == DONE)
+                        if (IsValveTurned(VALVE_GAS) && IsValveTurned(VALVE_OOZE))
                             HandleGameObject(PutricideCollisionGUID, true, go);
                         break;
                     case GO_SCIENTIST_AIRLOCK_DOOR_ORANGE:
-                        PutricideGateGUIDs[0] = go->GetGUID();
-                        if (GetBossState(DATA_FESTERGUT) == DONE && GetBossState(DATA_ROTFACE) == DONE)
-                            go->SetGoState(GO_STATE_ACTIVE_ALTERNATIVE);
-                        else if (GetBossState(DATA_FESTERGUT) == DONE)
-                            HandleGameObject(PutricideGateGUIDs[1], false, go);
+                        PutricideGateGUIDs[VALVE_GAS] = go->GetGUID();
+                        UpdateAirlockGate(VALVE_GAS, go);
                         break;
                     case GO_SCIENTIST_AIRLOCK_DOOR_GREEN:
-                        PutricideGateGUIDs[1] = go->GetGUID();
-                        if (GetBossState(DATA_ROTFACE) == DONE && GetBossState(DATA_FESTERGUT) == DONE)
-                            go->SetGoState(GO_STATE_ACTIVE_ALTERNATIVE);
-                        else if (GetBossState(DATA_ROTFACE) == DONE)
-                            HandleGameObject(PutricideGateGUIDs[1], false, go);
+                        PutricideGateGUIDs[VALVE_OOZE] = go->GetGUID();
+                        UpdateAirlockGate(VALVE_OOZE, go);
                         break;
                     case GO_DOODAD_ICECROWN_ORANGETUBES02:
-                        PutricidePipeGUIDs[0] = go->GetGUID();
-                        if (GetBossState(DATA_FESTERGUT) == DONE)
-                            HandleGameObject(PutricidePipeGUIDs[0], true, go);
+                        PutricidePipeGUIDs[VALVE_GAS] = go->GetGUID();
+                        if (IsValveTurned(VALVE_GAS))
+                            HandleGameObject(PutricidePipeGUIDs[VALVE_GAS], true, go);
                         break;
                     case GO_DOODAD_ICECROWN_GREENTUBES02:
-                        PutricidePipeGUIDs[1] = go->GetGUID();
-                        if (GetBossState(DATA_ROTFACE) == DONE)
-                            HandleGameObject(PutricidePipeGUIDs[1], true, go);
+                        PutricidePipeGUIDs[VALVE_OOZE] = go->GetGUID();
+                        if (IsValveTurned(VALVE_OOZE))
+                            HandleGameObject(PutricidePipeGUIDs[VALVE_OOZE], true, go);
+                        break;
+                    case GO_GAS_RELEASE_VALVE:
+                        PutricideValveGUIDs[VALVE_GAS] = go->GetGUID();
+                        UpdateValve(VALVE_GAS, go);
+                        break;
+                    case GO_OOZE_RELEASE_VALVE:
+                        PutricideValveGUIDs[VALVE_OOZE] = go->GetGUID();
+                        UpdateValve(VALVE_OOZE, go);
                         break;
                     case GO_DRINK_ME:
                         PutricideTableGUID = go->GetGUID();
@@ -695,6 +711,61 @@ class instance_icecrown_citadel : public InstanceMapScript
                 }
             }
 
+            // The laboratory stays shut until the raid has survived the insects in front of it
+            void UpdateLaboratoryDoor(GameObject* door = nullptr)
+            {
+                if (PutricideTrapState != DONE && GetBossState(DATA_PROFESSOR_PUTRICIDE) != DONE)
+                    HandleGameObject(PutricideEntranceGUID, false, door);
+            }
+
+            bool IsValveTurned(PutricideValves valve) const
+            {
+                return (PutricideValvesTurned & (1 << valve)) != 0;
+            }
+
+            // Festergut and Rotface guard one valve each, it can be turned as soon as its guard is dead
+            void UpdateValve(PutricideValves valve, GameObject* go = nullptr)
+            {
+                if (!go)
+                    go = instance->GetGameObject(PutricideValveGUIDs[valve]);
+                if (!go)
+                    return;
+
+                if (GetBossState(valve == VALVE_GAS ? DATA_FESTERGUT : DATA_ROTFACE) == DONE && !IsValveTurned(valve))
+                    go->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+                else
+                    go->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+            }
+
+            void UpdateAirlockGate(PutricideValves valve, GameObject* go = nullptr)
+            {
+                if (!go)
+                    go = instance->GetGameObject(PutricideGateGUIDs[valve]);
+                if (!go || !IsValveTurned(valve))
+                    return;
+
+                if (IsValveTurned(VALVE_GAS) && IsValveTurned(VALVE_OOZE))
+                    go->SetGoState(GO_STATE_ACTIVE_ALTERNATIVE);
+                else
+                    HandleGameObject(PutricideGateGUIDs[valve], false, go);
+            }
+
+            // The way to the laboratory opens with the second valve
+            void TurnValve(PutricideValves valve)
+            {
+                if (IsValveTurned(valve) || GetBossState(valve == VALVE_GAS ? DATA_FESTERGUT : DATA_ROTFACE) != DONE)
+                    return;
+
+                PutricideValvesTurned |= 1 << valve;
+                UpdateValve(valve);
+                HandleGameObject(PutricidePipeGUIDs[valve], true);
+                UpdateAirlockGate(VALVE_GAS);
+                UpdateAirlockGate(VALVE_OOZE);
+                if (IsValveTurned(VALVE_GAS) && IsValveTurned(VALVE_OOZE))
+                    HandleGameObject(PutricideCollisionGUID, true);
+                SaveToDB();
+            }
+
             uint32 GetData(uint32 type) const override
             {
                 switch (type)
@@ -707,6 +778,8 @@ class instance_icecrown_citadel : public InstanceMapScript
                         return RimefangTrash.size();
                     case DATA_COLDFLAME_JETS:
                         return ColdflameJetsState;
+                    case DATA_PUTRICIDE_TRAP:
+                        return PutricideTrapState;
                     case DATA_UPPERSPIRE_TELE_ACT:
                         return UpperSpireTeleporterActiveState;
                     case DATA_TEAM_IN_INSTANCE:
@@ -879,39 +952,17 @@ class instance_icecrown_citadel : public InstanceMapScript
                         }
                         break;
                     case DATA_FESTERGUT:
-                        if (state == DONE)
-                        {
-                            if (GetBossState(DATA_ROTFACE) == DONE)
-                            {
-                                HandleGameObject(PutricideCollisionGUID, true);
-                                if (GameObject* go = instance->GetGameObject(PutricideGateGUIDs[0]))
-                                    go->SetGoState(GO_STATE_ACTIVE_ALTERNATIVE);
-                                if (GameObject* go = instance->GetGameObject(PutricideGateGUIDs[1]))
-                                    go->SetGoState(GO_STATE_ACTIVE_ALTERNATIVE);
-                            }
-                            else
-                                HandleGameObject(PutricideGateGUIDs[0], false);
-                            HandleGameObject(PutricidePipeGUIDs[0], true);
-                        }
+                        UpdateValve(VALVE_GAS);
                         break;
                     case DATA_ROTFACE:
-                        if (state == DONE)
-                        {
-                            if (GetBossState(DATA_FESTERGUT) == DONE)
-                            {
-                                HandleGameObject(PutricideCollisionGUID, true);
-                                if (GameObject* go = instance->GetGameObject(PutricideGateGUIDs[0]))
-                                    go->SetGoState(GO_STATE_ACTIVE_ALTERNATIVE);
-                                if (GameObject* go = instance->GetGameObject(PutricideGateGUIDs[1]))
-                                    go->SetGoState(GO_STATE_ACTIVE_ALTERNATIVE);
-                            }
-                            else
-                                HandleGameObject(PutricideGateGUIDs[1], false);
-                            HandleGameObject(PutricidePipeGUIDs[1], true);
-                        }
+                        UpdateValve(VALVE_OOZE);
                         break;
                     case DATA_PROFESSOR_PUTRICIDE:
                         HandleGameObject(PlagueSigilGUID, state != DONE);
+                        // Whoever fights him got past the insects
+                        if (state == IN_PROGRESS && PutricideTrapState != DONE)
+                            PutricideTrapState = DONE;
+                        UpdateLaboratoryDoor();
                         if (state == DONE)
                             CheckLichKingAvailability();
                         break;
@@ -1005,6 +1056,14 @@ class instance_icecrown_citadel : public InstanceMapScript
                         ColdflameJetsState = data;
                         if (ColdflameJetsState == DONE)
                             SaveToDB();
+                        break;
+                    case DATA_PUTRICIDE_TRAP:
+                        PutricideTrapState = data;
+                        if (PutricideTrapState == DONE)
+                        {
+                            HandleGameObject(PutricideEntranceGUID, GetBossState(DATA_PROFESSOR_PUTRICIDE) != IN_PROGRESS);
+                            SaveToDB();
+                        }
                         break;
                     case DATA_UPPERSPIRE_TELE_ACT:
                         UpperSpireTeleporterActiveState = data;
@@ -1248,7 +1307,9 @@ class instance_icecrown_citadel : public InstanceMapScript
             void WriteSaveDataMore(std::ostringstream& data) override
             {
                 data << ColdflameJetsState << ' '
-                    << UpperSpireTeleporterActiveState;
+                    << UpperSpireTeleporterActiveState << ' '
+                    << (PutricideTrapState == DONE ? DONE : NOT_STARTED) << ' '
+                    << PutricideValvesTurned;
             }
 
             void ReadSaveDataMore(std::istringstream& data) override
@@ -1262,6 +1323,16 @@ class instance_icecrown_citadel : public InstanceMapScript
 
                 data >> temp;
                 UpperSpireTeleporterActiveState = temp ? DONE : NOT_STARTED;
+
+                // Missing in older saves
+                temp = NOT_STARTED;
+                data >> temp;
+                PutricideTrapState = temp == DONE ? DONE : NOT_STARTED;
+                UpdateLaboratoryDoor();
+
+                // In older saves the way opened with the death of the guards
+                if (!(data >> PutricideValvesTurned))
+                    PutricideValvesTurned = (GetBossState(DATA_FESTERGUT) == DONE ? 1 << VALVE_GAS : 0) | (GetBossState(DATA_ROTFACE) == DONE ? 1 << VALVE_OOZE : 0);
             }
 
             void Update(uint32 diff) override
@@ -1333,6 +1404,12 @@ class instance_icecrown_citadel : public InstanceMapScript
                                 transport->EnableMovement(false);
                         break;
                     }
+                    case EVENT_GAS_RELEASE_VALVE:
+                        TurnValve(VALVE_GAS);
+                        break;
+                    case EVENT_OOZE_RELEASE_VALVE:
+                        TurnValve(VALVE_OOZE);
+                        break;
                     case EVENT_QUAKE:
                         if (GameObject* warning = instance->GetGameObject(FrozenThroneWarningGUID))
                             warning->SetGoState(GO_STATE_ACTIVE);
@@ -1392,7 +1469,9 @@ class instance_icecrown_citadel : public InstanceMapScript
             ObjectGuid FrostwingSigilGUID;
             ObjectGuid PutricidePipeGUIDs[2];
             ObjectGuid PutricideGateGUIDs[2];
+            ObjectGuid PutricideValveGUIDs[2];
             ObjectGuid PutricideCollisionGUID;
+            ObjectGuid PutricideEntranceGUID;
             ObjectGuid FestergutGUID;
             ObjectGuid RotfaceGUID;
             ObjectGuid ProfessorPutricideGUID;
@@ -1427,6 +1506,8 @@ class instance_icecrown_citadel : public InstanceMapScript
             uint32 UpperSpireTeleporterActiveState;
             std::set<uint32> RampartSoldierIds[2];
             ObjectGuid SpireFrostwyrmGUID;
+            uint32 PutricideTrapState;
+            uint32 PutricideValvesTurned;
             std::set<uint32> FrostwyrmGUIDs;
             std::set<uint32> SpinestalkerTrash;
             std::set<uint32> RimefangTrash;

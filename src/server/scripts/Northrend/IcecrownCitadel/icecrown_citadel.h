@@ -126,7 +126,8 @@ enum ICDataTypes
     DATA_UPPERSPIRE_TELE_ACT           = 41, /// also used by conditions
     DATA_BLOOD_QUEEN_LANA_THEL_COUNCIL = 42,
     DATA_BLOOD_PRINCE_COUNCIL_INTRO    = 43,
-    DATA_SINDRAGOSA_INTRO              = 44
+    DATA_SINDRAGOSA_INTRO              = 44,
+    DATA_PUTRICIDE_TRAP                = 45
 };
 
 enum ICCreaturesIds
@@ -245,6 +246,9 @@ enum ICCreaturesIds
     NPC_TEAR_GAS_TARGET_STALKER                 = 38317,
     NPC_MUTATED_ABOMINATION_10                  = 37672,
     NPC_MUTATED_ABOMINATION_25                  = 38285,
+    NPC_PUTRICIDES_TRAP                         = 38879,
+    NPC_FLESH_EATING_INSECT                     = 37782,
+    NPC_VENGEFUL_FLESHREAPER                    = 37038,
 
     // Blood Prince Council
     NPC_PRINCE_KELESETH                         = 37972,
@@ -398,6 +402,8 @@ enum ICGameObjectsIds
     GO_SCIENTIST_AIRLOCK_DOOR_COLLISION     = 201612,
     GO_SCIENTIST_AIRLOCK_DOOR_ORANGE        = 201613,
     GO_SCIENTIST_AIRLOCK_DOOR_GREEN         = 201614,
+    GO_OOZE_RELEASE_VALVE                   = 201615,
+    GO_GAS_RELEASE_VALVE                    = 201616,
     GO_DOODAD_ICECROWN_ORANGETUBES02        = 201617,
     GO_DOODAD_ICECROWN_GREENTUBES02         = 201618,
     GO_SCIENTIST_ENTRANCE                   = 201372,
@@ -529,6 +535,7 @@ enum ICSharedActions
     ACTION_ROTFACE_OOZE         = -366271,
     ACTION_ROTFACE_DEATH        = -366272,
     ACTION_CHANGE_PHASE         = -366780,
+    ACTION_START_INSECT_TRAP    = -388790,
 
     // Frostwing Halls gauntlet event
     ACTION_VRYKUL_DEATH         = 37129,

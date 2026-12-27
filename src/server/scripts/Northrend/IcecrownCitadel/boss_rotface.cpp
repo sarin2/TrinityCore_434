@@ -46,12 +46,20 @@ enum Texts
     EMOTE_MUTATED_INFECTION     = 9,
 
     EMOTE_PRECIOUS_ZOMBIES      = 0,
+
+    // Big Ooze
+    EMOTE_BIG_OOZE_UNSTABLE     = 0,
+    EMOTE_BIG_OOZE_VOLATILE     = 1,
+    EMOTE_BIG_OOZE_CRITICAL     = 2,
+
+    // Professor Putricide
+    EMOTE_PUTRICIDE_VILE_GAS    = 14
 };
 
 enum Spells
 {
     // Rotface
-    SPELL_SLIME_SPRAY                       = 69508,    // every 20 seconds
+    SPELL_SLIME_SPRAY                       = 69508,
     SPELL_MUTATED_INFECTION                 = 69674,    // hastens every 1:30
     SPELL_VILE_GAS_TRIGGER_SUMMON           = 72287,
 
@@ -85,7 +93,6 @@ enum Events
     // Rotface
     EVENT_SLIME_SPRAY       = 1,
     EVENT_HASTEN_INFECTIONS = 2,
-    EVENT_MUTATED_INFECTION = 3,
     EVENT_VILE_GAS          = 4,
 
     // Precious
@@ -94,6 +101,8 @@ enum Events
     EVENT_SUMMON_ZOMBIES    = 7,
 
     EVENT_STICKY_OOZE       = 8,
+
+    EVENT_BERSERK           = 9
 };
 
 enum RotfaceCreatures
@@ -112,19 +121,21 @@ class boss_rotface : public CreatureScript
             {
                 infectionStage = 0;
                 infectionCooldown = 14000;
+                infectionTimer = 14000;
             }
 
             void Reset() override
             {
                 _Reset();
-                events.ScheduleEvent(EVENT_SLIME_SPRAY, 20000);
+                events.ScheduleEvent(EVENT_BERSERK, 600000);
+                events.ScheduleEvent(EVENT_SLIME_SPRAY, urand(16000, 20000));
                 events.ScheduleEvent(EVENT_HASTEN_INFECTIONS, 90000);
-                events.ScheduleEvent(EVENT_MUTATED_INFECTION, 14000);
                 if (IsHeroic())
                     events.ScheduleEvent(EVENT_VILE_GAS, urand(22000, 27000));
 
                 infectionStage = 0;
                 infectionCooldown = 14000;
+                infectionTimer = 14000;
             }
 
             void JustEngagedWith(Unit* who) override
@@ -197,6 +208,15 @@ class boss_rotface : public CreatureScript
 
                 events.Update(diff);
 
+                // the infections do not wait for the end of a Slime Spray
+                if (infectionTimer <= diff)
+                {
+                    DoCastAOE(SPELL_MUTATED_INFECTION, true);
+                    infectionTimer = infectionCooldown;
+                }
+                else
+                    infectionTimer -= diff;
+
                 if (me->HasUnitState(UNIT_STATE_CASTING))
                     return;
 
@@ -211,7 +231,7 @@ class boss_rotface : public CreatureScript
                                 Talk(EMOTE_SLIME_SPRAY);
                                 DoCast(me, SPELL_SLIME_SPRAY);
                             }
-                            events.ScheduleEvent(EVENT_SLIME_SPRAY, 20000);
+                            events.ScheduleEvent(EVENT_SLIME_SPRAY, IsHeroic() ? urand(24000, 32000) : 20000);
                             break;
                         case EVENT_HASTEN_INFECTIONS:
                             if (infectionStage++ < 4)
@@ -220,13 +240,15 @@ class boss_rotface : public CreatureScript
                                 events.ScheduleEvent(EVENT_HASTEN_INFECTIONS, 90000);
                             }
                             break;
-                        case EVENT_MUTATED_INFECTION:
-                            DoCastAOE(SPELL_MUTATED_INFECTION);
-                            events.ScheduleEvent(EVENT_MUTATED_INFECTION, infectionCooldown);
-                            break;
                         case EVENT_VILE_GAS:
                             DoCastAOE(SPELL_VILE_GAS_TRIGGER);
+                            if (Creature* professor = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_PROFESSOR_PUTRICIDE)))
+                                professor->AI()->Talk(EMOTE_PUTRICIDE_VILE_GAS);
                             events.ScheduleEvent(EVENT_VILE_GAS, urand(30000, 35000));
+                            break;
+                        case EVENT_BERSERK:
+                            Talk(SAY_BERSERK);
+                            DoCast(me, SPELL_BERSERK2);
                             break;
                         default:
                             break;
@@ -241,6 +263,7 @@ class boss_rotface : public CreatureScript
 
         private:
             uint32 infectionCooldown;
+            uint32 infectionTimer;
             uint32 infectionStage;
         };
 
@@ -429,7 +452,7 @@ class npc_precious_icc : public CreatureScript
                     {
                         case EVENT_DECIMATE:
                             DoCastVictim(SPELL_DECIMATE);
-                            _events.ScheduleEvent(EVENT_DECIMATE, urand(20000, 25000));
+                            _events.ScheduleEvent(EVENT_DECIMATE, urand(33000, 34000));
                             break;
                         case EVENT_MORTAL_WOUND:
                             DoCastVictim(SPELL_MORTAL_WOUND);
@@ -666,6 +689,16 @@ class spell_rotface_large_ooze_buff_combine : public SpellScriptLoader
                 {
                     uint8 newStack = uint8(unstable->GetStackAmount()+1);
                     unstable->SetStackAmount(newStack);
+
+                    if (Creature* ooze = GetCaster()->ToCreature())
+                    {
+                        if (newStack == 2)
+                            ooze->AI()->Talk(EMOTE_BIG_OOZE_UNSTABLE);
+                        else if (newStack == 3)
+                            ooze->AI()->Talk(EMOTE_BIG_OOZE_VOLATILE);
+                        else if (newStack > 3)
+                            ooze->AI()->Talk(EMOTE_BIG_OOZE_CRITICAL);
+                    }
 
                     // explode!
                     if (newStack >= 5)

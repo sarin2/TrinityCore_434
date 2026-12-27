@@ -26,6 +26,7 @@
 #include "ScriptedCreature.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
+#include "SpellHistory.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 
@@ -290,6 +291,12 @@ class boss_blood_council_controller : public CreatureScript
                 events.ScheduleEvent(EVENT_INVOCATION_OF_BLOOD, Seconds(46) + Milliseconds(500));
 
                 _invocationOrder[0] = InvocationData(instance->GetGuidData(DATA_PRINCE_VALANAR), SPELL_INVOCATION_OF_BLOOD_VALANAR, EMOTE_VALANAR_INVOCATION, SPELL_INVOCATION_VISUAL_VALANAR);
+                RollInvocationOrder();
+            }
+
+            // Valanar always starts a round, the order of the other two is drawn anew each time
+            void RollInvocationOrder()
+            {
                 if (roll_chance_i(50))
                 {
                     _invocationOrder[1] = InvocationData(instance->GetGuidData(DATA_PRINCE_TALDARAM), SPELL_INVOCATION_OF_BLOOD_TALDARAM, EMOTE_TALDARAM_INVOCATION, SPELL_INVOCATION_VISUAL_TALDARAM);
@@ -352,7 +359,10 @@ class boss_blood_council_controller : public CreatureScript
                         {
                             prince->AI()->DoAction(ACTION_STAND_UP);
                             if (bossData == DATA_PRINCE_VALANAR)
+                            {
                                 prince->SetHealth(prince->GetMaxHealth());
+                                prince->AI()->Talk(SAY_VALANAR_INVOCATION);
+                            }
                         }
                 }
             }
@@ -392,6 +402,8 @@ class boss_blood_council_controller : public CreatureScript
                             }
 
                             DoCastSelf(_invocationOrder[_invocationStage].spellId);
+                            if (!_invocationStage)
+                                RollInvocationOrder();
                             events.Repeat(Seconds(46) + Milliseconds(500));
                             break;
                         }
@@ -567,7 +579,9 @@ struct BloodPrincesBossAI : public BossAI
                 me->m_Events.AddEvent(new StandUpEvent(me), me->m_Events.CalculateTime(1000));
                 break;
             case ACTION_CAST_INVOCATION:
-                Talk(SelectInvocationSay());
+                // no line for the invocation at the pull
+                if (events.GetTimer() > 5 * IN_MILLISECONDS)
+                    Talk(SelectInvocationSay());
                 DoCastSelf(SPELL_INVOCATION_VISUAL_ACTIVE, true);
                 _isEmpowered = true;
                 break;
@@ -629,7 +643,7 @@ class boss_prince_keleseth_icc : public CreatureScript
             void ScheduleEvents() override
             {
                 events.ScheduleEvent(EVENT_BERSERK, Minutes(10));
-                events.ScheduleEvent(EVENT_SHADOW_RESONANCE, Seconds(10), Seconds(15));
+                events.ScheduleEvent(EVENT_SHADOW_RESONANCE, Seconds(4), Seconds(8));
                 events.ScheduleEvent(EVENT_SHADOW_LANCE, Seconds(2));
 
                 if (IsHeroic())
@@ -669,9 +683,10 @@ class boss_prince_keleseth_icc : public CreatureScript
                             Talk(EMOTE_KELESETH_BERSERK);
                             break;
                         case EVENT_SHADOW_RESONANCE:
-                            Talk(SAY_KELESETH_SPECIAL);
+                            if (roll_chance_i(30))
+                                Talk(SAY_KELESETH_SPECIAL);
                             DoCastSelf(SPELL_SHADOW_RESONANCE);
-                            events.Repeat(Seconds(10), Seconds(15));
+                            events.Repeat(Seconds(10), Seconds(12));
                             break;
                         case EVENT_SHADOW_LANCE:
                             _isEmpowered ? DoCastVictim(SPELL_EMPOWERED_SHADOW_LANCE) : DoCastVictim(SPELL_SHADOW_LANCE);
@@ -723,6 +738,9 @@ class boss_prince_taldaram_icc : public CreatureScript
                 if (summon->GetEntry() == NPC_BALL_OF_INFERNO_FLAME && target)
                     Talk(EMOTE_TALDARAM_FLAME, target);
 
+                if (roll_chance_i(50))
+                    Talk(SAY_TALDARAM_SPECIAL);
+
                 if (target)
                     summon->AI()->SetGUID(target->GetGUID());
             }
@@ -746,8 +764,14 @@ class boss_prince_taldaram_icc : public CreatureScript
                             Talk(EMOTE_TALDARAM_BERSERK);
                             break;
                         case EVENT_GLITTERING_SPARKS:
+                            // shares a category cooldown of 10 seconds with the flames
+                            if (me->GetSpellHistory()->HasCooldown(SPELL_GLITTERING_SPARKS))
+                            {
+                                events.Repeat(Seconds(1));
+                                break;
+                            }
                             DoCastVictim(SPELL_GLITTERING_SPARKS);
-                            events.Repeat(Seconds(15), Seconds(50));
+                            events.Repeat(Seconds(20), Seconds(22));
                             break;
                         case EVENT_CONJURE_FLAME:
                             if (_isEmpowered)
@@ -760,7 +784,6 @@ class boss_prince_taldaram_icc : public CreatureScript
                                 DoCastSelf(SPELL_CONJURE_FLAME);
                                 events.Repeat(Seconds(20), Seconds(30));
                             }
-                            Talk(SAY_TALDARAM_SPECIAL);
                             break;
                         default:
                             break;
@@ -792,7 +815,10 @@ class boss_prince_valanar_icc : public CreatureScript
             void ScheduleEvents() override
             {
                 events.ScheduleEvent(EVENT_BERSERK, Minutes(10));
-                events.ScheduleEvent(EVENT_KINETIC_BOMB, Seconds(18), Seconds(24));
+                if (Is25ManRaid())
+                    events.ScheduleEvent(EVENT_KINETIC_BOMB, Seconds(18), Seconds(24));
+                else
+                    events.ScheduleEvent(EVENT_KINETIC_BOMB, Seconds(27), Seconds(30));
                 events.ScheduleEvent(EVENT_SHOCK_VORTEX, Seconds(15), Seconds(20));
                 if (IsHeroic())
                     DoCastSelf(SPELL_SHADOW_PRISON, true);
@@ -850,16 +876,20 @@ class boss_prince_valanar_icc : public CreatureScript
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 0.0f, true))
                             {
                                 DoCast(target, SPELL_KINETIC_BOMB_TARGET);
-                                Talk(SAY_VALANAR_SPECIAL);
+                                if (roll_chance_i(50))
+                                    Talk(SAY_VALANAR_SPECIAL);
                             }
-                            events.Repeat(Seconds(18), Seconds(24));
+                            if (Is25ManRaid())
+                                events.Repeat(Seconds(18), Seconds(24));
+                            else
+                                events.Repeat(Seconds(27), Seconds(30));
                             break;
                         case EVENT_SHOCK_VORTEX:
                             if (_isEmpowered)
                             {
                                 DoCastSelf(SPELL_EMPOWERED_SHOCK_VORTEX);
                                 Talk(EMOTE_VALANAR_SHOCK_VORTEX);
-                                events.Repeat(Seconds(30));
+                                events.Repeat(Seconds(16), Seconds(21));
                             }
                             else
                             {

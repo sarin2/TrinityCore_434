@@ -25,6 +25,7 @@
 #include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "PassiveAI.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
@@ -54,7 +55,11 @@ enum Say
     EMOTE_CHOKING_GAS_BOMB          = 10,
     SAY_KILL                        = 11,
     SAY_BERSERK                     = 12,
-    SAY_DEATH                       = 13
+    SAY_DEATH                       = 13,
+    // 14 is spoken by Rotface's script
+    EMOTE_VOLATILE_EXPERIMENT       = 15,
+    EMOTE_MUTATION_REMOVED          = 16,
+    SAY_AIRLOCK                     = 17
 };
 
 enum Spells
@@ -71,6 +76,7 @@ enum Spells
     SPELL_SLIME_PUDDLE_TRIGGER              = 70341,
     SPELL_MALLEABLE_GOO                     = 70852,
     SPELL_UNSTABLE_EXPERIMENT               = 70351,
+    SPELL_VOLATILE_EXPERIMENT               = 72840,    // phase transition heroic
     SPELL_TEAR_GAS                          = 71617,    // phase transition
     SPELL_TEAR_GAS_CREATURE                 = 71618,
     SPELL_TEAR_GAS_CANCEL                   = 71620,
@@ -116,7 +122,10 @@ enum Spells
     SPELL_MUTATED_TRANSFORMATION_NAME       = 72401,
 
     // Unholy Infusion
-    SPELL_UNHOLY_INFUSION_CREDIT            = 71518
+    SPELL_UNHOLY_INFUSION_CREDIT            = 71518,
+
+    // Putricide's Trap
+    SPELL_GIANT_INSECT_SWARM                = 70475
 };
 
 #define SPELL_GASEOUS_BLOAT_HELPER RAID_MODE<uint32>(70672, 72455, 72832, 72833)
@@ -141,7 +150,10 @@ enum Events
     EVENT_CHOKING_GAS_BOMB      = 12,
     EVENT_UNBOUND_PLAGUE        = 13,
     EVENT_MUTATED_PLAGUE        = 14,
-    EVENT_PHASE_TRANSITION      = 15
+    EVENT_PHASE_TRANSITION      = 15,
+    EVENT_VOLATILE_EXPERIMENT   = 16,   // phase transition heroic
+    EVENT_RUN_TO_TABLE          = 17,
+    EVENT_REMOVE_MUTATION       = 18
 };
 
 enum Phases
@@ -275,7 +287,7 @@ class boss_professor_putricide : public CreatureScript
                 events.ScheduleEvent(EVENT_SLIME_PUDDLE, 10000);
                 events.ScheduleEvent(EVENT_UNSTABLE_EXPERIMENT, urand(30000, 35000));
                 if (IsHeroic())
-                    events.ScheduleEvent(EVENT_UNBOUND_PLAGUE, 20000);
+                    events.ScheduleEvent(EVENT_UNBOUND_PLAGUE, 10000);
 
                 SetPhase(PHASE_COMBAT_1);
                 Talk(SAY_AGGRO);
@@ -351,7 +363,8 @@ class boss_professor_putricide : public CreatureScript
 
             void DamageTaken(Unit* /*attacker*/, uint32& /*damage*/) override
             {
-                if (me->HasUnitState(UNIT_STATE_CASTING))
+                // passive during a phase transition
+                if (me->HasUnitState(UNIT_STATE_CASTING) || me->HasReactState(REACT_PASSIVE))
                     return;
 
                 switch (_phase)
@@ -382,15 +395,24 @@ class boss_professor_putricide : public CreatureScript
                     case POINT_FESTERGUT:
                         instance->SetBossState(DATA_FESTERGUT, IN_PROGRESS); // needed here for delayed gate close
                         me->SetSpeedRate(MOVE_RUN, _baseSpeed);
-                        DoAction(ACTION_FESTERGUT_GAS);
+                        // he does not say a word when a creation dies, he mourns it here at every pull of the other one
+                        if (instance->GetBossState(DATA_ROTFACE) == DONE)
+                        {
+                            Talk(SAY_ROTFACE_DEATH);
+                            me->HandleEmoteCommand(EMOTE_ONESHOT_USE_STANDING);
+                        }
+                        else
+                            Talk(SAY_FESTERGUT_GASEOUS_BLIGHT);
+                        DoCast(me, SPELL_RELEASE_GAS_VISUAL, true);
                         if (Creature* festergut = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_FESTERGUT)))
                             festergut->CastSpell(festergut, SPELL_GASEOUS_BLIGHT_LARGE, CastSpellExtraArgs().SetOriginalCaster(festergut->GetGUID()));
                         break;
                     case POINT_ROTFACE:
                         instance->SetBossState(DATA_ROTFACE, IN_PROGRESS);   // needed here for delayed gate close
                         me->SetSpeedRate(MOVE_RUN, _baseSpeed);
-                        DoAction(ACTION_ROTFACE_OOZE);
-                        events.ScheduleEvent(EVENT_ROTFACE_OOZE_FLOOD, 25000, 0, PHASE_ROTFACE);
+                        if (instance->GetBossState(DATA_FESTERGUT) == DONE)
+                            Talk(SAY_FESTERGUT_DEATH);
+                        events.ScheduleEvent(EVENT_ROTFACE_OOZE_FLOOD, 20000, 0, PHASE_ROTFACE);
                         break;
                     case POINT_TABLE:
                         // stop attack
@@ -430,6 +452,7 @@ class boss_professor_putricide : public CreatureScript
                 {
                     case ACTION_FESTERGUT_COMBAT:
                         SetPhase(PHASE_FESTERGUT);
+                        me->ClearUnitState(UNIT_STATE_EVADE);   // may still be on the way home from the last attempt
                         me->SetSpeedRate(MOVE_RUN, _baseSpeed*2.0f);
                         me->GetMotionMaster()->MovePoint(POINT_FESTERGUT, festergutWatchPos);
                         me->SetReactState(REACT_PASSIVE);
@@ -438,7 +461,7 @@ class boss_professor_putricide : public CreatureScript
                             events.ScheduleEvent(EVENT_FESTERGUT_GOO, urand(13000, 18000), 0, PHASE_FESTERGUT);
                         break;
                     case ACTION_FESTERGUT_GAS:
-                        Talk(SAY_FESTERGUT_GASEOUS_BLIGHT);
+                        me->HandleEmoteCommand(EMOTE_ONESHOT_USE_STANDING);
                         DoCast(me, SPELL_RELEASE_GAS_VISUAL, true);
                         break;
                     case ACTION_FESTERGUT_DEATH:
@@ -447,6 +470,7 @@ class boss_professor_putricide : public CreatureScript
                     case ACTION_ROTFACE_COMBAT:
                     {
                         SetPhase(PHASE_ROTFACE);
+                        me->ClearUnitState(UNIT_STATE_EVADE);   // may still be on the way home from the last attempt
                         me->SetSpeedRate(MOVE_RUN, _baseSpeed*2.0f);
                         me->GetMotionMaster()->MovePoint(POINT_ROTFACE, rotfaceWatchPos);
                         me->SetReactState(REACT_PASSIVE);
@@ -479,7 +503,8 @@ class boss_professor_putricide : public CreatureScript
                         break;
                     }
                     case ACTION_ROTFACE_OOZE:
-                        Talk(SAY_ROTFACE_OOZE_FLOOD);
+                        if (!IsHeroic() || roll_chance_i(75))
+                            Talk(SAY_ROTFACE_OOZE_FLOOD);
                         if (Creature* dummy = ObjectAccessor::GetCreature(*me, _oozeFloodDummyGUIDs[_oozeFloodStage]))
                             dummy->CastSpell(dummy, oozeFloodSpells[_oozeFloodStage], me->GetGUID()); // cast from self for LoS (with prof's GUID for logs)
                         if (++_oozeFloodStage == 4)
@@ -489,59 +514,26 @@ class boss_professor_putricide : public CreatureScript
                         events.ScheduleEvent(EVENT_ROTFACE_DIES, 4500, 0, PHASE_ROTFACE);
                         break;
                     case ACTION_CHANGE_PHASE:
-                        me->SetSpeedRate(MOVE_RUN, _baseSpeed*2.0f);
-                        events.DelayEvents(30000);
+                        // rescheduled when he has finished the potion
+                        events.CancelEvent(EVENT_SLIME_PUDDLE);
+                        events.CancelEvent(EVENT_UNSTABLE_EXPERIMENT);
+                        events.CancelEvent(EVENT_MALLEABLE_GOO);
+                        events.CancelEvent(EVENT_CHOKING_GAS_BOMB);
+                        events.CancelEvent(EVENT_UNBOUND_PLAGUE);
                         me->AttackStop();
                         if (!IsHeroic())
                         {
+                            me->SetSpeedRate(MOVE_RUN, _baseSpeed*2.0f);
                             DoCast(me, SPELL_TEAR_GAS);
                             events.ScheduleEvent(EVENT_TEAR_GAS, 2500);
                         }
                         else
                         {
-                            Talk(SAY_PHASE_TRANSITION_HEROIC);
-                            DoCast(me, SPELL_UNSTABLE_EXPERIMENT, true);
-                            DoCast(me, SPELL_UNSTABLE_EXPERIMENT, true);
-                            // cast variables
-                            if (Is25ManRaid())
-                            {
-                                std::list<Unit*> targetList;
-                                {
-                                    for (ThreatReference const* ref : me->GetThreatManager().GetUnsortedThreatList())
-                                        if (Player* target = ref->GetVictim()->ToPlayer())
-                                            targetList.push_back(target);
-                                }
+                            DoCast(me, SPELL_VOLATILE_EXPERIMENT);
+                            events.ScheduleEvent(EVENT_VOLATILE_EXPERIMENT, 2500);
+                        }
 
-                                size_t half = targetList.size()/2;
-                                // half gets ooze variable
-                                while (half < targetList.size())
-                                {
-                                    std::list<Unit*>::iterator itr = targetList.begin();
-                                    advance(itr, urand(0, targetList.size() - 1));
-                                    (*itr)->CastSpell(*itr, SPELL_OOZE_VARIABLE, true);
-                                    targetList.erase(itr);
-                                }
-                                // and half gets gas
-                                for (std::list<Unit*>::iterator itr = targetList.begin(); itr != targetList.end(); ++itr)
-                                    (*itr)->CastSpell(*itr, SPELL_GAS_VARIABLE, true);
-                            }
-                            me->GetMotionMaster()->MovePoint(POINT_TABLE, tablePos);
-                        }
-                        switch (_phase)
-                        {
-                            case PHASE_COMBAT_1:
-                                SetPhase(PHASE_COMBAT_2);
-                                events.ScheduleEvent(EVENT_MALLEABLE_GOO, urand(21000, 26000));
-                                events.ScheduleEvent(EVENT_CHOKING_GAS_BOMB, urand(35000, 40000));
-                                break;
-                            case PHASE_COMBAT_2:
-                                SetPhase(PHASE_COMBAT_3);
-                                events.ScheduleEvent(EVENT_MUTATED_PLAGUE, 25000);
-                                events.CancelEvent(EVENT_UNSTABLE_EXPERIMENT);
-                                break;
-                            default:
-                                break;
-                        }
+                        SetPhase(_phase == PHASE_COMBAT_1 ? PHASE_COMBAT_2 : PHASE_COMBAT_3);
                         break;
                     default:
                         break;
@@ -586,20 +578,18 @@ class boss_professor_putricide : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_FESTERGUT_DIES:
-                            Talk(SAY_FESTERGUT_DEATH);
                             EnterEvadeMode();
                             break;
                         case EVENT_FESTERGUT_GOO:
                             me->CastSpell(nullptr, SPELL_MALLEABLE_GOO_SUMMON, CastSpellExtraArgs(true).AddSpellMod(SPELLVALUE_MAX_TARGETS, 1));
-                            events.ScheduleEvent(EVENT_FESTERGUT_GOO, (Is25ManRaid() ? 10000 : 30000) + urand(0, 5000), 0, PHASE_FESTERGUT);
+                            events.ScheduleEvent(EVENT_FESTERGUT_GOO, (Is25ManRaid() ? 10000 : 15000) + urand(0, 5000), 0, PHASE_FESTERGUT);
                             break;
                         case EVENT_ROTFACE_DIES:
-                            Talk(SAY_ROTFACE_DEATH);
                             EnterEvadeMode();
                             break;
                         case EVENT_ROTFACE_OOZE_FLOOD:
                             DoAction(ACTION_ROTFACE_OOZE);
-                            events.ScheduleEvent(EVENT_ROTFACE_OOZE_FLOOD, 25000, 0, PHASE_ROTFACE);
+                            events.ScheduleEvent(EVENT_ROTFACE_OOZE_FLOOD, 20000, 0, PHASE_ROTFACE);
                             break;
                         case EVENT_BERSERK:
                             Talk(SAY_BERSERK);
@@ -612,7 +602,7 @@ class boss_professor_putricide : public CreatureScript
                             if (!targets.empty())
                                 for (std::list<Unit*>::iterator itr = targets.begin(); itr != targets.end(); ++itr)
                                     DoCast(*itr, SPELL_SLIME_PUDDLE_TRIGGER);
-                            events.ScheduleEvent(EVENT_SLIME_PUDDLE, 35000);
+                            events.ScheduleEvent(EVENT_SLIME_PUDDLE, _phase == PHASE_COMBAT_3 ? 20000 : 35000);
                             break;
                         }
                         case EVENT_UNSTABLE_EXPERIMENT:
@@ -624,6 +614,39 @@ class boss_professor_putricide : public CreatureScript
                             me->GetMotionMaster()->MovePoint(POINT_TABLE, tablePos);
                             DoCast(me, SPELL_TEAR_GAS_PERIODIC_TRIGGER, true);
                             break;
+                        case EVENT_VOLATILE_EXPERIMENT:
+                            Talk(EMOTE_VOLATILE_EXPERIMENT);
+                            DoCast(me, SPELL_UNSTABLE_EXPERIMENT, true);
+                            DoCast(me, SPELL_UNSTABLE_EXPERIMENT, true);
+                            // cast variables
+                            if (Is25ManRaid())
+                            {
+                                std::list<Unit*> targetList;
+                                {
+                                    for (ThreatReference const* ref : me->GetThreatManager().GetUnsortedThreatList())
+                                        if (Player* target = ref->GetVictim()->ToPlayer())
+                                            targetList.push_back(target);
+                                }
+
+                                size_t half = targetList.size()/2;
+                                // half gets ooze variable
+                                while (half < targetList.size())
+                                {
+                                    std::list<Unit*>::iterator itr = targetList.begin();
+                                    advance(itr, urand(0, targetList.size() - 1));
+                                    (*itr)->CastSpell(*itr, SPELL_OOZE_VARIABLE, true);
+                                    targetList.erase(itr);
+                                }
+                                // and half gets gas
+                                for (std::list<Unit*>::iterator itr = targetList.begin(); itr != targetList.end(); ++itr)
+                                    (*itr)->CastSpell(*itr, SPELL_GAS_VARIABLE, true);
+                            }
+                            events.ScheduleEvent(EVENT_RUN_TO_TABLE, 1500);
+                            break;
+                        case EVENT_RUN_TO_TABLE:
+                            Talk(SAY_PHASE_TRANSITION_HEROIC);
+                            me->GetMotionMaster()->MovePoint(POINT_TABLE, tablePos);
+                            break;
                         case EVENT_RESUME_ATTACK:
                             me->SetReactState(REACT_AGGRESSIVE);
                             AttackStart(me->GetVictim());
@@ -633,6 +656,17 @@ class boss_professor_putricide : public CreatureScript
                             DoCastAOE(SPELL_TEAR_GAS_CANCEL);
                             instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_GAS_VARIABLE);
                             instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_OOZE_VARIABLE);
+                            if (!IsHeroic())
+                                ScheduleNextPhase();
+                            break;
+                        case EVENT_REMOVE_MUTATION:
+                            for (ObjectGuid guid : summons)
+                                if (Creature* summon = ObjectAccessor::GetCreature(*me, guid))
+                                    if (summon->GetEntry() == NPC_MUTATED_ABOMINATION_10 || summon->GetEntry() == NPC_MUTATED_ABOMINATION_25)
+                                        if (Vehicle* vehicle = summon->GetVehicleKit())
+                                            if (Unit* passenger = vehicle->GetPassenger(0))
+                                                Talk(EMOTE_MUTATION_REMOVED, passenger);
+                            summons.DespawnIf(AbominationDespawner(me));
                             break;
                         case EVENT_MALLEABLE_GOO:
                             if (Is25ManRaid())
@@ -654,7 +688,7 @@ class boss_professor_putricide : public CreatureScript
                                     DoCast(target, SPELL_MALLEABLE_GOO);
                                 }
                             }
-                            events.ScheduleEvent(EVENT_MALLEABLE_GOO, urand(25000, 30000));
+                            events.ScheduleEvent(EVENT_MALLEABLE_GOO, IsHeroic() ? urand(20000, 22000) : urand(25000, 30000));
                             break;
                         case EVENT_CHOKING_GAS_BOMB:
                             Talk(EMOTE_CHOKING_GAS_BOMB);
@@ -662,13 +696,18 @@ class boss_professor_putricide : public CreatureScript
                             events.ScheduleEvent(EVENT_CHOKING_GAS_BOMB, urand(35000, 40000));
                             break;
                         case EVENT_UNBOUND_PLAGUE:
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, NonTankTargetSelector(me)))
+                        {
+                            // the plague cannot be given to somebody who still suffers from the sickness of the last one
+                            uint32 const sicknessId = sSpellMgr->GetSpellIdForDifficulty(SPELL_PLAGUE_SICKNESS, me);
+                            NonTankTargetSelector const nonTank(me);
+                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [&](Unit* unit) { return nonTank(unit) && !unit->HasAura(sicknessId); }))
                             {
                                 DoCast(target, SPELL_UNBOUND_PLAGUE);
                                 DoCast(target, SPELL_UNBOUND_PLAGUE_SEARCHER);
                             }
-                            events.ScheduleEvent(EVENT_UNBOUND_PLAGUE, 90000);
+                            events.ScheduleEvent(EVENT_UNBOUND_PLAGUE, 60000);
                             break;
+                        }
                         case EVENT_MUTATED_PLAGUE:
                             DoCastVictim(SPELL_MUTATED_PLAGUE);
                             events.ScheduleEvent(EVENT_MUTATED_PLAGUE, 10000);
@@ -683,14 +722,19 @@ class boss_professor_putricide : public CreatureScript
                                     me->HandleEmoteCommand(EMOTE_ONESHOT_KNEEL);
                                     Talk(SAY_TRANSFORM_1);
                                     events.ScheduleEvent(EVENT_RESUME_ATTACK, 5500, 0, PHASE_COMBAT_2);
+                                    if (IsHeroic())
+                                        ScheduleNextPhase();
                                     break;
                                 case PHASE_COMBAT_3:
                                     if (Creature* face = me->FindNearestCreature(NPC_TEAR_GAS_TARGET_STALKER, 50.0f))
                                         me->SetFacingToObject(face);
                                     me->HandleEmoteCommand(EMOTE_ONESHOT_KNEEL);
                                     Talk(SAY_TRANSFORM_2);
-                                    summons.DespawnIf(AbominationDespawner(me));
+                                    events.ScheduleEvent(EVENT_REMOVE_MUTATION, 1500);
+                                    events.ScheduleEvent(EVENT_MUTATED_PLAGUE, 14000);
                                     events.ScheduleEvent(EVENT_RESUME_ATTACK, 8500, 0, PHASE_COMBAT_3);
+                                    if (IsHeroic())
+                                        ScheduleNextPhase();
                                     break;
                                 default:
                                     break;
@@ -713,6 +757,27 @@ class boss_professor_putricide : public CreatureScript
             {
                 _phase = newPhase;
                 events.SetPhase(newPhase);
+            }
+
+            // counted from the end of the potion on heroic, from the end of the Tear Gas on normal
+            void ScheduleNextPhase()
+            {
+                if (IsHeroic())
+                    events.ScheduleEvent(EVENT_UNBOUND_PLAGUE, urand(50000, 60000));
+
+                if (_phase == PHASE_COMBAT_2)
+                {
+                    events.ScheduleEvent(EVENT_MALLEABLE_GOO, IsHeroic() ? urand(12000, 16000) : 5000);
+                    events.ScheduleEvent(EVENT_SLIME_PUDDLE, IsHeroic() ? urand(14000, 20000) : 10000);
+                    events.ScheduleEvent(EVENT_CHOKING_GAS_BOMB, IsHeroic() ? urand(16000, 24000) : 15000);
+                    events.ScheduleEvent(EVENT_UNSTABLE_EXPERIMENT, IsHeroic() ? urand(23000, 28000) : 20000);
+                }
+                else
+                {
+                    events.ScheduleEvent(EVENT_MALLEABLE_GOO, IsHeroic() ? urand(8000, 16000) : urand(5000, 9000));
+                    events.ScheduleEvent(EVENT_CHOKING_GAS_BOMB, IsHeroic() ? urand(9000, 18000) : urand(9000, 12000));
+                    events.ScheduleEvent(EVENT_SLIME_PUDDLE, IsHeroic() ? urand(17000, 21000) : 15000);
+                }
             }
 
             ObjectGuid _oozeFloodDummyGUIDs[4];
@@ -1592,6 +1657,138 @@ class spell_putricide_clear_aura_effect_value : public SpellScriptLoader
         }
 };
 
+float constexpr INSECT_TRAP_RANGE = 80.0f;
+
+// Putricide's Trap: insects pour from the walls until the door of the laboratory opens
+struct npc_putricides_trap : public NullCreatureAI
+{
+    npc_putricides_trap(Creature* creature) : NullCreatureAI(creature), _instance(creature->GetInstanceScript()), _summons(creature), _elapsed(0), _waveTimer(0), _active(false) { }
+
+    void DoAction(int32 action) override
+    {
+        if (action != ACTION_START_INSECT_TRAP || _active)
+            return;
+
+        _active = true;
+        _elapsed = 0;
+        _waveTimer = 1 * IN_MILLISECONDS;
+        _instance->SetData(DATA_PUTRICIDE_TRAP, IN_PROGRESS);
+        DoCastSelf(SPELL_GIANT_INSECT_SWARM, true);
+        if (Creature* professor = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_PROFESSOR_PUTRICIDE)))
+            professor->AI()->Talk(SAY_AIRLOCK);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        _summons.Despawn(summon);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_active)
+            return;
+
+        _elapsed += diff;
+        if (_elapsed >= DURATION || _instance->GetData(DATA_PUTRICIDE_TRAP) == DONE)
+        {
+            Stop();
+            _instance->SetData(DATA_PUTRICIDE_TRAP, DONE);
+            return;
+        }
+
+        if (_waveTimer > diff)
+        {
+            _waveTimer -= diff;
+            return;
+        }
+
+        _waveTimer = 1500;
+
+        std::vector<Player*> targets;
+        for (MapReference const& ref : me->GetMap()->GetPlayers())
+            if (Player* player = ref.GetSource())
+                if (player->IsAlive() && !player->IsGameMaster() && player->IsWithinDist(me, INSECT_TRAP_RANGE))
+                    targets.push_back(player);
+
+        // Everybody is dead or gone, the next one who comes up the stairs starts it again
+        if (targets.empty())
+        {
+            Stop();
+            _summons.DespawnAll();
+            _instance->SetData(DATA_PUTRICIDE_TRAP, NOT_STARTED);
+            return;
+        }
+
+        for (uint8 i = 0; i < 2 && _summons.size() < MAX_INSECTS; ++i)
+        {
+            Position landing = Trinity::Containers::SelectRandomContainerElement(targets)->GetRandomNearPosition(8.0f);
+            Position const wall = { me->GetPositionX() + (urand(0, 1) ? 15.0f : -15.0f), landing.GetPositionY() + frand(-5.0f, 5.0f), landing.GetPositionZ() + frand(12.0f, 18.0f), landing.GetOrientation() };
+            // The insects do not bite, the swarm as a whole does the damage
+            if (Creature* insect = me->SummonCreature(NPC_FLESH_EATING_INSECT, wall, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5 * IN_MILLISECONDS))
+                insect->GetMotionMaster()->MoveJump(landing, 15.0f, 8.0f);
+        }
+    }
+
+private:
+    void Stop()
+    {
+        _active = false;
+        me->InterruptNonMeleeSpells(true);
+        me->RemoveAurasDueToSpell(SPELL_GIANT_INSECT_SWARM);
+        me->CombatStop();
+    }
+
+    static constexpr uint32 DURATION = 60 * IN_MILLISECONDS;
+    static constexpr uint32 MAX_INSECTS = 30;
+
+    InstanceScript* _instance;
+    SummonList _summons;
+    uint32 _elapsed;
+    uint32 _waveTimer;
+    bool _active;
+};
+
+// 70475 - Giant Insect Swarm
+class spell_putricide_giant_insect_swarm : public AuraScript
+{
+    // The radius covers the whole citadel
+    bool CheckAreaTarget(Unit* target)
+    {
+        Unit* caster = GetCaster();
+        return caster && (target == caster || (target->IsControlledByPlayer() && target->IsWithinDist(caster, INSECT_TRAP_RANGE)));
+    }
+
+    void Register() override
+    {
+        DoCheckAreaTarget.Register(&spell_putricide_giant_insect_swarm::CheckAreaTarget);
+    }
+};
+
+class at_icc_putricide_trap : public AreaTriggerScript
+{
+    public:
+        at_icc_putricide_trap() : AreaTriggerScript("at_icc_putricide_trap") { }
+
+        bool OnTrigger(Player* player, AreaTriggerEntry const* /*areaTrigger*/) override
+        {
+            InstanceScript* instance = player->GetInstanceScript();
+            if (!instance || !player->IsAlive() || player->IsGameMaster() || instance->GetData(DATA_PUTRICIDE_TRAP) != NOT_STARTED ||
+                instance->GetBossState(DATA_PROFESSOR_PUTRICIDE) == DONE)
+                return true;
+
+            if (Creature* trap = player->FindNearestCreature(NPC_PUTRICIDES_TRAP, 60.0f))
+                trap->AI()->DoAction(ACTION_START_INSECT_TRAP);
+            else // never leave the raid in front of a closed door
+                instance->SetData(DATA_PUTRICIDE_TRAP, DONE);
+            return true;
+        }
+};
+
 // Stinky and Precious spell, it's here because its used for both (Festergut and Rotface "pets")
 class spell_stinky_precious_decimate : public SpellScriptLoader
 {
@@ -1646,5 +1843,8 @@ void AddSC_boss_professor_putricide()
     new spell_putricide_mutated_transformation_dmg();
     new spell_putricide_regurgitated_ooze();
     new spell_putricide_clear_aura_effect_value();
+    RegisterCreatureAIWithFactory(npc_putricides_trap, GetIcecrownCitadelAI);
+    RegisterSpellScript(spell_putricide_giant_insect_swarm);
+    new at_icc_putricide_trap();
     new spell_stinky_precious_decimate();
 }
