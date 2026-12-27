@@ -24477,14 +24477,15 @@ void Player::UpdateZoneDependentAuras(uint32 newZone)
 void Player::UpdateAreaDependentAuras(uint32 newArea)
 {
     // remove auras from spells with area limitations
-    for (AuraMap::iterator iter = m_ownedAuras.begin(); iter != m_ownedAuras.end();)
-    {
+    // collected first: an aura whose removal casts it again (spell_linked_spell, scripts) would keep a loop over the map running forever
+    std::vector<Aura*> leavingAuras;
+    for (AuraMap::value_type const& pair : m_ownedAuras)
         // use m_zoneUpdateId for speed: UpdateArea called from UpdateZone or instead UpdateZone in both cases m_zoneUpdateId up-to-date
-        if (iter->second->GetSpellInfo()->CheckLocation(GetMapId(), m_zoneUpdateId, newArea, this) != SPELL_CAST_OK)
-            RemoveOwnedAura(iter);
-        else
-            ++iter;
-    }
+        if (pair.second->GetSpellInfo()->CheckLocation(GetMapId(), m_zoneUpdateId, newArea, this) != SPELL_CAST_OK)
+            leavingAuras.push_back(pair.second);
+
+    for (Aura* aura : leavingAuras)
+        RemoveOwnedAura(aura);
 
     // UpdateZoneDependentAuras takes care of zone specific auras so skip excessive casting if the area Id is the same as its parent.
     if (m_zoneUpdateId == newArea)
