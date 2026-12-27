@@ -594,6 +594,14 @@ void SmartAI::JustAppeared()
     if (me->isDead())
         return;
 
+    // The same object is back after an escort or a follow has hidden and removed it
+    if (_despawnState > 1)
+    {
+        _despawnTime = 0;
+        _despawnState = 0;
+        me->SetVisible(true);
+    }
+
     // Action lists started while being summoned still need their invoker (the summoner) after the first reset
     ObjectGuid invoker = me->IsSummon() ? GetScript()->mLastInvoker : ObjectGuid::Empty;
 

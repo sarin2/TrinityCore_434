@@ -14391,7 +14391,7 @@ int32 Player::GetQuestMoneyReward(Quest const* quest) const
 
 uint32 Player::GetQuestXPReward(Quest const* quest)
 {
-    bool rewarded = IsQuestRewarded(quest->GetQuestId()) && !quest->IsDFQuest();
+    bool rewarded = IsQuestRewarded(quest->GetQuestId()) && !quest->IsDFQuest() && !quest->IsSeasonal();
 
     // Not give XP in case already completed once repeatable quest
     if (rewarded)
@@ -14819,6 +14819,16 @@ bool Player::SatisfyQuestDependentQuests(Quest const* qInfo, bool msg) const
         SatisfyQuestBreadcrumbQuest(qInfo, msg) && SatisfyQuestDependentBreadcrumbQuests(qInfo, msg);
 }
 
+// Quests of a holiday come back every year, so does their order: only those of the present season count as done
+static bool IsPreviousQuestRewarded(Player const* player, uint32 questId)
+{
+    Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+    if (quest && quest->IsSeasonal())
+        return player->GetQuestRewardStatus(questId);
+
+    return player->IsQuestRewarded(questId);
+}
+
 bool Player::SatisfyQuestPreviousQuest(Quest const* qInfo, bool msg) const
 {
     // No previous quest (might be first quest in a series)
@@ -14827,7 +14837,7 @@ bool Player::SatisfyQuestPreviousQuest(Quest const* qInfo, bool msg) const
 
     uint32 prevId = std::abs(qInfo->GetPrevQuestId());
     // If positive previous quest rewarded, return true
-    if (qInfo->GetPrevQuestId() > 0 && m_RewardedQuests.count(prevId) > 0)
+    if (qInfo->GetPrevQuestId() > 0 && IsPreviousQuestRewarded(this, prevId))
         return true;
 
     // If negative previous quest active, return true
@@ -14860,7 +14870,7 @@ bool Player::SatisfyQuestDependentPreviousQuests(Quest const* qInfo, bool msg) c
         ASSERT(questInfo);
 
         // If any of the previous quests completed, return true
-        if (IsQuestRewarded(prevId))
+        if (IsPreviousQuestRewarded(this, prevId))
         {
             // skip one-from-all exclusive group
             if (questInfo->GetExclusiveGroup() >= 0)
@@ -14877,7 +14887,7 @@ bool Player::SatisfyQuestDependentPreviousQuests(Quest const* qInfo, bool msg) c
                     continue;
 
                 // alternative quest from group also must be completed and rewarded (reported)
-                if (!IsQuestRewarded(exclusiveQuestId))
+                if (!IsPreviousQuestRewarded(this, exclusiveQuestId))
                 {
                     if (msg)
                     {
