@@ -318,12 +318,12 @@ public:
                     _guardianCount = 0;
                     Talk(SAY_REQUEST_AID);
                     events.ScheduleEvent(EVENT_TRANSITION_REPLY, Seconds(4), 0, PHASE_TWO);
-                    events.ScheduleEvent(EVENT_TRANSITION_SUMMON, randtime(Seconds(7), Seconds(9)), 0, PHASE_TWO);
-                    events.ScheduleEvent(EVENT_TRANSITION_SUMMON, randtime(Seconds(13), Seconds(15)), 0, PHASE_TWO);
+                    events.ScheduleEvent(EVENT_TRANSITION_SUMMON, randtime(Seconds(10), Seconds(12)), 0, PHASE_TWO);
+                    events.ScheduleEvent(EVENT_TRANSITION_SUMMON, randtime(Seconds(16), Seconds(18)), 0, PHASE_TWO);
                     if (Is25ManRaid())
                     {
-                        events.ScheduleEvent(EVENT_TRANSITION_SUMMON, randtime(Seconds(19), Seconds(21)), 0, PHASE_TWO);
-                        events.ScheduleEvent(EVENT_TRANSITION_SUMMON, randtime(Seconds(25), Seconds(27)), 0, PHASE_TWO);
+                        events.ScheduleEvent(EVENT_TRANSITION_SUMMON, randtime(Seconds(22), Seconds(24)), 0, PHASE_TWO);
+                        events.ScheduleEvent(EVENT_TRANSITION_SUMMON, randtime(Seconds(27), Seconds(29)), 0, PHASE_TWO);
                     }
                 }
 
@@ -452,7 +452,7 @@ public:
                             events.ScheduleEvent(EVENT_DETONATE_MANA, randtime(Seconds(27), Seconds(33)), 0, PHASE_TWO);
                             events.ScheduleEvent(EVENT_FROST_BLAST, randtime(Seconds(25), Seconds(45)), 0, PHASE_TWO);
                             if (Is25ManRaid())
-                                events.ScheduleEvent(EVENT_CHAINS, randtime(Seconds(60), Seconds(80)), 0, PHASE_TWO);
+                                events.ScheduleEvent(EVENT_CHAINS, randtime(Seconds(120), Seconds(140)), 0, PHASE_TWO);
                             break;
 
                         case EVENT_FROSTBOLT_VOLLEY:
@@ -471,7 +471,7 @@ public:
                             ManaUserTargetSelector pred;
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, pred))
                                 DoCast(target, SPELL_DETONATE_MANA);
-                            events.Repeat(randtime(Seconds(30), Seconds(40)));
+                            events.Repeat(Is25ManRaid() ? randtime(Seconds(20), Seconds(35)) : randtime(Seconds(35), Seconds(50)));
                             break;
                         }
 
@@ -484,7 +484,7 @@ public:
                         case EVENT_CHAINS:
                         {
                             DoCastAOE(SPELL_CHAINS_DUMMY);
-                            events.Repeat(Minutes(1) + randtime(Seconds(0), Seconds(20)));
+                            events.Repeat(randtime(Seconds(90), Seconds(150)));
                             break;
                         }
 

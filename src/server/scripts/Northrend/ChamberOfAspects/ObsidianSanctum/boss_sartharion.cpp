@@ -38,7 +38,7 @@ enum Enums
     SAY_SARTHARION_CALL_TENEBRON                = 4,
     SAY_SARTHARION_CALL_VESPERON                = 5,
     SAY_SARTHARION_DEATH                        = 6,
-    SAY_SARTHARION_SPECIAL                      = 7,
+    SAY_SARTHARION_TSUNAMI                      = 7,
     SAY_SARTHARION_SLAY                         = 8,
     WHISPER_LAVA_CHURN                          = 9,
 
@@ -72,8 +72,7 @@ enum Enums
     NPC_FLAME_TSUNAMI                           = 30616,    // for the flame waves
 
     //using these custom points for dragons start and end
-    POINT_ID_INIT                               = 100,
-    POINT_ID_LAND                               = 200
+    POINT_ID_INIT                               = 100
 };
 
 enum Misc
@@ -93,24 +92,12 @@ Position const FlameLeft1Direction  = { 3200.00f, 511.711f, 57.1551f, 0.0f };
 Position const FlameLeft2Spawn      = { 3289.28f, 552.711f, 57.1551f, 0.0f };
 Position const FlameLeft2Direction  = { 3200.00f, 552.711f, 57.1551f, 0.0f };
 
-//each dragons special points. First where fly to before connect to connon, second where land point is.
-Position const TenebronPositions[] =
-{
-    { 3212.854f, 575.597f, 109.856f, 0.0f }, // init
-    { 3246.425f, 565.367f, 61.249f,  0.0f }  // end
-};
+float const FlameTsunamiSpeed       = 9.5f;
 
-Position const ShadronPositions[] =
-{
-    { 3293.238f, 472.223f, 106.968f, 0.0f },
-    { 3271.669f, 526.907f, 61.931f,  0.0f }
-};
-
-Position const VesperonPositions[] =
-{
-    { 3193.310f, 472.861f, 102.697f, 0.0f },
-    { 3227.268f, 533.238f, 59.995f,  0.0f }
-};
+//where each dragon flies to before he joins the common waypoints
+Position const TenebronInitPosition = { 3212.854f, 575.597f, 109.856f, 0.0f };
+Position const ShadronInitPosition  = { 3293.238f, 472.223f, 106.968f, 0.0f };
+Position const VesperonInitPosition = { 3193.310f, 472.861f, 102.697f, 0.0f };
 
 enum SartharionEvents
 {
@@ -122,7 +109,8 @@ enum SartharionEvents
     EVENT_LAVA_STRIKE      = 6,
     EVENT_CALL_TENEBRON    = 7,
     EVENT_CALL_SHADRON     = 8,
-    EVENT_CALL_VESPERON    = 9
+    EVENT_CALL_VESPERON    = 9,
+    EVENT_SUMMON_TSUNAMI   = 10
 };
 
 /*######
@@ -182,9 +170,9 @@ public:
             events.ScheduleEvent(EVENT_FLAME_BREATH, 20000);
             events.ScheduleEvent(EVENT_TAIL_SWEEP, 20000);
             events.ScheduleEvent(EVENT_FLAME_TSUNAMI, 30000);
-            events.ScheduleEvent(EVENT_CALL_TENEBRON, 30000);
-            events.ScheduleEvent(EVENT_CALL_SHADRON, 75000);
-            events.ScheduleEvent(EVENT_CALL_VESPERON, 120000);
+            events.ScheduleEvent(EVENT_CALL_TENEBRON, 20000);
+            events.ScheduleEvent(EVENT_CALL_SHADRON, 65000);
+            events.ScheduleEvent(EVENT_CALL_VESPERON, 110000);
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -305,7 +293,8 @@ public:
                         AddDrakeLootMode();
                         ++drakeCount;
                     }
-                    fetchTene->GetMotionMaster()->MovePoint(POINT_ID_INIT, TenebronPositions[0]);
+                    fetchTene->SetDisableGravity(true);
+                    fetchTene->GetMotionMaster()->MovePoint(POINT_ID_INIT, TenebronInitPosition);
 
                     if (!fetchTene->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE))
                         fetchTene->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
@@ -323,7 +312,8 @@ public:
                         AddDrakeLootMode();
                         ++drakeCount;
                     }
-                    fetchShad->GetMotionMaster()->MovePoint(POINT_ID_INIT, ShadronPositions[0]);
+                    fetchShad->SetDisableGravity(true);
+                    fetchShad->GetMotionMaster()->MovePoint(POINT_ID_INIT, ShadronInitPosition);
 
                     if (!fetchShad->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE))
                         fetchShad->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
@@ -341,7 +331,8 @@ public:
                         AddDrakeLootMode();
                         ++drakeCount;
                     }
-                    fetchVesp->GetMotionMaster()->MovePoint(POINT_ID_INIT, VesperonPositions[0]);
+                    fetchVesp->SetDisableGravity(true);
+                    fetchVesp->GetMotionMaster()->MovePoint(POINT_ID_INIT, VesperonInitPosition);
 
                     if (!fetchVesp->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE))
                         fetchVesp->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
@@ -360,9 +351,6 @@ public:
                 {
                     temp->SetWalk(false);
 
-                    if (temp->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE))
-                        temp->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-
                     uint8 textId = 0;
 
                     switch (temp->GetEntry())
@@ -370,21 +358,19 @@ public:
                         case NPC_TENEBRON:
                             textId = SAY_SARTHARION_CALL_TENEBRON;
                             temp->AddAura(SPELL_POWER_OF_TENEBRON, temp);
-                            temp->GetMotionMaster()->MovePoint(POINT_ID_LAND, TenebronPositions[1]);
                             break;
                         case NPC_SHADRON:
                             textId = SAY_SARTHARION_CALL_SHADRON;
                             temp->AddAura(SPELL_POWER_OF_SHADRON, temp);
-                            temp->GetMotionMaster()->MovePoint(POINT_ID_LAND, ShadronPositions[1]);
                             break;
                         case NPC_VESPERON:
                             textId = SAY_SARTHARION_CALL_VESPERON;
                             temp->AddAura(SPELL_POWER_OF_VESPERON, temp);
-                            temp->GetMotionMaster()->MovePoint(POINT_ID_LAND, VesperonPositions[1]);
                             break;
                     }
 
                     Talk(textId);
+                    temp->AI()->DoAction(ACTION_ANSWER_CALL);
                 }
             }
         }
@@ -438,28 +424,32 @@ public:
                         break;
                     case EVENT_FLAME_TSUNAMI:
                         Talk(WHISPER_LAVA_CHURN);
+                        Talk(SAY_SARTHARION_TSUNAMI);
+                        events.ScheduleEvent(EVENT_SUMMON_TSUNAMI, 1000);
+                        events.ScheduleEvent(EVENT_FLAME_TSUNAMI, 30000);
+                        break;
+                    case EVENT_SUMMON_TSUNAMI:
                         switch (urand(0, 1))
                         {
                             case 0:
                             {
                                 if (Creature* right1 = me->SummonCreature(NPC_FLAME_TSUNAMI, FlameRight1Spawn, TEMPSUMMON_TIMED_DESPAWN, 12000))
-                                    right1->GetMotionMaster()->MovePoint(0, FlameRight1Direction);
+                                    right1->GetMotionMaster()->MovePoint(0, FlameRight1Direction, true, FlameTsunamiSpeed);
                                 if (Creature* right2 = me->SummonCreature(NPC_FLAME_TSUNAMI, FlameRight2Spawn, TEMPSUMMON_TIMED_DESPAWN, 12000))
-                                    right2->GetMotionMaster()->MovePoint(0, FlameRight2Direction);
+                                    right2->GetMotionMaster()->MovePoint(0, FlameRight2Direction, true, FlameTsunamiSpeed);
                                 if (Creature* right3 = me->SummonCreature(NPC_FLAME_TSUNAMI, FlameRight3Spawn, TEMPSUMMON_TIMED_DESPAWN, 12000))
-                                    right3->GetMotionMaster()->MovePoint(0, FlameRight3Direction);
+                                    right3->GetMotionMaster()->MovePoint(0, FlameRight3Direction, true, FlameTsunamiSpeed);
                                 break;
                             }
                             case 1:
                             {
                                 if (Creature* left1 = me->SummonCreature(NPC_FLAME_TSUNAMI, FlameLeft1Spawn, TEMPSUMMON_TIMED_DESPAWN, 12000))
-                                    left1->GetMotionMaster()->MovePoint(0, FlameLeft1Direction);
+                                    left1->GetMotionMaster()->MovePoint(0, FlameLeft1Direction, true, FlameTsunamiSpeed);
                                 if (Creature* left2 = me->SummonCreature(NPC_FLAME_TSUNAMI, FlameLeft2Spawn, TEMPSUMMON_TIMED_DESPAWN, 12000))
-                                    left2->GetMotionMaster()->MovePoint(0, FlameLeft2Direction);
+                                    left2->GetMotionMaster()->MovePoint(0, FlameLeft2Direction, true, FlameTsunamiSpeed);
                                 break;
                             }
                         }
-                        events.ScheduleEvent(EVENT_FLAME_TSUNAMI, 30000);
                         break;
                     case EVENT_FLAME_BREATH:
                         Talk(SAY_SARTHARION_BREATH);
@@ -476,11 +466,7 @@ public:
                         break;
                     case EVENT_LAVA_STRIKE:
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                        {
                             CastLavaStrikeOnTarget(target);
-                            if (urand(0, 5) == 0)
-                                Talk(SAY_SARTHARION_SPECIAL);
-                        }
                         events.ScheduleEvent(EVENT_LAVA_STRIKE, (_isSoftEnraged ? urand(1400, 2000) : urand(5000, 20000)));
                         break;
                     case EVENT_CALL_TENEBRON:

@@ -75,9 +75,9 @@ class boss_toravon : public CreatureScript
                 BossAI::JustEngagedWith(who);
                 DoCast(me, SPELL_FROZEN_MALLET);
 
-                events.ScheduleEvent(EVENT_FROZEN_ORB, 11000);
-                events.ScheduleEvent(EVENT_WHITEOUT, 13000);
-                events.ScheduleEvent(EVENT_FREEZING_GROUND, 15000);
+                events.ScheduleEvent(EVENT_FROZEN_ORB, 13000);
+                events.ScheduleEvent(EVENT_WHITEOUT, 26000);
+                events.ScheduleEvent(EVENT_FREEZING_GROUND, 7000);
             }
 
             void UpdateAI(uint32 diff) override
@@ -103,7 +103,7 @@ class boss_toravon : public CreatureScript
                     {
                         case EVENT_FROZEN_ORB:
                             DoCastSelf(SPELL_FROZEN_ORB, { SPELLVALUE_MAX_TARGETS, 1 });
-                            events.ScheduleEvent(EVENT_FROZEN_ORB, 38000);
+                            events.ScheduleEvent(EVENT_FROZEN_ORB, Milliseconds(32000), Milliseconds(33000));
                             break;
                         case EVENT_WHITEOUT:
                             DoCast(me, SPELL_WHITEOUT);
@@ -112,7 +112,7 @@ class boss_toravon : public CreatureScript
                         case EVENT_FREEZING_GROUND:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1))
                                 DoCast(target, SPELL_FREEZING_GROUND);
-                            events.ScheduleEvent(EVENT_FREEZING_GROUND, 20000);
+                            events.ScheduleEvent(EVENT_FREEZING_GROUND, Seconds(35), Seconds(39));
                             break;
                         default:
                             break;

@@ -110,6 +110,8 @@ enum Yells
     EMOTE_RAGECAST  = 7
 };
 
+static int32 const SpecialSayChance = 20;
+
 static const Position baronPath[3] = { { 2552.427f, -2969.737f, 241.3021f },{ 2566.759f, -2972.535f, 241.3217f },{ 2584.32f, -2971.96f, 241.3489f } };
 static const Position thanePath[3] = { { 2540.095f, -2983.192f, 241.3344f },{ 2546.005f, -2999.826f, 241.3665f },{ 2542.697f, -3014.055f, 241.3371f } };
 static const Position ladyPath[3] = { { 2507.94f, -2961.444f, 242.4557f },{ 2488.763f, -2960.007f, 241.2757f },{ 2468.26f, -2947.499f, 241.2753f } };
@@ -175,6 +177,10 @@ struct boss_four_horsemen_baseAI : public BossAI
             {
                 case ACTION_BEGIN_MOVEMENT:
                     me->GetMotionMaster()->MovePoint(1, _initialPath[0], true);
+                    // all timers count from the pull
+                    events.ScheduleEvent(EVENT_BERSERK, Minutes(20));
+                    events.ScheduleEvent(EVENT_MARK, Milliseconds(20700));
+                    ScheduleAbilities();
                     break;
                 case ACTION_BEGIN_FIGHTING:
                     if (_ourMovementFinished)
@@ -368,10 +374,14 @@ struct boss_four_horsemen_baseAI : public BossAI
                 me->GetMotionMaster()->MovePoint(_nextMovement + 1, _initialPath[_nextMovement], true);
                 _nextMovement = 0;
             }
+
+            if (!_ourMovementFinished)
+                events.Update(diff);
             _UpdateAI(diff);
         }
 
-        virtual void BeginFighting() = 0;
+        virtual void ScheduleAbilities() = 0;
+        virtual void BeginFighting() { }
         virtual void _UpdateAI(uint32 /*diff*/) = 0;
 
     private:
@@ -392,6 +402,12 @@ class boss_four_horsemen_baron : public CreatureScript
         struct boss_four_horsemen_baronAI : public boss_four_horsemen_baseAI
         {
             boss_four_horsemen_baronAI(Creature* creature) : boss_four_horsemen_baseAI(creature, BARON, baronPath) { }
+
+            void ScheduleAbilities() override
+            {
+                events.ScheduleEvent(EVENT_UNHOLYSHADOW, Seconds(15));
+            }
+
             void BeginFighting() override
             {
                 SetCombatMovement(true);
@@ -409,10 +425,6 @@ class boss_four_horsemen_baron : public CreatureScript
                 }
                 else
                     AttackStart(threat.GetCurrentVictim());
-
-                events.ScheduleEvent(EVENT_BERSERK, Minutes(10));
-                events.ScheduleEvent(EVENT_MARK, Seconds(24));
-                events.ScheduleEvent(EVENT_UNHOLYSHADOW, randtime(Seconds(3), Seconds(7)));
             }
 
             void _UpdateAI(uint32 diff) override
@@ -434,7 +446,7 @@ class boss_four_horsemen_baron : public CreatureScript
                             break;
                         case EVENT_UNHOLYSHADOW:
                             DoCastVictim(SPELL_UNHOLY_SHADOW);
-                            events.Repeat(randtime(Seconds(10), Seconds(30)));
+                            events.Repeat(randtime(Seconds(12), Seconds(17)));
                             break;
                     }
                 }
@@ -446,7 +458,7 @@ class boss_four_horsemen_baron : public CreatureScript
 
             void SpellHitTarget(WorldObject* /*target*/, SpellInfo const* spell) override
             {
-                if (spell->Id == sSpellMgr->GetSpellIdForDifficulty(SPELL_UNHOLY_SHADOW, me))
+                if (spell->Id == sSpellMgr->GetSpellIdForDifficulty(SPELL_UNHOLY_SHADOW, me) && roll_chance_i(SpecialSayChance))
                     Talk(SAY_SPECIAL);
             }
         };
@@ -465,6 +477,12 @@ class boss_four_horsemen_thane : public CreatureScript
         struct boss_four_horsemen_thaneAI : public boss_four_horsemen_baseAI
         {
             boss_four_horsemen_thaneAI(Creature* creature) : boss_four_horsemen_baseAI(creature, THANE, thanePath), _shouldSay(true) { }
+
+            void ScheduleAbilities() override
+            {
+                events.ScheduleEvent(EVENT_METEOR, randtime(Seconds(16), Seconds(31)));
+            }
+
             void BeginFighting() override
             {
                 SetCombatMovement(true);
@@ -482,10 +500,6 @@ class boss_four_horsemen_thane : public CreatureScript
                 }
                 else
                     AttackStart(threat.GetCurrentVictim());
-
-                events.ScheduleEvent(EVENT_BERSERK, Minutes(10));
-                events.ScheduleEvent(EVENT_MARK, Seconds(24));
-                events.ScheduleEvent(EVENT_METEOR, randtime(Seconds(10), Seconds(25)));
             }
             void _UpdateAI(uint32 diff) override
             {
@@ -508,7 +522,7 @@ class boss_four_horsemen_thane : public CreatureScript
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 20.0f, true))
                             {
                                 DoCast(target, SPELL_METEOR);
-                                _shouldSay = true;
+                                _shouldSay = roll_chance_i(SpecialSayChance);
                             }
                             events.Repeat(randtime(Seconds(13), Seconds(17)));
                             break;
@@ -547,11 +561,10 @@ class boss_four_horsemen_lady : public CreatureScript
         struct boss_four_horsemen_ladyAI : public boss_four_horsemen_baseAI
         {
             boss_four_horsemen_ladyAI(Creature* creature) : boss_four_horsemen_baseAI(creature, LADY, ladyPath) { }
-            void BeginFighting() override
+
+            void ScheduleAbilities() override
             {
-                events.ScheduleEvent(EVENT_BERSERK, Minutes(10));
-                events.ScheduleEvent(EVENT_MARK, Seconds(24));
-                events.ScheduleEvent(EVENT_VOIDZONE, randtime(Seconds(5), Seconds(10)));
+                events.ScheduleEvent(EVENT_VOIDZONE, Seconds(17));
             }
 
             void _UpdateAI(uint32 diff) override
@@ -583,7 +596,8 @@ class boss_four_horsemen_lady : public CreatureScript
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45.0f, true))
                             {
                                 DoCast(target, SPELL_VOID_ZONE, true);
-                                Talk(SAY_SPECIAL);
+                                if (roll_chance_i(SpecialSayChance))
+                                    Talk(SAY_SPECIAL);
                             }
                             events.Repeat(randtime(Seconds(12), Seconds(18)));
                             break;
@@ -617,11 +631,10 @@ class boss_four_horsemen_sir : public CreatureScript
         struct boss_four_horsemen_sirAI : public boss_four_horsemen_baseAI
         {
             boss_four_horsemen_sirAI(Creature* creature) : boss_four_horsemen_baseAI(creature, SIR, sirPath), _shouldSay(true) { }
-            void BeginFighting() override
+
+            void ScheduleAbilities() override
             {
-                events.ScheduleEvent(EVENT_BERSERK, Minutes(10));
-                events.ScheduleEvent(EVENT_MARK, Seconds(24));
-                events.ScheduleEvent(EVENT_HOLYWRATH, randtime(Seconds(13), Seconds(18)));
+                events.ScheduleEvent(EVENT_HOLYWRATH, randtime(Seconds(19), Seconds(24)));
             }
 
             void _UpdateAI(uint32 diff) override
@@ -652,8 +665,8 @@ class boss_four_horsemen_sir : public CreatureScript
                         case EVENT_HOLYWRATH:
                             if (Unit* target = SelectTarget(SELECT_TARGET_MINDISTANCE, 0, 45.0f, true))
                             {
+                                _shouldSay = roll_chance_i(SpecialSayChance);
                                 DoCast(target, SPELL_HOLY_WRATH, true);
-                                _shouldSay = true;
                             }
                             events.Repeat(randtime(Seconds(10), Seconds(18)));
                             break;

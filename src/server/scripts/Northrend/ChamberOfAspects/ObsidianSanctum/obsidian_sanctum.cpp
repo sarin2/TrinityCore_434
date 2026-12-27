@@ -108,6 +108,11 @@ Position const dragonCommon[MAX_WAYPOINT]=
     { 3209.969f, 566.523f, 98.652f, 0.0f }
 };
 
+//where each dragon lands when Sartharion has called him
+Position const TenebronLandPosition = { 3246.425f, 565.367f, 61.249f, 0.0f };
+Position const ShadronLandPosition  = { 3271.669f, 526.907f, 61.931f, 0.0f };
+Position const VesperonLandPosition = { 3227.268f, 533.238f, 59.995f, 0.0f };
+
 Position const AcolyteofShadron   = { 3363.92f, 534.703f, 97.2683f, 0.0f };
 Position const AcolyteofShadron2  = { 3246.57f, 551.263f, 58.6164f, 0.0f };
 Position const AcolyteofVesperon  = { 3145.68f, 520.71f,  89.7f,    0.0f };
@@ -151,6 +156,8 @@ enum DragonEvents
     EVENT_FREE_MOVEMENT            = 1,
     EVENT_SHADOW_FISSURE           = 2,
     EVENT_SHADOW_BREATH            = 3,
+    EVENT_PORTAL_OPENED            = 7,
+    EVENT_ANSWER_CALL              = 8,
 
     // Tenebron
     EVENT_HATCH_EGGS               = 4,
@@ -184,13 +191,23 @@ struct dummy_dragonAI : public ScriptedAI
         if (me->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE))
             me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
 
+        me->SetDisableGravity(false);
         events.Reset();
         Initialize();
     }
 
+    void JustReachedHome() override
+    {
+        me->SetDisableGravity(false);
+        me->SetFall(false);
+        ScriptedAI::JustReachedHome();
+    }
+
     void JustEngagedWith(Unit* /*who*/) override
     {
-        Talk(SAY_AGGRO);
+        // he has already answered when Sartharion called him
+        if (instance->GetBossState(DATA_SARTHARION) != IN_PROGRESS)
+            Talk(SAY_AGGRO);
         DoZoneInCombat();
 
         events.ScheduleEvent(EVENT_SHADOW_FISSURE, 5000);
@@ -201,6 +218,34 @@ struct dummy_dragonAI : public ScriptedAI
     {
         if (type == DATA_CAN_LOOT)
             _canLoot = value != 0;
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action == ACTION_ANSWER_CALL)
+            events.ScheduleEvent(EVENT_ANSWER_CALL, 4500);
+    }
+
+    void AnswerCall()
+    {
+        if (instance->GetBossState(DATA_SARTHARION) != IN_PROGRESS)
+            return;
+
+        Talk(SAY_RESPOND);
+        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+
+        // a pending waypoint would replace the landing
+        events.CancelEvent(EVENT_FREE_MOVEMENT);
+        _canMoveFree = false;
+
+        Position const* landPosition = &TenebronLandPosition;
+        if (me->GetEntry() == NPC_SHADRON)
+            landPosition = &ShadronLandPosition;
+        else if (me->GetEntry() == NPC_VESPERON)
+            landPosition = &VesperonLandPosition;
+
+        // he comes down within 5.5 seconds from every side of the island
+        me->GetMotionMaster()->MovePoint(POINT_ID_LAND, *landPosition, true, me->GetExactDist(landPosition) / 5.5f);
     }
 
     void MovementInform(uint32 type, uint32 pointId) override
@@ -221,6 +266,7 @@ struct dummy_dragonAI : public ScriptedAI
         if (pointId == POINT_ID_LAND)
         {
             me->GetMotionMaster()->Clear();
+            me->SetDisableGravity(false);
             DoZoneInCombat();
             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0, true))
             {
@@ -257,6 +303,20 @@ struct dummy_dragonAI : public ScriptedAI
         // in instance script and calculate range to each.
         GameObject* portal = me->FindNearestGameObject(GO_TWILIGHT_PORTAL, 50.0f);
 
+        Talk(WHISPER_OPEN_PORTAL);
+
+        // By using SetRespawnTime() we will actually "spawn" the object with our defined time.
+        // Once time is up, portal will disappear again.
+        if (portal && !portal->isSpawned())
+            portal->SetRespawnTime(portalRespawnTime);
+
+        // Unclear what are expected to happen if one drake has a portal open already
+        // Refresh respawnTime so time again are set to 30secs?
+    }
+
+    // brings the eggs or the disciple into the twilight realm
+    void PortalOpened()
+    {
         switch (me->GetEntry())
         {
             case NPC_TENEBRON:
@@ -307,16 +367,7 @@ struct dummy_dragonAI : public ScriptedAI
             }
         }
 
-        Talk(WHISPER_OPEN_PORTAL);
         Talk(WHISPER_OPENED_PORTAL);
-
-        // By using SetRespawnTime() we will actually "spawn" the object with our defined time.
-        // Once time is up, portal will disappear again.
-        if (portal && !portal->isSpawned())
-            portal->SetRespawnTime(portalRespawnTime);
-
-        // Unclear what are expected to happen if one drake has a portal open already
-        // Refresh respawnTime so time again are set to 30secs?
     }
 
     void KilledUnit(Unit* who) override
@@ -378,10 +429,17 @@ struct dummy_dragonAI : public ScriptedAI
     {
         events.Update(diff);
 
-        if (events.ExecuteEvent() == EVENT_FREE_MOVEMENT)
+        switch (events.ExecuteEvent())
         {
-            if (_canMoveFree && waypointId < MAX_WAYPOINT)
-                me->GetMotionMaster()->MovePoint(waypointId, dragonCommon[waypointId]);
+            case EVENT_FREE_MOVEMENT:
+                if (_canMoveFree && waypointId < MAX_WAYPOINT)
+                    me->GetMotionMaster()->MovePoint(waypointId, dragonCommon[waypointId]);
+                break;
+            case EVENT_ANSWER_CALL:
+                AnswerCall();
+                break;
+            default:
+                break;
         }
     }
 
@@ -398,6 +456,9 @@ struct dummy_dragonAI : public ScriptedAI
                 Talk(SAY_BREATH);
                 DoCastVictim(SPELL_SHADOW_BREATH);
                 events.ScheduleEvent(eventId, urand(20000, 25000));
+                break;
+            case EVENT_ANSWER_CALL:
+                AnswerCall();
                 break;
             default:
                 break;
@@ -435,7 +496,7 @@ public:
         {
             dummy_dragonAI::JustEngagedWith(who);
 
-            events.ScheduleEvent(EVENT_HATCH_EGGS, 30000);
+            events.ScheduleEvent(EVENT_HATCH_EGGS, 24000);
         }
 
         void UpdateAI(uint32 diff) override
@@ -455,6 +516,7 @@ public:
                 {
                     case EVENT_HATCH_EGGS:
                         OpenPortal();
+                        PortalOpened();
                         events.ScheduleEvent(EVENT_HATCH_EGGS, 30000);
                         break;
                     default:
@@ -503,7 +565,7 @@ public:
         {
             dummy_dragonAI::JustEngagedWith(who);
 
-            events.ScheduleEvent(EVENT_ACOLYTE_SHADRON, 60000);
+            events.ScheduleEvent(EVENT_ACOLYTE_SHADRON, 5000);
         }
 
         void UpdateAI(uint32 diff) override
@@ -522,16 +584,14 @@ public:
                 switch (eventId)
                 {
                     case EVENT_ACOLYTE_SHADRON:
-                        if (instance->GetBossState(DATA_PORTAL_OPEN) == IN_PROGRESS)
-                            events.ScheduleEvent(EVENT_ACOLYTE_SHADRON, 10000);
-                        else
-                        {
-                            OpenPortal();
-
-                            instance->SetBossState(DATA_PORTAL_OPEN, IN_PROGRESS);
-
-                            events.ScheduleEvent(EVENT_ACOLYTE_SHADRON, urand(60000, 65000));
-                        }
+                        // does not wait for the disciple of Vesperon, his own one lives shorter than the interval
+                        OpenPortal();
+                        events.ScheduleEvent(EVENT_PORTAL_OPENED, 2500);
+                        events.ScheduleEvent(EVENT_ACOLYTE_SHADRON, 52000);
+                        break;
+                    case EVENT_PORTAL_OPENED:
+                        PortalOpened();
+                        instance->SetBossState(DATA_PORTAL_OPEN, IN_PROGRESS);
                         break;
                     default:
                         dummy_dragonAI::ExecuteEvent(eventId);
@@ -572,7 +632,7 @@ public:
         {
             dummy_dragonAI::JustEngagedWith(who);
 
-            events.ScheduleEvent(EVENT_ACOLYTE_VESPERON, 60000);
+            events.ScheduleEvent(EVENT_ACOLYTE_VESPERON, 5000);
         }
 
         void UpdateAI(uint32 diff) override
@@ -591,15 +651,15 @@ public:
                 switch (eventId)
                 {
                     case EVENT_ACOLYTE_VESPERON:
-                        if (instance->GetBossState(DATA_PORTAL_OPEN) == IN_PROGRESS)
-                            events.ScheduleEvent(EVENT_ACOLYTE_VESPERON, 10000);
-                        else
-                        {
-                            OpenPortal();
-                            instance->SetBossState(DATA_PORTAL_OPEN, IN_PROGRESS);
-                            DoCastVictim(SPELL_TWILIGHT_TORMENT_VESP);
-                            events.ScheduleEvent(EVENT_ACOLYTE_VESPERON, urand(60000, 70000));
-                        }
+                        // does not wait for the disciple of Shadron, his own one lives shorter than the interval
+                        OpenPortal();
+                        events.ScheduleEvent(EVENT_PORTAL_OPENED, 2500);
+                        events.ScheduleEvent(EVENT_ACOLYTE_VESPERON, urand(57000, 63000));
+                        break;
+                    case EVENT_PORTAL_OPENED:
+                        PortalOpened();
+                        instance->SetBossState(DATA_PORTAL_OPEN, IN_PROGRESS);
+                        DoCastVictim(SPELL_TWILIGHT_TORMENT_VESP);
                         break;
                     default:
                         dummy_dragonAI::ExecuteEvent(eventId);
@@ -664,6 +724,10 @@ class npc_acolyte_of_shadron : public CreatureScript
 
                 for (Map::PlayerList::const_iterator i = PlayerList.begin(); i != PlayerList.end(); ++i)
                 {
+                    // whoever is still with the disciple of Vesperon stays in the twilight
+                    if (i->GetSource()->HasAura(SPELL_TWILIGHT_SHIFT) && i->GetSource()->FindNearestCreature(NPC_ACOLYTE_OF_VESPERON, 100.0f))
+                        continue;
+
                     if (i->GetSource()->IsAlive() && i->GetSource()->HasAura(SPELL_TWILIGHT_SHIFT) && !i->GetSource()->GetVictim())
                     {
                         i->GetSource()->CastSpell(i->GetSource(), SPELL_TWILIGHT_SHIFT_REMOVAL_ALL, true);
@@ -756,6 +820,10 @@ class npc_acolyte_of_vesperon : public CreatureScript
 
                 for (Map::PlayerList::const_iterator i = PlayerList.begin(); i != PlayerList.end(); ++i)
                 {
+                    // whoever is still with the disciple of Shadron stays in the twilight
+                    if (i->GetSource()->HasAura(SPELL_TWILIGHT_SHIFT) && i->GetSource()->FindNearestCreature(NPC_ACOLYTE_OF_SHADRON, 100.0f))
+                        continue;
+
                     if (i->GetSource()->IsAlive() && i->GetSource()->HasAura(SPELL_TWILIGHT_SHIFT) && !i->GetSource()->GetVictim())
                     {
                         i->GetSource()->CastSpell(i->GetSource(), SPELL_TWILIGHT_SHIFT_REMOVAL_ALL, true);
@@ -897,6 +965,13 @@ public:
             events.ScheduleEvent(EVENT_TSUNAMI_TIMER, 100);
             events.ScheduleEvent(EVENT_TSUNAMI_BUFF, 1000);
             me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+        }
+
+        void MovementInform(uint32 type, uint32 /*pointId*/) override
+        {
+            // the wall ends at the other side of the island
+            if (type == POINT_MOTION_TYPE)
+                me->DespawnOrUnsummon();
         }
 
         void UpdateAI(uint32 diff) override

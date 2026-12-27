@@ -27,6 +27,9 @@
 
 namespace Naxxramas
 {
+Position const HorsemenRoom = { 2524.0f, -2950.0f, 245.6f };
+Position const ThroneRoom   = { 3749.67f, -5114.06f, 142.1f };
+
 BossBoundaryData const boundaries =
 {
     /* Arachnid Quarter */
@@ -249,6 +252,14 @@ class instance_naxxramas : public InstanceMapScript
                 InstanceScript::OnGameObjectCreate(go);
             }
 
+            // The speaker may stand in a grid that is not loaded, his guid is only valid after the loading
+            void TalkInGrid(Position const& room, ObjectGuid const& speakerGuid, uint8 text)
+            {
+                instance->LoadGrid(room.GetPositionX(), room.GetPositionY());
+                if (Creature* speaker = instance->GetCreature(speakerGuid))
+                    speaker->AI()->Talk(text);
+            }
+
             void OnUnitDeath(Unit* unit) override
             {
                 if (unit->GetTypeId() == TYPEID_PLAYER && IsEncounterInProgress())
@@ -259,12 +270,7 @@ class instance_naxxramas : public InstanceMapScript
 
                 if (Creature* creature = unit->ToCreature())
                     if (creature->GetEntry() == NPC_BIGGLESWORTH)
-                    {
-                        // Loads Kel'Thuzad's grid. We need this as he must be active in order for his texts to work.
-                        instance->LoadGrid(3749.67f, -5114.06f);
-                        if (Creature* kelthuzad = instance->GetCreature(KelthuzadGUID))
-                            kelthuzad->AI()->Talk(SAY_KELTHUZAD_CAT_DIED);
-                    }
+                        TalkInGrid(ThroneRoom, KelthuzadGUID, SAY_KELTHUZAD_CAT_DIED);
             }
 
             void SetData(uint32 id, uint32 value) override
@@ -402,7 +408,7 @@ class instance_naxxramas : public InstanceMapScript
                         break;
                     case BOSS_SAPPHIRON:
                         if (state == DONE)
-                            events.ScheduleEvent(EVENT_DIALOGUE_SAPPHIRON_KELTHUZAD, Seconds(6));
+                            events.ScheduleEvent(EVENT_DIALOGUE_SAPPHIRON_KELTHUZAD, Seconds(13));
                         HandleGameObject(KelthuzadDoorGUID, false);
                         break;
                     case BOSS_KELTHUZAD:
@@ -426,79 +432,62 @@ class instance_naxxramas : public InstanceMapScript
                     switch (eventId)
                     {
                         case EVENT_DIALOGUE_GOTHIK_KORTHAZZ:
-                            if (Creature* korthazz = instance->GetCreature(ThaneGUID))
-                                korthazz->AI()->Talk(SAY_DIALOGUE_GOTHIK_HORSEMAN);
+                            TalkInGrid(HorsemenRoom, ThaneGUID, SAY_DIALOGUE_GOTHIK_HORSEMAN);
                             events.ScheduleEvent(EVENT_DIALOGUE_GOTHIK_ZELIEK, Seconds(5));
                             break;
                         case EVENT_DIALOGUE_GOTHIK_ZELIEK:
-                            if (Creature* zeliek = instance->GetCreature(SirGUID))
-                                zeliek->AI()->Talk(SAY_DIALOGUE_GOTHIK_HORSEMAN);
+                            TalkInGrid(HorsemenRoom, SirGUID, SAY_DIALOGUE_GOTHIK_HORSEMAN);
                             events.ScheduleEvent(EVENT_DIALOGUE_GOTHIK_BLAUMEUX, Seconds(6));
                             break;
                         case EVENT_DIALOGUE_GOTHIK_BLAUMEUX:
-                            if (Creature* blaumeux = instance->GetCreature(LadyGUID))
-                                blaumeux->AI()->Talk(SAY_DIALOGUE_GOTHIK_HORSEMAN);
+                            TalkInGrid(HorsemenRoom, LadyGUID, SAY_DIALOGUE_GOTHIK_HORSEMAN);
                             events.ScheduleEvent(EVENT_DIALOGUE_GOTHIK_RIVENDARE, Seconds(6));
                             break;
                         case EVENT_DIALOGUE_GOTHIK_RIVENDARE:
-                            if (Creature* rivendare = instance->GetCreature(BaronGUID))
-                                rivendare->AI()->Talk(SAY_DIALOGUE_GOTHIK_HORSEMAN);
+                            TalkInGrid(HorsemenRoom, BaronGUID, SAY_DIALOGUE_GOTHIK_HORSEMAN);
                             events.ScheduleEvent(EVENT_DIALOGUE_GOTHIK_BLAUMEUX2, Seconds(6));
                             break;
                         case EVENT_DIALOGUE_GOTHIK_BLAUMEUX2:
-                            if (Creature* blaumeux = instance->GetCreature(LadyGUID))
-                                blaumeux->AI()->Talk(SAY_DIALOGUE_GOTHIK_HORSEMAN2);
+                            TalkInGrid(HorsemenRoom, LadyGUID, SAY_DIALOGUE_GOTHIK_HORSEMAN2);
                             events.ScheduleEvent(EVENT_DIALOGUE_GOTHIK_ZELIEK2, Seconds(6));
                             break;
                         case EVENT_DIALOGUE_GOTHIK_ZELIEK2:
-                            if (Creature* zeliek = instance->GetCreature(SirGUID))
-                                zeliek->AI()->Talk(SAY_DIALOGUE_GOTHIK_HORSEMAN2);
+                            TalkInGrid(HorsemenRoom, SirGUID, SAY_DIALOGUE_GOTHIK_HORSEMAN2);
                             events.ScheduleEvent(EVENT_DIALOGUE_GOTHIK_KORTHAZZ2, Seconds(6));
                             break;
                         case EVENT_DIALOGUE_GOTHIK_KORTHAZZ2:
-                            if (Creature* korthazz = instance->GetCreature(ThaneGUID))
-                                korthazz->AI()->Talk(SAY_DIALOGUE_GOTHIK_HORSEMAN2);
+                            TalkInGrid(HorsemenRoom, ThaneGUID, SAY_DIALOGUE_GOTHIK_HORSEMAN2);
                             events.ScheduleEvent(EVENT_DIALOGUE_GOTHIK_RIVENDARE2, Seconds(6));
                             break;
                         case EVENT_DIALOGUE_GOTHIK_RIVENDARE2:
-                            if (Creature* rivendare = instance->GetCreature(BaronGUID))
-                                rivendare->AI()->Talk(SAY_DIALOGUE_GOTHIK_HORSEMAN2);
+                            TalkInGrid(HorsemenRoom, BaronGUID, SAY_DIALOGUE_GOTHIK_HORSEMAN2);
                             break;
                         case EVENT_KELTHUZAD_WING_TAUNT:
-                            // Loads Kel'Thuzad's grid. We need this as he must be active in order for his texts to work.
-                            instance->LoadGrid(3749.67f, -5114.06f);
-                            if (Creature* kelthuzad = instance->GetCreature(KelthuzadGUID))
-                                kelthuzad->AI()->Talk(CurrentWingTaunt);
+                            TalkInGrid(ThroneRoom, KelthuzadGUID, CurrentWingTaunt);
                             ++CurrentWingTaunt;
                             break;
                         case EVENT_DIALOGUE_SAPPHIRON_KELTHUZAD:
-                            if (Creature* kelthuzad = instance->GetCreature(KelthuzadGUID))
-                                kelthuzad->AI()->Talk(SAY_DIALOGUE_SAPPHIRON_KELTHUZAD);
+                            TalkInGrid(ThroneRoom, KelthuzadGUID, SAY_DIALOGUE_SAPPHIRON_KELTHUZAD);
                             events.ScheduleEvent(EVENT_DIALOGUE_SAPPHIRON_LICHKING, Seconds(6));
                             break;
                         case EVENT_DIALOGUE_SAPPHIRON_LICHKING:
-                            if (Creature* lichKing = instance->GetCreature(LichKingGUID))
-                                lichKing->AI()->Talk(SAY_DIALOGUE_SAPPHIRON_LICH_KING);
+                            TalkInGrid(ThroneRoom, LichKingGUID, SAY_DIALOGUE_SAPPHIRON_LICH_KING);
                             events.ScheduleEvent(EVENT_DIALOGUE_SAPPHIRON_KELTHUZAD2, Seconds(16));
                             break;
                         case EVENT_DIALOGUE_SAPPHIRON_KELTHUZAD2:
-                            if (Creature* kelthuzad = instance->GetCreature(KelthuzadGUID))
-                                kelthuzad->AI()->Talk(SAY_DIALOGUE_SAPPHIRON_KELTHUZAD2);
+                            TalkInGrid(ThroneRoom, KelthuzadGUID, SAY_DIALOGUE_SAPPHIRON_KELTHUZAD2);
                             events.ScheduleEvent(EVENT_DIALOGUE_SAPPHIRON_LICHKING2, Seconds(9));
                             break;
                         case EVENT_DIALOGUE_SAPPHIRON_LICHKING2:
-                            if (Creature* lichKing = instance->GetCreature(LichKingGUID))
-                                lichKing->AI()->Talk(SAY_DIALOGUE_SAPPHIRON_LICH_KING2);
+                            TalkInGrid(ThroneRoom, LichKingGUID, SAY_DIALOGUE_SAPPHIRON_LICH_KING2);
                             events.ScheduleEvent(EVENT_DIALOGUE_SAPPHIRON_KELTHUZAD3, Seconds(12));
                             break;
                         case EVENT_DIALOGUE_SAPPHIRON_KELTHUZAD3:
-                            if (Creature* kelthuzad = instance->GetCreature(KelthuzadGUID))
-                                kelthuzad->AI()->Talk(SAY_DIALOGUE_SAPPHIRON_KELTHUZAD3);
+                            TalkInGrid(ThroneRoom, KelthuzadGUID, SAY_DIALOGUE_SAPPHIRON_KELTHUZAD3);
                             events.ScheduleEvent(EVENT_DIALOGUE_SAPPHIRON_KELTHUZAD4, Seconds(6));
                             break;
                         case EVENT_DIALOGUE_SAPPHIRON_KELTHUZAD4:
-                            if (Creature* kelthuzad = instance->GetCreature(KelthuzadGUID))
-                                kelthuzad->AI()->Talk(SAY_DIALOGUE_SAPPHIRON_KELTHUZAD4);
+                            TalkInGrid(ThroneRoom, KelthuzadGUID, SAY_DIALOGUE_SAPPHIRON_KELTHUZAD4);
                             HandleGameObject(KelthuzadDoorGUID, true);
                             break;
                         default:

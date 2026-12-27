@@ -23,6 +23,11 @@
 
 namespace VaultOfArchavon::Koralon
 {
+enum Emotes
+{
+    EMOTE_METEOR_FISTS      = 0
+};
+
 enum Events
 {
     // Koralon
@@ -67,8 +72,8 @@ class boss_koralon : public CreatureScript
                 DoCast(me, SPELL_BURNING_FURY);
 
                 events.ScheduleEvent(EVENT_BURNING_FURY, 20000);    /// @todo check timer
-                events.ScheduleEvent(EVENT_BURNING_BREATH, 15000);  // 1st after 15sec, then every 45sec
-                events.ScheduleEvent(EVENT_METEOR_FISTS, 75000);    // 1st after 75sec, then every 45sec
+                events.ScheduleEvent(EVENT_BURNING_BREATH, 12000);
+                events.ScheduleEvent(EVENT_METEOR_FISTS, 30000);
                 events.ScheduleEvent(EVENT_FLAME_CINDER, 30000);    /// @todo check timer
 
                 BossAI::JustEngagedWith(who);
@@ -104,8 +109,9 @@ class boss_koralon : public CreatureScript
                             events.ScheduleEvent(EVENT_BURNING_BREATH, 45000);
                             break;
                         case EVENT_METEOR_FISTS:
+                            Talk(EMOTE_METEOR_FISTS);
                             DoCast(me, SPELL_METEOR_FISTS);
-                            events.ScheduleEvent(EVENT_METEOR_FISTS, 45000);
+                            events.ScheduleEvent(EVENT_METEOR_FISTS, Seconds(45), Seconds(48));
                             break;
                         case EVENT_FLAME_CINDER:
                             DoCast(me, SPELL_FLAMING_CINDER);

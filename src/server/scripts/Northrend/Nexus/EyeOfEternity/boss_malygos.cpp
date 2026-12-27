@@ -548,7 +548,7 @@ public:
                     events.ScheduleEvent(EVENT_POWER_SPARKS, urand(20, 30)*IN_MILLISECONDS, 0, _phase);
                     break;
                 case PHASE_TWO:
-                    events.ScheduleEvent(EVENT_MOVE_TO_POINT_SURGE_P_TWO, 60*IN_MILLISECONDS, 0, _phase);
+                    events.ScheduleEvent(EVENT_MOVE_TO_POINT_SURGE_P_TWO, 87*IN_MILLISECONDS, 0, _phase);
                     DoAction(ACTION_LIFT_IN_AIR);
                     break;
                 case PHASE_THREE:
@@ -742,7 +742,8 @@ public:
                 return;
 
             // at 50% hp Malygos switchs to phase 2 and removes hovering until reset or end of encounter
-            if (_phase == PHASE_ONE && me->GetHealthPct() <= 50.0f)
+            // not during a vortex, the landing after it would replace the takeoff
+            if (_phase == PHASE_ONE && !_executingVortex && me->GetHealthPct() <= 50.0f)
             {
                 SetPhase(PHASE_TWO, true);
                 me->SetReactState(REACT_PASSIVE);

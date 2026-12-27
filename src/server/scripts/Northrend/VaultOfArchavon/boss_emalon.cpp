@@ -16,11 +16,9 @@
  */
 
 #include "ScriptMgr.h"
-#include "Containers.h"
 #include "InstanceScript.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
-#include "SpellAuras.h"
 #include "vault_of_archavon.h"
 
 namespace VaultOfArchavon::Emalon
@@ -31,7 +29,7 @@ enum Spells
     SPELL_BERSERK               = 26662,
 
     SPELL_SHOCK                 = 64363,
-    SPELL_OVERCHARGED           = 64217,
+    SPELL_OVERCHARGED           = 64217,    // Triggered by 64218 every 2 sec
     SPELL_OVERCHARGED_BLAST     = 64219,    // Cast when Overcharged reaches 10 stacks. Mob dies after that
     SPELL_CHAIN_LIGHTNING       = 64213,
     SPELL_LIGHTNING_NOVA        = 64216
@@ -115,7 +113,7 @@ class boss_emalon : public CreatureScript
                 }
 
                 events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 5000);
-                events.ScheduleEvent(EVENT_LIGHTNING_NOVA, 40000);
+                events.ScheduleEvent(EVENT_LIGHTNING_NOVA, 20000);
                 events.ScheduleEvent(EVENT_BERSERK, 360000);
                 events.ScheduleEvent(EVENT_OVERCHARGE, 45000);
 
@@ -143,20 +141,13 @@ class boss_emalon : public CreatureScript
                             break;
                         case EVENT_LIGHTNING_NOVA:
                             DoCastAOE(SPELL_LIGHTNING_NOVA);
-                            events.ScheduleEvent(EVENT_LIGHTNING_NOVA, 40000);
                             break;
                         case EVENT_OVERCHARGE:
-                            if (!summons.empty())
-                            {
-                                Creature* minion = ObjectAccessor::GetCreature(*me, Trinity::Containers::SelectRandomContainerElement(summons));
-                                if (minion && minion->IsAlive())
-                                {
-                                    minion->CastSpell(me, SPELL_OVERCHARGED, true);
-                                    minion->SetFullHealth();
-                                    Talk(EMOTE_OVERCHARGE);
-                                    events.ScheduleEvent(EVENT_OVERCHARGE, 45000);
-                                }
-                            }
+                            Talk(EMOTE_OVERCHARGE);
+                            DoCastSelf(SPELL_OVERCHARGE, { SPELLVALUE_MAX_TARGETS, 1 });
+                            // both spells share a recovery of 20 seconds, the nova always follows the overcharge
+                            events.RescheduleEvent(EVENT_LIGHTNING_NOVA, Seconds(22), Seconds(35));
+                            events.ScheduleEvent(EVENT_OVERCHARGE, 45000);
                             break;
                         case EVENT_BERSERK:
                             DoCast(me, SPELL_BERSERK);
@@ -192,31 +183,29 @@ class npc_tempest_minion : public CreatureScript
         {
             npc_tempest_minionAI(Creature* creature) : ScriptedAI(creature)
             {
-                Initialize();
                 instance = creature->GetInstanceScript();
-            }
-
-            void Initialize()
-            {
-                OverchargedTimer = 0;
             }
 
             void Reset() override
             {
                 events.Reset();
-                Initialize();
             }
 
-            void JustDied(Unit* /*killer*/) override
+            void SummonReplacement()
             {
                 if (Creature* emalon = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_EMALON)))
                 {
                     if (emalon->IsAlive())
                     {
                         emalon->SummonCreature(NPC_TEMPEST_MINION, 0, 0, 0, 0, TEMPSUMMON_CORPSE_DESPAWN, 0);
-                        Talk(EMOTE_MINION_RESPAWN);
+                        emalon->AI()->Talk(EMOTE_MINION_RESPAWN);
                     }
                 }
+            }
+
+            void JustDied(Unit* /*killer*/) override
+            {
+                SummonReplacement();
             }
 
             void JustEngagedWith(Unit* who) override
@@ -242,27 +231,12 @@ class npc_tempest_minion : public CreatureScript
                 if (me->HasUnitState(UNIT_STATE_CASTING))
                     return;
 
-                if (Aura const* overchargedAura = me->GetAura(SPELL_OVERCHARGED))
+                if (me->GetAuraCount(SPELL_OVERCHARGED) >= 10)
                 {
-                    if (overchargedAura->GetStackAmount() < 10)
-                    {
-                        if (OverchargedTimer <= diff)
-                        {
-                            DoCast(me, SPELL_OVERCHARGED);
-                            OverchargedTimer = 2000;
-                        }
-                        else
-                            OverchargedTimer -= diff;
-                    }
-                    else
-                    {
-                        if (overchargedAura->GetStackAmount() == 10)
-                        {
-                            DoCast(me, SPELL_OVERCHARGED_BLAST);
-                            me->DespawnOrUnsummon();
-                            Talk(EMOTE_MINION_RESPAWN);
-                        }
-                    }
+                    DoCast(me, SPELL_OVERCHARGED_BLAST);
+                    SummonReplacement();
+                    me->DespawnOrUnsummon();
+                    return;
                 }
 
                 if (events.ExecuteEvent() == EVENT_SHOCK)
@@ -277,7 +251,6 @@ class npc_tempest_minion : public CreatureScript
         private:
             InstanceScript* instance;
             EventMap events;
-            uint32 OverchargedTimer;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

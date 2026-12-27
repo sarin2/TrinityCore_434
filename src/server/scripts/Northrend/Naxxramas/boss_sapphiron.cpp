@@ -132,7 +132,6 @@ class boss_sapphiron : public CreatureScript
 
             void Initialize()
             {
-                _delayedDrain = false;
                 _canTheHundredClub = true;
             }
 
@@ -155,7 +154,7 @@ class boss_sapphiron : public CreatureScript
 
             void Reset() override
             {
-                if (events.IsInPhase(PHASE_FLIGHT))
+                if (events.IsInPhase(PHASE_FLIGHT) || events.IsInPhase(PHASE_GROUND))
                 {
                     instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_ICEBOLT);
                     me->SetReactState(REACT_AGGRESSIVE);
@@ -233,17 +232,11 @@ class boss_sapphiron : public CreatureScript
                 events.ScheduleEvent(EVENT_BLIZZARD, randtime(Seconds(5), Seconds(10)), 0, PHASE_GROUND);
                 if (initial)
                 {
-                    events.ScheduleEvent(EVENT_DRAIN, randtime(Seconds(22), Seconds(28)));
+                    events.ScheduleEvent(EVENT_DRAIN, randtime(Seconds(10), Seconds(12)));
                     events.ScheduleEvent(EVENT_FLIGHT, Seconds(48) + Milliseconds(500), 0, PHASE_GROUND);
                 }
                 else
-                    events.ScheduleEvent(EVENT_FLIGHT, Minutes(1), 0, PHASE_GROUND);
-            }
-
-            inline void CastDrain()
-            {
-                DoCastAOE(SPELL_LIFE_DRAIN);
-                events.ScheduleEvent(EVENT_DRAIN, randtime(Seconds(22), Seconds(28)));
+                    events.ScheduleEvent(EVENT_DRAIN, Seconds(2));
             }
 
             uint32 GetData(uint32 data) const override
@@ -290,6 +283,7 @@ class boss_sapphiron : public CreatureScript
                                 events.Repeat(Seconds(30));
                                 return;
                             case EVENT_GROUND:
+                                Talk(EMOTE_GROUND_PHASE);
                                 EnterPhaseGround(false);
                                 return;
                             case EVENT_BERSERK:
@@ -305,7 +299,8 @@ class boss_sapphiron : public CreatureScript
                                 events.ScheduleEvent(EVENT_TAIL, randtime(Seconds(7), Seconds(10)), 0, PHASE_GROUND);
                                 return;
                             case EVENT_DRAIN:
-                                CastDrain();
+                                DoCastAOE(SPELL_LIFE_DRAIN);
+                                events.Repeat(randtime(Seconds(22), Seconds(24)));
                                 return;
                             case EVENT_BLIZZARD:
                                 DoCastAOE(SPELL_SUMMON_BLIZZARD);
@@ -314,7 +309,7 @@ class boss_sapphiron : public CreatureScript
                             case EVENT_FLIGHT:
                                 if (HealthAbovePct(10))
                                 {
-                                    _delayedDrain = false;
+                                    events.CancelEvent(EVENT_DRAIN);
                                     events.SetPhase(PHASE_FLIGHT);
                                     me->SetReactState(REACT_PASSIVE);
                                     me->AttackStop();
@@ -347,6 +342,7 @@ class boss_sapphiron : public CreatureScript
                                 me->HandleEmoteCommand(EMOTE_ONESHOT_LIFTOFF);
                                 me->SetHover(true);
                                 events.ScheduleEvent(EVENT_ICEBOLT, Seconds(7), 0, PHASE_FLIGHT);
+                                events.ScheduleEvent(EVENT_FLIGHT, Seconds(91), 0, PHASE_GROUND);
 
                                 _iceboltTargets.clear();
                                 std::list<Unit*> targets;
@@ -379,37 +375,31 @@ class boss_sapphiron : public CreatureScript
                             {
                                 Talk(EMOTE_BREATH);
                                 DoCastAOE(SPELL_FROST_MISSILE);
-                                events.ScheduleEvent(EVENT_EXPLOSION, Seconds(8), 0, PHASE_FLIGHT);
+                                events.ScheduleEvent(EVENT_EXPLOSION, Milliseconds(9500), 0, PHASE_FLIGHT);
                                 return;
                             }
                             case EVENT_EXPLOSION:
                                 DoCastAOE(SPELL_FROST_BREATH);
                                 DoCastAOE(SPELL_FROST_BREATH_ANTICHEAT);
                                 instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_ICEBOLT);
-                                events.ScheduleEvent(EVENT_LAND, Seconds(3) + Milliseconds(500), 0, PHASE_FLIGHT);
+                                events.ScheduleEvent(EVENT_LAND, Seconds(2), 0, PHASE_FLIGHT);
                                 return;
                             case EVENT_LAND:
-                                if (_delayedDrain)
-                                    CastDrain();
                                 if (Creature* cBuffet = ObjectAccessor::GetCreature(*me, _buffet))
                                 {
                                     cBuffet->DespawnOrUnsummon(1 * IN_MILLISECONDS);
                                     _buffet.Clear();
                                 }
                                 me->HandleEmoteCommand(EMOTE_ONESHOT_LAND);
-                                Talk(EMOTE_GROUND_PHASE);
                                 me->SetHover(false);
                                 events.SetPhase(PHASE_GROUND);
-                                events.ScheduleEvent(EVENT_GROUND, Seconds(3) + Milliseconds(500), 0, PHASE_GROUND);
+                                events.ScheduleEvent(EVENT_GROUND, Milliseconds(5500), 0, PHASE_GROUND);
                                 return;
                             case EVENT_BIRTH:
                                 me->SetVisible(true);
                                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
                                 me->SetReactState(REACT_AGGRESSIVE);
                                 return;
-                            case EVENT_DRAIN:
-                                _delayedDrain = true;
-                                break;
                         }
                     }
                 }
@@ -418,7 +408,6 @@ class boss_sapphiron : public CreatureScript
         private:
             GuidVector _iceboltTargets;
             ObjectGuid _buffet;
-            bool _delayedDrain;
             bool _canTheHundredClub;
         };
 

@@ -151,9 +151,14 @@ public:
                         events.Repeat(Seconds(16));
                         return;
                     case EVENT_KNIFE:
-                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45.0f))
+                        // the knife can not be thrown at somebody who stands next to him
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, SpellTargetSelector(me, SPELL_JAGGED_KNIFE)))
+                        {
                             DoCast(target, SPELL_JAGGED_KNIFE);
-                        events.Repeat(randtime(Seconds(10), Seconds(15)));
+                            events.Repeat(randtime(Seconds(10), Seconds(15)));
+                        }
+                        else
+                            events.Repeat(Seconds(1));
                         return;
                 }
             }

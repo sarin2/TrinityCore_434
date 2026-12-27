@@ -37,6 +37,11 @@ enum OSDataTypes
     TWILIGHT_ACHIEVEMENTS       = 5
 };
 
+enum OSActions
+{
+    ACTION_ANSWER_CALL          = 1
+};
+
 enum OSCreaturesIds
 {
     NPC_SARTHARION              = 28860,

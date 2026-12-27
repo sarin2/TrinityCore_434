@@ -157,6 +157,8 @@ public:
                 SetCombatMovement(true);
 
             _Reset();
+            me->SetCanFly(false);
+            me->SetDisableGravity(false);
             me->SetReactState(REACT_AGGRESSIVE);
             instance->SetData(DATA_ONYXIA_PHASE, Phase);
         }
@@ -212,7 +214,7 @@ public:
 
         void MovementInform(uint32 type, uint32 id) override
         {
-            if (type == POINT_MOTION_TYPE)
+            if (type == POINT_MOTION_TYPE || (type == EFFECT_MOTION_TYPE && id == 9))
             {
                 switch (id)
                 {
@@ -235,7 +237,7 @@ public:
                             me->GetMotionMaster()->MoveChase(tank);
                         else if (Unit* newtarget = SelectTarget(SELECT_TARGET_MINDISTANCE, 0))
                             me->GetMotionMaster()->MoveChase(newtarget);
-                        events.ScheduleEvent(EVENT_BELLOWING_ROAR, 5000);
+                        events.ScheduleEvent(EVENT_BELLOWING_ROAR, urand(1000, 3000));
                         events.ScheduleEvent(EVENT_FLAME_BREATH, urand(10000, 20000));
                         events.ScheduleEvent(EVENT_TAIL_SWEEP, urand(15000, 20000));
                         events.ScheduleEvent(EVENT_CLEAVE, urand(2000, 5000));
@@ -249,11 +251,10 @@ public:
                             triggerGUID = trigger->GetGUID();
                         me->GetMotionMaster()->MoveTakeoff(11, Phase2Floating);
                         me->SetSpeedRate(MOVE_FLIGHT, 1.0f);
-                        Talk(SAY_PHASE_2_TRANS);
                         instance->SetData(DATA_ONYXIA_PHASE, Phase);
                         events.ScheduleEvent(EVENT_WHELP_SPAWN, 5000);
                         events.ScheduleEvent(EVENT_LAIR_GUARD, 15000);
-                        events.ScheduleEvent(EVENT_DEEP_BREATH, 75000);
+                        events.ScheduleEvent(EVENT_DEEP_BREATH, urand(40000, 100000));
                         events.ScheduleEvent(EVENT_MOVEMENT, 10000);
                         events.ScheduleEvent(EVENT_FIREBALL, 18000);
                         break;
@@ -334,6 +335,7 @@ public:
                         Phase = PHASE_BREATH;
                         me->SetReactState(REACT_PASSIVE);
                         me->AttackStop();
+                        Talk(SAY_PHASE_2_TRANS);
                         me->GetMotionMaster()->MovePoint(10, Phase2Location);
                         return;
                     }
@@ -358,7 +360,7 @@ public:
                             Cell::VisitGridObjects(me, searcher, 30.0f);
                             if (Floor)
                                 instance->SetGuidData(DATA_FLOOR_ERUPTION_GUID, Floor->GetGUID());
-                            events.ScheduleEvent(EVENT_BELLOWING_ROAR, 30000);
+                            events.ScheduleEvent(EVENT_BELLOWING_ROAR, urand(20000, 27000));
                             break;
                         }
                         case EVENT_FLAME_BREATH:   // Phase PHASE_START and PHASE_END
@@ -395,9 +397,8 @@ public:
                     Talk(SAY_PHASE_3_TRANS);
                     SetCombatMovement(true);
                     IsMoving = false;
-                    Position const pos = me->GetHomePosition();
-                    me->GetMotionMaster()->MovePoint(9, pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ() + 12.0f);
-                    events.ScheduleEvent(EVENT_BELLOWING_ROAR, 30000);
+                    me->InterruptNonMeleeSpells(false);
+                    me->GetMotionMaster()->MoveLand(9, me->GetHomePosition());
                     return;
                 }
 
@@ -407,9 +408,7 @@ public:
 
                 events.Update(diff);
 
-                if (me->HasUnitState(UNIT_STATE_CASTING))
-                    return;
-
+                // the adds do not wait for her spells
                 while (uint32 eventId = events.ExecuteEvent())
                 {
                     switch (eventId)
@@ -423,7 +422,7 @@ public:
                                 Talk(EMOTE_BREATH);
                                 if (PointData) /// @todo: In what cases is this null? What should we do?
                                     DoCast(me, PointData->SpellId);
-                                events.ScheduleEvent(EVENT_DEEP_BREATH, 75000);
+                                events.ScheduleEvent(EVENT_DEEP_BREATH, urand(35000, 60000));
                             }
                             else
                                 events.ScheduleEvent(EVENT_DEEP_BREATH, 1000);
@@ -442,14 +441,18 @@ public:
                                 events.ScheduleEvent(EVENT_MOVEMENT, 25000);
                             }
                             else
+                            {
+                                // no further fireball before the flight
+                                events.RescheduleEvent(EVENT_FIREBALL, 1000);
                                 events.ScheduleEvent(EVENT_MOVEMENT, 500);
+                            }
                             break;
                         case EVENT_FIREBALL:         // Phase PHASE_BREATH
-                            if (!IsMoving)
+                            if (!IsMoving && !me->HasUnitState(UNIT_STATE_CASTING))
                             {
-                                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                                if (Unit* target = SelectTarget(SELECT_TARGET_MAXTHREAT, 0))
                                     DoCast(target, SPELL_FIREBALL);
-                                events.ScheduleEvent(EVENT_FIREBALL, 8000);
+                                events.ScheduleEvent(EVENT_FIREBALL, 3000);
                             }
                             else
                                 events.ScheduleEvent(EVENT_FIREBALL, 1000);
@@ -472,9 +475,6 @@ public:
                         default:
                             break;
                     }
-
-                    if (me->HasUnitState(UNIT_STATE_CASTING))
-                        return;
                 }
             }
         }

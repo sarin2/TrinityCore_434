@@ -26,7 +26,7 @@ namespace VaultOfArchavon::Archavon
 enum Emotes
 {
     EMOTE_BERSERK           = 0,
-    EMOTE_LEAP              = 1
+    EMOTE_IMPALE            = 1
 };
 
 enum Spells
@@ -119,10 +119,7 @@ class boss_archavon : public CreatureScript
                             break;
                         case EVENT_CHOKING_CLOUD:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, -10.0f, true))
-                            {
                                 DoCast(target, SPELL_CRUSHING_LEAP, true); //10y~80y, ignore range
-                                Talk(EMOTE_LEAP, target);
-                            }
                             events.ScheduleEvent(EVENT_CHOKING_CLOUD, 30000);
                             break;
                         case EVENT_STOMP:
@@ -131,6 +128,7 @@ class boss_archavon : public CreatureScript
                             events.ScheduleEvent(EVENT_STOMP, 45000);
                             break;
                         case EVENT_IMPALE:
+                            Talk(EMOTE_IMPALE, me->GetVictim());
                             DoCastVictim(SPELL_IMPALE);
                             break;
                         case EVENT_BERSERK:
