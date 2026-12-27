@@ -17,6 +17,7 @@
 
 #include "ScriptMgr.h"
 #include "AreaBoundary.h"
+#include "CreatureAI.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "Log.h"
@@ -52,6 +53,9 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                 TrialCounter = 50;
                 EventStage = 0;
                 NorthrendBeasts = NOT_STARTED;
+                BeastsCalled = 0;
+                BeastsDefeated = 0;
+                NextBeastTimer = 0;
                 EventTimer = 1000;
                 NotOneButTwoJormungarsTimer = 0;
                 ResilienceWillFixItTimer = 0;
@@ -105,7 +109,7 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                 {
                     case NPC_BARRENT:
                         BarrentGUID = creature->GetGUID();
-                        if (!TrialCounter)
+                        if (!TrialCounter || GetBossState(BOSS_LICH_KING) == DONE)
                             creature->DespawnOrUnsummon();
                         break;
                     case NPC_TIRION:
@@ -227,6 +231,15 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                                 if (Creature* snobold = instance->GetCreature(snoboldGUID))
                                     snobold->DespawnOrUnsummon();
                             SnoboldGUIDs.clear();
+
+                            // several beasts can be in the arena at the same time, one of them may still be on its way
+                            for (ObjectGuid const& beastGUID : { GormokGUID, DreadscaleGUID, AcidmawGUID, IcehowlGUID })
+                                if (Creature* beast = instance->GetCreature(beastGUID))
+                                    beast->DespawnOrUnsummon();
+                            BeastsCalled = 0;
+                            BeastsDefeated = 0;
+                            NextBeastTimer = 0;
+                            DoCloseDoorOrButton(MainGateDoorGUID);
                         }
                         break;
                     case BOSS_JARAXXUS:
@@ -234,7 +247,10 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                         if (Creature* icehowl = instance->GetCreature(IcehowlGUID))
                             icehowl->DespawnOrUnsummon();
                         if (state == DONE)
+                        {
                             EventStage = 2000;
+                            EventTimer = 7 * IN_MILLISECONDS;
+                        }
                         break;
                     case BOSS_CRUSADERS:
                         // Cleanup Jaraxxus
@@ -258,7 +274,9 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                                 DoRespawnGameObject(CrusadersCacheGUID, 7 * DAY);
                                 if (GameObject* cache = instance->GetGameObject(CrusadersCacheGUID))
                                     cache->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
-                                EventStage = 3100;
+                                // the leader of the raid's own side speaks first
+                                EventStage = instance->GetTeamInInstance() == ALLIANCE ? 3080 : 3081;
+                                EventTimer = 0;
                                 break;
                             default:
                                 break;
@@ -277,6 +295,10 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                             case SPECIAL:
                                 if (GetBossState(BOSS_VALKIRIES) == SPECIAL)
                                     state = DONE;
+                                break;
+                            case DONE:
+                                EventStage = instance->GetTeamInInstance() == ALLIANCE ? 4020 : 4030;
+                                EventTimer = 5 * IN_MILLISECONDS;
                                 break;
                             default:
                                 break;
@@ -328,7 +350,7 @@ class instance_trial_of_the_crusader : public InstanceMapScript
 
                                 if (tributeChest)
                                     if (Creature* tirion = instance->GetCreature(TirionGUID))
-                                        if (GameObject* chest = tirion->SummonGameObject(tributeChest, 805.62f, 134.87f, 142.16f, 3.27f, QuaternionData(), WEEK))
+                                        if (GameObject* chest = tirion->SummonGameObject(tributeChest, 645.0f, 136.0f, 141.36f, 3.27f, QuaternionData::fromEulerAnglesZYX(3.27f, 0.0f, 0.0f), WEEK))
                                             chest->SetRespawnTime(chest->GetRespawnDelay());
                                 break;
                             }
@@ -379,8 +401,13 @@ class instance_trial_of_the_crusader : public InstanceMapScript
 
                     if (state == DONE || NeedSave)
                     {
-                        if (Unit* announcer = instance->GetCreature(GetGuidData(NPC_BARRENT)))
-                            announcer->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                        // nothing is left to be announced once the floor is broken
+                        if (GetBossState(BOSS_LICH_KING) != DONE)
+                            if (Creature* announcer = instance->GetCreature(GetGuidData(NPC_BARRENT)))
+                            {
+                                announcer->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                                announcer->AI()->DoAction(ACTION_ANNOUNCER_RETURN);
+                            }
                         Save();
                     }
                 }
@@ -404,40 +431,88 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                         data = NOT_STARTED;
                         break;
                     case TYPE_NORTHREND_BEASTS:
-                        NorthrendBeasts = data;
                         switch (data)
                         {
+                            case GORMOK_IN_PROGRESS:
+                                NorthrendBeasts = data;
+                                BeastsCalled = 1;
+                                BeastsDefeated = 0;
+                                // in heroic mode the next beasts do not wait for the death of the one before
+                                NextBeastTimer = instance->IsHeroic() ? 153 * IN_MILLISECONDS : 0;
+                                break;
                             case GORMOK_DONE:
-                                EventStage = 200;
-                                SetData(TYPE_NORTHREND_BEASTS, IN_PROGRESS);
+                                if (NorthrendBeasts == GORMOK_IN_PROGRESS)
+                                    NorthrendBeasts = IN_PROGRESS;
+                                if (BeastsCalled == 1)
+                                    CallNextBeast();
+                                BeastDefeated();
                                 break;
                             case SNAKES_IN_PROGRESS:
+                                NorthrendBeasts = data;
                                 NotOneButTwoJormungarsTimer = 0;
                                 break;
                             case SNAKES_SPECIAL:
+                                NorthrendBeasts = data;
                                 NotOneButTwoJormungarsTimer = 10 * IN_MILLISECONDS;
                                 break;
                             case SNAKES_DONE:
                                 if (NotOneButTwoJormungarsTimer > 0)
                                     DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, SPELL_WORMS_KILLED_IN_10_SECONDS);
-                                EventStage = 300;
-                                SetData(TYPE_NORTHREND_BEASTS, IN_PROGRESS);
+                                NorthrendBeasts = IN_PROGRESS;
+                                if (BeastsCalled == 2)
+                                    CallNextBeast();
+                                BeastDefeated();
+                                break;
+                            case ICEHOWL_IN_PROGRESS:
+                                // the worms need their own state as long as one of them lives
+                                if (NorthrendBeasts != SNAKES_IN_PROGRESS && NorthrendBeasts != SNAKES_SPECIAL)
+                                    NorthrendBeasts = data;
                                 break;
                             case ICEHOWL_DONE:
-                                EventStage = 400;
-                                SetData(TYPE_NORTHREND_BEASTS, DONE);
-                                SetBossState(BOSS_BEASTS, DONE);
+                                BeastDefeated();
                                 break;
                             case FAIL:
+                                NorthrendBeasts = data;
                                 SetBossState(BOSS_BEASTS, FAIL);
                                 break;
                             default:
+                                NorthrendBeasts = data;
                                 break;
                         }
                         break;
                     default:
                         break;
                 }
+            }
+
+            void CallNextBeast()
+            {
+                switch (BeastsCalled)
+                {
+                    case 1:
+                        EventStage = 200;
+                        NextBeastTimer = instance->IsHeroic() ? 190 * IN_MILLISECONDS : 0;
+                        break;
+                    case 2:
+                        EventStage = 300;
+                        NextBeastTimer = 0;
+                        break;
+                    default:
+                        return;
+                }
+                EventTimer = 0;
+                ++BeastsCalled;
+            }
+
+            // Gormok, both worms and Icehowl can fall in any order in heroic mode
+            void BeastDefeated()
+            {
+                if (++BeastsDefeated < 3)
+                    return;
+
+                EventStage = 400;
+                NorthrendBeasts = DONE;
+                SetBossState(BOSS_BEASTS, DONE);
             }
 
             ObjectGuid GetGuidData(uint32 type) const override
@@ -508,6 +583,7 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                         {
                             case 110:
                             case 140:
+                            case 145:
                             case 150:
                             case 155:
                             case 200:
@@ -521,7 +597,9 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                             case 400:
                             case 666:
                             case 1010:
+                            case 1015:
                             case 1180:
+                            case 1190:
                             case 2000:
                             case 2030:
                             case 3000:
@@ -537,8 +615,6 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                             case 4010:
                             case 4015:
                             case 4016:
-                            case 4040:
-                            case 4050:
                             case 5000:
                             case 5005:
                             case 5020:
@@ -548,6 +624,8 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                                 return NPC_TIRION;
                                 break;
                             case 5010:
+                            case 5015:
+                            case 5025:
                             case 5030:
                             case 5040:
                             case 5050:
@@ -584,6 +662,8 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                             case 1142:
                             case 1144:
                             case 1150:
+                            case 1155:
+                            case 1160:
                                 return NPC_FIZZLEBANG;
                                 break;
                             default:
@@ -599,6 +679,14 @@ class instance_trial_of_the_crusader : public InstanceMapScript
 
             void Update(uint32 diff) override
             {
+                if (NextBeastTimer)
+                {
+                    if (NextBeastTimer <= diff)
+                        CallNextBeast();
+                    else
+                        NextBeastTimer -= diff;
+                }
+
                 if (GetData(TYPE_NORTHREND_BEASTS) == SNAKES_SPECIAL && NotOneButTwoJormungarsTimer)
                 {
                     if (NotOneButTwoJormungarsTimer <= diff)
@@ -716,6 +804,9 @@ class instance_trial_of_the_crusader : public InstanceMapScript
                 uint32 EventStage;
                 uint32 EventTimer;
                 uint32 NorthrendBeasts;
+                uint8  BeastsCalled;
+                uint8  BeastsDefeated;
+                uint32 NextBeastTimer;
                 bool   NeedSave;
                 std::string SaveDataBuffer;
 

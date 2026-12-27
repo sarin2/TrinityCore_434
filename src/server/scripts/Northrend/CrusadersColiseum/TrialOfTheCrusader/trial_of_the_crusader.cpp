@@ -15,19 +15,18 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-//Known Bugs:
-// - Need better implementation of Gossip and correct gossip text and option
-
 #include "ScriptMgr.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "TemporarySummon.h"
+#include "WorldSession.h"
 #include "trial_of_the_crusader.h"
 
 namespace TrialOfTheCrusader
@@ -142,8 +141,8 @@ Position const TwinValkyrsLoc[] =
 
 Position const LichKingLoc[] =
 {
-    { 563.549f, 152.474f, 394.393f, 0 },          // 0 - Lich king start
-    { 563.547f, 141.613f, 393.908f, 0 }           // 1 - Lich king end
+    { 563.7f, 172.0f, 394.5f, 0 },                // 0 - Lich king start
+    { 563.6f, 164.5f, 394.5f, 0 }                 // 1 - Lich king end
 };
 
 Position const AnubarakLoc[] =
@@ -163,28 +162,44 @@ Position const EndSpawnLoc[] =
     { 644.6250f, 149.2743f, 140.6015f, 5.f }  // 2 - Portal to Dalaran
 };
 
-struct _Messages
+// The announcer asks twice: a text with the answer of the raid, then a text with the answer that starts the encounter
+struct AnnouncerGossip
 {
-    AnnouncerMessages msgnum;
-    uint32 id;
-    bool state;
-    uint32 encounter;
+    uint32 Encounter;
+    bool   Alternative; // beasts: heroic mode, others: the raid was beaten before
+    uint32 TextId;
+    uint32 AnswerId;
+    uint32 SecondTextId;
+    uint32 SecondAnswerId;
 };
 
-static _Messages _GossipMessage[]=
+static AnnouncerGossip const AnnouncerGossips[] =
 {
-    {MSG_BEASTS, GOSSIP_ACTION_INFO_DEF + 1, false, BOSS_BEASTS},
-    {MSG_JARAXXUS, GOSSIP_ACTION_INFO_DEF + 2, false, BOSS_JARAXXUS},
-    {MSG_CRUSADERS, GOSSIP_ACTION_INFO_DEF + 3, false, BOSS_CRUSADERS},
-    {MSG_VALKIRIES, GOSSIP_ACTION_INFO_DEF + 4, false, BOSS_VALKIRIES},
-    {MSG_LICH_KING, GOSSIP_ACTION_INFO_DEF + 5, false, BOSS_ANUBARAK},
-    {MSG_ANUBARAK, GOSSIP_ACTION_INFO_DEF + 6, true, BOSS_ANUBARAK}
+    { BOSS_BEASTS,    false, 14664, 35172, 14665, 35174 },
+    { BOSS_BEASTS,    true,  14850, 36082, 14853, 35174 },
+    { BOSS_JARAXXUS,  false, 14678, 35251, 14680, 35257 },
+    { BOSS_JARAXXUS,  true,  14679, 35254, 14682, 35258 },
+    { BOSS_CRUSADERS, false, 14813, 35987, 14814, 35989 },
+    { BOSS_CRUSADERS, true,  14815, 35991, 14816, 35989 },
+    { BOSS_VALKIRIES, false, 14819, 36024, 14821, 36027 },
+    { BOSS_VALKIRIES, true,  14820, 36025, 14822, 36029 },
+    { BOSS_LICH_KING, false, 14828, 36047, 14829, 36049 }
 };
 
-enum Messages
+enum AnnouncerMisc
 {
-    NUM_MESSAGES = 6
+    ANSWER_NORMAL_NOT_COMPLETED = 36083,
+    TEXT_COME_BACK_AGAIN        = 724007,
+
+    GOSSIP_ACTION_ASK           = GOSSIP_ACTION_INFO_DEF + 1,
+    GOSSIP_ACTION_START         = GOSSIP_ACTION_INFO_DEF + 2,
+    GOSSIP_ACTION_NOT_COMPLETED = GOSSIP_ACTION_INFO_DEF + 3,
+
+    POINT_ENTRANCE              = 1,
+    POINT_ANNOUNCER_HOME        = 2
 };
+
+Position const AnnouncerEntrancePos = { 563.6f, 81.0f, 395.2f, 4.71f };
 
 class npc_announcer_toc10 : public CreatureScript
 {
@@ -206,88 +221,156 @@ class npc_announcer_toc10 : public CreatureScript
 
             void AttackStart(Unit* /*who*/) override { }
 
+            // he leaves the arena before the encounter and comes back when it is over
+            void DoAction(int32 action) override
+            {
+                if (action != ACTION_ANNOUNCER_RETURN)
+                    return;
+
+                me->SetVisible(true);
+                me->SetWalk(true);
+                me->GetMotionMaster()->MovePoint(POINT_ANNOUNCER_HOME, me->GetHomePosition());
+            }
+
+            void MovementInform(uint32 type, uint32 pointId) override
+            {
+                if (type != POINT_MOTION_TYPE)
+                    return;
+
+                if (pointId == POINT_ENTRANCE)
+                    me->SetVisible(false);
+                else if (pointId == POINT_ANNOUNCER_HOME)
+                    me->SetFacingTo(me->GetHomePosition().GetOrientation());
+            }
+
+            AnnouncerGossip const* GetGossip(InstanceScript* instance) const
+            {
+                for (AnnouncerGossip const& gossip : AnnouncerGossips)
+                {
+                    if (instance->GetBossState(gossip.Encounter) == DONE)
+                        continue;
+
+                    bool alternative = false;
+                    switch (gossip.Encounter)
+                    {
+                        case BOSS_BEASTS:
+                            alternative = IsHeroic();
+                            break;
+                        case BOSS_JARAXXUS:
+                            // bound again after a wipe
+                            alternative = ObjectAccessor::GetCreature(*me, instance->GetGuidData(NPC_JARAXXUS)) != nullptr;
+                            break;
+                        case BOSS_CRUSADERS:
+                        case BOSS_VALKIRIES:
+                            alternative = instance->GetBossState(gossip.Encounter) == FAIL;
+                            break;
+                        default:
+                            break;
+                    }
+
+                    if (gossip.Alternative == alternative)
+                        return &gossip;
+                }
+
+                return nullptr;
+            }
+
+            void AddAnswer(Player* player, uint32 broadcastTextId, uint32 action)
+            {
+                if (BroadcastText const* text = sObjectMgr->GetBroadcastText(broadcastTextId))
+                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, text->GetText(player->GetSession()->GetSessionDbLocaleIndex(), player->getGender()), GOSSIP_SENDER_MAIN, action);
+            }
+
             bool GossipHello(Player* player) override
             {
                 InstanceScript* instance = me->GetInstanceScript();
                 if (!instance)
                     return true;
 
-                char const* _message = "We are ready!";
-
+                ClearGossipMenuFor(player);
                 if (player->IsInCombat() || instance->IsEncounterInProgress())
                     return true;
 
-                uint8 i = 0;
-                for (; i < NUM_MESSAGES; ++i)
+                if (AnnouncerGossip const* gossip = GetGossip(instance))
                 {
-                    if ((!_GossipMessage[i].state && instance->GetBossState(_GossipMessage[i].encounter) != DONE)
-                        || (_GossipMessage[i].state && instance->GetBossState(_GossipMessage[i].encounter) == DONE))
-                    {
-                        AddGossipItemFor(player, GOSSIP_ICON_CHAT, _message, GOSSIP_SENDER_MAIN, _GossipMessage[i].id);
-                        break;
-                    }
+                    AddAnswer(player, gossip->AnswerId, GOSSIP_ACTION_ASK);
+                    if (gossip->Encounter == BOSS_BEASTS && gossip->Alternative)
+                        AddAnswer(player, ANSWER_NORMAL_NOT_COMPLETED, GOSSIP_ACTION_NOT_COMPLETED);
+                    SendGossipMenuFor(player, gossip->TextId, me->GetGUID());
                 }
 
-                if (i >= NUM_MESSAGES)
-                    return false;
-
-                SendGossipMenuFor(player, _GossipMessage[i].msgnum, me->GetGUID());
                 return true;
             }
 
-            bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 /*gossipListId*/) override
+            bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 gossipListId) override
             {
+                uint32 const action = GetGossipActionFor(player, gossipListId);
                 ClearGossipMenuFor(player);
-                CloseGossipMenuFor(player);
                 InstanceScript* instance = me->GetInstanceScript();
                 if (!instance)
                     return true;
 
-                if (instance->GetBossState(BOSS_BEASTS) != DONE)
+                if (action == GOSSIP_ACTION_NOT_COMPLETED)
                 {
-                    instance->SetData(TYPE_EVENT, 110);
-                    instance->SetData(TYPE_NORTHREND_BEASTS, NOT_STARTED);
-                    instance->SetBossState(BOSS_BEASTS, NOT_STARTED);
+                    SendGossipMenuFor(player, TEXT_COME_BACK_AGAIN, me->GetGUID());
+                    return true;
                 }
-                else if (instance->GetBossState(BOSS_JARAXXUS) != DONE)
+
+                AnnouncerGossip const* gossip = GetGossip(instance);
+                if (action == GOSSIP_ACTION_ASK && gossip)
                 {
-                    // if Jaraxxus is spawned, but the raid wiped
-                    if (Creature* jaraxxus = ObjectAccessor::GetCreature(*player, instance->GetGuidData(NPC_JARAXXUS)))
-                    {
-                        jaraxxus->RemoveAurasDueToSpell(SPELL_JARAXXUS_CHAINS);
-                        jaraxxus->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-                        jaraxxus->SetImmuneToPC(false);
-                        jaraxxus->SetReactState(REACT_DEFENSIVE);
-                        DoZoneInCombat(jaraxxus);
-                    }
-                    else
-                    {
-                        instance->SetData(TYPE_EVENT, 1010);
-                        instance->SetBossState(BOSS_JARAXXUS, NOT_STARTED);
-                    }
+                    AddAnswer(player, gossip->SecondAnswerId, GOSSIP_ACTION_START);
+                    SendGossipMenuFor(player, gossip->SecondTextId, me->GetGUID());
+                    return true;
                 }
-                else if (instance->GetBossState(BOSS_CRUSADERS) != DONE)
+
+                CloseGossipMenuFor(player);
+                if (action != GOSSIP_ACTION_START || !gossip || instance->IsEncounterInProgress())
+                    return true;
+
+                switch (gossip->Encounter)
                 {
-                    if (player->GetTeam() == ALLIANCE)
-                        instance->SetData(TYPE_EVENT, 3000);
-                    else
-                        instance->SetData(TYPE_EVENT, 3001);
-                    instance->SetBossState(BOSS_CRUSADERS, NOT_STARTED);
+                    case BOSS_BEASTS:
+                        instance->SetData(TYPE_EVENT, 110);
+                        instance->SetData(TYPE_NORTHREND_BEASTS, NOT_STARTED);
+                        instance->SetBossState(BOSS_BEASTS, NOT_STARTED);
+                        break;
+                    case BOSS_JARAXXUS:
+                        // if Jaraxxus is spawned, but the raid wiped
+                        if (Creature* jaraxxus = ObjectAccessor::GetCreature(*player, instance->GetGuidData(NPC_JARAXXUS)))
+                        {
+                            jaraxxus->RemoveAurasDueToSpell(SPELL_JARAXXUS_CHAINS);
+                            jaraxxus->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+                            jaraxxus->SetImmuneToPC(false);
+                            jaraxxus->SetReactState(REACT_DEFENSIVE);
+                            DoZoneInCombat(jaraxxus);
+                        }
+                        else
+                        {
+                            instance->SetData(TYPE_EVENT, 1010);
+                            instance->SetBossState(BOSS_JARAXXUS, NOT_STARTED);
+                        }
+                        break;
+                    case BOSS_CRUSADERS:
+                        instance->SetData(TYPE_EVENT, player->GetTeam() == ALLIANCE ? 3000 : 3001);
+                        instance->SetBossState(BOSS_CRUSADERS, NOT_STARTED);
+                        break;
+                    case BOSS_VALKIRIES:
+                        instance->SetData(TYPE_EVENT, 4000);
+                        instance->SetBossState(BOSS_VALKIRIES, NOT_STARTED);
+                        break;
+                    case BOSS_LICH_KING:
+                        instance->SetData(TYPE_EVENT, 5000);
+                        instance->SetData(TYPE_EVENT_TIMER, 1500);
+                        instance->SetBossState(BOSS_LICH_KING, NOT_STARTED);
+                        break;
+                    default:
+                        break;
                 }
-                else if (instance->GetBossState(BOSS_VALKIRIES) != DONE)
-                {
-                    instance->SetData(TYPE_EVENT, 4000);
-                    instance->SetBossState(BOSS_VALKIRIES, NOT_STARTED);
-                }
-                else if (instance->GetBossState(BOSS_LICH_KING) != DONE)
-                {
-                    if (me->GetMap()->GetPlayers().getFirst()->GetSource()->GetTeam() == ALLIANCE)
-                        instance->SetData(TYPE_EVENT, 4020);
-                    else
-                        instance->SetData(TYPE_EVENT, 4030);
-                    instance->SetBossState(BOSS_LICH_KING, NOT_STARTED);
-                }
+
                 me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                me->SetWalk(true);
+                me->GetMotionMaster()->MovePoint(POINT_ENTRANCE, AnnouncerEntrancePos);
                 return true;
             }
         };
@@ -313,32 +396,16 @@ class boss_lich_king_toc : public CreatureScript
             void Reset() override
             {
                 me->SetReactState(REACT_PASSIVE);
-                if (Creature* summoned = me->SummonCreature(NPC_TRIGGER, ToCCommonLoc[2].GetPositionX(), ToCCommonLoc[2].GetPositionY(), ToCCommonLoc[2].GetPositionZ(), 5, TEMPSUMMON_TIMED_DESPAWN, 1*MINUTE*IN_MILLISECONDS))
-                {
-                    summoned->CastSpell(summoned, 51807, false);
-                    summoned->SetDisplayFromModel(1);
-                }
-
+                // only his voice is heard before the rift opens
+                me->SetVisible(false);
                 _instance->SetBossState(BOSS_LICH_KING, IN_PROGRESS);
                 me->SetWalk(true);
             }
 
             void MovementInform(uint32 uiType, uint32 uiId) override
             {
-                if (uiType != POINT_MOTION_TYPE || !_instance)
-                    return;
-
-                switch (uiId)
-                {
-                    case 0:
-                        _instance->SetData(TYPE_EVENT, 5030);
-                        break;
-                    case 1:
-                        _instance->SetData(TYPE_EVENT, 5050);
-                        break;
-                    default:
-                        break;
-                }
+                if (uiType == POINT_MOTION_TYPE && uiId == 1)
+                    me->HandleEmoteCommand(EMOTE_ONESHOT_EXCLAMATION);
             }
 
             void UpdateAI(uint32 uiDiff) override
@@ -356,9 +423,23 @@ class boss_lich_king_toc : public CreatureScript
                     {
                         case 5010:
                             Talk(SAY_STAGE_4_02);
-                            _updateTimer = 3*IN_MILLISECONDS;
-                            me->GetMotionMaster()->MovePoint(0, LichKingLoc[0]);
+                            _updateTimer = 6500;
+                            _instance->SetData(TYPE_EVENT, 5015);
+                            break;
+                        case 5015:
+                            if (Creature* summoned = me->SummonCreature(NPC_TRIGGER, ToCCommonLoc[2].GetPositionX(), ToCCommonLoc[2].GetPositionY(), ToCCommonLoc[2].GetPositionZ(), 5, TEMPSUMMON_TIMED_DESPAWN, 28*IN_MILLISECONDS))
+                            {
+                                summoned->CastSpell(summoned, 51807, false);
+                                summoned->SetDisplayFromModel(1);
+                            }
+                            me->SetVisible(true);
+                            _updateTimer = 1*IN_MILLISECONDS;
                             _instance->SetData(TYPE_EVENT, 5020);
+                            break;
+                        case 5025:
+                            me->GetMotionMaster()->MovePoint(0, LichKingLoc[0]);
+                            _updateTimer = 5*IN_MILLISECONDS;
+                            _instance->SetData(TYPE_EVENT, 5030);
                             break;
                         case 5030:
                             Talk(SAY_STAGE_4_04);
@@ -369,26 +450,20 @@ class boss_lich_king_toc : public CreatureScript
                         case 5040:
                             me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_ONESHOT_NONE);
                             me->GetMotionMaster()->MovePoint(1, LichKingLoc[1]);
-                            _updateTimer = 1*IN_MILLISECONDS;
-                            _instance->SetData(TYPE_EVENT, 0);
+                            _updateTimer = 6500;
+                            _instance->SetData(TYPE_EVENT, 5050);
                             break;
                         case 5050:
-                            me->HandleEmoteCommand(EMOTE_ONESHOT_EXCLAMATION);
-                            _updateTimer = 3*IN_MILLISECONDS;
+                            me->HandleEmoteCommand(EMOTE_ONESHOT_KNEEL);
+                            _updateTimer = 2500;
                             _instance->SetData(TYPE_EVENT, 5060);
                             break;
                         case 5060:
-                            Talk(SAY_STAGE_4_05);
-                            me->HandleEmoteCommand(EMOTE_ONESHOT_KNEEL);
-                            _updateTimer = 2.5* AsUnderlyingType(IN_MILLISECONDS);
+                            me->CastSpell(me, 68198, false);
+                            _updateTimer = 1500;
                             _instance->SetData(TYPE_EVENT, 5070);
                             break;
                         case 5070:
-                            me->CastSpell(me, 68198, false);
-                            _updateTimer = 1.5* AsUnderlyingType(IN_MILLISECONDS);
-                            _instance->SetData(TYPE_EVENT, 5080);
-                            break;
-                        case 5080:
                         {
                             if (GameObject* go = ObjectAccessor::GetGameObject(*me, _instance->GetGuidData(GO_ARGENT_COLISEUM_FLOOR)))
                                 go->SetDestructibleState(GO_DESTRUCTIBLE_DAMAGED);
@@ -401,12 +476,15 @@ class boss_lich_king_toc : public CreatureScript
                             if (!ObjectAccessor::GetCreature(*me, _instance->GetGuidData(NPC_ANUBARAK)))
                                 me->SummonCreature(NPC_ANUBARAK, AnubarakLoc[0], TEMPSUMMON_CORPSE_TIMED_DESPAWN, DESPAWN_TIME);
 
-                            _instance->SetData(TYPE_EVENT, 0);
-
-                            me->DespawnOrUnsummon();
-                            _updateTimer = 20*IN_MILLISECONDS;
+                            _updateTimer = 500;
+                            _instance->SetData(TYPE_EVENT, 5080);
                             break;
                         }
+                        case 5080:
+                            Talk(SAY_STAGE_4_05);
+                            _instance->SetData(TYPE_EVENT, 0);
+                            me->DespawnOrUnsummon();
+                            break;
                         default:
                             break;
                     }
@@ -439,17 +517,10 @@ class npc_fizzlebang_toc : public CreatureScript
                 _instance = me->GetInstanceScript();
             }
 
-            void JustDied(Unit* killer) override
+            void JustDied(Unit* /*killer*/) override
             {
-                Talk(SAY_STAGE_1_06, killer);
                 _instance->SetData(TYPE_EVENT, 1180);
-                if (Creature* jaraxxus = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(NPC_JARAXXUS)))
-                {
-                    jaraxxus->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-                    jaraxxus->SetImmuneToPC(false);
-                    jaraxxus->SetReactState(REACT_AGGRESSIVE);
-                    DoZoneInCombat(jaraxxus);
-                }
+                _instance->SetData(TYPE_EVENT_TIMER, 2*IN_MILLISECONDS);
             }
 
             void Reset() override
@@ -470,7 +541,7 @@ class npc_fizzlebang_toc : public CreatureScript
                         me->SetWalk(false);
                         _instance->DoUseDoorOrButton(_instance->GetGuidData(GO_MAIN_GATE_DOOR));
                         _instance->SetData(TYPE_EVENT, 1120);
-                        _instance->SetData(TYPE_EVENT_TIMER, 1*IN_MILLISECONDS);
+                        _instance->SetData(TYPE_EVENT_TIMER, 300);
                         break;
                     default:
                         break;
@@ -502,7 +573,7 @@ class npc_fizzlebang_toc : public CreatureScript
                         case 1120:
                             Talk(SAY_STAGE_1_02);
                             _instance->SetData(TYPE_EVENT, 1130);
-                            _updateTimer = 12*IN_MILLISECONDS;
+                            _updateTimer = 12500;
                             break;
                         case 1130:
                             me->GetMotionMaster()->MovementExpired();
@@ -516,7 +587,7 @@ class npc_fizzlebang_toc : public CreatureScript
                                 pTrigger->CastSpell(pTrigger, SPELL_WILFRED_PORTAL, false);
                             }
                             _instance->SetData(TYPE_EVENT, 1132);
-                            _updateTimer = 4*IN_MILLISECONDS;
+                            _updateTimer = 3*IN_MILLISECONDS;
                             break;
                         case 1132:
                             me->GetMotionMaster()->MovementExpired();
@@ -537,7 +608,7 @@ class npc_fizzlebang_toc : public CreatureScript
                             break;
                         case 1135:
                             _instance->SetData(TYPE_EVENT, 1140);
-                            _updateTimer = 3*IN_MILLISECONDS;
+                            _updateTimer = 1*IN_MILLISECONDS;
                             break;
                         case 1140:
                             Talk(SAY_STAGE_1_04);
@@ -559,7 +630,7 @@ class npc_fizzlebang_toc : public CreatureScript
                             if (Creature* pPortal = ObjectAccessor::GetCreature(*me, _portalGUID))
                                 pPortal->DespawnOrUnsummon();
                             _instance->SetData(TYPE_EVENT, 1144);
-                            _updateTimer = 10*IN_MILLISECONDS;
+                            _updateTimer = 9*IN_MILLISECONDS;
                             break;
                         case 1144:
                             if (Creature* jaraxxus = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(NPC_JARAXXUS)))
@@ -568,15 +639,19 @@ class npc_fizzlebang_toc : public CreatureScript
                             _updateTimer = 5*IN_MILLISECONDS;
                             break;
                         case 1150:
-                            if (Creature* jaraxxus = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(NPC_JARAXXUS)))
-                            {
-                                //1-shot Fizzlebang
-                                jaraxxus->CastSpell(me, 67888, false); // 67888 - Fel Lightning
-                                AddThreat(me, 1000.0f, jaraxxus);
-                                jaraxxus->AI()->AttackStart(me);
-                            }
+                            Talk(SAY_STAGE_1_06);
+                            _instance->SetData(TYPE_EVENT, 1155);
+                            _updateTimer = 5*IN_MILLISECONDS;
+                            break;
+                        case 1155:
+                            // his death leads on to event 1180, set the fallback before the cast
                             _instance->SetData(TYPE_EVENT, 1160);
-                            _updateTimer = 3*IN_MILLISECONDS;
+                            _updateTimer = 2*IN_MILLISECONDS;
+                            if (Creature* jaraxxus = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(NPC_JARAXXUS)))
+                                jaraxxus->CastSpell(me, 67888, false); // 67888 - Fel Lightning
+                            break;
+                        case 1160:
+                            me->KillSelf();
                             break;
                     }
                 }
@@ -631,16 +706,20 @@ class npc_tirion_toc : public CreatureScript
                             me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_ONESHOT_TALK);
                             Talk(SAY_STAGE_0_01);
                             _updateTimer = 22*IN_MILLISECONDS;
-                            _instance->SetData(TYPE_EVENT, 120);
+                            _instance->SetData(TYPE_EVENT, 140);
                             break;
                         case 140:
                             me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_ONESHOT_TALK);
                             Talk(SAY_STAGE_0_02);
-                            _updateTimer = 5*IN_MILLISECONDS;
-                            _instance->SetData(TYPE_EVENT, 150);
+                            _updateTimer = 7*IN_MILLISECONDS;
+                            _instance->SetData(TYPE_EVENT, 145);
+                            break;
+                        case 145:
+                            // only the leader of the raid's own side answers
+                            me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_NONE);
+                            _instance->SetData(TYPE_EVENT, _instance->instance->GetTeamInInstance() == ALLIANCE ? 120 : 130);
                             break;
                         case 150:
-                            me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_NONE);
                             if (_instance->GetBossState(BOSS_BEASTS) != DONE)
                             {
                                 _instance->DoUseDoorOrButton(_instance->GetGuidData(GO_MAIN_GATE_DOOR));
@@ -687,8 +766,8 @@ class npc_tirion_toc : public CreatureScript
                                 if (Creature* icehowl = me->SummonCreature(NPC_ICEHOWL, ToCSpawnLoc[0].GetPositionX(), ToCSpawnLoc[0].GetPositionY(), ToCSpawnLoc[0].GetPositionZ(), 5, TEMPSUMMON_DEAD_DESPAWN))
                                 {
                                     icehowl->GetMotionMaster()->MovePoint(2, ToCCommonLoc[5].GetPositionX(), ToCCommonLoc[5].GetPositionY(), ToCCommonLoc[5].GetPositionZ());
-                                    me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
-                                    me->SetReactState(REACT_PASSIVE);
+                                    icehowl->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+                                    icehowl->SetReactState(REACT_PASSIVE);
                                 }
                             }
                             _updateTimer = 5*IN_MILLISECONDS;
@@ -699,30 +778,45 @@ class npc_tirion_toc : public CreatureScript
                             break;
                         case 400:
                             Talk(SAY_STAGE_0_06);
-                            me->GetThreatManager().ClearAllThreat();
+                            me->CombatStop(true);
                             _updateTimer = 5*IN_MILLISECONDS;
                             _instance->SetData(TYPE_EVENT, 0);
                             break;
                         case 666:
                             Talk(SAY_STAGE_0_WIPE);
+                            me->CombatStop(true);
                             _updateTimer = 5*IN_MILLISECONDS;
                             _instance->SetData(TYPE_EVENT, 0);
                             break;
                         case 1010:
                             Talk(SAY_STAGE_1_01);
                             _updateTimer = 7*IN_MILLISECONDS;
+                            _instance->SetData(TYPE_EVENT, 1015);
+                            break;
+                        case 1015:
                             _instance->DoUseDoorOrButton(_instance->GetGuidData(GO_MAIN_GATE_DOOR));
-                            me->SummonCreature(NPC_FIZZLEBANG, ToCSpawnLoc[0].GetPositionX(), ToCSpawnLoc[0].GetPositionY(), ToCSpawnLoc[0].GetPositionZ(), 2, TEMPSUMMON_CORPSE_TIMED_DESPAWN, DESPAWN_TIME);
+                            me->SummonCreature(NPC_FIZZLEBANG, ToCCommonLoc[10].GetPositionX(), ToCCommonLoc[10].GetPositionY(), ToCCommonLoc[10].GetPositionZ(), ToCSpawnLoc[0].GetOrientation(), TEMPSUMMON_CORPSE_TIMED_DESPAWN, DESPAWN_TIME);
                             _instance->SetData(TYPE_EVENT, 0);
                             break;
                         case 1180:
                             Talk(SAY_STAGE_1_07);
-                            _updateTimer = 3*IN_MILLISECONDS;
+                            _updateTimer = 6*IN_MILLISECONDS;
+                            _instance->SetData(TYPE_EVENT, 1190);
+                            break;
+                        case 1190:
+                            // he waits for the raid to begin the fight
+                            if (Creature* jaraxxus = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(NPC_JARAXXUS)))
+                            {
+                                jaraxxus->SetTarget(ObjectGuid::Empty);
+                                jaraxxus->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+                                jaraxxus->SetImmuneToPC(false);
+                                jaraxxus->SetReactState(REACT_AGGRESSIVE);
+                            }
                             _instance->SetData(TYPE_EVENT, 0);
                             break;
                         case 2000:
                             Talk(SAY_STAGE_1_08);
-                            _updateTimer = 18*IN_MILLISECONDS;
+                            _updateTimer = 15*IN_MILLISECONDS;
                             _instance->SetData(TYPE_EVENT, 2010);
                             break;
                         case 2030:
@@ -732,12 +826,12 @@ class npc_tirion_toc : public CreatureScript
                             break;
                         case 3000:
                             Talk(SAY_STAGE_2_01);
-                            _updateTimer = 12*IN_MILLISECONDS;
+                            _updateTimer = 8*IN_MILLISECONDS;
                             _instance->SetData(TYPE_EVENT, 3050);
                             break;
                         case 3001:
                             Talk(SAY_STAGE_2_01);
-                            _updateTimer = 10*IN_MILLISECONDS;
+                            _updateTimer = 8*IN_MILLISECONDS;
                             _instance->SetData(TYPE_EVENT, 3051);
                             break;
                         case 3060:
@@ -754,14 +848,14 @@ class npc_tirion_toc : public CreatureScript
                         case 3091:
                             if (Creature* pChampionController = me->SummonCreature(NPC_CHAMPIONS_CONTROLLER, ToCCommonLoc[1]))
                                 pChampionController->AI()->SetData(0, HORDE);
-                            _updateTimer = 3*IN_MILLISECONDS;
+                            _updateTimer = 5500;
                             _instance->SetData(TYPE_EVENT, 3092);
                             break;
                         //Summoning crusaders
                         case 3090:
                             if (Creature* pChampionController = me->SummonCreature(NPC_CHAMPIONS_CONTROLLER, ToCCommonLoc[1]))
                                 pChampionController->AI()->SetData(0, ALLIANCE);
-                            _updateTimer = 3*IN_MILLISECONDS;
+                            _updateTimer = 5500;
                             _instance->SetData(TYPE_EVENT, 3092);
                             break;
                         case 3092:
@@ -781,7 +875,6 @@ class npc_tirion_toc : public CreatureScript
                             _instance->SetData(TYPE_EVENT, 4010);
                             break;
                         case 4010:
-                            Talk(SAY_STAGE_3_02);
                             if (Creature* lightbane = me->SummonCreature(NPC_LIGHTBANE, ToCSpawnLoc[1].GetPositionX(), ToCSpawnLoc[1].GetPositionY(), ToCSpawnLoc[1].GetPositionZ(), 5, TEMPSUMMON_CORPSE_TIMED_DESPAWN, DESPAWN_TIME))
                             {
                                 lightbane->SetVisible(false);
@@ -818,45 +911,37 @@ class npc_tirion_toc : public CreatureScript
                             _instance->DoUseDoorOrButton(_instance->GetGuidData(GO_MAIN_GATE_DOOR));
                             _instance->SetData(TYPE_EVENT, 4017);
                             break;
-                        case 4040:
-                            _updateTimer = 1*MINUTE*IN_MILLISECONDS;
-                            _instance->SetData(TYPE_EVENT, 5000);
-                            break;
                         case 5000:
                             Talk(SAY_STAGE_4_01);
-                            _updateTimer = 10*IN_MILLISECONDS;
+                            _updateTimer = 19500;
                             _instance->SetData(TYPE_EVENT, 5005);
                             break;
                         case 5005:
-                            _updateTimer = 8*IN_MILLISECONDS;
                             _instance->SetData(TYPE_EVENT, 5010);
                             me->SummonCreature(NPC_LICH_KING, ToCCommonLoc[2].GetPositionX(), ToCCommonLoc[2].GetPositionY(), ToCCommonLoc[2].GetPositionZ(), 5);
                             break;
                         case 5020:
                             Talk(SAY_STAGE_4_03);
-                            _updateTimer = 1*IN_MILLISECONDS;
-                            _instance->SetData(TYPE_EVENT, 0);
+                            _updateTimer = 3*IN_MILLISECONDS;
+                            _instance->SetData(TYPE_EVENT, 5025);
                             break;
                         case 6000:
                             me->SummonCreature(NPC_TIRION_FORDRING, EndSpawnLoc[0]);
                             me->SummonCreature(NPC_ARGENT_MAGE, EndSpawnLoc[1]);
                             me->SummonGameObject(GO_PORTAL_TO_DALARAN, EndSpawnLoc[2], QuaternionData(), 0);
-                            _updateTimer = 20*IN_MILLISECONDS;
+                            _updateTimer = 2500;
                             _instance->SetData(TYPE_EVENT, 6005);
                             break;
                         case 6005:
                             if (Creature* tirionFordring = ObjectAccessor::GetCreature((*me), _instance->GetGuidData(NPC_TIRION_FORDRING)))
-                                tirionFordring->AI()->Talk(SAY_STAGE_4_06);
+                                tirionFordring->AI()->Talk(IsHeroic() ? SAY_STAGE_4_07 : SAY_STAGE_4_06);
                             _updateTimer = 20*IN_MILLISECONDS;
                             _instance->SetData(TYPE_EVENT, 6010);
                             break;
                         case 6010:
                             if (IsHeroic())
                             {
-                                if (Creature* tirionFordring = ObjectAccessor::GetCreature((*me), _instance->GetGuidData(NPC_TIRION_FORDRING)))
-                                    tirionFordring->AI()->Talk(SAY_STAGE_4_07);
                                 _updateTimer = 1*MINUTE*IN_MILLISECONDS;
-                                _instance->SetBossState(BOSS_ANUBARAK, SPECIAL);
                                 _instance->SetData(TYPE_EVENT, 6020);
                             }
                             else
@@ -923,32 +1008,33 @@ class npc_garrosh_toc : public CreatureScript
                         case 132:
                             me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_NONE);
                             _updateTimer = 5*IN_MILLISECONDS;
-                            _instance->SetData(TYPE_EVENT, 140);
+                            _instance->SetData(TYPE_EVENT, 150);
                             break;
                         case 2010:
                             Talk(SAY_STAGE_1_09);
-                            _updateTimer = 9*IN_MILLISECONDS;
+                            _updateTimer = 10500;
                             _instance->SetData(TYPE_EVENT, 2020);
                             break;
                         case 3050:
                             Talk(SAY_STAGE_2_02h);
-                            _updateTimer = 15*IN_MILLISECONDS;
+                            _updateTimer = 14*IN_MILLISECONDS;
                             _instance->SetData(TYPE_EVENT, 3060);
                             break;
                         case 3070:
                             Talk(SAY_STAGE_2_04h);
-                            _updateTimer = 6*IN_MILLISECONDS;
-                            _instance->SetData(TYPE_EVENT, 3080);
+                            _updateTimer = 1500;
+                            _instance->SetData(TYPE_EVENT, 3090);
                             break;
                         case 3081:
+                            // the champions of the other side are beaten
                             Talk(SAY_STAGE_2_05h);
-                            _updateTimer = 3*IN_MILLISECONDS;
-                            _instance->SetData(TYPE_EVENT, 3091);
+                            _updateTimer = 3500;
+                            _instance->SetData(TYPE_EVENT, 3100);
                             break;
                         case 4030:
                             Talk(SAY_STAGE_3_03h);
                             _updateTimer = 5*IN_MILLISECONDS;
-                            _instance->SetData(TYPE_EVENT, 4040);
+                            _instance->SetData(TYPE_EVENT, 0);
                             break;
                         default:
                             break;
@@ -1005,33 +1091,34 @@ class npc_varian_toc : public CreatureScript
                             break;
                         case 122:
                             me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_NONE);
-                            _updateTimer = 3*IN_MILLISECONDS;
-                            _instance->SetData(TYPE_EVENT, 130);
+                            _updateTimer = 6*IN_MILLISECONDS;
+                            _instance->SetData(TYPE_EVENT, 150);
                             break;
                         case 2020:
                             Talk(SAY_STAGE_1_10);
-                            _updateTimer = 5*IN_MILLISECONDS;
+                            _updateTimer = 7500;
                             _instance->SetData(TYPE_EVENT, 2030);
                             break;
                         case 3051:
                             Talk(SAY_STAGE_2_02a);
-                            _updateTimer = 17*IN_MILLISECONDS;
+                            _updateTimer = 14*IN_MILLISECONDS;
                             _instance->SetData(TYPE_EVENT, 3061);
                             break;
                         case 3071:
                             Talk(SAY_STAGE_2_04a);
-                            _updateTimer = 5*IN_MILLISECONDS;
-                            _instance->SetData(TYPE_EVENT, 3081);
+                            _updateTimer = 1500;
+                            _instance->SetData(TYPE_EVENT, 3091);
                             break;
                         case 3080:
+                            // the champions of the other side are beaten
                             Talk(SAY_STAGE_2_05a);
-                            _updateTimer = 3*IN_MILLISECONDS;
-                            _instance->SetData(TYPE_EVENT, 3090);
+                            _updateTimer = 3500;
+                            _instance->SetData(TYPE_EVENT, 3100);
                             break;
                         case 4020:
                             Talk(SAY_STAGE_3_03a);
                             _updateTimer = 5*IN_MILLISECONDS;
-                            _instance->SetData(TYPE_EVENT, 4040);
+                            _instance->SetData(TYPE_EVENT, 0);
                             break;
                         default:
                             break;

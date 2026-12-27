@@ -37,8 +37,8 @@ enum Yells
 {
     SAY_INTRO               = 0,
     SAY_AGGRO               = 1,
-    EMOTE_SUBMERGE          = 2,
-    EMOTE_BURROWER          = 3,
+    SAY_SUBMERGE            = 2,
+    EMOTE_SUBMERGE          = 3,
     EMOTE_EMERGE            = 4,
     SAY_LEECHING_SWARM      = 5,
     EMOTE_LEECHING_SWARM    = 6,
@@ -184,11 +184,11 @@ class boss_anubarak_trial : public CreatureScript
             {
                 _Reset();
                 events.SetPhase(PHASE_MELEE);
-                events.ScheduleEvent(EVENT_FREEZE_SLASH, 15*IN_MILLISECONDS, 0, PHASE_MELEE);
+                events.ScheduleEvent(EVENT_FREEZE_SLASH, 20*IN_MILLISECONDS, 0, PHASE_MELEE);
                 events.ScheduleEvent(EVENT_PENETRATING_COLD, 20*IN_MILLISECONDS, PHASE_MELEE);
                 events.ScheduleEvent(EVENT_SUMMON_NERUBIAN, 10*IN_MILLISECONDS, 0, PHASE_MELEE);
                 events.ScheduleEvent(EVENT_SUBMERGE, 80*IN_MILLISECONDS, 0, PHASE_MELEE);
-                events.ScheduleEvent(EVENT_BERSERK, 10*MINUTE*IN_MILLISECONDS);
+                events.ScheduleEvent(EVENT_BERSERK, 570*IN_MILLISECONDS);
                 if (IsHeroic())
                     events.ScheduleEvent(EVENT_NERUBIAN_SHADOW_STRIKE, 30*IN_MILLISECONDS, 0, PHASE_MELEE);
 
@@ -261,10 +261,7 @@ class boss_anubarak_trial : public CreatureScript
                     case NPC_SPIKE:
                         summoned->SetDisplayFromModel(0);
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
-                        {
                             summoned->EngageWithTarget(target);
-                            Talk(EMOTE_SPIKE, target);
-                        }
                         break;
                     default:
                         break;
@@ -308,7 +305,7 @@ class boss_anubarak_trial : public CreatureScript
                     {
                         case EVENT_FREEZE_SLASH:
                             DoCastVictim(SPELL_FREEZE_SLASH);
-                            events.ScheduleEvent(EVENT_FREEZE_SLASH, 15*IN_MILLISECONDS, 0, PHASE_MELEE);
+                            events.ScheduleEvent(EVENT_FREEZE_SLASH, urand(20*IN_MILLISECONDS, 22*IN_MILLISECONDS), 0, PHASE_MELEE);
                             return;
                         case EVENT_PENETRATING_COLD:
                             DoCastAOE(SPELL_PENETRATING_COLD, { SPELLVALUE_MAX_TARGETS, RAID_MODE(2, 5, 2, 5) });
@@ -332,11 +329,12 @@ class boss_anubarak_trial : public CreatureScript
                                 DoCast(me, SPELL_SUBMERGE_ANUBARAK);
                                 DoCast(me, SPELL_CLEAR_ALL_DEBUFFS);
                                 me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
-                                Talk(EMOTE_BURROWER);
+                                Talk(SAY_SUBMERGE);
+                                Talk(EMOTE_SUBMERGE);
                                 events.SetPhase(PHASE_SUBMERGED);
-                                events.ScheduleEvent(EVENT_PURSUING_SPIKE, 2*IN_MILLISECONDS, 0, PHASE_SUBMERGED);
+                                events.ScheduleEvent(EVENT_PURSUING_SPIKE, 5*IN_MILLISECONDS, 0, PHASE_SUBMERGED);
                                 events.ScheduleEvent(EVENT_SUMMON_SCARAB, 4*IN_MILLISECONDS, 0, PHASE_SUBMERGED);
-                                events.ScheduleEvent(EVENT_EMERGE, 1*MINUTE*IN_MILLISECONDS, 0, PHASE_SUBMERGED);
+                                events.ScheduleEvent(EVENT_EMERGE, 65*IN_MILLISECONDS, 0, PHASE_SUBMERGED);
                             }
                             break;
                         case EVENT_PURSUING_SPIKE:
@@ -364,7 +362,6 @@ class boss_anubarak_trial : public CreatureScript
                             break;
                         }
                         case EVENT_EMERGE:
-                            events.ScheduleEvent(EVENT_SUBMERGE, 80*IN_MILLISECONDS, 0, PHASE_MELEE);
                             DoCast(SPELL_SPIKE_TELE);
                             summons.DespawnEntry(NPC_SPIKE);
                             me->RemoveAurasDueToSpell(SPELL_SUBMERGE_ANUBARAK);
@@ -372,10 +369,10 @@ class boss_anubarak_trial : public CreatureScript
                             DoCast(me, SPELL_EMERGE_ANUBARAK);
                             Talk(EMOTE_EMERGE);
                             events.SetPhase(PHASE_MELEE);
-                            events.ScheduleEvent(EVENT_FREEZE_SLASH, 15*IN_MILLISECONDS, 0, PHASE_MELEE);
+                            events.ScheduleEvent(EVENT_FREEZE_SLASH, 10*IN_MILLISECONDS, 0, PHASE_MELEE);
                             events.ScheduleEvent(EVENT_PENETRATING_COLD, 20*IN_MILLISECONDS, PHASE_MELEE);
-                            events.ScheduleEvent(EVENT_SUMMON_NERUBIAN, 10*IN_MILLISECONDS, 0, PHASE_MELEE);
-                            events.ScheduleEvent(EVENT_SUBMERGE, 80*IN_MILLISECONDS, 0, PHASE_MELEE);
+                            events.ScheduleEvent(EVENT_SUMMON_NERUBIAN, 5*IN_MILLISECONDS, 0, PHASE_MELEE);
+                            events.ScheduleEvent(EVENT_SUBMERGE, 75*IN_MILLISECONDS, 0, PHASE_MELEE);
                             if (IsHeroic())
                                 events.ScheduleEvent(EVENT_NERUBIAN_SHADOW_STRIKE, 30*IN_MILLISECONDS, 0, PHASE_MELEE);
                             return;
@@ -714,15 +711,6 @@ class npc_anubarak_spike : public CreatureScript
             bool CanAIAttack(Unit const* victim) const override
             {
                 return victim->GetTypeId() == TYPEID_PLAYER;
-            }
-
-            void JustEngagedWith(Unit* who) override
-            {
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
-                {
-                    StartChase(target);
-                    Talk(EMOTE_SPIKE, who);
-                }
             }
 
             void DamageTaken(Unit* /*who*/, uint32& uiDamage) override

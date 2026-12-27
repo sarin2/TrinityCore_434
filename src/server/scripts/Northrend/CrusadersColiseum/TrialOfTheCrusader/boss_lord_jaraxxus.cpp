@@ -41,7 +41,7 @@ enum Yells
     SAY_INFERNAL_ERUPTION   = 8,
     SAY_KILL_PLAYER         = 9,
     SAY_DEATH               = 10,
-    SAY_BERSERK             = 11
+    SOUND_BERSERK           = 16148
 };
 
 enum Summons
@@ -66,7 +66,7 @@ enum BossSpells
     SPELL_NETHER_PORTAL               = 66269, // summons Nether Portal
     SPELL_NETHER_PORTAL_EFFECT        = 66263, // summons Mistress of Pain (1 at Normal and infinity at Heroic)
 
-    SPELL_BERSERK                     = 64238, // unused
+    SPELL_BERSERK                     = 64238,
 
     // Mistress of Pain spells
     SPELL_SHIVAN_SLASH                  = 67098,
@@ -90,6 +90,7 @@ enum Events
     EVENT_LEGION_FLAME              = 5,
     EVENT_SUMMONO_NETHER_PORTAL     = 6,
     EVENT_SUMMON_INFERNAL_ERUPTION  = 7,
+    EVENT_BERSERK                   = 11,
 
     // Mistress of Pain
     EVENT_SHIVAN_SLASH              = 8,
@@ -112,10 +113,11 @@ class boss_jaraxxus : public CreatureScript
                 events.ScheduleEvent(EVENT_FEL_FIREBALL, 5*IN_MILLISECONDS);
                 events.ScheduleEvent(EVENT_FEL_LIGHTNING, urand(10*IN_MILLISECONDS, 15*IN_MILLISECONDS));
                 events.ScheduleEvent(EVENT_INCINERATE_FLESH, urand(20*IN_MILLISECONDS, 25*IN_MILLISECONDS));
-                events.ScheduleEvent(EVENT_NETHER_POWER, 40*IN_MILLISECONDS);
-                events.ScheduleEvent(EVENT_LEGION_FLAME, 30*IN_MILLISECONDS);
+                events.ScheduleEvent(EVENT_NETHER_POWER, urand(14*IN_MILLISECONDS, 15*IN_MILLISECONDS));
+                events.ScheduleEvent(EVENT_LEGION_FLAME, urand(5*IN_MILLISECONDS, 10*IN_MILLISECONDS));
                 events.ScheduleEvent(EVENT_SUMMONO_NETHER_PORTAL, 20*IN_MILLISECONDS);
                 events.ScheduleEvent(EVENT_SUMMON_INFERNAL_ERUPTION, 80*IN_MILLISECONDS);
+                events.ScheduleEvent(EVENT_BERSERK, 10*MINUTE*IN_MILLISECONDS);
             }
 
             void JustReachedHome() override
@@ -129,7 +131,7 @@ class boss_jaraxxus : public CreatureScript
 
             void KilledUnit(Unit* who) override
             {
-                if (who->GetTypeId() == TYPEID_PLAYER)
+                if (who->GetTypeId() == TYPEID_PLAYER || who->GetEntry() == NPC_FIZZLEBANG)
                     Talk(SAY_KILL_PLAYER);
             }
 
@@ -186,7 +188,7 @@ class boss_jaraxxus : public CreatureScript
                             return;
                         case EVENT_NETHER_POWER:
                             me->CastSpell(me, SPELL_NETHER_POWER, CastSpellExtraArgs(true).AddSpellMod(SPELLVALUE_AURA_STACK, RAID_MODE<uint32>(5, 10, 5, 10)));
-                            events.ScheduleEvent(EVENT_NETHER_POWER, 40*IN_MILLISECONDS);
+                            events.ScheduleEvent(EVENT_NETHER_POWER, urand(42*IN_MILLISECONDS, 44*IN_MILLISECONDS));
                             return;
                         case EVENT_LEGION_FLAME:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 0.0f, true, true, -SPELL_LORD_HITTIN))
@@ -194,7 +196,7 @@ class boss_jaraxxus : public CreatureScript
                                 Talk(EMOTE_LEGION_FLAME, target);
                                 DoCast(target, SPELL_LEGION_FLAME);
                             }
-                            events.ScheduleEvent(EVENT_LEGION_FLAME, 30*IN_MILLISECONDS);
+                            events.ScheduleEvent(EVENT_LEGION_FLAME, urand(30*IN_MILLISECONDS, 33*IN_MILLISECONDS));
                             return;
                         case EVENT_SUMMONO_NETHER_PORTAL:
                             Talk(EMOTE_NETHER_PORTAL);
@@ -208,6 +210,10 @@ class boss_jaraxxus : public CreatureScript
                             DoCast(SPELL_INFERNAL_ERUPTION);
                             events.ScheduleEvent(EVENT_SUMMON_INFERNAL_ERUPTION, 2*MINUTE*IN_MILLISECONDS);
                             return;
+                        case EVENT_BERSERK:
+                            DoPlaySoundToSet(me, SOUND_BERSERK);
+                            DoCastSelf(SPELL_BERSERK, true);
+                            break;
                     }
 
                     if (me->HasUnitState(UNIT_STATE_CASTING))

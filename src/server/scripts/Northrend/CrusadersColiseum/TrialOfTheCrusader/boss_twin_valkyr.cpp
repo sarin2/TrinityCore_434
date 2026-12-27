@@ -37,14 +37,16 @@ namespace TrialOfTheCrusader::TwinValkyr
 enum Texts
 {
     SAY_AGGRO               = 0,
-    SAY_NIGHT               = 1,
-    SAY_LIGHT               = 2,
+    SAY_LIGHT_VORTEX        = 1,
+    SAY_DARK_VORTEX         = 2,
     EMOTE_VORTEX            = 3,
     EMOTE_TWIN_PACT         = 4,
     SAY_TWIN_PACT           = 5,
     SAY_KILL_PLAYER         = 6,
     SAY_BERSERK             = 7,
-    SAY_DEATH               = 8
+    SAY_DEATH               = 8,
+    EMOTE_TOUCH             = 9,
+    EMOTE_EMPOWERED         = 10
 };
 
 enum Equipment
@@ -280,21 +282,37 @@ struct boss_twin_baseAI : public BossAI
         events.ScheduleEvent(EVENT_TWIN_SPIKE, 20 * IN_MILLISECONDS);
         events.ScheduleEvent(EVENT_BERSERK, IsHeroic() ? 6 * MINUTE*IN_MILLISECONDS : 8 * MINUTE*IN_MILLISECONDS);
         if (IsHeroic())
-            events.ScheduleEvent(EVENT_TOUCH, urand(10 * IN_MILLISECONDS, 15 * IN_MILLISECONDS));
+            events.ScheduleEvent(EVENT_TOUCH, 15 * IN_MILLISECONDS);
+    }
+
+    void SpellHitTarget(WorldObject* target, SpellInfo const* spellInfo) override
+    {
+        if (spellInfo->Id == sSpellMgr->GetSpellIdForDifficulty(TouchSpellId, me))
+            Talk(EMOTE_TOUCH, target);
     }
 
     void DoAction(int32 action) override
     {
+        // the other twin yells first, then both of them have said the same line
+        Creature* sister = GetSister();
         switch (action)
         {
             case ACTION_VORTEX:
+            {
+                uint8 const text = me->GetEntry() == NPC_LIGHTBANE ? SAY_LIGHT_VORTEX : SAY_DARK_VORTEX;
+                if (sister)
+                    sister->AI()->Talk(text);
                 Talk(EMOTE_VORTEX);
+                Talk(text);
                 DoCastAOE(VortexSpellId);
                 break;
+            }
             case ACTION_PACT:
+                if (sister)
+                    sister->AI()->Talk(SAY_TWIN_PACT);
                 Talk(EMOTE_TWIN_PACT);
                 Talk(SAY_TWIN_PACT);
-                if (Creature* sister = GetSister())
+                if (sister)
                     sister->CastSpell(sister, SPELL_POWER_TWINS, false);
                 DoCast(me, ShieldSpellId);
                 DoCast(me, TwinPactSpellId);
@@ -321,7 +339,7 @@ struct boss_twin_baseAI : public BossAI
             case EVENT_TOUCH:
                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 200.0f, true, true, OtherEssenceSpellId))
                     me->CastSpell(target, TouchSpellId, { SPELLVALUE_MAX_TARGETS, 1 });
-                events.ScheduleEvent(EVENT_TOUCH, urand(10 * IN_MILLISECONDS, 15 * IN_MILLISECONDS));
+                events.ScheduleEvent(EVENT_TOUCH, 45 * IN_MILLISECONDS);
                 break;
             case EVENT_BERSERK:
                 DoCast(me, SPELL_BERSERK);
@@ -705,6 +723,13 @@ class spell_powering_up : public SpellScriptLoader
                 return true;
             }
 
+            void AnnounceEmpowered(Unit* target, uint32 twinEntry)
+            {
+                if (InstanceScript* instance = target->GetInstanceScript())
+                    if (Creature* twin = ObjectAccessor::GetCreature(*target, instance->GetGuidData(twinEntry)))
+                        twin->AI()->Talk(EMOTE_EMPOWERED, target);
+            }
+
             void HandleScriptEffect(SpellEffIndex /*effIndex*/)
             {
                 if (Unit* target = GetHitUnit())
@@ -714,10 +739,16 @@ class spell_powering_up : public SpellScriptLoader
                         if (pAura->GetStackAmount() >= 100)
                         {
                             if (target->GetDummyAuraEffect(SPELLFAMILY_GENERIC, 2206, EFFECT_1))
+                            {
                                 target->CastSpell(target, SPELL_EMPOWERED_DARK, true);
+                                AnnounceEmpowered(target, NPC_DARKBANE);
+                            }
 
                             if (target->GetDummyAuraEffect(SPELLFAMILY_GENERIC, 2845, EFFECT_1))
+                            {
                                 target->CastSpell(target, SPELL_EMPOWERED_LIGHT, true);
+                                AnnounceEmpowered(target, NPC_LIGHTBANE);
+                            }
 
                             target->RemoveAurasDueToSpell(poweringUp);
                         }
@@ -735,6 +766,23 @@ class spell_powering_up : public SpellScriptLoader
         {
             return new spell_powering_up_SpellScript();
         }
+};
+
+// 65950, 67296, 67297, 67298 - Touch of Light
+// 66001, 67281, 67282, 67283 - Touch of Darkness
+class spell_valkyr_touch : public SpellScript
+{
+    // hurts only players with the essence of the other twin
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        uint32 const essence = sSpellMgr->GetSpellIdForDifficulty(GetCaster()->GetEntry() == NPC_LIGHTBANE ? SPELL_DARK_ESSENCE : SPELL_LIGHT_ESSENCE, GetCaster());
+        targets.remove_if(Trinity::UnitAuraCheck(false, essence));
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_valkyr_touch::FilterTargets, EFFECT_ALL, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
 };
 
 class spell_valkyr_essences : public SpellScriptLoader
@@ -885,6 +933,7 @@ void AddSC_boss_twin_valkyr()
     new npc_bullet_controller();
 
     new spell_powering_up();
+    RegisterSpellScript(spell_valkyr_touch);
     new spell_valkyr_essences();
     new spell_power_of_the_twins();
 }

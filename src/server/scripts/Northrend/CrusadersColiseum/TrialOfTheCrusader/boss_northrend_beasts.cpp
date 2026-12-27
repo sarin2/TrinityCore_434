@@ -115,7 +115,8 @@ enum BossSpells
     SPELL_ARCTIC_BREATH     = 66689,
     SPELL_TRAMPLE           = 66734,
     SPELL_FROTHING_RAGE     = 66759,
-    SPELL_STAGGERED_DAZE    = 66758
+    SPELL_STAGGERED_DAZE    = 66758,
+    SPELL_BERSERK           = 26662
 };
 
 enum MyActions
@@ -148,6 +149,7 @@ enum Events
     EVENT_SWEEP,
     EVENT_SUBMERGE,
     EVENT_EMERGE,
+    EVENT_START_PHASE,
     EVENT_SUMMON_ACIDMAW,
 
     // Icehowl
@@ -205,10 +207,20 @@ class boss_gormok : public CreatureScript
                 {
                     case 0:
                         instance->DoUseDoorOrButton(instance->GetGuidData(GO_MAIN_GATE_DOOR));
-                        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
-                        me->SetImmuneToPC(false);
-                        me->SetReactState(REACT_AGGRESSIVE);
-                        DoZoneInCombat();
+                        // stands in front of the gate for a moment
+                        scheduler.Schedule(Milliseconds(3500), [this](TaskContext /*context*/)
+                        {
+                            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+                            me->SetImmuneToPC(false);
+                            me->SetReactState(REACT_AGGRESSIVE);
+                            DoZoneInCombat();
+                            // nobody is left to fight, the next start brings a new one
+                            if (!me->IsInCombat())
+                            {
+                                summons.DespawnAll();
+                                me->DespawnOrUnsummon();
+                            }
+                        });
                         break;
                     default:
                         break;
@@ -223,7 +235,8 @@ class boss_gormok : public CreatureScript
             void JustReachedHome() override
             {
                 instance->DoUseDoorOrButton(instance->GetGuidData(GO_MAIN_GATE_DOOR));
-                instance->SetData(TYPE_NORTHREND_BEASTS, FAIL);
+                if (instance->GetData(TYPE_NORTHREND_BEASTS) != FAIL)
+                    instance->SetData(TYPE_NORTHREND_BEASTS, FAIL);
 
                 me->DespawnOrUnsummon();
             }
@@ -251,6 +264,8 @@ class boss_gormok : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
+                scheduler.Update(diff);
+
                 if (!UpdateVictim())
                     return;
 
@@ -269,7 +284,7 @@ class boss_gormok : public CreatureScript
                             break;
                         case EVENT_STAGGERING_STOMP:
                             DoCastVictim(SPELL_STAGGERING_STOMP);
-                            events.Repeat(Seconds(15));
+                            events.Repeat(Seconds(20), Seconds(22));
                             break;
                         case EVENT_THROW:
                             for (uint8 i = 0; i < MAX_SNOBOLDS; ++i)
@@ -493,7 +508,9 @@ class npc_firebomb : public CreatureScript
 
             void UpdateAI(uint32 /*diff*/) override
             {
-                if (_instance->GetData(TYPE_NORTHREND_BEASTS) != GORMOK_IN_PROGRESS)
+                // in heroic mode the worms arrive while Gormok may still be alive
+                Creature* gormok = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(NPC_GORMOK));
+                if (!gormok || !gormok->IsAlive() || !gormok->IsEngaged())
                     me->DespawnOrUnsummon();
             }
 
@@ -519,6 +536,8 @@ struct boss_jormungarAI : public BossAI
         SpewSpell = 0;
         SpitSpell = 0;
         SpraySpell = 0;
+        BiteRepeat = 0;
+        FirstSpray = 0;
 
         Phase = PHASE_MOBILE;
         Enraged = false;
@@ -528,18 +547,31 @@ struct boss_jormungarAI : public BossAI
     void Reset() override
     {
         Enraged = false;
+    }
 
-        events.ScheduleEvent(EVENT_SPIT, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS), 0, PHASE_STATIONARY);
-        events.ScheduleEvent(EVENT_SPRAY, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS), 0, PHASE_STATIONARY);
-        events.ScheduleEvent(EVENT_SWEEP, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS), 0, PHASE_STATIONARY);
-        events.ScheduleEvent(EVENT_BITE, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS), 0, PHASE_MOBILE);
-        events.ScheduleEvent(EVENT_SPEW, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS), 0, PHASE_MOBILE);
-        events.ScheduleEvent(EVENT_SLIME_POOL, 15*IN_MILLISECONDS, 0, PHASE_MOBILE);
+    void ScheduleMobileEvents(uint32 delay)
+    {
+        events.ScheduleEvent(EVENT_SUBMERGE, delay + 45*IN_MILLISECONDS, 0, PHASE_MOBILE);
+        events.ScheduleEvent(EVENT_BITE, delay + 5*IN_MILLISECONDS, 0, PHASE_MOBILE);
+        events.ScheduleEvent(EVENT_SPEW, delay + 10*IN_MILLISECONDS, 0, PHASE_MOBILE);
+        events.ScheduleEvent(EVENT_SLIME_POOL, delay + 14*IN_MILLISECONDS, 0, PHASE_MOBILE);
+    }
+
+    void ScheduleStationaryEvents()
+    {
+        events.ScheduleEvent(EVENT_SUBMERGE, 45*IN_MILLISECONDS, 0, PHASE_STATIONARY);
+        events.ScheduleEvent(EVENT_SPRAY, FirstSpray, 0, PHASE_STATIONARY);
+        events.ScheduleEvent(EVENT_SWEEP, 16*IN_MILLISECONDS, 0, PHASE_STATIONARY);
     }
 
     void JustDied(Unit* /*killer*/) override
     {
-        if (Creature* otherWorm = ObjectAccessor::GetCreature(*me, instance->GetGuidData(OtherWormEntry)))
+        Creature* otherWorm = ObjectAccessor::GetCreature(*me, instance->GetGuidData(OtherWormEntry));
+        // Acidmaw also comes when Dreadscale falls before his companion has emerged
+        if (!otherWorm && OtherWormEntry == NPC_ACIDMAW)
+            otherWorm = SummonAcidmaw();
+
+        if (otherWorm)
         {
             if (!otherWorm->IsAlive())
             {
@@ -594,41 +626,43 @@ struct boss_jormungarAI : public BossAI
             {
                 case EVENT_EMERGE:
                     Emerge();
+                    events.ScheduleEvent(EVENT_START_PHASE, 4*IN_MILLISECONDS + 500, 0, PHASE_SUBMERGED);
+                    return;
+                case EVENT_START_PHASE:
+                    StartPhase();
                     return;
                 case EVENT_SUBMERGE:
                     Submerge();
                     return;
                 case EVENT_BITE:
+                    // still on the way to his victim
+                    if (!me->IsWithinMeleeRange(me->GetVictim()))
+                    {
+                        events.ScheduleEvent(EVENT_BITE, 1*IN_MILLISECONDS, 0, PHASE_MOBILE);
+                        break;
+                    }
                     DoCastVictim(BiteSpell);
-                    events.ScheduleEvent(EVENT_BITE, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS), 0, PHASE_MOBILE);
+                    events.ScheduleEvent(EVENT_BITE, BiteRepeat, 0, PHASE_MOBILE);
                     return;
                 case EVENT_SPEW:
                     DoCastAOE(SpewSpell);
-                    events.ScheduleEvent(EVENT_SPEW, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS), 0, PHASE_MOBILE);
+                    events.ScheduleEvent(EVENT_SPEW, urand(20*IN_MILLISECONDS, 21*IN_MILLISECONDS), 0, PHASE_MOBILE);
                     return;
                 case EVENT_SLIME_POOL:
                     DoCast(me, SUMMON_SLIME_POOL);
-                    events.ScheduleEvent(EVENT_SLIME_POOL, 30*IN_MILLISECONDS, 0, PHASE_MOBILE);
+                    events.ScheduleEvent(EVENT_SLIME_POOL, 12*IN_MILLISECONDS, 0, PHASE_MOBILE);
                     return;
                 case EVENT_SUMMON_ACIDMAW:
-                    if (Creature* acidmaw = me->SummonCreature(NPC_ACIDMAW, ToCCommonLoc[9].GetPositionX(), ToCCommonLoc[9].GetPositionY(), ToCCommonLoc[9].GetPositionZ(), 5, TEMPSUMMON_MANUAL_DESPAWN))
-                    {
-                        acidmaw->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
-                        acidmaw->SetImmuneToPC(false);
-                        acidmaw->SetReactState(REACT_AGGRESSIVE);
-                        DoZoneInCombat(acidmaw);
-                        acidmaw->CastSpell(acidmaw, SPELL_EMERGE);
-                        acidmaw->CastSpell(acidmaw, SPELL_GROUND_VISUAL_1, true);
-                    }
+                    SummonAcidmaw();
                     return;
                 case EVENT_SPRAY:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
                         DoCast(target, SpraySpell);
-                    events.ScheduleEvent(EVENT_SPRAY, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS), 0, PHASE_STATIONARY);
+                    events.ScheduleEvent(EVENT_SPRAY, urand(20*IN_MILLISECONDS, 21*IN_MILLISECONDS), 0, PHASE_STATIONARY);
                     return;
                 case EVENT_SWEEP:
                     DoCastAOE(SPELL_SWEEP);
-                    events.ScheduleEvent(EVENT_SWEEP, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS), 0, PHASE_STATIONARY);
+                    events.ScheduleEvent(EVENT_SWEEP, 17*IN_MILLISECONDS, 0, PHASE_STATIONARY);
                     return;
                 default:
                     return;
@@ -640,6 +674,21 @@ struct boss_jormungarAI : public BossAI
             DoCastVictim(SpitSpell);
     }
 
+    Creature* SummonAcidmaw()
+    {
+        Creature* acidmaw = me->SummonCreature(NPC_ACIDMAW, ToCCommonLoc[9].GetPositionX(), ToCCommonLoc[9].GetPositionY(), ToCCommonLoc[9].GetPositionZ(), 5, TEMPSUMMON_MANUAL_DESPAWN);
+        if (acidmaw)
+        {
+            acidmaw->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+            acidmaw->SetImmuneToPC(false);
+            acidmaw->SetReactState(REACT_AGGRESSIVE);
+            DoZoneInCombat(acidmaw);
+            acidmaw->CastSpell(acidmaw, SPELL_EMERGE);
+            acidmaw->CastSpell(acidmaw, SPELL_GROUND_VISUAL_1, true);
+        }
+        return acidmaw;
+    }
+
     void Submerge()
     {
         DoCast(me, SPELL_SUBMERGE);
@@ -647,7 +696,8 @@ struct boss_jormungarAI : public BossAI
         me->RemoveAurasDueToSpell(SPELL_EMERGE);
         DoZoneInCombat();
         events.SetPhase(PHASE_SUBMERGED);
-        events.ScheduleEvent(EVENT_EMERGE, 5*IN_MILLISECONDS, 0, PHASE_SUBMERGED);
+        // he is seen again after 5.5 seconds, but cannot be attacked before 10 seconds have passed
+        events.ScheduleEvent(EVENT_EMERGE, 5*IN_MILLISECONDS + 500, 0, PHASE_SUBMERGED);
         me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
         me->GetMotionMaster()->MovePoint(0, ToCCommonLoc[1].GetPositionX()+ frand(-40.0f, 40.0f), ToCCommonLoc[1].GetPositionY() + frand(-40.0f, 40.0f), ToCCommonLoc[1].GetPositionZ() + me->GetCollisionHeight());
         WasMobile = !WasMobile;
@@ -656,11 +706,11 @@ struct boss_jormungarAI : public BossAI
     void Emerge()
     {
         DoCast(me, SPELL_EMERGE);
-        DoCastAOE(SPELL_HATE_TO_ZERO, true);
         me->SetDisplayId(ModelMobile);
         me->RemoveAurasDueToSpell(SPELL_SUBMERGE);
         me->RemoveAurasDueToSpell(SPELL_GROUND_VISUAL_0);
-        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+        me->GetMotionMaster()->Clear();
+        me->StopMoving();
 
         // if the worm was mobile before submerging, make him stationary now
         if (WasMobile)
@@ -669,24 +719,32 @@ struct boss_jormungarAI : public BossAI
             SetCombatMovement(false);
             me->SetDisplayId(ModelStationary);
             me->CastSpell(me, SPELL_GROUND_VISUAL_1, true);
+        }
+        else
+        {
+            me->SetDisplayId(ModelMobile);
+            me->RemoveAurasDueToSpell(SPELL_GROUND_VISUAL_1);
+        }
+    }
+
+    void StartPhase()
+    {
+        DoCastAOE(SPELL_HATE_TO_ZERO, true);
+        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+
+        if (WasMobile)
+        {
             events.SetPhase(PHASE_STATIONARY);
-            events.ScheduleEvent(EVENT_SUBMERGE, 45*IN_MILLISECONDS, 0, PHASE_STATIONARY);
-            events.ScheduleEvent(EVENT_SPIT, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS), 0, PHASE_STATIONARY);
-            events.ScheduleEvent(EVENT_SPRAY, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS), 0, PHASE_STATIONARY);
-            events.ScheduleEvent(EVENT_SWEEP, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS), 0, PHASE_STATIONARY);
+            ScheduleStationaryEvents();
         }
         else
         {
             me->SetControlled(false, UNIT_STATE_ROOT);
             SetCombatMovement(true);
-            me->GetMotionMaster()->MoveChase(me->GetVictim());
-            me->SetDisplayId(ModelMobile);
-            me->RemoveAurasDueToSpell(SPELL_GROUND_VISUAL_1);
+            if (Unit* victim = me->GetVictim())
+                me->GetMotionMaster()->MoveChase(victim);
             events.SetPhase(PHASE_MOBILE);
-            events.ScheduleEvent(EVENT_SUBMERGE, 45*IN_MILLISECONDS, 0, PHASE_MOBILE);
-            events.ScheduleEvent(EVENT_BITE, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS), 0, PHASE_MOBILE);
-            events.ScheduleEvent(EVENT_SPEW, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS), 0, PHASE_MOBILE);
-            events.ScheduleEvent(EVENT_SLIME_POOL, 15*IN_MILLISECONDS, 0, PHASE_MOBILE);
+            ScheduleMobileEvents(0);
         }
     }
 
@@ -699,6 +757,8 @@ struct boss_jormungarAI : public BossAI
         uint32 SpewSpell;
         uint32 SpitSpell;
         uint32 SpraySpell;
+        uint32 BiteRepeat;
+        uint32 FirstSpray;
 
         Phases Phase;
         bool Enraged;
@@ -721,12 +781,15 @@ class boss_acidmaw : public CreatureScript
                 SpewSpell = SPELL_ACID_SPEW;
                 SpitSpell = SPELL_ACID_SPIT;
                 SpraySpell = SPELL_PARALYTIC_SPRAY;
+                BiteRepeat = 25*IN_MILLISECONDS;
+                FirstSpray = urand(9*IN_MILLISECONDS, 10*IN_MILLISECONDS);
                 ModelStationary = MODEL_ACIDMAW_STATIONARY;
                 ModelMobile = MODEL_ACIDMAW_MOBILE;
                 OtherWormEntry = NPC_DREADSCALE;
 
                 WasMobile = true;
                 Emerge();
+                StartPhase();
             }
         };
 
@@ -752,13 +815,16 @@ class boss_dreadscale : public CreatureScript
                 SpewSpell = SPELL_MOLTEN_SPEW;
                 SpitSpell = SPELL_FIRE_SPIT;
                 SpraySpell = SPELL_BURNING_SPRAY;
+                BiteRepeat = 15*IN_MILLISECONDS;
+                FirstSpray = 17*IN_MILLISECONDS;
                 ModelStationary = MODEL_DREADSCALE_STATIONARY;
                 ModelMobile = MODEL_DREADSCALE_MOBILE;
                 OtherWormEntry = NPC_ACIDMAW;
 
                 events.SetPhase(PHASE_MOBILE);
                 events.ScheduleEvent(EVENT_SUMMON_ACIDMAW, 3*IN_MILLISECONDS);
-                events.ScheduleEvent(EVENT_SUBMERGE, 45*IN_MILLISECONDS, 0, PHASE_MOBILE);
+                // counted from the moment his companion emerges
+                ScheduleMobileEvents(3*IN_MILLISECONDS);
                 WasMobile = false;
             }
 
@@ -775,6 +841,9 @@ class boss_dreadscale : public CreatureScript
                         me->SetImmuneToPC(false);
                         me->SetReactState(REACT_AGGRESSIVE);
                         DoZoneInCombat();
+                        // the raid died while he was on his way
+                        if (!me->IsInCombat())
+                            EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
                         break;
                     default:
                         break;
@@ -836,6 +905,7 @@ class npc_slime_pool : public CreatureScript
                 if (_instance->GetData(TYPE_NORTHREND_BEASTS) != SNAKES_IN_PROGRESS && _instance->GetData(TYPE_NORTHREND_BEASTS) != SNAKES_SPECIAL)
                     me->DespawnOrUnsummon();
             }
+
             private:
                 InstanceScript* _instance;
                 bool _cast;
@@ -902,16 +972,27 @@ class boss_icehowl : public CreatureScript
 
             void Reset() override
             {
-                events.ScheduleEvent(EVENT_FEROCIOUS_BUTT, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS));
+                events.ScheduleEvent(EVENT_FEROCIOUS_BUTT, 7*IN_MILLISECONDS);
                 events.ScheduleEvent(EVENT_ARCTIC_BREATH, urand(15*IN_MILLISECONDS, 25*IN_MILLISECONDS));
                 events.ScheduleEvent(EVENT_WHIRL, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS));
-                events.ScheduleEvent(EVENT_MASSIVE_CRASH, 30*IN_MILLISECONDS);
+                events.ScheduleEvent(EVENT_MASSIVE_CRASH, 36*IN_MILLISECONDS);
                 Initialize();
+
+                // counted from his call, a separate timer because every charge starts the other events again
+                scheduler.CancelAll();
+                if (IsHeroic())
+                    scheduler.Schedule(Seconds(220), [this](TaskContext /*context*/)
+                    {
+                        DoCastSelf(SPELL_BERSERK, true);
+                    });
             }
 
             void JustDied(Unit* /*killer*/) override
             {
-                _JustDied();
+                events.Reset();
+                summons.DespawnAll();
+                scheduler.CancelAll();
+                // the encounter ends with the last beast, which does not have to be Icehowl in heroic mode
                 instance->SetData(TYPE_NORTHREND_BEASTS, ICEHOWL_DONE);
             }
 
@@ -932,10 +1013,17 @@ class boss_icehowl : public CreatureScript
                         break;
                     case 2:
                         instance->DoUseDoorOrButton(instance->GetGuidData(GO_MAIN_GATE_DOOR));
-                        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
-                        me->SetImmuneToPC(false);
-                        me->SetReactState(REACT_AGGRESSIVE);
-                        DoZoneInCombat();
+                        // stands in front of the gate for a moment
+                        scheduler.Schedule(Milliseconds(5500), [this](TaskContext /*context*/)
+                        {
+                            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+                            me->SetImmuneToPC(false);
+                            me->SetReactState(REACT_AGGRESSIVE);
+                            DoZoneInCombat();
+                            // the raid died while he was on his way
+                            if (!me->IsInCombat())
+                                EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+                        });
                         break;
                     case 3: // Landed from Hop backwards (start trample)
                         if (ObjectAccessor::GetPlayer(*me, _trampleTargetGUID))
@@ -957,7 +1045,8 @@ class boss_icehowl : public CreatureScript
             void JustReachedHome() override
             {
                 instance->DoUseDoorOrButton(instance->GetGuidData(GO_MAIN_GATE_DOOR));
-                instance->SetData(TYPE_NORTHREND_BEASTS, FAIL);
+                if (instance->GetData(TYPE_NORTHREND_BEASTS) != FAIL)
+                    instance->SetData(TYPE_NORTHREND_BEASTS, FAIL);
                 me->DespawnOrUnsummon();
             }
 
@@ -976,6 +1065,8 @@ class boss_icehowl : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
+                scheduler.Update(diff);
+
                 if (!UpdateVictim())
                     return;
 
@@ -994,7 +1085,7 @@ class boss_icehowl : public CreatureScript
                             {
                                 case EVENT_FEROCIOUS_BUTT:
                                     DoCastVictim(SPELL_FEROCIOUS_BUTT);
-                                    events.ScheduleEvent(EVENT_FEROCIOUS_BUTT, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS));
+                                    events.ScheduleEvent(EVENT_FEROCIOUS_BUTT, urand(12*IN_MILLISECONDS, 13*IN_MILLISECONDS));
                                     return;
                                 case EVENT_ARCTIC_BREATH:
                                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
@@ -1033,13 +1124,14 @@ class boss_icehowl : public CreatureScript
                             me->AttackStop();
                             _trampleTargetGUID = target->GetGUID();
                             me->SetTarget(_trampleTargetGUID);
+                            Talk(EMOTE_TRAMPLE_START, target);
                             _trampleCast = false;
                             SetCombatMovement(false);
                             me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
                             me->SetControlled(true, UNIT_STATE_ROOT);
                             me->GetMotionMaster()->Clear();
                             me->GetMotionMaster()->MoveIdle();
-                            events.ScheduleEvent(EVENT_TRAMPLE, 4*IN_MILLISECONDS);
+                            events.ScheduleEvent(EVENT_TRAMPLE, 4500);
                             _stage = 3;
                         }
                         else
@@ -1063,6 +1155,7 @@ class boss_icehowl : public CreatureScript
                                         _trampleTargetZ = target->GetPositionZ();
                                         // 2: Hop Backwards
                                         me->GetMotionMaster()->MoveJump(2*me->GetPositionX() - _trampleTargetX, 2*me->GetPositionY() - _trampleTargetY, me->GetPositionZ(), me->GetOrientation(), 30.0f, 20.0f, 3);
+                                        events.ScheduleEvent(EVENT_TRAMPLE, 2500);
                                         _stage = 7; //Invalid (Do nothing more than move)
                                     }
                                     else
@@ -1078,10 +1171,11 @@ class boss_icehowl : public CreatureScript
                         }
                         break;
                     case 4:
+                        // stands for a moment after the hop
+                        if (events.ExecuteEvent() != EVENT_TRAMPLE)
+                            break;
                         me->StopMoving();
                         me->AttackStop();
-                        if (Player* target = ObjectAccessor::GetPlayer(*me, _trampleTargetGUID))
-                            Talk(EMOTE_TRAMPLE_START, target);
                         // a rooted creature does not charge
                         me->SetControlled(false, UNIT_STATE_ROOT);
                         me->GetMotionMaster()->MoveCharge(_trampleTargetX, _trampleTargetY, _trampleTargetZ, 42, 1);
@@ -1139,8 +1233,8 @@ class boss_icehowl : public CreatureScript
                         AttackStart(me->GetVictim());
                         // events that ran out during the trample are lost, so all are started again
                         events.Reset();
-                        events.ScheduleEvent(EVENT_MASSIVE_CRASH, 40*IN_MILLISECONDS);
-                        events.ScheduleEvent(EVENT_FEROCIOUS_BUTT, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS));
+                        events.ScheduleEvent(EVENT_MASSIVE_CRASH, 48*IN_MILLISECONDS);
+                        events.ScheduleEvent(EVENT_FEROCIOUS_BUTT, urand(14*IN_MILLISECONDS, 25*IN_MILLISECONDS));
                         events.ScheduleEvent(EVENT_WHIRL, urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS));
                         events.ScheduleEvent(EVENT_ARCTIC_BREATH, urand(15*IN_MILLISECONDS, 25*IN_MILLISECONDS));
                         _stage = 0;

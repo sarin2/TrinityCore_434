@@ -81,14 +81,9 @@ enum NorthrendBeasts
     ICEHOWL_DONE                    = 3001
 };
 
-enum AnnouncerMessages
+enum AnnouncerActions
 {
-    MSG_BEASTS                 = 724001,
-    MSG_JARAXXUS               = 724002,
-    MSG_CRUSADERS              = 724003,
-    MSG_VALKIRIES              = 724004,
-    MSG_LICH_KING              = 724005,
-    MSG_ANUBARAK               = 724006
+    ACTION_ANNOUNCER_RETURN    = 1
 };
 
 enum TCRCreatureIds

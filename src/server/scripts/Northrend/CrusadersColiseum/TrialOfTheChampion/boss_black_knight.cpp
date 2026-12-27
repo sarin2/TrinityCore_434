@@ -36,7 +36,10 @@ enum Texts
     SAY_PHASE_2             = 4,
     SAY_PHASE_3             = 5,
     SAY_SLAY                = 6,
-    SAY_DEATH               = 7
+    SAY_DEATH               = 7,
+
+    // King Varian Wrynn or Garrosh Hellscream
+    SAY_LEADER_AGGRO        = 51
 };
 
 enum Spells
@@ -73,7 +76,8 @@ enum Spells
 enum Events
 {
     // Intro
-    EVENT_KILL_ANNOUNCER = 1,
+    EVENT_INTRO_1 = 1,
+    EVENT_KILL_ANNOUNCER,
     EVENT_ANNOUNCER_DIES,
     EVENT_INTRO_2,
     EVENT_INTRO_3,
@@ -92,7 +96,8 @@ enum Events
 
     // Ghouls
     EVENT_CLAW,
-    EVENT_LEAP
+    EVENT_LEAP,
+    EVENT_EXPLODE
 };
 
 enum Models
@@ -107,6 +112,8 @@ enum Phases
     PHASE_SKELETON          = 2,
     PHASE_GHOST             = 3
 };
+
+uint8 constexpr ANNOUNCER_EXPLODE_HEALTH_PCT = 30;
 
 struct boss_black_knight : public BossAI
 {
@@ -142,8 +149,7 @@ struct boss_black_knight : public BossAI
         me->SetHomePosition(me->GetPosition());
         if (Creature* announcer = instance->GetCreature(DATA_ANNOUNCER))
             me->SetFacingToObject(announcer);
-        Talk(SAY_INTRO_1);
-        events.ScheduleEvent(EVENT_KILL_ANNOUNCER, 2s);
+        events.ScheduleEvent(EVENT_INTRO_1, 3s);
     }
 
     void SetData(uint32 type, uint32 value) override
@@ -162,6 +168,9 @@ struct boss_black_knight : public BossAI
         BossAI::JustEngagedWith(who);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me);
         Talk(SAY_AGGRO);
+
+        if (Creature* leader = instance->GetCreature(instance->GetData(DATA_TEAM_IN_INSTANCE) == ALLIANCE ? DATA_VARIAN : DATA_GARROSH))
+            leader->AI()->Talk(SAY_LEADER_AGGRO);
 
         // The dead announcer is raised as a ghoul
         if (Creature* announcer = instance->GetCreature(DATA_ANNOUNCER))
@@ -215,7 +224,7 @@ struct boss_black_knight : public BossAI
         me->GetMotionMaster()->MoveIdle();
         me->SetHealth(1);
         me->SetStandState(UNIT_STAND_STATE_DEAD);
-        summons.DespawnAll();
+        summons.DoAction(ACTION_EXPLODE, DummyEntryCheckPredicate());
     }
 
     void JustDied(Unit* /*killer*/) override
@@ -281,7 +290,7 @@ struct boss_black_knight : public BossAI
                 case EVENT_MARKED_FOR_DEATH:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.f, true))
                         DoCast(target, SPELL_MARKED_FOR_DEATH);
-                    events.Repeat(8s, 10s);
+                    events.Repeat(10s);
                     break;
                 case EVENT_RESURRECT:
                     Resurrect();
@@ -307,6 +316,10 @@ private:
         {
             switch (eventId)
             {
+                case EVENT_INTRO_1:
+                    Talk(SAY_INTRO_1);
+                    events.ScheduleEvent(EVENT_KILL_ANNOUNCER, 2s);
+                    break;
                 case EVENT_KILL_ANNOUNCER:
                     if (Creature* announcer = instance->GetCreature(DATA_ANNOUNCER))
                         DoCast(announcer, SPELL_DEATHS_RESPITE_ANNOUNCER);
@@ -318,11 +331,11 @@ private:
                         announcer->RemoveAurasDueToSpell(SPELL_DEATHS_RESPITE_ANNOUNCER);
                         announcer->AI()->DoAction(ACTION_ANNOUNCER_KILLED);
                     }
-                    events.ScheduleEvent(EVENT_INTRO_2, 2s);
+                    events.ScheduleEvent(EVENT_INTRO_2, 5s);
                     break;
                 case EVENT_INTRO_2:
                     Talk(SAY_INTRO_2);
-                    events.ScheduleEvent(EVENT_INTRO_3, 8s);
+                    events.ScheduleEvent(EVENT_INTRO_3, 15s);
                     break;
                 case EVENT_INTRO_3:
                     Talk(SAY_INTRO_3);
@@ -361,14 +374,14 @@ private:
             DoCastSelf(SPELL_ARMY_OF_THE_DEAD);
             ScheduleStrikes();
             events.ScheduleEvent(EVENT_DESECRATION, 15s, 16s);
-            events.ScheduleEvent(EVENT_GHOUL_EXPLODE, 14s);
+            events.ScheduleEvent(EVENT_GHOUL_EXPLODE, 11500ms);
         }
         else
         {
             me->SetDisplayId(MODEL_GHOST);
             Talk(SAY_PHASE_3);
             events.ScheduleEvent(EVENT_DEATHS_BITE, 2s, 4s);
-            events.ScheduleEvent(EVENT_MARKED_FOR_DEATH, 5s, 7s);
+            events.ScheduleEvent(EVENT_MARKED_FOR_DEATH, 100ms);
         }
 
         if (Unit* victim = me->SelectVictim())
@@ -383,11 +396,26 @@ private:
 
 struct npc_risen_ghoul : public ScriptedAI
 {
-    npc_risen_ghoul(Creature* creature) : ScriptedAI(creature) { }
+    npc_risen_ghoul(Creature* creature) : ScriptedAI(creature), _exploding(false) { }
 
     void Reset() override
     {
         _events.Reset();
+        _exploding = false;
+    }
+
+    // The ghouls explode when the Black Knight falls
+    void DoAction(int32 action) override
+    {
+        if (action == ACTION_EXPLODE)
+            Explode();
+    }
+
+    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+    {
+        // The dead announcer does not wait for his master
+        if (me->GetEntry() != NPC_RISEN_CHAMPION && me->HealthBelowPctDamaged(ANNOUNCER_EXPLODE_HEALTH_PCT, damage))
+            Explode();
     }
 
     // Achievement 3804 (I've Had Worse)
@@ -430,6 +458,9 @@ struct npc_risen_ghoul : public ScriptedAI
                     // the victim may be out of reach after a leap
                     _events.Repeat(DoCastVictim(SPELL_CLAW) == SPELL_CAST_OK ? randtime(6s, 8s) : 1s);
                     break;
+                case EVENT_EXPLODE:
+                    DoCastSelf(SPELL_EXPLODE);
+                    break;
                 default:
                     break;
             }
@@ -442,7 +473,17 @@ struct npc_risen_ghoul : public ScriptedAI
     }
 
 private:
+    void Explode()
+    {
+        if (_exploding || !me->IsAlive())
+            return;
+
+        _exploding = true;
+        _events.ScheduleEvent(EVENT_EXPLODE, 1ms);
+    }
+
     EventMap _events;
+    bool _exploding;
 };
 
 uint8 constexpr GRYPHON_PATH_SIZE = 10;

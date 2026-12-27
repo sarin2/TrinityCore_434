@@ -34,6 +34,9 @@ ObjectData const creatureData[] =
     { NPC_JAEREN,       DATA_ANNOUNCER      },
     { NPC_ARELAS,       DATA_ANNOUNCER      },
     { NPC_TIRION,       DATA_TIRION         },
+    { NPC_VARIAN,       DATA_VARIAN         },
+    { NPC_GARROSH,      DATA_GARROSH        },
+    { NPC_THRALL,       DATA_THRALL         },
     { NPC_BLACK_KNIGHT, DATA_BLACK_KNIGHT   },
     { 0,                0                   } // END
 };

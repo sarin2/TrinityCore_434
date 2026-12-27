@@ -54,7 +54,10 @@ enum Texts
     SAY_PALETRESS_MEMORY            = 3,
     SAY_PALETRESS_MEMORY_DIES       = 4,
     SAY_PALETRESS_SLAY              = 5,
-    SAY_PALETRESS_DEFEATED          = 6
+    SAY_PALETRESS_DEFEATED          = 6,
+
+    // Memories
+    EMOTE_WAKING_NIGHTMARE          = 0
 };
 
 enum Spells
@@ -232,6 +235,12 @@ struct ArgentChampionAI : public ScriptedAI
         _events.Reset();
     }
 
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (type == POINT_MOTION_TYPE && pointId == POINT_ARENA)
+            me->SetFacingTo(ArenaCenter.GetOrientation());
+    }
+
     void JustReachedHome() override
     {
         if (_fighting && !_defeated)
@@ -323,13 +332,12 @@ struct boss_eadric : public ArgentChampionAI
         return type == DATA_DEFEATED ? uint32(_defeated) : 0;
     }
 
-    void MovementInform(uint32 type, uint32 pointId) override
+    void DoAction(int32 action) override
     {
-        if (type != POINT_MOTION_TYPE || pointId != POINT_ARENA)
-            return;
+        if (action == ACTION_INTRO && !_fighting)
+            Talk(SAY_EADRIC_INTRO);
 
-        me->SetFacingTo(ArenaCenter.GetOrientation());
-        Talk(SAY_EADRIC_INTRO);
+        ArgentChampionAI::DoAction(action);
     }
 
     void JustEngagedWith(Unit* /*who*/) override
@@ -360,7 +368,7 @@ protected:
                 if (DoCastAOE(SPELL_RADIANCE) == SPELL_CAST_OK)
                 {
                     Talk(EMOTE_EADRIC_RADIANCE);
-                    _events.Repeat(16s);
+                    _events.Repeat(24s);
                 }
                 else
                     _events.Repeat(1s);
@@ -371,7 +379,7 @@ protected:
                 if (target && DoCast(target, SPELL_HAMMER_JUSTICE) == SPELL_CAST_OK)
                 {
                     _hammerTargetGUID = target->GetGUID();
-                    _events.Repeat(25s);
+                    _events.Repeat(30s, 35s);
                     _events.ScheduleEvent(EVENT_HAMMER_OF_THE_RIGHTEOUS, 500ms);
                 }
                 else
@@ -399,18 +407,18 @@ struct boss_paletress : public ArgentChampionAI
 {
     boss_paletress(Creature* creature) : ArgentChampionAI(creature, SAY_PALETRESS_DEFEATED), _memorySummoned(false) { }
 
-    void MovementInform(uint32 type, uint32 pointId) override
-    {
-        if (type != POINT_MOTION_TYPE || pointId != POINT_ARENA)
-            return;
-
-        me->SetFacingTo(ArenaCenter.GetOrientation());
-        Talk(SAY_PALETRESS_INTRO_1);
-    }
-
     void DoAction(int32 action) override
     {
-        if (action == ACTION_START_FIGHT)
+        if (action == ACTION_INTRO && !_fighting)
+        {
+            Talk(SAY_PALETRESS_INTRO_1);
+            me->m_Events.AddEventAtOffset([this]()
+            {
+                if (!_fighting)
+                    Talk(SAY_PALETRESS_INTRO_2);
+            }, 8s);
+        }
+        else if (action == ACTION_START_FIGHT)
             Talk(SAY_PALETRESS_AGGRO);
 
         ArgentChampionAI::DoAction(action);
@@ -562,7 +570,8 @@ public:
 
             if (uiWakingNightmare <= uiDiff)
             {
-                DoCast(me, SPELL_WAKING_NIGHTMARE);
+                if (DoCast(me, SPELL_WAKING_NIGHTMARE) == SPELL_CAST_OK)
+                    Talk(EMOTE_WAKING_NIGHTMARE);
                 uiWakingNightmare = 7000;
             }else uiWakingNightmare -= uiDiff;
 
@@ -644,8 +653,10 @@ struct npc_argent_soldier : public ScriptedAI
         DoCastSelf(SPELL_FINAL_MEDITATION, true);
     }
 
-    void JustDied(Unit* /*killer*/) override
+    void JustDied(Unit* killer) override
     {
+        CheerForWinner(me, killer);
+
         if (Creature* announcer = _instance->GetCreature(DATA_ANNOUNCER))
             announcer->AI()->DoAction(ACTION_ARGENT_SOLDIER_DIED);
     }

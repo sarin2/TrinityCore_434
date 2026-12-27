@@ -662,25 +662,10 @@ struct boss_faction_championsAI : public BossAI
 
     void KilledUnit(Unit* who) override
     {
+        // the leader of the champions mocks the raid
         if (who->GetTypeId() == TYPEID_PLAYER)
-        {
-            Map::PlayerList const& players = me->GetMap()->GetPlayers();
-            uint32 TeamInInstance = 0;
-
-            if (!players.isEmpty())
-                if (Player* player = players.begin()->GetSource())
-                    TeamInInstance = player->GetTeam();
-
-            if (TeamInInstance == ALLIANCE)
-            {
-                if (Creature* varian = ObjectAccessor::GetCreature(*me, instance->GetGuidData(NPC_VARIAN)))
-                    varian->AI()->Talk(SAY_KILL_PLAYER);
-            }
-            else
-                if (Creature* garrosh = ObjectAccessor::GetCreature(*me, instance->GetGuidData(NPC_GARROSH)))
-                    garrosh->AI()->Talk(SAY_KILL_PLAYER);
-
-        }
+            if (Creature* leader = ObjectAccessor::GetCreature(*me, instance->GetGuidData(instance->instance->GetTeamInInstance() == ALLIANCE ? NPC_GARROSH : NPC_VARIAN)))
+                leader->AI()->Talk(SAY_KILL_PLAYER);
     }
 
     Creature* SelectRandomFriendlyMissingBuff(uint32 spell)

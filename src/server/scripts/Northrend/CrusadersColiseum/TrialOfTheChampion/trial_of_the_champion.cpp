@@ -18,6 +18,7 @@
 #include "ScriptMgr.h"
 #include "CombatManager.h"
 #include "Containers.h"
+#include "CreatureTextMgr.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "Map.h"
@@ -49,7 +50,14 @@ enum AnnouncerTexts
     SAY_TIRION_WELL_DONE            = 55,
     SAY_TIRION_WHAT_IS_THIS         = 56,
     SAY_TIRION_OUTRO_1              = 57,
-    SAY_TIRION_OUTRO_2              = 58
+    SAY_TIRION_OUTRO_2              = 58,
+
+    // King Varian Wrynn and Thrall
+    SAY_VARIAN_OUTRO                = 53,
+    SAY_THRALL_OUTRO                = 1,
+
+    // Spectators
+    EMOTE_SPECTATORS_CHEER          = 0
 };
 
 enum AnnouncerEvents
@@ -65,9 +73,10 @@ enum AnnouncerEvents
     EVENT_FINISH_GRAND_CHAMPIONS,
 
     // Argent Challenge
-    EVENT_ANNOUNCE_ARGENT_CHAMPION,
-    EVENT_SUMMON_ARGENT_CHAMPION,
+    EVENT_TIRION_ARGENT_CHALLENGE,
     EVENT_BEGIN_ARGENT_CHALLENGE,
+    EVENT_ARGENT_CHAMPION_INTRO,
+    EVENT_TIRION_ARGENT_BEGIN,
 
     // The Black Knight
     EVENT_RAFTERS,
@@ -75,6 +84,7 @@ enum AnnouncerEvents
     EVENT_TIRION_WHAT_IS_THIS,
     EVENT_OUTRO_1,
     EVENT_OUTRO_2,
+    EVENT_OUTRO_3,
 
     EVENT_NEXT_CHALLENGE
 };
@@ -140,6 +150,48 @@ void EngagePlayers(Creature* creature)
             if (CombatManager::CanBeginCombat(creature, mount))
                 creature->EngageWithTarget(mount);
     }
+}
+
+void CheerFor(Creature* source, uint32 spectatorEntry, Unit* target)
+{
+    if (Creature* spectator = source->FindNearestCreature(spectatorEntry, 200.f))
+        sCreatureTextMgr->SendChat(spectator, EMOTE_SPECTATORS_CHEER, target, CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_MAP);
+}
+
+uint32 GetSpectatorEntry(Player const* player)
+{
+    switch (player->getRace())
+    {
+        case RACE_HUMAN:
+            return NPC_SPECTATORS_HUMAN;
+        case RACE_ORC:
+            return NPC_SPECTATORS_ORC;
+        case RACE_TROLL:
+            return NPC_SPECTATORS_TROLL;
+        case RACE_TAUREN:
+            return NPC_SPECTATORS_TAUREN;
+        case RACE_BLOODELF:
+            return NPC_SPECTATORS_BLOOD_ELF;
+        case RACE_UNDEAD_PLAYER:
+            return NPC_SPECTATORS_UNDEAD;
+        case RACE_DWARF:
+            return NPC_SPECTATORS_DWARF;
+        case RACE_DRAENEI:
+            return NPC_SPECTATORS_DRAENEI;
+        case RACE_NIGHTELF:
+            return NPC_SPECTATORS_NIGHT_ELF;
+        case RACE_GNOME:
+            return NPC_SPECTATORS_GNOME;
+        default:
+            return player->GetTeam() == ALLIANCE ? NPC_SPECTATORS_ALLIANCE : NPC_SPECTATORS_HORDE;
+    }
+}
+
+void CheerForWinner(Creature* loser, Unit* winner)
+{
+    Player* player = winner ? winner->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    if (player && roll_chance_i(50))
+        CheerFor(loser, GetSpectatorEntry(player), player);
 }
 
 struct npc_announcer_toc5 : public ScriptedAI
@@ -213,12 +265,25 @@ struct npc_announcer_toc5 : public ScriptedAI
                     StartLesserChampions(_defeatedLesserChampions / LESSER_CHAMPIONS_PER_GROUP);
                 break;
             case ACTION_CHAMPION_UNHORSED:
+                // All of them have to be unhorsed at the same time
                 if (++_unhorsedChampions == MAX_GRAND_CHAMPIONS)
+                {
+                    DoActionForChampions(ACTION_STAY_DOWN);
                     _events.ScheduleEvent(EVENT_GATHER_GRAND_CHAMPIONS, 3s);
+                }
+                break;
+            case ACTION_CHAMPION_MOUNTED:
+                --_unhorsedChampions;
+                break;
+            case ACTION_CHAMPION_PULLED:
+                DoActionForChampions(ACTION_ENGAGE);
                 break;
             case ACTION_CHAMPION_DEFEATED:
                 if (++_defeatedChampions == MAX_GRAND_CHAMPIONS)
+                {
                     _events.ScheduleEvent(EVENT_FINISH_GRAND_CHAMPIONS, 3s);
+                    _events.ScheduleEvent(EVENT_TIRION_ARGENT_CHALLENGE, 5s);
+                }
                 break;
             case ACTION_ARGENT_SOLDIER_DIED:
                 if (++_defeatedSoldiers == MAX_ARGENT_SOLDIERS)
@@ -227,11 +292,13 @@ struct npc_announcer_toc5 : public ScriptedAI
                 break;
             case ACTION_ARGENT_CHAMPION_DEFEATED:
                 _instance->SetBossState(DATA_ARGENT_CHALLENGE, DONE);
+                _events.CancelEvent(EVENT_TIRION_ARGENT_BEGIN);
                 _events.ScheduleEvent(EVENT_NEXT_CHALLENGE, 10s);
                 break;
             case ACTION_ANNOUNCER_KILLED:
                 me->SetStandState(UNIT_STAND_STATE_DEAD);
                 me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+                _events.ScheduleEvent(EVENT_TIRION_WHAT_IS_THIS, 2s);
                 break;
             case ACTION_BLACK_KNIGHT_DEFEATED:
                 _events.ScheduleEvent(EVENT_OUTRO_1, 5s);
@@ -265,9 +332,9 @@ struct npc_announcer_toc5 : public ScriptedAI
                 case EVENT_SUMMON_GRAND_CHAMPION:
                     SummonGrandChampion();
                     if (_summonedChampions < MAX_GRAND_CHAMPIONS)
-                        _events.ScheduleEvent(EVENT_SUMMON_GRAND_CHAMPION, 9s);
+                        _events.ScheduleEvent(EVENT_SUMMON_GRAND_CHAMPION, _skipPageantry ? 2500ms : 9s);
                     else
-                        _events.ScheduleEvent(EVENT_BEGIN_JOUST, 12s);
+                        _events.ScheduleEvent(EVENT_BEGIN_JOUST, _skipPageantry ? 5s : 12s);
                     break;
                 case EVENT_BEGIN_JOUST:
                     SetGateOpen(false);
@@ -288,28 +355,27 @@ struct npc_announcer_toc5 : public ScriptedAI
                     DoActionForChampions(ACTION_LEAVE);
                     _events.ScheduleEvent(EVENT_NEXT_CHALLENGE, 10s);
                     break;
-                case EVENT_ANNOUNCE_ARGENT_CHAMPION:
-                    Talk(_instance->GetData(DATA_ARGENT_CHAMPION) == NPC_EADRIC ? SAY_ANNOUNCE_EADRIC : SAY_ANNOUNCE_PALETRESS);
-                    SetGateOpen(true);
-                    _events.ScheduleEvent(EVENT_SUMMON_ARGENT_CHAMPION, 4s);
+                case EVENT_TIRION_ARGENT_CHALLENGE:
+                    TirionTalk(SAY_TIRION_ARGENT_CHALLENGE);
                     break;
-                case EVENT_SUMMON_ARGENT_CHAMPION:
-                    SummonArgentChampion();
-                    _events.ScheduleEvent(EVENT_BEGIN_ARGENT_CHALLENGE, 20s);
+                case EVENT_ARGENT_CHAMPION_INTRO:
+                    if (Creature* champion = ObjectAccessor::GetCreature(*me, _argentChampionGUID))
+                        champion->AI()->DoAction(ACTION_INTRO);
+                    break;
+                case EVENT_TIRION_ARGENT_BEGIN:
+                    TirionTalk(SAY_TIRION_ARGENT_BEGIN);
                     break;
                 case EVENT_BEGIN_ARGENT_CHALLENGE:
                     SetGateOpen(false);
-                    TirionTalk(SAY_TIRION_ARGENT_BEGIN);
                     for (uint32 entry : { NPC_ARGENT_LIGHTWIELDER, NPC_ARGENT_MONK, NPC_ARGENT_PRIESTESS })
                         _summons.DoAction(ACTION_START_FIGHT, EntryCheckPredicate(entry));
                     break;
                 case EVENT_RAFTERS:
                     Talk(SAY_BLACK_KNIGHT_RAFTERS);
-                    _events.ScheduleEvent(EVENT_SUMMON_BLACK_KNIGHT, 2s);
+                    _events.ScheduleEvent(EVENT_SUMMON_BLACK_KNIGHT, 4s);
                     break;
                 case EVENT_SUMMON_BLACK_KNIGHT:
                     me->SummonCreature(NPC_BLACK_KNIGHTS_GRYPHON, GryphonSpawnPosition);
-                    _events.ScheduleEvent(EVENT_TIRION_WHAT_IS_THIS, 5s);
                     break;
                 case EVENT_TIRION_WHAT_IS_THIS:
                     TirionTalk(SAY_TIRION_WHAT_IS_THIS);
@@ -320,7 +386,15 @@ struct npc_announcer_toc5 : public ScriptedAI
                     break;
                 case EVENT_OUTRO_2:
                     TirionTalk(SAY_TIRION_OUTRO_2);
+                    _events.ScheduleEvent(EVENT_OUTRO_3, 8s);
                     break;
+                case EVENT_OUTRO_3:
+                {
+                    bool const isAlliance = _instance->GetData(DATA_TEAM_IN_INSTANCE) == ALLIANCE;
+                    if (Creature* leader = _instance->GetCreature(isAlliance ? DATA_VARIAN : DATA_THRALL))
+                        leader->AI()->Talk(isAlliance ? SAY_VARIAN_OUTRO : SAY_THRALL_OUTRO);
+                    break;
+                }
                 case EVENT_NEXT_CHALLENGE:
                     SetGateOpen(false);
                     ReturnToCenter();
@@ -369,7 +443,11 @@ private:
             me->GetMotionMaster()->MovePoint(0, AnnouncerSidePosition);
             SelectGrandChampions();
             if (_skipPageantry)
-                _events.ScheduleEvent(EVENT_PRESENT_CONTENDERS, 2s);
+            {
+                TirionTalk(SAY_TIRION_GRAND_CHAMPIONS);
+                SetGateOpen(true);
+                _events.ScheduleEvent(EVENT_SUMMON_GRAND_CHAMPION, 2s);
+            }
             else
                 _events.ScheduleEvent(EVENT_TIRION_WELCOME, 2s);
         }
@@ -377,13 +455,17 @@ private:
         {
             _instance->SetBossState(DATA_ARGENT_CHALLENGE, IN_PROGRESS);
             me->GetMotionMaster()->MovePoint(0, AnnouncerSidePosition);
-            TirionTalk(SAY_TIRION_ARGENT_CHALLENGE);
-            _events.ScheduleEvent(EVENT_ANNOUNCE_ARGENT_CHAMPION, 8s);
+            Talk(_instance->GetData(DATA_ARGENT_CHAMPION) == NPC_EADRIC ? SAY_ANNOUNCE_EADRIC : SAY_ANNOUNCE_PALETRESS);
+            SetGateOpen(true);
+            SummonArgentChampion();
+            _events.ScheduleEvent(EVENT_BEGIN_ARGENT_CHALLENGE, 6s);
+            _events.ScheduleEvent(EVENT_ARGENT_CHAMPION_INTRO, 12s);
+            _events.ScheduleEvent(EVENT_TIRION_ARGENT_BEGIN, 33s);
         }
         else if (!_instance->GetCreature(DATA_BLACK_KNIGHT))
         {
             TirionTalk(SAY_TIRION_WELL_DONE);
-            _events.ScheduleEvent(EVENT_RAFTERS, 4s);
+            _events.ScheduleEvent(EVENT_RAFTERS, 7s);
         }
     }
 
@@ -423,13 +505,15 @@ private:
         GrandChampionInfo const& info = _grandChampions[index];
         Position const& position = GrandChampionPositions[index];
 
-        Talk(info.AnnouncementTextGroup);
+        if (!_skipPageantry)
+            Talk(info.AnnouncementTextGroup);
 
         if (Creature* champion = me->SummonCreature(info.Entry, GatePosition, TEMPSUMMON_MANUAL_DESPAWN))
         {
             _championGUIDs[index] = champion->GetGUID();
             champion->SetHomePosition(position);
             champion->GetMotionMaster()->MovePoint(POINT_ARENA, position);
+            CheerFor(me, info.SpectatorEntry, champion);
         }
 
         // The lesser champions line up behind the grand champion
@@ -484,6 +568,8 @@ private:
             champion->SetHomePosition(ArenaCenter);
             champion->SetWalk(true);
             champion->GetMotionMaster()->MovePoint(POINT_ARENA, ArenaCenter);
+            CheerFor(me, NPC_SPECTATORS_ALLIANCE, champion);
+            CheerFor(me, NPC_SPECTATORS_HORDE, champion);
         }
 
         for (ArgentSoldierPosition const& soldierPosition : ArgentSoldierPositions)

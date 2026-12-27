@@ -17,21 +17,30 @@
 
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "MotionMaster.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
 #include "trial_of_the_champion.h"
+#include "Vehicle.h"
 
 namespace TrialOfTheChampion::GrandChampions
 {
+enum Texts
+{
+    EMOTE_TRAMPLED                  = 0
+};
+
 enum Spells
 {
     // Mounted combat
     SPELL_CHARGE                    = 63010,
     SPELL_SHIELD_BREAKER            = 68504,
     SPELL_DEFEND                    = 66482,
+    SPELL_TRAMPLED                  = 67867,
 
     // Marshal Jacob Alerius and Mokra the Skullcrusher
     SPELL_MORTAL_STRIKE             = 68783,
@@ -75,6 +84,8 @@ enum Events
     EVENT_SHIELD_BREAKER,
     EVENT_SEARCH_TARGETS,
     EVENT_UNHORSED,
+    EVENT_GET_UP,
+    EVENT_CHECK_TRAMPLE,
     EVENT_DEFEATED,
     EVENT_ABILITY_1,
     EVENT_ABILITY_2,
@@ -89,6 +100,7 @@ enum Lances
 };
 
 uint8 constexpr MAX_DEFEND_STACKS = 3;
+float constexpr TRAMPLE_RANGE = 5.f;
 uint8 constexpr MAX_ABILITIES = 4;
 uint32 constexpr DISENGAGE_COOLDOWN = 15 * IN_MILLISECONDS;
 
@@ -277,9 +289,10 @@ struct npc_toc5_lesser_champion : public MountedChampionAI
             damage = 0;
     }
 
-    void JustDied(Unit* /*killer*/) override
+    void JustDied(Unit* killer) override
     {
         _events.Reset();
+        CheerForWinner(me, killer);
         ReportToAnnouncer(ACTION_LESSER_CHAMPION_DIED);
     }
 
@@ -299,19 +312,12 @@ struct npc_toc5_lesser_champion : public MountedChampionAI
 
 struct boss_toc5_grand_champion : public MountedChampionAI
 {
-    boss_toc5_grand_champion(Creature* creature) : MountedChampionAI(creature), _abilities(GetAbilities(creature->GetEntry())), _nextDisengage(0), _fighting(false), _defeated(false) { }
+    boss_toc5_grand_champion(Creature* creature) : MountedChampionAI(creature), _abilities(GetAbilities(creature->GetEntry())), _nextDisengage(0), _fighting(false), _defeated(false), _runsToMount(false) { }
 
     void JustAppeared() override
     {
         MountedChampionAI::JustAppeared();
-
-        for (GrandChampionInfo const& info : HordeChampions)
-            if (info.Entry == me->GetEntry())
-                MountUp(info.MountDisplayId, ITEM_HORDE_LANCE);
-
-        for (GrandChampionInfo const& info : AllianceChampions)
-            if (info.Entry == me->GetEntry())
-                MountUp(info.MountDisplayId, ITEM_ALLIANCE_LANCE);
+        MountUp();
     }
 
     void DoAction(int32 action) override
@@ -321,19 +327,28 @@ struct boss_toc5_grand_champion : public MountedChampionAI
             case ACTION_START_JOUST:
                 StartJoust();
                 break;
+            case ACTION_STAY_DOWN:
+                _runsToMount = false;
+                _events.Reset();
+                me->GetMotionMaster()->Clear();
+                me->GetMotionMaster()->MoveIdle();
+                break;
             case ACTION_GATHER:
                 _defeated = false;
+                me->RemoveAurasDueToSpell(SPELL_TRAMPLED);
                 me->SetStandState(UNIT_STAND_STATE_STAND);
                 me->SetFullHealth();
                 me->GetMotionMaster()->MovePoint(POINT_GATE, me->GetHomePosition());
                 break;
             case ACTION_START_FIGHT:
+                // The champions wait for the first attack of the players
                 _fighting = true;
-                _nextDisengage = 0;
-                EngagePlayers(me);
-                for (uint8 i = 0; i < MAX_ABILITIES; ++i)
-                    if (_abilities[i].SpellId)
-                        _events.ScheduleEvent(EVENT_ABILITY_1 + i, _abilities[i].InitialDelay);
+                me->SetImmuneToAll(false);
+                me->SetReactState(REACT_AGGRESSIVE);
+                break;
+            case ACTION_ENGAGE:
+                if (_fighting && !_defeated)
+                    EngagePlayers(me);
                 break;
             case ACTION_LEAVE:
                 me->SetStandState(UNIT_STAND_STATE_STAND);
@@ -346,12 +361,38 @@ struct boss_toc5_grand_champion : public MountedChampionAI
         }
     }
 
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        if (!_fighting)
+            return;
+
+        _nextDisengage = 0;
+        for (uint8 i = 0; i < MAX_ABILITIES; ++i)
+            if (_abilities[i].SpellId)
+                _events.RescheduleEvent(EVENT_ABILITY_1 + i, _abilities[i].InitialDelay);
+
+        ReportToAnnouncer(ACTION_CHAMPION_PULLED);
+    }
+
     void MovementInform(uint32 type, uint32 pointId) override
     {
         MountedChampionAI::MovementInform(type, pointId);
 
-        if (type == POINT_MOTION_TYPE && pointId == POINT_GATE)
+        if (type != POINT_MOTION_TYPE)
+            return;
+
+        if (pointId == POINT_GATE)
             me->SetFacingTo(GatePosition.GetOrientation());
+        else if (pointId == POINT_MOUNT && _runsToMount)
+        {
+            _runsToMount = false;
+            _defeated = false;
+            _events.Reset();
+            MountUp();
+            me->SetFullHealth();
+            ReportToAnnouncer(ACTION_CHAMPION_MOUNTED);
+            StartJoust();
+        }
     }
 
     void JustReachedHome() override
@@ -376,6 +417,7 @@ struct boss_toc5_grand_champion : public MountedChampionAI
         // The grand champions give up instead of dying
         damage = 0;
         _defeated = true;
+        CheerForWinner(me, attacker);
         _events.Reset();
         _events.ScheduleEvent(_jousting ? EVENT_UNHORSED : EVENT_DEFEATED, 1ms);
     }
@@ -401,7 +443,26 @@ struct boss_toc5_grand_champion : public MountedChampionAI
                     me->SetSpeedRate(MOVE_RUN, me->GetCreatureTemplate()->speed_run);
                     SetEquipmentSlots(true);
                     me->SetStandState(UNIT_STAND_STATE_DEAD);
+                    _events.ScheduleEvent(EVENT_GET_UP, 3s);
                     ReportToAnnouncer(ACTION_CHAMPION_UNHORSED);
+                    return;
+                case EVENT_GET_UP:
+                    RunToMount();
+                    return;
+                case EVENT_CHECK_TRAMPLE:
+                    if (IsRiddenOver())
+                    {
+                        // clearing the movement in the moment of the arrival must not count as reaching the mount
+                        _runsToMount = false;
+                        me->GetMotionMaster()->Clear();
+                        me->GetMotionMaster()->MoveIdle();
+                        me->SetStandState(UNIT_STAND_STATE_DEAD);
+                        DoCastSelf(SPELL_TRAMPLED, true);
+                        Talk(EMOTE_TRAMPLED, me);
+                        _events.ScheduleEvent(EVENT_GET_UP, 15s);
+                    }
+                    else
+                        _events.Repeat(1s);
                     return;
                 case EVENT_DEFEATED:
                     _fighting = false;
@@ -428,11 +489,66 @@ struct boss_toc5_grand_champion : public MountedChampionAI
     }
 
 private:
+    void MountUp()
+    {
+        for (GrandChampionInfo const& info : HordeChampions)
+            if (info.Entry == me->GetEntry())
+                MountUp(info.MountDisplayId, ITEM_HORDE_LANCE);
+
+        for (GrandChampionInfo const& info : AllianceChampions)
+            if (info.Entry == me->GetEntry())
+                MountUp(info.MountDisplayId, ITEM_ALLIANCE_LANCE);
+    }
+
     void MountUp(uint32 displayId, uint32 lance)
     {
         me->Mount(displayId);
         me->SetSpeedRate(MOVE_RUN, 1.4f);
         SetEquipmentSlots(false, lance, EQUIP_UNEQUIP, EQUIP_NO_CHANGE);
+    }
+
+    // An unhorsed champion takes the nearest mount that is not used by a player
+    void RunToMount()
+    {
+        std::vector<Creature*> mounts;
+        for (uint32 entry : { NPC_ARGENT_WARHORSE, NPC_ARGENT_BATTLEWORG })
+            me->GetCreatureListWithEntryInGrid(mounts, entry, 150.f);
+
+        Creature* nearestMount = nullptr;
+        for (Creature* mount : mounts)
+        {
+            Vehicle const* vehicle = mount->GetVehicleKit();
+            if (!mount->IsAlive() || !mount->IsVisible() || !vehicle || vehicle->IsVehicleInUse())
+                continue;
+
+            if (!nearestMount || me->GetDistanceOrder(mount, nearestMount))
+                nearestMount = mount;
+        }
+
+        if (!nearestMount)
+        {
+            _events.ScheduleEvent(EVENT_GET_UP, 3s);
+            return;
+        }
+
+        Position destination;
+        nearestMount->GetContactPoint(me, destination.m_positionX, destination.m_positionY, destination.m_positionZ);
+        me->RemoveAurasDueToSpell(SPELL_TRAMPLED);
+        me->SetStandState(UNIT_STAND_STATE_STAND);
+        _runsToMount = true;
+        me->GetMotionMaster()->MovePoint(POINT_MOUNT, destination);
+        _events.ScheduleEvent(EVENT_CHECK_TRAMPLE, 1s);
+    }
+
+    bool IsRiddenOver() const
+    {
+        for (MapReference const& ref : me->GetMap()->GetPlayers())
+            if (Player* player = ref.GetSource())
+                if (Unit* mount = player->GetVehicleBase())
+                    if (me->IsWithinDist(mount, TRAMPLE_RANGE))
+                        return true;
+
+        return false;
     }
 
     void StopFighting()
@@ -490,6 +606,7 @@ private:
     uint32 _nextDisengage;
     bool _fighting;
     bool _defeated;
+    bool _runsToMount;
 };
 
 // 66083 - Lightning Arrows
