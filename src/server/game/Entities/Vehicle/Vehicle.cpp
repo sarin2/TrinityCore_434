@@ -433,7 +433,8 @@ void Vehicle::InstallAccessory(uint32 entry, int8 seatId, bool minion, uint8 typ
         _me->GetGUID().GetCounter(), (_me->GetTypeId() == TYPEID_UNIT ? _me->ToCreature()->GetSpawnId() : _me->GetGUID().GetCounter()), GetCreatureEntry(),
         entry, (int32)seatId);
 
-    TempSummon* accessory = _me->SummonCreature(entry, *_me, TempSummonType(type), summonTime);
+    // The passenger of a personal summon belongs to the same player, it could not enter the vehicle otherwise
+    TempSummon* accessory = _me->SummonCreature(entry, *_me, TempSummonType(type), summonTime, 0, _me->GetPrivateObjectOwner());
     ASSERT(accessory);
 
     if (minion)

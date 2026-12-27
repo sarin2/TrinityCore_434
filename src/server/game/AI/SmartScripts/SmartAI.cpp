@@ -87,7 +87,7 @@ void SmartAI::StartPath(bool run/* = false*/, uint32 pathId/* = 0*/, bool repeat
     if (invoker && invoker->GetTypeId() == TYPEID_PLAYER)
     {
         _escortNPCFlags = me->GetUInt32Value(UNIT_NPC_FLAGS);
-        me->SetFlag(UNIT_NPC_FLAGS, 0);
+        me->SetUInt32Value(UNIT_NPC_FLAGS, 0); // nobody else can talk to the leader until the path ends
     }
 
     GetScript()->ProcessEventsFor(SMART_EVENT_WAYPOINT_START, nullptr, _currentWaypointNode, GetScript()->GetPathId());

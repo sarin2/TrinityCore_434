@@ -388,6 +388,8 @@ bool ReputationMgr::SetOneFactionReputation(FactionEntry const* factionEntry, in
 
         if (new_rank <= REP_HOSTILE)
             SetAtWar(&itr->second, true);
+        else if ((itr->second.Flags & FACTION_FLAG_PEACE_FORCED) && !(itr->second.Flags & FACTION_FLAG_RIVAL))
+            SetAtWar(&itr->second, false); // the player cannot end this war by themselves
 
         if (new_rank > old_rank)
             _sendFactionIncreased = true;
@@ -465,8 +467,13 @@ void ReputationMgr::SetAtWar(RepListID repListID, bool on)
 void ReputationMgr::SetAtWar(FactionState* faction, bool atWar) const
 {
     // Do not allow to declare war to our own faction. But allow for rival factions (eg Aldor vs Scryer).
+    // Factions which hate the player can always be fought (Frenzyheart Tribe vs The Oracles).
     if (atWar && (faction->Flags & FACTION_FLAG_PEACE_FORCED) && !(faction->Flags & FACTION_FLAG_RIVAL))
-        return;
+    {
+        FactionEntry const* factionEntry = sFactionStore.LookupEntry(faction->ID);
+        if (!factionEntry || GetRank(factionEntry) > REP_HATED)
+            return;
+    }
 
     // already set
     if (((faction->Flags & FACTION_FLAG_AT_WAR) != 0) == atWar)
