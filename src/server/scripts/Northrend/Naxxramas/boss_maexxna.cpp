@@ -217,7 +217,7 @@ public:
                 return;
             victimGUID = guid;
             if (Unit* victim = ObjectAccessor::GetUnit(*me, victimGUID))
-                wrapTimer = 1 + uint32(me->GetExactDist(victim) / WEB_WRAP_MOVE_SPEED * IN_MILLISECONDS); // the web closes when the victim hits the wall
+                wrapTimer = 1 + uint32(me->GetExactDist(victim) / WEB_WRAP_MOVE_SPEED * AsUnderlyingType(IN_MILLISECONDS)); // the web closes when the victim hits the wall
         }
 
         void UpdateAI(uint32 diff) override
