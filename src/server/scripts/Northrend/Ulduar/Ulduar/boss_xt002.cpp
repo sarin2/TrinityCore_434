@@ -106,14 +106,19 @@ enum Events
     EVENT_DISPOSE_HEART,
     EVENT_ENRAGE,
     EVENT_ENTER_HARD_MODE,
+    EVENT_OPEN_HEART,
 };
 
 enum Timers
 {
     TIMER_TYMPANIC_TANTRUM_MIN                  = 32000,
     TIMER_TYMPANIC_TANTRUM_MAX                  = 36000,
-    TIMER_SEARING_LIGHT                         = 20000,
-    TIMER_GRAVITY_BOMB                          = 20000,
+    TIMER_TYMPANIC_TANTRUM_REPEAT_MIN           = 61000,
+    TIMER_TYMPANIC_TANTRUM_REPEAT_MAX           = 66000,
+    TIMER_TYMPANIC_TANTRUM_HARD_MODE            = 5000,
+    TIMER_BOMBS_10                              = 20000,    // Interval of Searing Light and Gravity Bomb, half of it lies between the two
+    TIMER_BOMBS_25                              = 16000,
+    TIMER_OPEN_HEART                            = 5000,
     TIMER_HEART_PHASE                           = 30000,
     TIMER_ENERGY_ORB_MIN                        = 9000,
     TIMER_ENERGY_ORB_MAX                        = 10000,
@@ -151,7 +156,7 @@ enum Yells
     SAY_SLAY                                    = 4,
     SAY_BERSERK                                 = 5,
     SAY_DEATH                                   = 6,
-    SAY_SUMMON                                  = 7,
+    SAY_SUMMON                                  = 7, // unused, not part of the client texts
     EMOTE_HEART_OPENED                          = 8,
     EMOTE_HEART_CLOSED                          = 9,
     EMOTE_TYMPANIC_TANTRUM                      = 10,
@@ -203,6 +208,7 @@ class boss_xt002 : public CreatureScript
 
                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                 me->SetReactState(REACT_AGGRESSIVE);
+                me->SetControlled(false, UNIT_STATE_ROOT);
                 DoCastSelf(SPELL_STAND);
 
                 Initialize();
@@ -220,8 +226,8 @@ class boss_xt002 : public CreatureScript
                 Talk(SAY_AGGRO);
 
                 events.ScheduleEvent(EVENT_ENRAGE, TIMER_ENRAGE);
-                events.ScheduleEvent(EVENT_GRAVITY_BOMB, TIMER_GRAVITY_BOMB);
-                events.ScheduleEvent(EVENT_SEARING_LIGHT, TIMER_SEARING_LIGHT);
+                events.ScheduleEvent(EVENT_SEARING_LIGHT, RAID_MODE(16000, 8000));
+                events.ScheduleEvent(EVENT_GRAVITY_BOMB, RAID_MODE(26000, 16000));
                 //Tantrum is cast a bit slower the first time.
                 events.ScheduleEvent(EVENT_TYMPANIC_TANTRUM, urand(TIMER_TYMPANIC_TANTRUM_MIN, TIMER_TYMPANIC_TANTRUM_MAX) * 2);
 
@@ -256,6 +262,16 @@ class boss_xt002 : public CreatureScript
                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
             }
 
+            void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+            {
+                // The channel begins after a cast time of two seconds
+                if (spell->Id == SPELL_TYMPANIC_TANTRUM)
+                {
+                    Talk(SAY_TYMPANIC_TANTRUM);
+                    Talk(EMOTE_TYMPANIC_TANTRUM);
+                }
+            }
+
             void DamageTaken(Unit* /*attacker*/, uint32& /*damage*/) override
             {
                 if (!_hardMode && _phase == 1 && !HealthAbovePct(100 - 25 * (_heartExposed+1)))
@@ -278,21 +294,39 @@ class boss_xt002 : public CreatureScript
                     {
                         case EVENT_SEARING_LIGHT:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                                DoCast(target, SPELL_SEARING_LIGHT);
+                            {
+                                // Shares a category cooldown with Gravity Bomb, a refused cast must not be lost
+                                if (DoCast(target, SPELL_SEARING_LIGHT) == SPELL_FAILED_NOT_READY)
+                                {
+                                    events.Repeat(500ms);
+                                    break;
+                                }
+                            }
 
-                            events.ScheduleEvent(EVENT_SEARING_LIGHT, TIMER_SEARING_LIGHT);
+                            events.ScheduleEvent(EVENT_SEARING_LIGHT, RAID_MODE(TIMER_BOMBS_10, TIMER_BOMBS_25));
                             break;
                         case EVENT_GRAVITY_BOMB:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                                DoCast(target, SPELL_GRAVITY_BOMB);
+                            {
+                                if (DoCast(target, SPELL_GRAVITY_BOMB) == SPELL_FAILED_NOT_READY)
+                                {
+                                    events.Repeat(500ms);
+                                    break;
+                                }
+                            }
 
-                            events.ScheduleEvent(EVENT_GRAVITY_BOMB, TIMER_GRAVITY_BOMB);
+                            events.ScheduleEvent(EVENT_GRAVITY_BOMB, RAID_MODE(TIMER_BOMBS_10, TIMER_BOMBS_25));
                             break;
                         case EVENT_TYMPANIC_TANTRUM:
-                            Talk(SAY_TYMPANIC_TANTRUM);
-                            Talk(EMOTE_TYMPANIC_TANTRUM);
-                            DoCast(SPELL_TYMPANIC_TANTRUM);
-                            events.ScheduleEvent(EVENT_TYMPANIC_TANTRUM, urand(TIMER_TYMPANIC_TANTRUM_MIN, TIMER_TYMPANIC_TANTRUM_MAX));
+                            if (DoCast(SPELL_TYMPANIC_TANTRUM) == SPELL_FAILED_NOT_READY)
+                            {
+                                events.Repeat(500ms);
+                                break;
+                            }
+                            events.ScheduleEvent(EVENT_TYMPANIC_TANTRUM, urand(TIMER_TYMPANIC_TANTRUM_REPEAT_MIN, TIMER_TYMPANIC_TANTRUM_REPEAT_MAX));
+                            break;
+                        case EVENT_OPEN_HEART:
+                            OpenHeart();
                             break;
                         case EVENT_DISPOSE_HEART:
                             SetPhaseOne();
@@ -302,11 +336,16 @@ class boss_xt002 : public CreatureScript
                             DoCastSelf(SPELL_ENRAGE);
                             break;
                         case EVENT_ENTER_HARD_MODE:
+                            events.CancelEvent(EVENT_DISPOSE_HEART); // the heart phase ends now and only once
                             me->SetFullHealth();
                             DoCastSelf(SPELL_HEARTBREAK, true);
                             me->AddLootMode(LOOT_MODE_HARD_MODE_1);
                             _hardMode = true;
                             SetPhaseOne();
+                            Talk(EMOTE_HEART_CLOSED);
+                            events.RescheduleEvent(EVENT_TYMPANIC_TANTRUM, TIMER_TYMPANIC_TANTRUM_HARD_MODE);
+                            events.RescheduleEvent(EVENT_SEARING_LIGHT, RAID_MODE(20000, 15000));
+                            events.RescheduleEvent(EVENT_GRAVITY_BOMB, RAID_MODE(30000, 23000));
                             break;
                     }
 
@@ -356,11 +395,25 @@ class boss_xt002 : public CreatureScript
             void ExposeHeart()
             {
                 Talk(SAY_HEART_OPENED);
-                Talk(EMOTE_HEART_OPENED);
 
-                DoCastSelf(SPELL_SUBMERGE);  // Will make creature untargetable
+                DoCastSelf(SPELL_SUBMERGE, true);  // Will make creature untargetable, also while Tympanic Tantrum is channeled
                 me->AttackStop();
                 me->SetReactState(REACT_PASSIVE);
+                me->SetControlled(true, UNIT_STATE_ROOT); // without a target he would return to his patrol
+
+                events.CancelEvent(EVENT_SEARING_LIGHT);
+                events.CancelEvent(EVENT_GRAVITY_BOMB);
+                events.CancelEvent(EVENT_TYMPANIC_TANTRUM);
+                events.ScheduleEvent(EVENT_OPEN_HEART, TIMER_OPEN_HEART);
+
+                // Phase 2 has officially started
+                _phase = 2;
+                _heartExposed++;
+            }
+
+            void OpenHeart()
+            {
+                Talk(EMOTE_HEART_OPENED);
 
                 Unit* heart = me->GetVehicleKit() ? me->GetVehicleKit()->GetPassenger(HEART_VEHICLE_SEAT_NORMAL) : nullptr;
                 if (heart)
@@ -373,47 +426,39 @@ class boss_xt002 : public CreatureScript
                     heart->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PREVENT_EMOTES_FROM_CHAT_TEXT);
                }
 
-                events.CancelEvent(EVENT_SEARING_LIGHT);
-                events.CancelEvent(EVENT_GRAVITY_BOMB);
-                events.CancelEvent(EVENT_TYMPANIC_TANTRUM);
-
                 // Start "end of phase 2 timer"
                 events.ScheduleEvent(EVENT_DISPOSE_HEART, TIMER_HEART_PHASE);
-
-                // Phase 2 has officially started
-                _phase = 2;
-                _heartExposed++;
             }
 
             void SetPhaseOne()
             {
                 Talk(SAY_HEART_CLOSED);
-                Talk(EMOTE_HEART_CLOSED);
 
                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                 me->SetReactState(REACT_AGGRESSIVE);
+                me->SetControlled(false, UNIT_STATE_ROOT);
                 DoCastSelf(SPELL_STAND);
 
                 _phase = 1;
 
-                events.RescheduleEvent(EVENT_SEARING_LIGHT, TIMER_SEARING_LIGHT / 2);
-                events.RescheduleEvent(EVENT_GRAVITY_BOMB, TIMER_GRAVITY_BOMB);
+                uint32 bombs = RAID_MODE(TIMER_BOMBS_10, TIMER_BOMBS_25);
+                events.RescheduleEvent(EVENT_SEARING_LIGHT, bombs / 2);
+                events.RescheduleEvent(EVENT_GRAVITY_BOMB, bombs);
                 events.RescheduleEvent(EVENT_TYMPANIC_TANTRUM, urand(TIMER_TYMPANIC_TANTRUM_MIN, TIMER_TYMPANIC_TANTRUM_MAX));
 
                 Unit* heart = me->GetVehicleKit() ? me->GetVehicleKit()->GetPassenger(HEART_VEHICLE_SEAT_EXPOSED) : nullptr;
                 if (!heart)
                     return;
 
-                heart->CastSpell(me, SPELL_HEART_RIDE_VEHICLE, true);
+                // The spell itself takes the next free seat, the next heart phase looks for the heart on the normal one
+                heart->CastSpell(me, SPELL_HEART_RIDE_VEHICLE, CastSpellExtraArgs(true).AddSpellBP0(HEART_VEHICLE_SEAT_NORMAL + 1));
                 heart->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                 heart->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_PREVENT_EMOTES_FROM_CHAT_TEXT);
                 heart->RemoveAurasDueToSpell(SPELL_EXPOSED_HEART);
 
                 if (!_hardMode)
                 {
-                    if (!_transferHealth)
-                        _transferHealth = (heart->GetMaxHealth() - heart->GetHealth());
-
+                    _transferHealth = heart->GetMaxHealth() - heart->GetHealth();
                     if (_transferHealth >= me->GetHealth())
                         _transferHealth = me->GetHealth() - 1;
 
@@ -651,11 +696,12 @@ class npc_boombot : public CreatureScript
 
                 DoCast(SPELL_AURA_BOOMBOT); // For achievement
 
-                // HACK/workaround:
-                // these values aren't confirmed - lack of data - and the values in DB are incorrect
-                // these values are needed for correct damage of Boom spell
-                me->SetFloatValue(UNIT_FIELD_MINDAMAGE, 15000.0f);
-                me->SetFloatValue(UNIT_FIELD_MAXDAMAGE, 18000.0f);
+                // HACK/workaround: the values in DB are incorrect, Boom deals his weapon damage
+                // He explodes for 12000 - 13000 (10 players) or about 16000 (25 players) and destroys the scrapbots around him
+                // The attack time of 2 seconds doubles these values
+                me->SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, RAID_MODE(6000.0f, 7500.0f));
+                me->SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, RAID_MODE(6500.0f, 8500.0f));
+                me->UpdateDamagePhysical(BASE_ATTACK);
 
                 /// @todo proper waypoints?
                 if (Creature* xt002 = _instance->GetCreature(DATA_XT002))
@@ -932,9 +978,6 @@ class spell_xt002_heart_overload_periodic : public SpellScriptLoader
                             }
                         }
                     }
-
-                    if (Creature* base = caster->GetVehicleCreatureBase())
-                        base->AI()->Talk(SAY_SUMMON);
                 }
             }
 

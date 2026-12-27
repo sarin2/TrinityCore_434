@@ -488,7 +488,19 @@ enum UlduarData
     DATA_BRANN_BRONZEBEARD_INTRO,
     DATA_LORE_KEEPER_OF_NORGANNON,
     DATA_DELLORAH,
-    DATA_BRONZEBEARD_RADIO
+    DATA_BRONZEBEARD_RADIO,
+
+    // Flame Leviathan: active towers of the hard mode, see UlduarLeviathanTowers
+    DATA_LEVIATHAN_TOWERS
+};
+
+enum UlduarLeviathanTowers
+{
+    LEVIATHAN_TOWER_OF_STORMS   = 0x01,
+    LEVIATHAN_TOWER_OF_FROST    = 0x02,
+    LEVIATHAN_TOWER_OF_FLAMES   = 0x04,
+    LEVIATHAN_TOWER_OF_LIFE     = 0x08,
+    LEVIATHAN_HARD_MODE         = 0x10
 };
 
 enum UlduarWorldStates

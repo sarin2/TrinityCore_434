@@ -31,8 +31,8 @@ enum Yells
 {
     SAY_AGGRO       = 0,
     SAY_SUMMON      = 1,
-    SAY_SLAG_POT    = 2,
-    SAY_SCORCH      = 3,
+    SAY_JETS        = 2,
+    SAY_SLAG_POT    = 3,
     SAY_SLAY        = 4,
     SAY_BERSERK     = 5,
     SAY_DEATH       = 6,
@@ -145,12 +145,11 @@ class boss_ignis : public CreatureScript
             {
                 BossAI::JustEngagedWith(who);
                 Talk(SAY_AGGRO);
-                events.ScheduleEvent(EVENT_JET, 30000);
-                events.ScheduleEvent(EVENT_SCORCH, 25000);
-                events.ScheduleEvent(EVENT_SLAG_POT, 35000);
-                events.ScheduleEvent(EVENT_CONSTRUCT, 15000);
-                events.ScheduleEvent(EVENT_END_POT, 40000);
-                events.ScheduleEvent(EVENT_BERSERK, 480000);
+                events.ScheduleEvent(EVENT_JET, 23s);
+                events.ScheduleEvent(EVENT_SCORCH, 11s + 500ms);
+                events.ScheduleEvent(EVENT_SLAG_POT, RAID_MODE(32s, 20s));
+                events.ScheduleEvent(EVENT_CONSTRUCT, 11s);
+                events.ScheduleEvent(EVENT_BERSERK, 11min);
                 Initialize();
                 instance->TriggerGameEvent(ACHIEVEMENT_IGNIS_START_EVENT);
             }
@@ -181,6 +180,7 @@ class boss_ignis : public CreatureScript
                 {
                     summon->SetFaction(FACTION_MONSTER_2);
                     summon->SetReactState(REACT_AGGRESSIVE);
+                    summon->SetNoCallAssistance(true); // the Magma Ragers patrol along the constructs, they are not part of the fight
                     summon->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_PACIFIED | UNIT_FLAG_STUNNED);
                     summon->SetImmuneToPC(false);
                     summon->SetControlled(false, UNIT_STATE_ROOT);
@@ -204,6 +204,14 @@ class boss_ignis : public CreatureScript
                 _firstConstructKill = secondKill;
             }
 
+            // Abilities which would come due within the given time wait until it is over
+            void HoldBackEvents(std::initializer_list<uint32> eventIds, Milliseconds time)
+            {
+                for (uint32 eventId : eventIds)
+                    if (events.GetNextEventTime(eventId) && int32(events.GetTimeUntilEvent(eventId)) < int32(time.count())) // negative when it is overdue
+                        events.RescheduleEvent(eventId, time);
+            }
+
             void UpdateAI(uint32 diff) override
             {
                 if (!UpdateVictim())
@@ -219,20 +227,35 @@ class boss_ignis : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_JET:
+                            // All his spells share a category cooldown, a refused cast must not be lost
+                            if (DoCast(me, SPELL_FLAME_JETS) == SPELL_FAILED_NOT_READY)
+                            {
+                                events.Repeat(500ms);
+                                break;
+                            }
+                            Talk(SAY_JETS);
                             Talk(EMOTE_JETS);
-                            DoCast(me, SPELL_FLAME_JETS);
-                            events.ScheduleEvent(EVENT_JET, urand(35000, 40000));
+                            // He does not charge right after the jets
+                            HoldBackEvents({ EVENT_SLAG_POT }, 4s + 500ms);
+                            events.ScheduleEvent(EVENT_JET, 24s, 29s);
                             break;
                         case EVENT_SLAG_POT:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 100, true))
                             {
+                                if (DoCast(target, SPELL_GRAB) == SPELL_FAILED_NOT_READY)
+                                {
+                                    events.Repeat(500ms);
+                                    break;
+                                }
                                 Talk(SAY_SLAG_POT);
                                 _slagPotGUID = target->GetGUID();
-                                DoCast(target, SPELL_GRAB);
-                                events.DelayEvents(3000);
+                                HoldBackEvents({ EVENT_JET, EVENT_SCORCH, EVENT_CONSTRUCT }, 3s);
                                 events.ScheduleEvent(EVENT_GRAB_POT, 500);
                             }
-                            events.ScheduleEvent(EVENT_SLAG_POT, RAID_MODE(30000, 15000));
+                            if (Is25ManRaid())
+                                events.ScheduleEvent(EVENT_SLAG_POT, 15s, 17s);
+                            else
+                                events.ScheduleEvent(EVENT_SLAG_POT, 30s);
                             break;
                         case EVENT_GRAB_POT:
                             if (Unit* slagPotTarget = ObjectAccessor::GetUnit(*me, _slagPotGUID))
@@ -261,11 +284,14 @@ class boss_ignis : public CreatureScript
                             }
                             break;
                         case EVENT_SCORCH:
-                            Talk(SAY_SCORCH);
+                            if (DoCast(SPELL_SCORCH) == SPELL_FAILED_NOT_READY)
+                            {
+                                events.Repeat(500ms);
+                                break;
+                            }
                             if (Unit* target = me->GetVictim())
                                 me->SummonCreature(NPC_GROUND_SCORCH, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), 0, TEMPSUMMON_TIMED_DESPAWN, 45000);
-                            DoCast(SPELL_SCORCH);
-                            events.ScheduleEvent(EVENT_SCORCH, 25000);
+                            events.ScheduleEvent(EVENT_SCORCH, 21s);
                             break;
                         case EVENT_CONSTRUCT:
                             Talk(SAY_SUMMON);

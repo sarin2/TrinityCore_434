@@ -44,7 +44,7 @@ enum Says
     // Expedition Engineer
     SAY_AGGRO_1                                  = 0,
     SAY_AGGRO_3                                  = 1,
-    SAY_TURRETS                                  = 2, // unused
+    SAY_TURRETS                                  = 2,
 
     // Razorscale Controller
     EMOTE_HARPOON                                = 0,
@@ -144,6 +144,8 @@ enum Events
     EVENT_BUILD_HARPOON_2                        = 14,
     EVENT_BUILD_HARPOON_3                        = 15,
     EVENT_BUILD_HARPOON_4                        = 16,
+    EVENT_REBUILD_HARPOONS                       = 17,
+    EVENT_GROUND_YELL                            = 18,
 };
 
 #define GROUND_Z                                 391.517f
@@ -229,7 +231,11 @@ class boss_razorscale_controller : public CreatureScript
                             harpoon->RemoveFromWorld();
                         if (GameObject* harpoon = instance->GetGameObject(GO_RAZOR_HARPOON_4))
                             harpoon->RemoveFromWorld();
-                        DoAction(ACTION_HARPOON_BUILD);
+                        if (instance->GetBossState(DATA_RAZORSCALE) == IN_PROGRESS)
+                        {
+                            BuildHarpoons(57s);
+                            events.ScheduleEvent(EVENT_REBUILD_HARPOONS, 33s);
+                        }
                         DoAction(ACTION_PLACE_BROKEN_HARPOON);
                         break;
                     case SPELL_HARPOON_SHOT_1:
@@ -250,6 +256,13 @@ class boss_razorscale_controller : public CreatureScript
                 summons.DespawnAll();
             }
 
+            void BuildHarpoons(Milliseconds firstHarpoon)
+            {
+                events.ScheduleEvent(EVENT_BUILD_HARPOON_1, firstHarpoon);
+                if (me->GetMap()->GetSpawnMode() == RAID_DIFFICULTY_25MAN_NORMAL)
+                    events.ScheduleEvent(EVENT_BUILD_HARPOON_3, firstHarpoon + 40s);
+            }
+
             void DoAction(int32 action) override
             {
                 if (instance->GetBossState(DATA_RAZORSCALE) != IN_PROGRESS)
@@ -258,9 +271,7 @@ class boss_razorscale_controller : public CreatureScript
                 switch (action)
                 {
                     case ACTION_HARPOON_BUILD:
-                        events.ScheduleEvent(EVENT_BUILD_HARPOON_1, 50000);
-                        if (me->GetMap()->GetSpawnMode() == RAID_DIFFICULTY_25MAN_NORMAL)
-                            events.ScheduleEvent(EVENT_BUILD_HARPOON_3, 90000);
+                        BuildHarpoons(53s);
                         break;
                     case ACTION_PLACE_BROKEN_HARPOON:
                         for (uint8 n = 0; n < RAID_MODE(2, 4); n++)
@@ -277,6 +288,10 @@ class boss_razorscale_controller : public CreatureScript
                 {
                     switch (eventId)
                     {
+                        case EVENT_REBUILD_HARPOONS:
+                            if (Creature* engineer = me->FindNearestCreature(NPC_ENGINEER, 100.0f))
+                                engineer->AI()->Talk(SAY_TURRETS);
+                            return;
                         case EVENT_BUILD_HARPOON_1:
                             Talk(EMOTE_HARPOON);
                             if (GameObject* harpoon = me->SummonGameObject(GO_RAZOR_HARPOON_1, PosHarpoon[0].GetPositionX(), PosHarpoon[0].GetPositionY(), PosHarpoon[0].GetPositionZ(), 4.790f, QuaternionData(), uint32(me->GetRespawnTime())))
@@ -444,27 +459,32 @@ class boss_razorscale : public CreatureScript
 
                 events.Update(Diff);
 
-                if (HealthBelowPct(50) && !PermaGround)
-                    EnterPermaGround();
-
                 if (EnrageTimer <= Diff && !Enraged)
                 {
-                    DoCast(me, SPELL_BERSERK);
+                    DoCast(me, SPELL_BERSERK, true); // she may be stunned
                     Enraged = true;
                 }
                 else
                     EnrageTimer -= Diff;
 
-                if (HarpoonCounter == RAID_MODE(2, 4))
+                if (HarpoonCounter == RAID_MODE(2, 4) && !PermaGround)
                 {
                     HarpoonCounter = 0;
-                    me->GetMotionMaster()->MoveLand(1, RazorGround);
+                    events.ScheduleEvent(EVENT_GROUND_YELL, 4000, 0, PHASE_FLIGHT);
+                    me->GetMotionMaster()->MoveLand(1, RazorGround, 12.0f);
                 }
 
                 if (phase == PHASE_GROUND)
                 {
                     while (uint32 eventId = events.ExecuteEvent())
                     {
+                        // From the end of the stun until she takes off again she stays on the ground for good below half of her health
+                        if (eventId != EVENT_LAND && HealthBelowPct(50))
+                        {
+                            EnterPermaGround();
+                            return;
+                        }
+
                         switch (eventId)
                         {
                             case EVENT_FLIGHT:
@@ -484,8 +504,6 @@ class boss_razorscale : public CreatureScript
                                 me->SetCanFly(false);
                                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                                 me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_STUNNED | UNIT_FLAG_PACIFIED);
-                                if (Creature* commander = instance->GetCreature(DATA_EXPEDITION_COMMANDER))
-                                    commander->AI()->DoAction(ACTION_GROUND_PHASE);
                                 events.ScheduleEvent(EVENT_BREATH, 30000, 0, PHASE_GROUND);
                                 events.ScheduleEvent(EVENT_BUFFET, 33000, 0, PHASE_GROUND);
                                 events.ScheduleEvent(EVENT_FLIGHT, 35000, 0, PHASE_GROUND);
@@ -493,6 +511,8 @@ class boss_razorscale : public CreatureScript
                             case EVENT_BREATH:
                                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_STUNNED | UNIT_FLAG_PACIFIED);
                                 me->RemoveAllAuras();
+                                if (Enraged)
+                                    DoCast(me, SPELL_BERSERK, true);
                                 me->SetReactState(REACT_AGGRESSIVE);
                                 Talk(EMOTE_BREATH);
                                 DoCastAOE(SPELL_FLAMEBREATH);
@@ -514,13 +534,22 @@ class boss_razorscale : public CreatureScript
                         switch (eventId)
                         {
                             case EVENT_FLAME:
-                                DoCastAOE(SPELL_FLAMEBUFFET);
+                                if (DoCastAOE(SPELL_FLAMEBUFFET) == SPELL_FAILED_NOT_READY)
+                                {
+                                    events.Repeat(500ms);
+                                    return;
+                                }
                                 events.ScheduleEvent(EVENT_FLAME, 10000, 0, PHASE_PERMAGROUND);
                                 return;
                             case EVENT_BREATH:
+                                // Her spells share a category cooldown, a refused cast must not be lost
+                                if (DoCastVictim(SPELL_FLAMEBREATH) == SPELL_FAILED_NOT_READY)
+                                {
+                                    events.Repeat(500ms);
+                                    return;
+                                }
                                 Talk(EMOTE_BREATH);
-                                DoCastVictim(SPELL_FLAMEBREATH);
-                                events.ScheduleEvent(EVENT_BREATH, 20000, 0, PHASE_PERMAGROUND);
+                                events.ScheduleEvent(EVENT_BREATH, 21000, 0, PHASE_PERMAGROUND);
                                 return;
                             case EVENT_FIREBALL:
                                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 200.0f, true))
@@ -529,16 +558,30 @@ class boss_razorscale : public CreatureScript
                                 return;
                             case EVENT_DEVOURING:
                                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 200.0f, true))
-                                    DoCast(target, SPELL_DEVOURING_FLAME);
+                                {
+                                    if (DoCast(target, SPELL_DEVOURING_FLAME) == SPELL_FAILED_NOT_READY)
+                                    {
+                                        events.Repeat(500ms);
+                                        return;
+                                    }
+                                }
                                 events.ScheduleEvent(EVENT_DEVOURING, 10000, 0, PHASE_PERMAGROUND);
                                 return;
                             case EVENT_BUFFET:
-                                DoCastAOE(SPELL_WINGBUFFET);
+                                if (DoCastAOE(SPELL_WINGBUFFET) == SPELL_FAILED_NOT_READY)
+                                {
+                                    events.Repeat(500ms);
+                                    return;
+                                }
                                 events.CancelEvent(EVENT_BUFFET);
                                 return;
                             case EVENT_FUSE:
-                                DoCastVictim(SPELL_FUSEARMOR);
-                                events.ScheduleEvent(EVENT_FUSE, 10000, 0, PHASE_PERMAGROUND);
+                                if (DoCastVictim(SPELL_FUSEARMOR) == SPELL_FAILED_NOT_READY)
+                                {
+                                    events.Repeat(500ms);
+                                    return;
+                                }
+                                events.ScheduleEvent(EVENT_FUSE, 12000, 0, PHASE_PERMAGROUND);
                                 return;
                         }
                     }
@@ -565,6 +608,10 @@ class boss_razorscale : public CreatureScript
                                 SummonMoleMachines();
                                 events.ScheduleEvent(EVENT_SUMMON, 45000, 0, PHASE_FLIGHT);
                                 return;
+                            case EVENT_GROUND_YELL:
+                                if (Creature* commander = instance->GetCreature(DATA_EXPEDITION_COMMANDER))
+                                    commander->AI()->DoAction(ACTION_GROUND_PHASE);
+                                return;
                         }
                     }
                 }
@@ -581,14 +628,13 @@ class boss_razorscale : public CreatureScript
                 me->RemoveAurasDueToSpell(SPELL_HARPOON_TRIGGER);
                 me->SetSpeedRate(MOVE_FLIGHT, 1.0f);
                 PermaGround = true;
-                DoCastAOE(SPELL_FLAMEBREATH);
                 events.ScheduleEvent(EVENT_FLAME, 15000, 0, PHASE_PERMAGROUND);
                 events.RescheduleEvent(EVENT_DEVOURING, 15000, 0, PHASE_PERMAGROUND);
                 events.RescheduleEvent(EVENT_BREATH, 20000, 0, PHASE_PERMAGROUND);
                 events.RescheduleEvent(EVENT_FIREBALL, 3000, 0, PHASE_PERMAGROUND);
                 events.RescheduleEvent(EVENT_DEVOURING, 6000, 0, PHASE_PERMAGROUND);
                 events.RescheduleEvent(EVENT_BUFFET, 2500, 0, PHASE_PERMAGROUND);
-                events.RescheduleEvent(EVENT_FUSE, 5000, 0, PHASE_PERMAGROUND);
+                events.RescheduleEvent(EVENT_FUSE, 15000, 0, PHASE_PERMAGROUND);
             }
 
             void SummonMoleMachines()
@@ -685,6 +731,7 @@ class npc_expedition_commander : public CreatureScript
                         Talk(SAY_GROUND_PHASE);
                         break;
                     case ACTION_COMMANDER_RESET:
+                        Phase = 0; // the raid may be defeated while he is still giving orders
                         summons.DespawnAll();
                         me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
                         break;
@@ -700,6 +747,11 @@ class npc_expedition_commander : public CreatureScript
                         case 1:
                             instance->SetBossState(DATA_RAZORSCALE, IN_PROGRESS);
                             summons.DespawnAll();
+                            if (Creature* razorscale = instance->GetCreature(DATA_RAZORSCALE))
+                            {
+                                razorscale->AI()->DoAction(ACTION_EVENT_START);
+                                me->SetInCombatWith(razorscale);
+                            }
                             AttackStartTimer = 1000;
                             Phase = 2;
                             break;
@@ -716,11 +768,16 @@ class npc_expedition_commander : public CreatureScript
                                 }
                             }
                             if (Creature* firstSummon = ObjectAccessor::GetCreature(*me, Engineer[0]))
-                                firstSummon->AI()->Talk(SAY_AGGRO_3);
+                                firstSummon->AI()->Talk(SAY_AGGRO_1);
                             Phase = 3;
-                            AttackStartTimer = 14000;
+                            AttackStartTimer = 2000;
                             break;
                         case 3:
+                            Talk(SAY_AGGRO_2);
+                            Phase = 4;
+                            AttackStartTimer = 12000;
+                            break;
+                        case 4:
                             for (uint8 n = 0; n < 4; n++)
                             {
                                 if (Creature* summonedDefender = me->SummonCreature(NPC_DEFENDER, PosDefSpawn[n], TEMPSUMMON_CORPSE_TIMED_DESPAWN, 3000))
@@ -731,28 +788,22 @@ class npc_expedition_commander : public CreatureScript
                                     Defender[n] = summonedDefender->GetGUID();
                                 }
                             }
-                            Phase = 4;
+                            Phase = 5;
                             break;
-                        case 4:
+                        case 5:
                             for (uint8 n = 0; n < RAID_MODE(2, 4); n++)
                                 if (Creature* summonedEngineer = ObjectAccessor::GetCreature(*me, Engineer[n]))
                                     summonedEngineer->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_USE_STANDING);
                             for (uint8 n = 0; n < 4; ++n)
                                 if (Creature* summonedDefender = ObjectAccessor::GetCreature(*me, Defender[n]))
                                     summonedDefender->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_READY2H);
-                            Talk(SAY_AGGRO_2);
-                            AttackStartTimer = 16000;
-                            Phase = 5;
-                            break;
-                        case 5:
-                            if (Creature* razorscale = instance->GetCreature(DATA_RAZORSCALE))
-                            {
-                                razorscale->AI()->DoAction(ACTION_EVENT_START);
-                                me->SetInCombatWith(razorscale);
-                            }
-                            if (Creature* firstEngineer = ObjectAccessor::GetCreature(*me, Engineer[0]))
-                                firstEngineer->AI()->Talk(SAY_AGGRO_1);
+                            AttackStartTimer = 14000;
                             Phase = 6;
+                            break;
+                        case 6:
+                            if (Creature* firstEngineer = ObjectAccessor::GetCreature(*me, Engineer[0]))
+                                firstEngineer->AI()->Talk(SAY_AGGRO_3);
+                            Phase = 7;
                             break;
                     }
                 }

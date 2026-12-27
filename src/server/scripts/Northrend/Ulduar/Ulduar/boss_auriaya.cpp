@@ -47,6 +47,16 @@ enum AuriayaSpells
     SPELL_SAVAGE_POUNCE                          = 64666,
     SPELL_RIP_FLESH                              = 64375,
     SPELL_STRENGHT_PACK                          = 64369,
+
+    // Storm Tempered Keeper
+    SPELL_FORKED_LIGHTNING                       = 63541,
+    SPELL_SUMMON_CHARGED_SPHERE                  = 63527,
+    SPELL_SEPARATION_ANXIETY                     = 63539,
+    SPELL_VENGEFUL_SURGE                         = 63630,
+
+    // Charged Sphere
+    SPELL_CHARGED_SPHERE                         = 63537,
+    SPELL_SUPERCHARGED                           = 63528,
 };
 
 enum AuriayaNPCs
@@ -55,6 +65,8 @@ enum AuriayaNPCs
     NPC_FERAL_DEFENDER                           = 34035,
     NPC_FERAL_DEFENDER_TRIGGER                   = 34096,
     NPC_SEEPING_TRIGGER                          = 34098,
+    NPC_STORM_TEMPERED_KEEPER_1                  = 33722,
+    NPC_STORM_TEMPERED_KEEPER_2                  = 33699,
 };
 
 enum AuriayaEvents
@@ -76,6 +88,15 @@ enum AuriayaEvents
     // Feral Defender
     EVENT_FERAL_POUNCE                           = 11,
     EVENT_RUSH                                   = 12,
+
+    // Storm Tempered Keeper
+    EVENT_FORKED_LIGHTNING                       = 13,
+    EVENT_CHARGED_SPHERE                         = 14,
+    EVENT_CHECK_COMPANION                        = 15,
+
+    // Charged Sphere
+    EVENT_FLOAT                                  = 16,
+    EVENT_CHECK_ARRIVAL                          = 17,
 };
 
 enum AuriayaYells
@@ -85,18 +106,22 @@ enum AuriayaYells
     SAY_DEATH                                    = 2,
     SAY_BERSERK                                  = 3,
     EMOTE_FEAR                                   = 4,
-    EMOTE_DEFENDER                               = 5
+    EMOTE_DEFENDER                               = 5,
+
+    // Storm Tempered Keeper
+    EMOTE_VENGEFUL_SURGE                         = 0
 };
 
 enum AuriayaActions
 {
     ACTION_CRAZY_CAT_LADY                        = 0,
-    ACTION_RESPAWN_DEFENDER
+    ACTION_RESPAWN_DEFENDER,
+    ACTION_COMPANION_DIED
 };
 
 #define SENTRY_NUMBER                            RAID_MODE<uint8>(2, 4)
 
-ObjectGuid::LowType const SanctumSentrySpawnIds[] = { 137490, 137491 };
+ObjectGuid::LowType const SanctumSentrySpawnIds[] = { 137490, 137491, 411603, 411604 }; // the last two only with 25 players
 
 enum Mis
 {
@@ -139,11 +164,10 @@ class boss_auriaya : public CreatureScript
                 BossAI::JustEngagedWith(who);
                 Talk(SAY_AGGRO);
 
-                events.ScheduleEvent(EVENT_SCREECH, urand(45000, 65000));
-                events.ScheduleEvent(EVENT_BLAST, urand(20000, 25000));
-                events.ScheduleEvent(EVENT_TERRIFYING, urand(20000, 30000));
-                events.ScheduleEvent(EVENT_DEFENDER, urand(40000, 55000));
-                events.ScheduleEvent(EVENT_SUMMON, urand(45000, 55000));
+                events.ScheduleEvent(EVENT_SCREECH, 60000);
+                events.ScheduleEvent(EVENT_TERRIFYING, 40000);
+                events.ScheduleEvent(EVENT_DEFENDER, 60000);
+                events.ScheduleEvent(EVENT_SUMMON, 57000);
                 events.ScheduleEvent(EVENT_BERSERK, 600000);
             }
 
@@ -190,7 +214,7 @@ class boss_auriaya : public CreatureScript
                                 defender->DespawnOrUnsummon(30s); // it used up all lives and must not respawn by itself
                             break;
                         }
-                        events.ScheduleEvent(EVENT_RESPAWN_DEFENDER, 30000);
+                        events.ScheduleEvent(EVENT_RESPAWN_DEFENDER, 35000);
                         break;
                     default:
                         break;
@@ -244,17 +268,27 @@ class boss_auriaya : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_SCREECH:
-                            DoCast(SPELL_SONIC_SCREECH);
-                            events.ScheduleEvent(EVENT_SCREECH, urand(40000, 60000));
+                            // Her spells share a category cooldown, a refused cast must not be lost
+                            if (DoCast(SPELL_SONIC_SCREECH) == SPELL_FAILED_NOT_READY)
+                            {
+                                events.Repeat(500ms);
+                                break;
+                            }
+                            events.ScheduleEvent(EVENT_SCREECH, urand(26000, 29000));
                             break;
                         case EVENT_TERRIFYING:
+                            if (DoCast(SPELL_TERRIFYING_SCREECH) == SPELL_FAILED_NOT_READY)
+                            {
+                                events.Repeat(500ms);
+                                break;
+                            }
                             Talk(EMOTE_FEAR);
-                            DoCast(SPELL_TERRIFYING_SCREECH);
-                            events.ScheduleEvent(EVENT_TERRIFYING, urand(20000, 30000));
+                            events.ScheduleEvent(EVENT_BLAST, urand(3000, 5000)); // while the raid is still running in fear
+                            events.ScheduleEvent(EVENT_TERRIFYING, urand(36000, 41000));
                             break;
                         case EVENT_BLAST:
-                            DoCastAOE(SPELL_SENTINEL_BLAST);
-                            events.ScheduleEvent(EVENT_BLAST, urand(25000, 35000));
+                            if (DoCastAOE(SPELL_SENTINEL_BLAST) == SPELL_FAILED_NOT_READY)
+                                events.Repeat(500ms);
                             break;
                         case EVENT_DEFENDER:
                             Talk(EMOTE_DEFENDER);
@@ -276,7 +310,13 @@ class boss_auriaya : public CreatureScript
                             break;
                         case EVENT_SUMMON:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
-                                DoCast(target, SPELL_SUMMON_SWARMING_GUARDIAN);
+                            {
+                                if (DoCast(target, SPELL_SUMMON_SWARMING_GUARDIAN) == SPELL_FAILED_NOT_READY)
+                                {
+                                    events.Repeat(500ms);
+                                    break;
+                                }
+                            }
                             events.ScheduleEvent(EVENT_SUMMON, urand(30000, 45000));
                             break;
                         case EVENT_BERSERK:
@@ -521,6 +561,168 @@ class npc_feral_defender : public CreatureScript
         }
 };
 
+// 33722, 33699 - Storm Tempered Keeper
+struct npc_storm_tempered_keeper : public ScriptedAI
+{
+    npc_storm_tempered_keeper(Creature* creature) : ScriptedAI(creature), _summons(creature) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _summons.DespawnAll();
+    }
+
+    void JustEngagedWith(Unit* who) override
+    {
+        // The keepers stand and fight in pairs
+        if (Creature* companion = me->FindNearestCreature(me->GetEntry() == NPC_STORM_TEMPERED_KEEPER_1 ? NPC_STORM_TEMPERED_KEEPER_2 : NPC_STORM_TEMPERED_KEEPER_1, 40.0f))
+        {
+            _companionGUID = companion->GetGUID();
+            if (!companion->IsEngaged())
+            {
+                companion->AI()->AttackStart(who);
+                _events.ScheduleEvent(EVENT_CHARGED_SPHERE, 10s, 12s);
+            }
+            else
+                _events.ScheduleEvent(EVENT_CHARGED_SPHERE, 23s, 25s); // they summon their spheres in turns
+
+            _events.ScheduleEvent(EVENT_CHECK_COMPANION, 5s);
+        }
+
+        _events.ScheduleEvent(EVENT_FORKED_LIGHTNING, 5s, 8s);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+        summon->AI()->SetGUID(_companionGUID);
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        _summons.Despawn(summon);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        _summons.DespawnAll();
+
+        if (Creature* companion = ObjectAccessor::GetCreature(*me, _companionGUID))
+            if (companion->IsAlive() && companion->IsEngaged())
+                companion->AI()->DoAction(ACTION_COMPANION_DIED);
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action != ACTION_COMPANION_DIED)
+            return;
+
+        _events.CancelEvent(EVENT_CHARGED_SPHERE);
+        _events.CancelEvent(EVENT_CHECK_COMPANION);
+        _summons.DespawnAll();
+        Talk(EMOTE_VENGEFUL_SURGE);
+        DoCastSelf(SPELL_VENGEFUL_SURGE, true);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_FORKED_LIGHTNING:
+                    DoCastVictim(SPELL_FORKED_LIGHTNING);
+                    _events.Repeat(10s, 14s);
+                    break;
+                case EVENT_CHARGED_SPHERE:
+                    if (_summons.empty())
+                        DoCastSelf(SPELL_SUMMON_CHARGED_SPHERE);
+                    _events.Repeat(32s, 35s);
+                    break;
+                case EVENT_CHECK_COMPANION:
+                    if (Creature* companion = ObjectAccessor::GetCreature(*me, _companionGUID))
+                        if (!me->IsWithinDistInMap(companion, 40.0f) && !me->HasAura(SPELL_SEPARATION_ANXIETY))
+                            DoCastSelf(SPELL_SEPARATION_ANXIETY);
+                    _events.Repeat(1s);
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    EventMap _events;
+    SummonList _summons;
+    ObjectGuid _companionGUID;
+};
+
+// 33715 - Charged Sphere
+struct npc_charged_sphere : public ScriptedAI
+{
+    npc_charged_sphere(Creature* creature) : ScriptedAI(creature)
+    {
+        me->SetReactState(REACT_PASSIVE);
+    }
+
+    // The sphere floats to the companion of its keeper and is used up there
+    void SetGUID(ObjectGuid const& guid, int32 /*id*/) override
+    {
+        _targetGUID = guid;
+        DoCastSelf(SPELL_CHARGED_SPHERE, true);
+        _events.ScheduleEvent(EVENT_FLOAT, 3s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            Creature* target = ObjectAccessor::GetCreature(*me, _targetGUID);
+            if (!target)
+                return;
+
+            switch (eventId)
+            {
+                case EVENT_FLOAT:
+                    me->SetWalk(true);
+                    me->GetMotionMaster()->MoveFollow(target, 0.0f, 0.0f);
+                    _events.ScheduleEvent(EVENT_CHECK_ARRIVAL, 500ms);
+                    break;
+                case EVENT_CHECK_ARRIVAL:
+                    if (me->IsWithinDistInMap(target, 3.0f))
+                    {
+                        DoCast(target, SPELL_SUPERCHARGED, true);
+                        me->DespawnOrUnsummon(500ms);
+                    }
+                    else
+                        _events.Repeat(500ms);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+private:
+    EventMap _events;
+    ObjectGuid _targetGUID;
+};
+
 class SanctumSentryCheck
 {
     public:
@@ -631,6 +833,8 @@ void AddSC_boss_auriaya()
     new npc_auriaya_seeping_trigger();
     new npc_feral_defender();
     new npc_sanctum_sentry();
+    RegisterUlduarCreatureAI(npc_storm_tempered_keeper);
+    RegisterUlduarCreatureAI(npc_charged_sphere);
     new spell_auriaya_strenght_of_the_pack();
     new spell_auriaya_sentinel_blast();
     new achievement_nine_lives();

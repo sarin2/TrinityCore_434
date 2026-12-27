@@ -102,6 +102,7 @@ enum Creatures
     NPC_FREYA_TARGET_BEACON        = 33366,
     NPC_WRITHING_LASHER            = 33387,
     NPC_WARD_OF_LIFE               = 34275,
+    NPC_IRONWORK_CANNON            = 33264,
     NPC_ULDUAR_GAUNTLET_GENERATOR  = 33571, // Trigger tied to towers
 };
 
@@ -126,6 +127,8 @@ enum Events
     EVENT_MIMIRON_S_INFERNO    = 9,    // Tower of Flames
     EVENT_HODIR_S_FURY         = 10,   // Tower of Frost
     EVENT_FREYA_S_WARD         = 11,   // Tower of Nature
+    EVENT_ORBITAL_DEFENSES     = 12,
+    EVENT_REACTIVATED          = 13,
 };
 
 enum Seats
@@ -148,9 +151,11 @@ enum Misc
 {
     DATA_SHUTOUT               = 29112912, // 2911, 2912 are achievement IDs
     DATA_ACTIVE_TOWERS         = 29132918, // 2913 - 2918 are achievement IDs
-    VEHICLE_SPAWNS             = 5,
-    FREYA_SPAWNS               = 4
-
+    FREYA_SPAWNS               = 4,
+    MAX_MECHANOLIFTS           = 15,
+    MAX_WARDS_OF_LIFE          = 12,
+    WRITHING_LASHERS_10        = 3,    // with every Ward of Life
+    WRITHING_LASHERS_25        = 5
 };
 
 enum Yells
@@ -169,14 +174,21 @@ enum Yells
     SAY_OVERLOAD         = 11,
     EMOTE_PURSUE         = 12,
     EMOTE_OVERLOAD       = 13,
-    EMOTE_REPAIR         = 14
+    EMOTE_REPAIR         = 14,
+    EMOTE_TOWER_FROST    = 15,
+    EMOTE_TOWER_FLAME    = 16,
+    EMOTE_TOWER_NATURE   = 17,
+    EMOTE_TOWER_STORM    = 18,
+    EMOTE_REACTIVATED    = 19
 };
 
 enum MiscellanousData
 {
     // Other Actions are in Ulduar.h
     ACTION_START_HARD_MODE    = 5,
-    ACTION_SPAWN_VEHICLES     = 6,
+    ACTION_RELEASE_SHIELD     = 1, // Brann Bronzebeard
+    ACTION_LEVIATHAN_DEFEATED = 2, // Brann Bronzebeard
+    ACTION_RADIO_GENERATORS   = 1, // Bronzebeard Radio, ACTION_MOVE_TO_CENTER_POSITION comes from the instance script
     // Amount of seats depending on Raid mode
     TWO_SEATS                 = 2,
     FOUR_SEATS                = 4,
@@ -184,33 +196,6 @@ enum MiscellanousData
 
 Position const Center = { 354.8771f, -12.90240f, 409.803650f, 0.0f };
 Position const InfernoStart = { 390.93f, -13.91f, 409.81f, 0.0f };
-
-Position const PosSiege[VEHICLE_SPAWNS] =
-{
-    {-814.59f, -64.54f, 429.92f, 5.969f},
-    {-784.37f, -33.31f, 429.92f, 5.096f},
-    {-808.99f, -52.10f, 429.92f, 5.668f},
-    {-798.59f, -44.00f, 429.92f, 5.663f},
-    {-812.83f, -77.71f, 429.92f, 0.046f},
-};
-
-Position const PosChopper[VEHICLE_SPAWNS] =
-{
-    {-717.83f, -106.56f, 430.02f, 0.122f},
-    {-717.83f, -114.23f, 430.44f, 0.122f},
-    {-717.83f, -109.70f, 430.22f, 0.122f},
-    {-718.45f, -118.24f, 430.26f, 0.052f},
-    {-718.45f, -123.58f, 430.41f, 0.085f},
-};
-
-Position const PosDemolisher[VEHICLE_SPAWNS] =
-{
-    {-724.12f, -176.64f, 430.03f, 2.543f},
-    {-766.70f, -225.03f, 430.50f, 1.710f},
-    {-729.54f, -186.26f, 430.12f, 1.902f},
-    {-756.01f, -219.23f, 430.50f, 2.369f},
-    {-798.01f, -227.24f, 429.84f, 1.446f},
-};
 
 Position const FreyaBeacons[FREYA_SPAWNS] =
 {
@@ -251,11 +236,56 @@ class boss_flame_leviathan : public CreatureScript
                     Reset();
 
                 Initialize();
+                RestoreTowers();
 
                 DoCast(SPELL_INVIS_AND_STEALTH_DETECT);
 
                 me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_STUNNED);
                 me->SetReactState(REACT_PASSIVE);
+            }
+
+            // The choice of the hard mode is final, but he is created anew when his grid or the saved instance is loaded again
+            void RestoreTowers()
+            {
+                uint32 const towers = instance->GetData(DATA_LEVIATHAN_TOWERS);
+                if (!(towers & LEVIATHAN_HARD_MODE))
+                    return;
+
+                ActiveTowers  = true;
+                towerOfStorms = (towers & LEVIATHAN_TOWER_OF_STORMS) != 0;
+                towerOfFrost  = (towers & LEVIATHAN_TOWER_OF_FROST) != 0;
+                towerOfFlames = (towers & LEVIATHAN_TOWER_OF_FLAMES) != 0;
+                towerOfLife   = (towers & LEVIATHAN_TOWER_OF_LIFE) != 0;
+                ActiveTowersCount = towerOfStorms + towerOfFrost + towerOfFlames + towerOfLife;
+                UpdateLootMode();
+            }
+
+            void SaveTowers()
+            {
+                uint32 towers = LEVIATHAN_HARD_MODE;
+                if (towerOfStorms)
+                    towers |= LEVIATHAN_TOWER_OF_STORMS;
+                if (towerOfFrost)
+                    towers |= LEVIATHAN_TOWER_OF_FROST;
+                if (towerOfFlames)
+                    towers |= LEVIATHAN_TOWER_OF_FLAMES;
+                if (towerOfLife)
+                    towers |= LEVIATHAN_TOWER_OF_LIFE;
+
+                instance->DoUpdateWorldState(WORLD_STATE_FLAME_LEVIATHAN_DESTROYED_TOWERS, 4 - ActiveTowersCount);
+                instance->SetData(DATA_LEVIATHAN_TOWERS, towers);
+                UpdateLootMode();
+            }
+
+            // Every active tower improves the loot
+            void UpdateLootMode()
+            {
+                uint16 lootMode = LOOT_MODE_DEFAULT;
+                if (ActiveTowers)
+                    for (uint8 i = 0; i < ActiveTowersCount; ++i)
+                        lootMode |= LOOT_MODE_HARD_MODE_1 << i;
+
+                me->SetLootMode(lootMode);
             }
 
             uint8 ActiveTowersCount;
@@ -271,9 +301,11 @@ class boss_flame_leviathan : public CreatureScript
             void Reset() override
             {
                 _Reset();
+                UpdateLootMode(); // _Reset takes the loot of the hard mode away
                 //resets shutdown counter to 0.  2 or 4 depending on raid mode
                 Shutdown = 0;
                 _pursueTarget.Clear();
+                _pursuitEvents.Reset();
 
                 me->SetReactState(REACT_DEFENSIVE);
             }
@@ -283,7 +315,9 @@ class boss_flame_leviathan : public CreatureScript
                 BossAI::JustEngagedWith(who);
                 Shutout = true;
                 me->SetReactState(REACT_PASSIVE);
-                events.ScheduleEvent(EVENT_PURSUE, 1);
+                Talk(SAY_AGGRO);
+                _pursuitEvents.ScheduleEvent(EVENT_PURSUE, 2s, 3s);
+                _pursuitEvents.ScheduleEvent(EVENT_ORBITAL_DEFENSES, 10s);
                 events.ScheduleEvent(EVENT_MISSILE, urand(1500, 4*IN_MILLISECONDS));
                 events.ScheduleEvent(EVENT_VENT, 20*IN_MILLISECONDS);
                 events.ScheduleEvent(EVENT_SPEED, 15*IN_MILLISECONDS);
@@ -298,34 +332,33 @@ class boss_flame_leviathan : public CreatureScript
                     if (towerOfStorms)
                     {
                         me->AddAura(SPELL_BUFF_TOWER_OF_STORMS, me);
-                        events.ScheduleEvent(EVENT_THORIM_S_HAMMER, 35*IN_MILLISECONDS);
+                        _pursuitEvents.ScheduleEvent(EVENT_THORIM_S_HAMMER, 1min);
                     }
 
                     if (towerOfFlames)
                     {
                         me->AddAura(SPELL_BUFF_TOWER_OF_FLAMES, me);
-                        events.ScheduleEvent(EVENT_MIMIRON_S_INFERNO, 70*IN_MILLISECONDS);
+                        _pursuitEvents.ScheduleEvent(EVENT_MIMIRON_S_INFERNO, 40s);
                     }
 
                     if (towerOfFrost)
                     {
                         me->AddAura(SPELL_BUFF_TOWER_OF_FR0ST, me);
-                        events.ScheduleEvent(EVENT_HODIR_S_FURY, 105*IN_MILLISECONDS);
+                        _pursuitEvents.ScheduleEvent(EVENT_HODIR_S_FURY, 20s);
                     }
 
                     if (towerOfLife)
                     {
                         me->AddAura(SPELL_BUFF_TOWER_OF_LIFE, me);
-                        events.ScheduleEvent(EVENT_FREYA_S_WARD, 140*IN_MILLISECONDS);
+                        _pursuitEvents.ScheduleEvent(EVENT_FREYA_S_WARD, 30s);
                     }
-
-                    if (!towerOfLife && !towerOfFrost && !towerOfFlames && !towerOfStorms)
-                        Talk(SAY_TOWER_NONE);
-                    else
-                        Talk(SAY_HARDMODE);
                 }
-                else
-                    Talk(SAY_AGGRO);
+            }
+
+            void KilledUnit(Unit* who) override
+            {
+                if (who->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_SLAY);
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -335,6 +368,10 @@ class boss_flame_leviathan : public CreatureScript
                 // Set DynFlags 12
                 // Set NPCFlags 0
                 Talk(SAY_DEATH);
+
+                instance->instance->LoadGrid(-706.0f, -92.0f); // make sure Brann is loaded, the raid left the camp long ago
+                if (Creature* brann = instance->GetCreature(DATA_BRANN_BRONZEBEARD_INTRO))
+                    brann->AI()->DoAction(ACTION_LEVIATHAN_DEFEATED);
             }
 
             void JustSummoned(Creature* summon) override
@@ -395,28 +432,28 @@ class boss_flame_leviathan : public CreatureScript
                 }
 
                 events.Update(diff);
+                _pursuitEvents.Update(diff);
 
-                if (Shutdown == RAID_MODE(TWO_SEATS, FOUR_SEATS))
+                if (Shutdown >= RAID_MODE(TWO_SEATS, FOUR_SEATS))
                 {
                     Shutdown = 0;
-                    events.ScheduleEvent(EVENT_SHUTDOWN, 4000);
+                    _pursuitEvents.ScheduleEvent(EVENT_SHUTDOWN, 4s);
                     me->RemoveAurasDueToSpell(SPELL_OVERLOAD_CIRCUIT);
                     me->InterruptNonMeleeSpells(true);
                     return;
                 }
 
-                if (me->HasUnitState(UNIT_STATE_CASTING))
+                // These do not wait for the end of the Flame Vents
+                while (uint32 eventId = _pursuitEvents.ExecuteEvent())
+                    ExecutePursuitEvent(eventId);
+
+                if (me->HasUnitState(UNIT_STATE_CASTING | UNIT_STATE_STUNNED))
                     return;
 
                 while (uint32 eventId = events.ExecuteEvent())
                 {
                     switch (eventId)
                     {
-                        case EVENT_PURSUE:
-                            Talk(SAY_TARGET);
-                            DoCast(SPELL_PURSUED);  // Will select target in spellscript
-                            events.ScheduleEvent(EVENT_PURSUE, 35*IN_MILLISECONDS);
-                            break;
                         case EVENT_MISSILE:
                             DoCast(me, SPELL_MISSILE_BARRAGE, true);
                             events.ScheduleEvent(EVENT_MISSILE, 2*IN_MILLISECONDS);
@@ -430,56 +467,10 @@ class boss_flame_leviathan : public CreatureScript
                             events.ScheduleEvent(EVENT_SPEED, 15*IN_MILLISECONDS);
                             break;
                         case EVENT_SUMMON:
-                            if (summons.size() < 15)
+                            if (std::count_if(summons.begin(), summons.end(), [](ObjectGuid const& guid) { return guid.GetEntry() == NPC_MECHANOLIFT; }) < MAX_MECHANOLIFTS)
                                 if (Creature* lift = DoSummonFlyer(NPC_MECHANOLIFT, me, 30.0f, 50.0f, 0))
                                     lift->GetMotionMaster()->MoveRandom(100);
                             events.ScheduleEvent(EVENT_SUMMON, 2*IN_MILLISECONDS);
-                            break;
-                        case EVENT_SHUTDOWN:
-                            Talk(SAY_OVERLOAD);
-                            Talk(EMOTE_OVERLOAD);
-                            me->CastSpell(me, SPELL_SYSTEMS_SHUTDOWN, true);
-                            if (Shutout)
-                                Shutout = false;
-                            events.ScheduleEvent(EVENT_REPAIR, 4000);
-                            events.DelayEvents(20 * IN_MILLISECONDS, 0);
-                            break;
-                        case EVENT_REPAIR:
-                            Talk(EMOTE_REPAIR);
-                            me->ClearUnitState(UNIT_STATE_STUNNED | UNIT_STATE_ROOT);
-                            events.CancelEvent(EVENT_REPAIR);
-                            break;
-                        case EVENT_THORIM_S_HAMMER: // Tower of Storms
-                            for (uint8 i = 0; i < 7; ++i)
-                            {
-                                if (Creature* thorim = DoSummon(NPC_THORIM_BEACON, me, float(urand(20, 60)), 20000, TEMPSUMMON_TIMED_DESPAWN))
-                                    thorim->GetMotionMaster()->MoveRandom(100);
-                            }
-                            Talk(SAY_TOWER_STORM);
-                            events.CancelEvent(EVENT_THORIM_S_HAMMER);
-                            break;
-                        case EVENT_MIMIRON_S_INFERNO: // Tower of Flames
-                            me->SummonCreature(NPC_MIMIRON_BEACON, InfernoStart);
-                            Talk(SAY_TOWER_FLAME);
-                            events.CancelEvent(EVENT_MIMIRON_S_INFERNO);
-                            break;
-                        case EVENT_HODIR_S_FURY:      // Tower of Frost
-                            for (uint8 i = 0; i < 7; ++i)
-                            {
-                                if (Creature* hodir = DoSummon(NPC_HODIR_BEACON, me, 50, 0))
-                                    hodir->GetMotionMaster()->MoveRandom(100);
-                            }
-                            Talk(SAY_TOWER_FROST);
-                            events.CancelEvent(EVENT_HODIR_S_FURY);
-                            break;
-                        case EVENT_FREYA_S_WARD:    // Tower of Nature
-                            Talk(SAY_TOWER_NATURE);
-                            for (int32 i = 0; i < 4; ++i)
-                                me->SummonCreature(NPC_FREYA_BEACON, FreyaBeacons[i]);
-
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM))
-                                DoCast(target, SPELL_FREYA_S_WARD);
-                            events.CancelEvent(EVENT_FREYA_S_WARD);
                             break;
                     }
 
@@ -513,21 +504,6 @@ class boss_flame_leviathan : public CreatureScript
 
             void DoAction(int32 action) override
             {
-                if (action && action <= 4) // Tower destruction, debuff leviathan loot and reduce active tower count
-                {
-                    if (me->HasLootMode(LOOT_MODE_DEFAULT | LOOT_MODE_HARD_MODE_1 | LOOT_MODE_HARD_MODE_2 | LOOT_MODE_HARD_MODE_3 | LOOT_MODE_HARD_MODE_4) && ActiveTowersCount == 4)
-                        me->RemoveLootMode(LOOT_MODE_HARD_MODE_4);
-
-                    if (me->HasLootMode(LOOT_MODE_DEFAULT | LOOT_MODE_HARD_MODE_1 | LOOT_MODE_HARD_MODE_2 | LOOT_MODE_HARD_MODE_3) && ActiveTowersCount == 3)
-                        me->RemoveLootMode(LOOT_MODE_HARD_MODE_3);
-
-                    if (me->HasLootMode(LOOT_MODE_DEFAULT | LOOT_MODE_HARD_MODE_1 | LOOT_MODE_HARD_MODE_2) && ActiveTowersCount == 2)
-                        me->RemoveLootMode(LOOT_MODE_HARD_MODE_2);
-
-                    if (me->HasLootMode(LOOT_MODE_DEFAULT | LOOT_MODE_HARD_MODE_1) && ActiveTowersCount == 1)
-                        me->RemoveLootMode(LOOT_MODE_HARD_MODE_1);
-                }
-
                 switch (action)
                 {
                     case ACTION_TOWER_OF_STORM_DESTROYED:
@@ -535,7 +511,7 @@ class boss_flame_leviathan : public CreatureScript
                         {
                             towerOfStorms = false;
                             --ActiveTowersCount;
-                            instance->DoUpdateWorldState(WORLD_STATE_FLAME_LEVIATHAN_DESTROYED_TOWERS, 4 - ActiveTowersCount);
+                            SaveTowers();
                         }
                         break;
                     case ACTION_TOWER_OF_FROST_DESTROYED:
@@ -543,7 +519,7 @@ class boss_flame_leviathan : public CreatureScript
                         {
                             towerOfFrost = false;
                             --ActiveTowersCount;
-                            instance->DoUpdateWorldState(WORLD_STATE_FLAME_LEVIATHAN_DESTROYED_TOWERS, 4 - ActiveTowersCount);
+                            SaveTowers();
                         }
                         break;
                     case ACTION_TOWER_OF_FLAMES_DESTROYED:
@@ -551,7 +527,7 @@ class boss_flame_leviathan : public CreatureScript
                         {
                             towerOfFlames = false;
                             --ActiveTowersCount;
-                            instance->DoUpdateWorldState(WORLD_STATE_FLAME_LEVIATHAN_DESTROYED_TOWERS, 4 - ActiveTowersCount);
+                            SaveTowers();
                         }
                         break;
                     case ACTION_TOWER_OF_LIFE_DESTROYED:
@@ -559,17 +535,17 @@ class boss_flame_leviathan : public CreatureScript
                         {
                             towerOfLife = false;
                             --ActiveTowersCount;
-                            instance->DoUpdateWorldState(WORLD_STATE_FLAME_LEVIATHAN_DESTROYED_TOWERS, 4 - ActiveTowersCount);
+                            SaveTowers();
                         }
                         break;
                     case ACTION_START_HARD_MODE:  // Activate hard-mode enable all towers, apply buffs on leviathan
-                        instance->DoUpdateWorldState(WORLD_STATE_FLAME_LEVIATHAN_DESTROYED_TOWERS, 0);
                         ActiveTowers = true;
                         towerOfStorms = true;
                         towerOfLife = true;
                         towerOfFlames = true;
                         towerOfFrost = true;
-                        me->SetLootMode(LOOT_MODE_DEFAULT | LOOT_MODE_HARD_MODE_1 | LOOT_MODE_HARD_MODE_2 | LOOT_MODE_HARD_MODE_3 | LOOT_MODE_HARD_MODE_4);
+                        ActiveTowersCount = 4;
+                        SaveTowers();
                         break;
                     case ACTION_MOVE_TO_CENTER_POSITION: // Triggered by 2 Collossus near door
                         if (!me->isDead() && me->HasReactState(REACT_PASSIVE))
@@ -596,6 +572,88 @@ class boss_flame_leviathan : public CreatureScript
             }
 
             private:
+                void ExecutePursuitEvent(uint32 eventId)
+                {
+                    switch (eventId)
+                    {
+                        case EVENT_PURSUE:
+                            DoCastAOE(SPELL_PURSUED, true); // Will select target in spellscript
+                            _pursuitEvents.Repeat(30s, 31s);
+                            break;
+                        case EVENT_ORBITAL_DEFENSES:
+                            Talk(GetData(DATA_ACTIVE_TOWERS) ? SAY_HARDMODE : SAY_TOWER_NONE);
+                            if (GetData(DATA_ACTIVE_TOWERS))
+                                if (Creature* radio = me->GetMap()->SummonCreature(NPC_BRONZEBEARD_RADIO, me->GetPosition()))
+                                    radio->AI()->DoAction(ACTION_RADIO_GENERATORS);
+                            break;
+                        case EVENT_SHUTDOWN:
+                            Talk(SAY_OVERLOAD);
+                            Talk(EMOTE_OVERLOAD);
+                            me->InterruptNonMeleeSpells(true);
+                            me->CastSpell(me, SPELL_SYSTEMS_SHUTDOWN, true);
+                            Shutout = false;
+                            events.DelayEvents(20s);
+                            _pursuitEvents.RescheduleEvent(EVENT_REPAIR, 4s);
+                            _pursuitEvents.RescheduleEvent(EVENT_REACTIVATED, 20s);
+                            HoldBackEvents();
+                            break;
+                        case EVENT_REPAIR:
+                            Talk(EMOTE_REPAIR);
+                            break;
+                        case EVENT_REACTIVATED:
+                            Talk(EMOTE_REACTIVATED);
+                            me->ClearUnitState(UNIT_STATE_STUNNED | UNIT_STATE_ROOT);
+                            break;
+                        case EVENT_THORIM_S_HAMMER: // Tower of Storms
+                            for (uint8 i = 0; i < 7; ++i)
+                            {
+                                if (Creature* thorim = DoSummon(NPC_THORIM_BEACON, me, float(urand(20, 60)), 20000, TEMPSUMMON_TIMED_DESPAWN))
+                                    thorim->GetMotionMaster()->MoveRandom(100);
+                            }
+                            Talk(SAY_TOWER_STORM);
+                            Talk(EMOTE_TOWER_STORM);
+                            break;
+                        case EVENT_MIMIRON_S_INFERNO: // Tower of Flames
+                            me->SummonCreature(NPC_MIMIRON_BEACON, InfernoStart);
+                            Talk(SAY_TOWER_FLAME);
+                            Talk(EMOTE_TOWER_FLAME);
+                            break;
+                        case EVENT_HODIR_S_FURY:      // Tower of Frost
+                            for (uint8 i = 0; i < 7; ++i)
+                            {
+                                if (Creature* hodir = DoSummon(NPC_HODIR_BEACON, me, 50, 0))
+                                    hodir->GetMotionMaster()->MoveRandom(100);
+                            }
+                            Talk(SAY_TOWER_FROST);
+                            Talk(EMOTE_TOWER_FROST);
+                            break;
+                        case EVENT_FREYA_S_WARD:    // Tower of Nature
+                            Talk(SAY_TOWER_NATURE);
+                            Talk(EMOTE_TOWER_NATURE);
+                            for (int32 i = 0; i < 4; ++i)
+                                me->SummonCreature(NPC_FREYA_BEACON, FreyaBeacons[i]);
+
+                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM))
+                                DoCast(target, SPELL_FREYA_S_WARD, true);
+                            break;
+                    }
+                }
+
+                // The pursuit and the towers which are due during the shutdown follow one by one after it
+                void HoldBackEvents()
+                {
+                    Milliseconds delay = 22s;
+                    for (uint32 eventId : { EVENT_PURSUE, EVENT_HODIR_S_FURY, EVENT_FREYA_S_WARD, EVENT_MIMIRON_S_INFERNO, EVENT_THORIM_S_HAMMER })
+                    {
+                        // The time is negative when the event is overdue
+                        if (_pursuitEvents.GetNextEventTime(eventId) && int32(_pursuitEvents.GetTimeUntilEvent(eventId)) < int32(delay.count()))
+                        {
+                            _pursuitEvents.RescheduleEvent(eventId, delay);
+                            delay += 3s;
+                        }
+                    }
+                }
+
                 //! Copypasta from DoSpellAttackIfReady, only difference is the target - it cannot be selected trough GetVictim this way -
                 //! I also removed the spellInfo check
                 void DoBatteringRamIfReady()
@@ -606,7 +664,9 @@ class boss_flame_leviathan : public CreatureScript
 
                         if (!target)
                         {
-                            events.RescheduleEvent(EVENT_PURSUE, 0);
+                            if (!_pursueTarget.IsEmpty())
+                                _pursuitEvents.RescheduleEvent(EVENT_PURSUE, 0s);
+                            _pursueTarget.Clear();
                             return;
                         }
 
@@ -619,6 +679,7 @@ class boss_flame_leviathan : public CreatureScript
                 }
 
                 ObjectGuid _pursueTarget;
+                EventMap _pursuitEvents;
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -1150,8 +1211,10 @@ class npc_freyas_ward : public CreatureScript
             {
                 if (summonTimer <= diff)
                 {
-                    DoCast(SPELL_FREYA_S_WARD_EFFECT_2); // summons the Writhing Lashers as well, see spell_freyas_ward
-                    summonTimer = 20000;
+                    int32 const maxLashers = MAX_WARDS_OF_LIFE * (me->GetMap()->Is25ManRaid() ? WRITHING_LASHERS_25 : WRITHING_LASHERS_10);
+                    if (CountAlive(NPC_WARD_OF_LIFE) < MAX_WARDS_OF_LIFE && CountAlive(NPC_WRITHING_LASHER) < maxLashers)
+                        DoCast(SPELL_FREYA_S_WARD_EFFECT_2); // summons the Writhing Lashers as well, see spell_freyas_ward
+                    summonTimer = 32500;
                 }
                 else
                     summonTimer -= diff;
@@ -1160,6 +1223,14 @@ class npc_freyas_ward : public CreatureScript
                     me->CastSpell(me, AURA_DUMMY_GREEN, true);
 
                 UpdateVictim();
+            }
+
+        private:
+            int32 CountAlive(uint32 entry) const
+            {
+                std::vector<Creature*> guardians;
+                me->GetCreatureListWithEntryInGrid(guardians, entry, 400.0f);
+                return std::count_if(guardians.begin(), guardians.end(), [](Creature* guardian) { return guardian->IsAlive(); });
             }
         };
 
@@ -1239,6 +1310,69 @@ enum BrannBronzebeardGossips
     GOSSIP_OPTION_BRANN_BRONZEBEARD = 0
 };
 
+enum CampTexts
+{
+    SAY_BRANN_PENTARUS          = 0,
+    SAY_BRANN_MOVE_OUT          = 1,
+    SAY_BRANN_BRING_DOWN_SHIELD = 2,
+    SAY_BRANN_BUNKERS           = 3,
+    SAY_BRANN_VICTORY_1         = 4,
+    SAY_BRANN_VICTORY_2         = 5,
+    SAY_BRANN_VICTORY_3         = 6,
+    SAY_BRANN_VICTORY_4         = 7,
+    SAY_BRANN_VICTORY_5         = 8,
+    SAY_BRANN_VICTORY_6         = 9,
+
+    SAY_PENTARUS_OF_COURSE      = 0,
+    SAY_PENTARUS_RELEASE        = 1,
+
+    SAY_RHYDIAN_VICTORY_1       = 2,
+    SAY_RHYDIAN_VICTORY_2       = 3,
+    SAY_RHYDIAN_VICTORY_3       = 4,
+    SAY_RHYDIAN_VICTORY_4       = 5,
+    SAY_RHYDIAN_VICTORY_5       = 6,
+
+    SAY_DELLORAH_WHAT           = 7,
+    SAY_DELLORAH_DEFENSES       = 8,
+
+    SAY_RADIO_DEFENSES_BROKEN   = 0,
+    SAY_RADIO_BE_CAREFUL        = 1,
+    SAY_RADIO_EVASIVE_ACTION    = 2,
+    SAY_RADIO_GENERATORS        = 3
+};
+
+struct CampLine
+{
+    uint32 Speaker;
+    uint8 Text;
+    Milliseconds Delay; // since the line before
+};
+
+std::vector<CampLine> const ShieldLines =
+{
+    { NPC_BRANN_BRONZEBEARD_INTRO, SAY_BRANN_PENTARUS,          0s  },
+    { NPC_ARCHMAGE_PENTARUS,       SAY_PENTARUS_OF_COURSE,      8s  },
+    { NPC_BRANN_BRONZEBEARD_INTRO, SAY_BRANN_MOVE_OUT,          8s  },
+    { NPC_ARCHMAGE_PENTARUS,       SAY_PENTARUS_RELEASE,        23s },
+    { NPC_BRANN_BRONZEBEARD_INTRO, SAY_BRANN_BRING_DOWN_SHIELD, 11s },
+    { NPC_BRANN_BRONZEBEARD_INTRO, SAY_BRANN_BUNKERS,           8s  }
+};
+
+std::vector<CampLine> const VictoryLines =
+{
+    { NPC_BRANN_BRONZEBEARD_INTRO, SAY_BRANN_VICTORY_1,   66s },
+    { NPC_ARCHMAGE_RHYDIAN,        SAY_RHYDIAN_VICTORY_1, 9s  },
+    { NPC_BRANN_BRONZEBEARD_INTRO, SAY_BRANN_VICTORY_2,   8s  },
+    { NPC_ARCHMAGE_RHYDIAN,        SAY_RHYDIAN_VICTORY_2, 8s  },
+    { NPC_BRANN_BRONZEBEARD_INTRO, SAY_BRANN_VICTORY_3,   8s  },
+    { NPC_BRANN_BRONZEBEARD_INTRO, SAY_BRANN_VICTORY_4,   8s  },
+    { NPC_ARCHMAGE_RHYDIAN,        SAY_RHYDIAN_VICTORY_3, 8s  },
+    { NPC_ARCHMAGE_RHYDIAN,        SAY_RHYDIAN_VICTORY_4, 8s  },
+    { NPC_BRANN_BRONZEBEARD_INTRO, SAY_BRANN_VICTORY_5,   8s  },
+    { NPC_ARCHMAGE_RHYDIAN,        SAY_RHYDIAN_VICTORY_5, 8s  },
+    { NPC_BRANN_BRONZEBEARD_INTRO, SAY_BRANN_VICTORY_6,   8s  }
+};
+
 class npc_brann_bronzebeard_ulduar_intro : public CreatureScript
 {
     public:
@@ -1259,12 +1393,53 @@ class npc_brann_bronzebeard_ulduar_intro : public CreatureScript
                     player->PlayerTalkClass->SendCloseGossip();
                     if (Creature* loreKeeper = _instance->GetCreature(DATA_LORE_KEEPER_OF_NORGANNON))
                         loreKeeper->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                    SetGUID(player->GetGUID(), 0);
+                    DoAction(ACTION_RELEASE_SHIELD);
                 }
                 return false;
             }
 
+            void SetGUID(ObjectGuid const& guid, int32 /*id*/) override
+            {
+                _playerGUID = guid;
+            }
+
+            void DoAction(int32 action) override
+            {
+                if (action == ACTION_RELEASE_SHIELD)
+                    StartTalk(ShieldLines);
+                else if (action == ACTION_LEVIATHAN_DEFEATED)
+                    StartTalk(VictoryLines);
+            }
+
+            void UpdateAI(uint32 diff) override
+            {
+                _scheduler.Update(diff);
+            }
+
         private:
+            void StartTalk(std::vector<CampLine> const& lines)
+            {
+                me->setActive(true); // the raid is far away when Flame Leviathan dies
+                _scheduler.CancelAll();
+
+                Milliseconds time = 0ms;
+                for (CampLine const& line : lines)
+                {
+                    time += line.Delay;
+                    _scheduler.Schedule(time, [this, line](TaskContext /*context*/)
+                    {
+                        if (Creature* speaker = line.Speaker == me->GetEntry() ? me : me->FindNearestCreature(line.Speaker, 200.0f))
+                            speaker->AI()->Talk(line.Text, ObjectAccessor::GetPlayer(*me, _playerGUID));
+                    });
+                }
+
+                _scheduler.Schedule(time + 1s, [this](TaskContext /*context*/) { me->setActive(false); });
+            }
+
             InstanceScript* _instance;
+            ObjectGuid _playerGUID;
+            TaskScheduler _scheduler;
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -1291,17 +1466,15 @@ class npc_lorekeeper : public CreatureScript
                 _instance = creature->GetInstanceScript();
             }
 
-            void DoAction(int32 action) override
+            void InitializeAI() override
             {
-                // Start encounter
-                if (action == ACTION_SPAWN_VEHICLES)
+                ScriptedAI::InitializeAI();
+
+                // The hard mode was chosen before he was created anew with his grid or the saved instance
+                if (_instance->GetData(DATA_LEVIATHAN_TOWERS))
                 {
-                    for (uint8 i = 0; i < RAID_MODE(2, 5); ++i)
-                        DoSummon(VEHICLE_SIEGE, PosSiege[i], 3000, TEMPSUMMON_CORPSE_TIMED_DESPAWN);
-                    for (uint8 i = 0; i < RAID_MODE(2, 5); ++i)
-                        DoSummon(VEHICLE_CHOPPER, PosChopper[i], 3000, TEMPSUMMON_CORPSE_TIMED_DESPAWN);
-                    for (uint8 i = 0; i < RAID_MODE(2, 5); ++i)
-                        DoSummon(VEHICLE_DEMOLISHER, PosDemolisher[i], 3000, TEMPSUMMON_CORPSE_TIMED_DESPAWN);
+                    me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                    me->SetVisible(false);
                 }
             }
 
@@ -1317,29 +1490,87 @@ class npc_lorekeeper : public CreatureScript
                     {
                         leviathan->AI()->DoAction(ACTION_START_HARD_MODE);
                         me->SetVisible(false);
-                        DoAction(ACTION_SPAWN_VEHICLES); // spawn the vehicles
                         if (Creature* delorah = _instance->GetCreature(DATA_DELLORAH))
                         {
                             if (Creature* brann = _instance->GetCreature(DATA_BRANN_BRONZEBEARD_INTRO))
                             {
                                 brann->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
                                 delorah->GetMotionMaster()->MovePoint(0, brann->GetPositionX() - 4, brann->GetPositionY(), brann->GetPositionZ());
-                                /// @todo delorah->AI()->Talk(xxxx, brann->GetGUID()); when reached at branz
                             }
+
+                            delorah->AI()->SetData(1, 1); // breaks off their talk
+                            delorah->AI()->Talk(SAY_DELLORAH_WHAT, player);
                         }
+
+                        _scheduler.Schedule(21s, [this, guid = player->GetGUID()](TaskContext /*context*/)
+                        {
+                            if (Creature* delorah = _instance->GetCreature(DATA_DELLORAH))
+                                delorah->AI()->Talk(SAY_DELLORAH_DEFENSES, ObjectAccessor::GetPlayer(*me, guid));
+                        }).Schedule(26s, [this, guid = player->GetGUID()](TaskContext /*context*/)
+                        {
+                            if (Creature* brann = _instance->GetCreature(DATA_BRANN_BRONZEBEARD_INTRO))
+                            {
+                                brann->AI()->SetGUID(guid, 0);
+                                brann->AI()->DoAction(ACTION_RELEASE_SHIELD);
+                            }
+                        });
                     }
                 }
                 return false;
             }
 
+            void UpdateAI(uint32 diff) override
+            {
+                _scheduler.Update(diff);
+            }
+
         private:
             InstanceScript* _instance;
+            TaskScheduler _scheduler;
         };
 
         CreatureAI* GetAI(Creature* creature) const override
         {
             return GetUlduarAI<npc_lorekeeperAI>(creature);
         }
+};
+
+// 34054 - Bronzebeard Radio, only a voice
+struct npc_bronzebeard_radio : public ScriptedAI
+{
+    npc_bronzebeard_radio(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        me->SetVisible(false);
+    }
+
+    void DoAction(int32 action) override
+    {
+        me->DespawnOrUnsummon(20s);
+
+        if (action == ACTION_RADIO_GENERATORS)
+            Talk(SAY_RADIO_GENERATORS);
+        else if (action == ACTION_MOVE_TO_CENTER_POSITION)
+        {
+            Talk(SAY_RADIO_DEFENSES_BROKEN);
+            _scheduler.Schedule(7s, [this](TaskContext /*context*/)
+            {
+                Talk(SAY_RADIO_BE_CAREFUL);
+            }).Schedule(12s, [this](TaskContext /*context*/)
+            {
+                Talk(SAY_RADIO_EVASIVE_ACTION);
+            });
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _scheduler.Update(diff);
+    }
+
+private:
+    TaskScheduler _scheduler;
 };
 
 class go_ulduar_tower : public GameObjectScript
@@ -1373,6 +1604,12 @@ class go_ulduar_tower : public GameObjectScript
 
                 if (Creature* trigger = me->FindNearestCreature(NPC_ULDUAR_GAUNTLET_GENERATOR, 15.0f, true))
                     trigger->DisappearAndDie();
+
+                // The cannons on the top fall with their tower
+                std::vector<Creature*> cannons;
+                me->GetCreatureListWithEntryInGrid(cannons, NPC_IRONWORK_CANNON, 60.0f);
+                for (Creature* cannon : cannons)
+                    cannon->KillSelf();
             }
         };
 
@@ -1587,6 +1824,21 @@ class spell_auto_repair : public SpellScriptLoader
         }
 };
 
+// 62399 - Overload Circuit
+class spell_overload_circuit : public AuraScript
+{
+    // The number of overloads which is needed is counted by Flame Leviathan, the core always starts the shutdown with two
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        PreventDefaultAction();
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_overload_circuit::HandlePeriodic, EFFECT_1, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
 class spell_systems_shutdown : public SpellScriptLoader
 {
     public:
@@ -1790,7 +2042,7 @@ class spell_freyas_ward : public SpellScript
         if (!caster || !dest)
             return;
 
-        for (uint8 i = 0; i < (caster->GetMap()->Is25ManRaid() ? 5 : 3); ++i)
+        for (uint8 i = 0; i < (caster->GetMap()->Is25ManRaid() ? WRITHING_LASHERS_25 : WRITHING_LASHERS_10); ++i)
             caster->CastSpell(*dest, SPELL_FREYA_S_WARD_EFFECT_1, true);
     }
 
@@ -1821,6 +2073,7 @@ void AddSC_boss_flame_leviathan()
     new npc_freya_ward_summon();
     new npc_brann_bronzebeard_ulduar_intro();
     new npc_lorekeeper();
+    RegisterUlduarCreatureAI(npc_bronzebeard_radio);
     new go_ulduar_tower();
 
     new achievement_three_car_garage_demolisher();
@@ -1835,6 +2088,7 @@ void AddSC_boss_flame_leviathan()
 
     new spell_load_into_catapult();
     new spell_auto_repair();
+    RegisterSpellScript(spell_overload_circuit);
     new spell_systems_shutdown();
     new spell_pursue();
     new spell_vehicle_throw_passenger();

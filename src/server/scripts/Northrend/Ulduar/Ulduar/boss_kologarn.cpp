@@ -92,13 +92,15 @@ enum Yells
 {
     SAY_AGGRO                               = 0,
     SAY_SLAY                                = 1,
-    SAY_LEFT_ARM_GONE                       = 2,
-    SAY_RIGHT_ARM_GONE                      = 3,
+    SAY_ARM_GONE_AGAIN                      = 2,
+    SAY_FIRST_ARM_GONE                      = 3,
     SAY_SHOCKWAVE                           = 4,
     SAY_GRAB_PLAYER                         = 5,
     SAY_DEATH                               = 6,
     SAY_BERSERK                             = 7,
-    EMOTE_STONE_GRIP                        = 8
+    EMOTE_STONE_GRIP                        = 8,
+    EMOTE_LEFT_ARM_REGROWN                  = 9,
+    EMOTE_RIGHT_ARM_REGROWN                 = 10
 };
 
 enum KologarnData
@@ -144,8 +146,8 @@ class boss_kologarn : public CreatureScript
                 events.ScheduleEvent(EVENT_MELEE_CHECK, 6000);
                 events.ScheduleEvent(EVENT_SMASH, 5000);
                 events.ScheduleEvent(EVENT_SWEEP, 19000);
-                events.ScheduleEvent(EVENT_STONE_GRIP, 25000);
-                events.ScheduleEvent(EVENT_FOCUSED_EYEBEAM, 21000);
+                events.ScheduleEvent(EVENT_STONE_GRIP, 12000);
+                events.ScheduleEvent(EVENT_FOCUSED_EYEBEAM, 11000);
                 events.ScheduleEvent(EVENT_ENRAGE, 600000);
 
                 if (Vehicle* vehicle = me->GetVehicleKit())
@@ -161,23 +163,6 @@ class boss_kologarn : public CreatureScript
                 _Reset();
                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                 eyebeamTarget.Clear();
-            }
-
-            void EnterEvadeMode(EvadeReason why) override
-            {
-                BossAI::EnterEvadeMode(why);
-
-                // The respawn events of destroyed arms are lost with the attempt
-                if (!me->IsAlive())
-                    return;
-
-                if (Vehicle* vehicle = me->GetVehicleKit())
-                {
-                    if (!vehicle->GetPassenger(0))
-                        vehicle->InstallAccessory(NPC_LEFT_ARM, 0, true, TEMPSUMMON_MANUAL_DESPAWN, 0);
-                    if (!vehicle->GetPassenger(1))
-                        vehicle->InstallAccessory(NPC_RIGHT_ARM, 1, true, TEMPSUMMON_MANUAL_DESPAWN, 0);
-                }
             }
 
             uint32 GetData(uint32 type) const override
@@ -213,6 +198,13 @@ class boss_kologarn : public CreatureScript
                 me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                 me->SetCorpseDelay(604800); // Prevent corpse from despawning.
                 _JustDied();
+
+                // The arms would live on and keep everybody in combat. They go a moment later, the achievements still count them
+                if (Vehicle* vehicle = me->GetVehicleKit())
+                    for (int8 seat = 0; seat < 2; ++seat)
+                        if (Unit* arm = vehicle->GetPassenger(seat))
+                            if (Creature* creature = arm->ToCreature())
+                                creature->DespawnOrUnsummon(2000);
             }
 
             void KilledUnit(Unit* who) override
@@ -229,8 +221,8 @@ class boss_kologarn : public CreatureScript
                     left = apply;
                     if (!apply && isEncounterInProgress)
                     {
-                        Talk(SAY_LEFT_ARM_GONE);
-                        events.ScheduleEvent(EVENT_RESPAWN_LEFT_ARM, 40000);
+                        Talk(armsDestroyed ? SAY_ARM_GONE_AGAIN : SAY_FIRST_ARM_GONE);
+                        events.ScheduleEvent(EVENT_RESPAWN_LEFT_ARM, 45s, 48s);
                     }
                 }
 
@@ -239,8 +231,8 @@ class boss_kologarn : public CreatureScript
                     right = apply;
                     if (!apply && isEncounterInProgress)
                     {
-                        Talk(SAY_RIGHT_ARM_GONE);
-                        events.ScheduleEvent(EVENT_RESPAWN_RIGHT_ARM, 40000);
+                        Talk(armsDestroyed ? SAY_ARM_GONE_AGAIN : SAY_FIRST_ARM_GONE);
+                        events.ScheduleEvent(EVENT_RESPAWN_RIGHT_ARM, 45s, 48s);
                     }
                 }
 
@@ -325,14 +317,22 @@ class boss_kologarn : public CreatureScript
                             break;
                         case EVENT_SWEEP:
                             if (left)
+                            {
                                 DoCast(me->FindNearestCreature(NPC_ARM_SWEEP_STALKER, 500.0f, true), SPELL_ARM_SWEEP, true);
-                            events.ScheduleEvent(EVENT_SWEEP, 25 * IN_MILLISECONDS);
+                                Talk(SAY_SHOCKWAVE);
+                            }
+                            events.ScheduleEvent(EVENT_SWEEP, urand(17, 24) * IN_MILLISECONDS);
                             break;
                         case EVENT_SMASH:
-                            if (left && right)
-                                DoCastVictim(SPELL_TWO_ARM_SMASH);
-                            else if (left || right)
-                                DoCastVictim(SPELL_ONE_ARM_SMASH);
+                            // His spells share a category cooldown, a refused cast must not be lost
+                            if (left || right)
+                            {
+                                if (DoCastVictim(left && right ? SPELL_TWO_ARM_SMASH : SPELL_ONE_ARM_SMASH) == SPELL_FAILED_NOT_READY)
+                                {
+                                    events.Repeat(500ms);
+                                    break;
+                                }
+                            }
                             events.ScheduleEvent(EVENT_SMASH, 15 * IN_MILLISECONDS);
                             break;
                         case EVENT_STONE_SHOUT:
@@ -340,7 +340,7 @@ class boss_kologarn : public CreatureScript
                             events.ScheduleEvent(EVENT_STONE_SHOUT, 2 * IN_MILLISECONDS);
                             break;
                         case EVENT_ENRAGE:
-                            DoCast(SPELL_BERSERK);
+                            DoCastSelf(SPELL_BERSERK, true);
                             Talk(SAY_BERSERK);
                             break;
                         case EVENT_RESPAWN_LEFT_ARM:
@@ -352,13 +352,25 @@ class boss_kologarn : public CreatureScript
                                 uint32 entry = eventId == EVENT_RESPAWN_LEFT_ARM ? NPC_LEFT_ARM : NPC_RIGHT_ARM;
                                 vehicle->InstallAccessory(entry, seat, true, TEMPSUMMON_MANUAL_DESPAWN, 0);
                             }
+
+                            if (eventId == EVENT_RESPAWN_LEFT_ARM)
+                                Talk(EMOTE_LEFT_ARM_REGROWN);
+                            else
+                            {
+                                Talk(EMOTE_RIGHT_ARM_REGROWN);
+                                events.RescheduleEvent(EVENT_STONE_GRIP, 12s);
+                            }
                             break;
                         }
                         case EVENT_STONE_GRIP:
                         {
                             if (right)
                             {
-                                DoCast(SPELL_STONE_GRIP);
+                                if (DoCast(SPELL_STONE_GRIP) == SPELL_FAILED_NOT_READY)
+                                {
+                                    events.Repeat(500ms);
+                                    break;
+                                }
                                 Talk(SAY_GRAB_PLAYER);
                                 Talk(EMOTE_STONE_GRIP);
                             }
@@ -371,7 +383,7 @@ class boss_kologarn : public CreatureScript
                                 eyebeamTarget = eyebeamTargetUnit->GetGUID();
                                 DoCast(me, SPELL_SUMMON_FOCUSED_EYEBEAM, true);
                             }
-                            events.ScheduleEvent(EVENT_FOCUSED_EYEBEAM, urand(15, 35) * IN_MILLISECONDS);
+                            events.ScheduleEvent(EVENT_FOCUSED_EYEBEAM, urand(18, 22) * IN_MILLISECONDS);
                             break;
                     }
 

@@ -32,6 +32,9 @@
 
 namespace Ulduar
 {
+// The voice of the radio before Flame Leviathan breaks through the gate
+Position const LeviathanRadioPos = { 354.8771f, -12.9024f, 409.8037f, 0.0f };
+
 static BossBoundaryData const boundaries =
 {
     { DATA_FLAME_LEVIATHAN, new RectangleBoundary(148.0f, 401.3f, -155.0f, 90.0f) },
@@ -158,6 +161,7 @@ class instance_ulduar : public InstanceMapScript
                 lumberjacked = false;
                 Unbroken = true;
                 leviathanAttempted = false;
+                LeviathanTowers = 0;
                 brundirLightningDamage = false;
                 IsDriveMeCrazyEligible = true;
                 _algalonSummoned = false;
@@ -198,6 +202,7 @@ class instance_ulduar : public InstanceMapScript
             uint32 TeamInInstance;
             uint32 HodirRareCacheData;
             uint32 ColossusData;
+            uint32 LeviathanTowers;
             uint8 elderCount;
             uint8 illusion;
             uint8 keepersCount;
@@ -284,6 +289,11 @@ class instance_ulduar : public InstanceMapScript
                             DespawnLeviatanVehicle(creature);
                         else
                             LeviathanVehicleGUIDs.push_back(creature->GetGUID());
+                        break;
+                    case NPC_FLAME_LEVIATHAN:
+                        // The colossi at the gate were killed before the instance was saved (or his grid unloaded), he has to break through it again
+                        if (ColossusData >= 2 && GetBossState(DATA_FLAME_LEVIATHAN) != DONE)
+                            _events.RescheduleEvent(EVENT_LEVIATHAN_BREAK_DOOR, 1 * IN_MILLISECONDS);
                         break;
 
                     // XT-002 Deconstructor
@@ -578,26 +588,29 @@ class instance_ulduar : public InstanceMapScript
                 }
             }
 
+            void TowerDestroyed(int32 action)
+            {
+                instance->LoadGrid(364.0f, -16.0f); // make sure leviathan is loaded, some of the towers are far away from him
+                if (Creature* flameLeviathan = GetCreature(DATA_FLAME_LEVIATHAN))
+                    flameLeviathan->AI()->DoAction(action);
+            }
+
             void ProcessEvent(WorldObject* /*gameObject*/, uint32 eventId, WorldObject* /*invoker*/) override
             {
                 switch (eventId)
                 {
                     // Flame Leviathan's Tower Event triggers
                     case EVENT_TOWER_OF_STORM_DESTROYED:
-                        if (Creature* flameLeviathan = GetCreature(DATA_FLAME_LEVIATHAN))
-                            flameLeviathan->AI()->DoAction(ACTION_TOWER_OF_STORM_DESTROYED);
+                        TowerDestroyed(ACTION_TOWER_OF_STORM_DESTROYED);
                         break;
                     case EVENT_TOWER_OF_FROST_DESTROYED:
-                        if (Creature* flameLeviathan = GetCreature(DATA_FLAME_LEVIATHAN))
-                            flameLeviathan->AI()->DoAction(ACTION_TOWER_OF_FROST_DESTROYED);
+                        TowerDestroyed(ACTION_TOWER_OF_FROST_DESTROYED);
                         break;
                     case EVENT_TOWER_OF_FLAMES_DESTROYED:
-                        if (Creature* flameLeviathan = GetCreature(DATA_FLAME_LEVIATHAN))
-                            flameLeviathan->AI()->DoAction(ACTION_TOWER_OF_FLAMES_DESTROYED);
+                        TowerDestroyed(ACTION_TOWER_OF_FLAMES_DESTROYED);
                         break;
                     case EVENT_TOWER_OF_LIFE_DESTROYED:
-                        if (Creature* flameLeviathan = GetCreature(DATA_FLAME_LEVIATHAN))
-                            flameLeviathan->AI()->DoAction(ACTION_TOWER_OF_LIFE_DESTROYED);
+                        TowerDestroyed(ACTION_TOWER_OF_LIFE_DESTROYED);
                         break;
 
                     // Yogg-Saron Event triggers
@@ -774,9 +787,22 @@ class instance_ulduar : public InstanceMapScript
                         ColossusData = data;
                         if (data >= 2 && GetBossState(DATA_FLAME_LEVIATHAN) == NOT_STARTED)
                         {
-                            _events.ScheduleEvent(EVENT_LEVIATHAN_BREAK_DOOR, 5 * IN_MILLISECONDS);
+                            // Not when the instance is loaded again: nobody is here yet and the rest of the saved data is not read yet, see OnCreatureCreate
+                            if (!instance->HavePlayers())
+                                break;
+
+                            if (Creature* radio = instance->SummonCreature(NPC_BRONZEBEARD_RADIO, LeviathanRadioPos))
+                                radio->AI()->DoAction(ACTION_MOVE_TO_CENTER_POSITION);
+                            _events.ScheduleEvent(EVENT_LEVIATHAN_BREAK_DOOR, 12 * IN_MILLISECONDS);
                             SaveToDB();
                         }
+                        break;
+                    case DATA_LEVIATHAN_TOWERS:
+                        if (LeviathanTowers == data)
+                            break;
+
+                        LeviathanTowers = data;
+                        SaveToDB();
                         break;
                     case DATA_HODIR_RARE_CACHE:
                         // the rare cache stays hidden until Hodir is defeated in time
@@ -881,6 +907,8 @@ class instance_ulduar : public InstanceMapScript
                 {
                     case DATA_COLOSSUS:
                         return ColossusData;
+                    case DATA_LEVIATHAN_TOWERS:
+                        return LeviathanTowers;
                     case DATA_HODIR_RARE_CACHE:
                         return HodirRareCacheData;
                     case DATA_UNBROKEN:
@@ -1012,7 +1040,7 @@ class instance_ulduar : public InstanceMapScript
                 for (uint8 i = 0; i < 4; ++i)
                     data << ' ' << uint32(KeeperGUIDs[i] ? 1 : 0);
 
-                data << ' ' << _CoUAchivePlayerDeathMask << ' ' << uint32(leviathanAttempted ? 1 : 0) << ' ' << uint32(Unbroken ? 1 : 0);
+                data << ' ' << _CoUAchivePlayerDeathMask << ' ' << uint32(leviathanAttempted ? 1 : 0) << ' ' << uint32(Unbroken ? 1 : 0) << ' ' << LeviathanTowers;
             }
 
             void ReadSaveDataMore(std::istringstream& data) override
@@ -1058,6 +1086,18 @@ class instance_ulduar : public InstanceMapScript
                 {
                     leviathanAttempted = attempted != 0;
                     Unbroken = unbroken != 0;
+                }
+
+                uint32 towers = 0;
+                if (data >> towers && (towers & LEVIATHAN_HARD_MODE))
+                {
+                    LeviathanTowers = towers;
+                    uint32 activeTowers = 0;
+                    for (uint32 tower : { LEVIATHAN_TOWER_OF_STORMS, LEVIATHAN_TOWER_OF_FROST, LEVIATHAN_TOWER_OF_FLAMES, LEVIATHAN_TOWER_OF_LIFE })
+                        if (towers & tower)
+                            ++activeTowers;
+
+                    DoUpdateWorldState(WORLD_STATE_FLAME_LEVIATHAN_DESTROYED_TOWERS, 4 - activeTowers);
                 }
 
                 if (GetBossState(DATA_ASSEMBLY_OF_IRON) != DONE)

@@ -262,7 +262,7 @@ struct boss_steelbreaker : public ScriptedAI
                     _events.RescheduleEvent(EVENT_STATIC_DISRUPTION, 20s, 40s);
 
                 if (_events.IsInPhase(PHASE_THREE))
-                    _events.RescheduleEvent(EVENT_OVERWHELMING_POWER, 2s, 5s);
+                    _events.RescheduleEvent(EVENT_OVERWHELMING_POWER, 11s);
                 break;
             case ACTION_ADD_CHARGE:
                 if (_events.IsInPhase(PHASE_THREE))
@@ -361,7 +361,7 @@ struct boss_runemaster_molgeim : public ScriptedAI
 
         _events.SetPhase(PHASE_ONE);
         _events.ScheduleEvent(EVENT_RUNE_OF_POWER, 28s);
-        _events.ScheduleEvent(EVENT_SHIELD_OF_RUNES, 45s);
+        _events.ScheduleEvent(EVENT_SHIELD_OF_RUNES, 37s);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
@@ -457,27 +457,50 @@ struct boss_runemaster_molgeim : public ScriptedAI
                         if (brundir->IsAlive())
                             aliveBosses.push_back(brundir);
 
+                    // His spells share a category cooldown, a refused cast must not be lost
                     if (Creature* target = Trinity::Containers::SelectRandomContainerElement(aliveBosses))
-                        DoCast(target, SPELL_RUNE_OF_POWER);
+                    {
+                        if (DoCast(target, SPELL_RUNE_OF_POWER) == SPELL_FAILED_NOT_READY)
+                        {
+                            _events.Repeat(500ms);
+                            break;
+                        }
+                    }
 
                     _events.Repeat(32s, 47s);
                     break;
                 }
                 case EVENT_SHIELD_OF_RUNES:
-                    DoCastSelf(SPELL_SHIELD_OF_RUNES);
+                    if (DoCastSelf(SPELL_SHIELD_OF_RUNES) == SPELL_FAILED_NOT_READY)
+                    {
+                        _events.Repeat(500ms);
+                        break;
+                    }
                     _events.Repeat(32s, 48s);
                     break;
                 case EVENT_RUNE_OF_DEATH:
-                    Talk(SAY_MOLGEIM_RUNE_DEATH);
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM))
-                        DoCast(target, SPELL_RUNE_OF_DEATH);
-                    _events.Repeat(47s, 54s);
+                    {
+                        if (DoCast(target, SPELL_RUNE_OF_DEATH) == SPELL_FAILED_NOT_READY)
+                        {
+                            _events.Repeat(500ms);
+                            break;
+                        }
+                    }
+                    Talk(SAY_MOLGEIM_RUNE_DEATH);
+                    _events.Repeat(30s, 39s);
                     break;
                 case EVENT_RUNE_OF_SUMMONING:
-                    Talk(SAY_MOLGEIM_SUMMON);
                     _summons.RemoveNotExisting(); // Keeping the summon list clean
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM))
-                        DoCast(target, SPELL_RUNE_OF_SUMMONING);
+                    {
+                        if (DoCast(target, SPELL_RUNE_OF_SUMMONING) == SPELL_FAILED_NOT_READY)
+                        {
+                            _events.Repeat(500ms);
+                            break;
+                        }
+                    }
+                    Talk(SAY_MOLGEIM_SUMMON);
                     _events.Repeat(23s, 33s);
                     break;
                 default:
@@ -542,7 +565,7 @@ struct boss_stormcaller_brundir : public ScriptedAI
 
         _events.SetPhase(PHASE_ONE);
         _events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 1ms);
-        _events.ScheduleEvent(EVENT_OVERLOAD, 42s, 1min);
+        _events.ScheduleEvent(EVENT_OVERLOAD, 26s, 36s);
     }
 
     uint32 GetData(uint32 type) const override
@@ -601,7 +624,7 @@ struct boss_stormcaller_brundir : public ScriptedAI
                     me->InterruptNonMeleeSpells(true);
                     DoCastSelf(SPELL_STORMSHIELD);
                     me->ApplySpellImmune(0, IMMUNITY_MECHANIC, MECHANIC_STUN, true); // Apply immumity to stuns
-                    _events.ScheduleEvent(EVENT_LIGHTNING_TENDRILS, 48s, 50s);
+                    _events.ScheduleEvent(EVENT_LIGHTNING_TENDRILS, 61s);
                 }
                 break;
             case ACTION_BERSERK_TRIGGERED:
@@ -670,28 +693,47 @@ struct boss_stormcaller_brundir : public ScriptedAI
                     break;
                 }
                 case EVENT_CHAIN_LIGHTNING:
+                    // Overload blocks his other spells for a moment after its end, a refused cast must not be lost
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM))
-                        DoCast(target, SPELL_CHAIN_LIGHTNING);
+                    {
+                        if (DoCast(target, SPELL_CHAIN_LIGHTNING) == SPELL_FAILED_NOT_READY)
+                        {
+                            _events.Repeat(500ms);
+                            break;
+                        }
+                    }
                     _events.Repeat(6s, 8s);
                     break;
                 case EVENT_OVERLOAD:
+                    if (DoCast(SPELL_OVERLOAD) == SPELL_FAILED_NOT_READY)
+                    {
+                        _events.Repeat(500ms);
+                        break;
+                    }
                     Talk(EMOTE_BRUNDIR_OVERLOAD);
                     Talk(SAY_BRUNDIR_SPECIAL);
-                    DoCast(SPELL_OVERLOAD);
                     _events.Repeat(42s, 1min);
                     break;
                 case EVENT_LIGHTNING_WHIRL:
-                    DoCastSelf(SPELL_LIGHTNING_WHIRL);
+                    if (DoCastSelf(SPELL_LIGHTNING_WHIRL) == SPELL_FAILED_NOT_READY)
+                    {
+                        _events.Repeat(500ms);
+                        break;
+                    }
                     _events.Repeat(15s, 20s);
                     break;
                 case EVENT_LIGHTNING_TENDRILS:
                 {
+                    if (DoCastSelf(SPELL_LIGHTNING_TENDRILS) == SPELL_FAILED_NOT_READY)
+                    {
+                        _events.Repeat(500ms);
+                        break;
+                    }
                     me->AttackStop();
                     me->SetReactState(REACT_PASSIVE);
                     me->StopMoving();
 
                     Talk(SAY_BRUNDIR_FLIGHT);
-                    DoCastSelf(SPELL_LIGHTNING_TENDRILS);
                     DoCastSelf(SPELL_LIGHTNING_TENDRILS_VISUAL);
 
                     me->GetMotionMaster()->MoveTakeoff(POINT_ID_FLIGHT_START, { me->GetPositionX(), me->GetPositionY(), me->GetPositionZ() + 10.f }, 7.5f);
