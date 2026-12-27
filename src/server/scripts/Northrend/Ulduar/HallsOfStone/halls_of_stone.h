@@ -71,6 +71,15 @@ enum HOSGameObjectIds
     GO_TRIBUNAL_SKY_FLOOR       = 191527
 };
 
+// what Brann comments on during the fight against Sjonnir
+enum HOSBrannActions
+{
+    ACTION_SJONNIR_TROGGS       = 1,
+    ACTION_SJONNIR_OOZES        = 2,
+    ACTION_SJONNIR_EARTHEN      = 3,
+    ACTION_SJONNIR_DEAD         = 4
+};
+
 template <class AI, class T>
 inline AI* GetHallsOfStoneAI(T* obj)
 {

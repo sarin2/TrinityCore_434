@@ -160,7 +160,7 @@ static std::array<StanceInfo, MAX_STANCE> const StanceData =
 
 struct boss_general_bjarngrim : public BossAI
 {
-    boss_general_bjarngrim(Creature* creature) : BossAI(creature, DATA_GENERAL_BJARNGRIM), _currentStanceId(STANCE_BATTLE) { }
+    boss_general_bjarngrim(Creature* creature) : BossAI(creature, DATA_GENERAL_BJARNGRIM), _currentStanceId(MAX_STANCE) { }
 
     void JustAppeared() override
     {
@@ -173,6 +173,7 @@ struct boss_general_bjarngrim : public BossAI
         BossAI::JustEngagedWith(who);
         Talk(SAY_AGGRO, who);
         events.Reset();
+        _currentStanceId = MAX_STANCE;
         events.ScheduleEvent(EVENT_CHECK_STANCE_COOLDOWN, 1s);
     }
 
@@ -212,10 +213,14 @@ struct boss_general_bjarngrim : public BossAI
         {
             case ACTION_SWITCH_STANCE:
             {
-                me->RemoveAurasDueToSpell(StanceData[_currentStanceId].StanceSpellId);
-
-                // @todo: figure out if the stances just cycle or if they are random
-                _currentStanceId = (_currentStanceId + 1) % StanceData.size();
+                // The fight starts in Defensive Stance, afterwards one of the two other stances follows at random
+                if (_currentStanceId == MAX_STANCE)
+                    _currentStanceId = STANCE_DEFENSIVE;
+                else
+                {
+                    me->RemoveAurasDueToSpell(StanceData[_currentStanceId].StanceSpellId);
+                    _currentStanceId = (_currentStanceId + urand(1, 2)) % MAX_STANCE;
+                }
 
                 DoCastSelf(StanceData[_currentStanceId].StanceSpellId);
                 Talk(StanceData[_currentStanceId].TextInfo.AnnounceTextId);

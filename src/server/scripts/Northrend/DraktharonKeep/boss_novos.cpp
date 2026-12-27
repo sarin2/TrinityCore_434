@@ -32,9 +32,9 @@ enum Yells
     SAY_AGGRO                       = 0,
     SAY_KILL                        = 1,
     SAY_DEATH                       = 2,
-    SAY_SUMMONING_ADDS              = 3, // unused
+    SAY_SUMMONING_ADDS              = 3,
     SAY_ARCANE_FIELD                = 4,
-    EMOTE_SUMMONING_ADDS            = 5  // unused
+    EMOTE_SUMMONING_ADDS            = 5
 };
 
 enum Spells
@@ -48,7 +48,6 @@ enum Spells
     SPELL_SUMMON_CRYSTAL_HANDLER    = 49179,
     SPELL_SUMMON_COPY_OF_MINIONS    = 59933,
 
-    SPELL_ARCANE_BLAST              = 49198,
     SPELL_BLIZZARD                  = 49034,
     SPELL_FROSTBOLT                 = 49037,
     SPELL_WRATH_OF_MISERY           = 50089,
@@ -60,9 +59,12 @@ enum Misc
     ACTION_RESET_CRYSTALS,
     ACTION_ACTIVATE_CRYSTAL,
     ACTION_DEACTIVATE,
-    EVENT_ATTACK,
+    EVENT_LOWER_FIELD,
+    EVENT_BLIZZARD,
+    EVENT_WRATH_OF_MISERY,
     EVENT_SUMMON_MINIONS,
-    DATA_NOVOS_ACHIEV
+    DATA_NOVOS_ACHIEV,
+    MAX_CRYSTAL_HANDLERS = 4
 };
 
 struct SummonerInfo
@@ -75,7 +77,7 @@ const SummonerInfo summoners[] =
     { DATA_NOVOS_SUMMONER_1, SPELL_SUMMON_RISEN_SHADOWCASTER, 15000 },
     { DATA_NOVOS_SUMMONER_2, SPELL_SUMMON_FETID_TROLL_CORPSE, 5000 },
     { DATA_NOVOS_SUMMONER_3, SPELL_SUMMON_HULKING_CORPSE, 30000 },
-    { DATA_NOVOS_SUMMONER_4, SPELL_SUMMON_CRYSTAL_HANDLER, 30000 }
+    { DATA_NOVOS_SUMMONER_4, SPELL_SUMMON_CRYSTAL_HANDLER, 15500 }
 };
 
 #define MAX_Y_COORD_OH_NOVOS        -771.95f
@@ -97,6 +99,7 @@ public:
         {
             _ohNovos = true;
             _crystalHandlerCount = 0;
+            _summonedHandlerCount = 0;
         }
 
         void Reset() override
@@ -142,26 +145,39 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
-            if (!UpdateVictim() || _bubbled)
+            if (!UpdateVictim())
                 return;
 
             events.Update(diff);
 
-            if (me->HasUnitState(UNIT_STATE_CASTING))
+            // the arcane field is a channel
+            if (!_bubbled && me->HasUnitState(UNIT_STATE_CASTING))
                 return;
 
-            if (uint32 eventId = events.ExecuteEvent())
+            while (uint32 eventId = events.ExecuteEvent())
             {
                 switch (eventId)
                 {
+                    case EVENT_LOWER_FIELD:
+                        SetBubbled(false);
+                        events.ScheduleEvent(EVENT_WRATH_OF_MISERY, 6000);
+                        events.ScheduleEvent(EVENT_BLIZZARD, 13000);
+                        if (IsHeroic())
+                            events.ScheduleEvent(EVENT_SUMMON_MINIONS, 2000);
+                        break;
                     case EVENT_SUMMON_MINIONS:
                         DoCast(SPELL_SUMMON_MINIONS);
-                        events.ScheduleEvent(EVENT_SUMMON_MINIONS, 15000);
+                        events.ScheduleEvent(EVENT_SUMMON_MINIONS, urand(40000, 42000));
                         break;
-                    case EVENT_ATTACK:
-                        if (Unit* victim = SelectTarget(SELECT_TARGET_RANDOM))
-                            DoCast(victim, RAND(SPELL_ARCANE_BLAST, SPELL_BLIZZARD, SPELL_FROSTBOLT, SPELL_WRATH_OF_MISERY));
-                        events.ScheduleEvent(EVENT_ATTACK, 3000);
+                    case EVENT_BLIZZARD:
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
+                            DoCast(target, SPELL_BLIZZARD);
+                        events.ScheduleEvent(EVENT_BLIZZARD, urand(13000, 18000));
+                        break;
+                    case EVENT_WRATH_OF_MISERY:
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
+                            DoCast(target, SPELL_WRATH_OF_MISERY);
+                        events.ScheduleEvent(EVENT_WRATH_OF_MISERY, urand(9000, 15000));
                         break;
                     default:
                         break;
@@ -170,6 +186,9 @@ public:
                 if (me->HasUnitState(UNIT_STATE_CASTING))
                     return;
             }
+
+            if (!_bubbled)
+                DoCastVictim(SPELL_FROSTBOLT);
         }
 
         void DoAction(int32 action) override
@@ -206,6 +225,16 @@ public:
         void JustSummoned(Creature* summon) override
         {
             summons.Summon(summon);
+
+            if (summon->GetEntry() != NPC_CRYSTAL_HANDLER)
+                return;
+
+            Talk(SAY_SUMMONING_ADDS);
+            Talk(EMOTE_SUMMONING_ADDS);
+
+            if (++_summonedHandlerCount >= MAX_CRYSTAL_HANDLERS)
+                if (Creature* crystalChannelTarget = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_NOVOS_SUMMONER_4)))
+                    crystalChannelTarget->AI()->Reset();
         }
 
     private:
@@ -271,21 +300,16 @@ public:
                             break;
                         }
 
-            if (++_crystalHandlerCount >= 4)
+            if (++_crystalHandlerCount == MAX_CRYSTAL_HANDLERS)
             {
                 Talk(SAY_ARCANE_FIELD);
                 SetSummonerStatus(false);
-                SetBubbled(false);
-                events.ScheduleEvent(EVENT_ATTACK, 3000);
-                if (IsHeroic())
-                    events.ScheduleEvent(EVENT_SUMMON_MINIONS, 15000);
+                events.ScheduleEvent(EVENT_LOWER_FIELD, 6500);
             }
-            else if (ObjectGuid guid = instance->GetGuidData(DATA_NOVOS_SUMMONER_4))
-                if (Creature* crystalChannelTarget = ObjectAccessor::GetCreature(*me, guid))
-                    crystalChannelTarget->AI()->SetData(SPELL_SUMMON_CRYSTAL_HANDLER, 15000);
         }
 
         uint8 _crystalHandlerCount;
+        uint8 _summonedHandlerCount;
         bool _ohNovos;
         bool _bubbled;
     };
@@ -326,7 +350,8 @@ public:
             {
                 if (_temp <= diff)
                 {
-                    DoCast(_spell);
+                    // the handlers come faster than the cooldown of their spell
+                    DoCastSelf(_spell, TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD);
                     _temp = _timer;
                 }
                 else
@@ -350,9 +375,6 @@ public:
 
             if (summon)
                 summon->GetMotionMaster()->MovePath(summon->GetEntry() * 100, false);
-
-            if (_spell == SPELL_SUMMON_CRYSTAL_HANDLER)
-                Reset();
         }
 
     private:

@@ -127,8 +127,8 @@ class boss_ichoron : public CreatureScript
                         break;
                     case ACTION_PROTECTIVE_BUBBLE_SHATTERED:
                     {
-                        Talk(SAY_SHATTER);
                         Talk(EMOTE_SHATTER);
+                        Talk(SAY_SHATTER);
 
                         DoCastAOE(SPELL_SPLATTER, true);
                         DoCastAOE(SPELL_BURST, true);
@@ -210,6 +210,7 @@ class boss_ichoron : public CreatureScript
                 {
                     DoCast(me, SPELL_SHRINK);
                     DoCast(me, SPELL_PROTECTIVE_BUBBLE);
+                    Talk(SAY_BUBBLE);
                 });
 
                 scheduler.Schedule(Seconds(10), Seconds(15), [this](TaskContext task)

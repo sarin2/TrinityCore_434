@@ -107,15 +107,19 @@ enum Misc
 
 enum Data
 {
-    DATA_SHATTER_RESISTANT = 0
+    DATA_SHATTER_RESISTANT  = 0,
+    DATA_GOLEM_COUNT        = 1
 };
+
+// Upper limit for groups that do not get him below 25 percent
+static constexpr uint32 MaxGolems = 20;
 
 static Position const AnvilPosition = { 1333.5901f, -103.67797f, 56.7177f };
 
 struct boss_volkhan : public BossAI
 {
     boss_volkhan(Creature* creature) : BossAI(creature, DATA_VOLKHAN),
-        _shatteredGolems(false), _temperingGolems(false), _temperCycles(0), _shatteredGolemsCount(0) { }
+        _shatteredGolems(false), _temperingGolems(false), _shatteredGolemsCount(0) { }
 
     void JustAppeared() override
     {
@@ -128,6 +132,7 @@ struct boss_volkhan : public BossAI
         BossAI::JustEngagedWith(who);
         Talk(SAY_AGGRO, who);
         events.SetPhase(PHASE_COMBAT);
+        events.ScheduleEvent(EVENT_RUN_TO_ANVIL, 10s, 12s, 0, PHASE_COMBAT);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
@@ -168,24 +173,13 @@ struct boss_volkhan : public BossAI
         if (damage >= me->GetHealth() || _shatteredGolems)
             return;
 
-        if (_temperCycles >= 3 && !_temperingGolems && !_shatteredGolems && me->HealthBelowPctDamaged(25, damage))
+        // He does not run to his anvil any more afterwards
+        if (!_temperingGolems && me->HealthBelowPctDamaged(25, damage))
         {
             events.CancelEvent(EVENT_RUN_TO_ANVIL);
             events.ScheduleEvent(EVENT_SHATTERING_STOMP, 1ms, 0, PHASE_COMBAT);
             _shatteredGolems = true;
-            return;
         }
-
-        if (_temperCycles < 3 && me->HealthBelowPctDamaged(100.f - (20.f + 20.f * _temperCycles), damage))
-        {
-            if (!_temperingGolems)
-            {
-                events.ScheduleEvent(EVENT_RUN_TO_ANVIL, 1ms, 0, PHASE_COMBAT);
-                _temperingGolems = true;
-            }
-            ++_temperCycles;
-        }
-
     }
 
     void DoAction(int32 action) override
@@ -223,6 +217,8 @@ struct boss_volkhan : public BossAI
         {
             case DATA_SHATTER_RESISTANT:
                 return _shatteredGolemsCount;
+            case DATA_GOLEM_COUNT:
+                return summons.size();
             default:
                 return 0;
         }
@@ -250,12 +246,14 @@ struct boss_volkhan : public BossAI
                     events.Repeat(13s);
                     break;
                 case EVENT_RUN_TO_ANVIL:
+                    _temperingGolems = true;
                     me->AttackStop();
                     me->SetReactState(REACT_PASSIVE);
                     me->GetMotionMaster()->MovePoint(POINT_ID_ANVIL, AnvilPosition);
                     events.CancelEvent(EVENT_HEAT);
                     Talk(SAY_ANNOUNCE_RUN_TO_ANVIL);
                     Talk(SAY_RUN_TO_ANVIL);
+                    events.Repeat(30s, 33s);
                     break;
                 case EVENT_TEMPER:
                     if (Creature const* anvil = instance->GetCreature(DATA_VOLKHANS_ANVIL))
@@ -275,7 +273,8 @@ struct boss_volkhan : public BossAI
                     events.CancelEvent(EVENT_HEAT);
                     Talk(SAY_SHATTERING_STOMP);
                     Talk(SAY_ANNOUNCE_SHATTERING_STOMP);
-                    DoCastAOE(SPELL_SHATTERING_STOMP);
+                    // shares a cooldown category with Temper, would be lost right after it
+                    DoCastAOE(SPELL_SHATTERING_STOMP, TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD);
                     break;
                 default:
                     break;
@@ -291,7 +290,6 @@ struct boss_volkhan : public BossAI
 private:
     bool _shatteredGolems;
     bool _temperingGolems;
-    uint8 _temperCycles;
     uint8 _shatteredGolemsCount;
 };
 
@@ -390,13 +388,15 @@ class spell_volkhan_temper_dummy : public SpellScript
 
         if (GetSpellInfo()->Id == SPELL_TEMPER_DUMMY_COMBAT)
         {
-            for (uint8 i = 0; i < 2; ++i)
-                GetHitUnit()->CastSpell(nullptr, SPELL_SUMMON_MOLTEN_GOLEM);
+            Creature* caster = GetCaster()->ToCreature();
+            if (!caster || !caster->IsAIEnabled())
+                return;
 
-            if (Unit* caster = GetCaster())
-                if (Creature* creatureCaster = caster->ToCreature())
-                    if (CreatureAI* ai = creatureCaster->AI())
-                        ai->DoAction(ACTION_GOLEMS_TEMPERED);
+            if (caster->AI()->GetData(DATA_GOLEM_COUNT) < MaxGolems)
+                for (uint8 i = 0; i < 2; ++i)
+                    target->CastSpell(nullptr, SPELL_SUMMON_MOLTEN_GOLEM);
+
+            caster->AI()->DoAction(ACTION_GOLEMS_TEMPERED);
         }
     }
 

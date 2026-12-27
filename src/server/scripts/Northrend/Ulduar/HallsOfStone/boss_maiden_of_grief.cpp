@@ -115,9 +115,14 @@ class boss_maiden_of_grief : public CreatureScript
                             events.ScheduleEvent(EVENT_STORM_OF_GRIEF, urand(15000, 20000));
                             break;
                         case EVENT_SHOCK_OF_SORROW:
+                            // refused for 2 s after Pillar of Woe (shared cooldown category)
+                            if (DoCastAOE(SPELL_SHOCK_OF_SORROW) != SPELL_CAST_OK)
+                            {
+                                events.ScheduleEvent(EVENT_SHOCK_OF_SORROW, 1000);
+                                break;
+                            }
                             ResetThreatList();
                             Talk(SAY_STUN);
-                            DoCastAOE(SPELL_SHOCK_OF_SORROW);
                             events.ScheduleEvent(EVENT_SHOCK_OF_SORROW, urand(20000, 30000));
                             break;
                         case EVENT_PILLAR_OF_WOE:

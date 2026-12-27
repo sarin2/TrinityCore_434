@@ -87,13 +87,12 @@ class boss_gal_darah : public CreatureScript
 
         struct boss_gal_darahAI : public BossAI
         {
-            boss_gal_darahAI(Creature* creature) : BossAI(creature, DATA_GAL_DARAH), _phaseCounter(0) { }
+            boss_gal_darahAI(Creature* creature) : BossAI(creature, DATA_GAL_DARAH) { }
 
             void Reset() override
             {
                 _Reset();
                 _impaledPlayers.clear();
-                _phaseCounter = 0;
                 DoCastAOE(SPELL_HEARTH_BEAM_VISUAL, true);
             }
 
@@ -121,8 +120,12 @@ class boss_gal_darah : public CreatureScript
                 Talk(SAY_AGGRO);
                 me->InterruptNonMeleeSpells(false);
                 SetPhase(PHASE_TROLL);
+                events.RescheduleEvent(EVENT_STAMPEDE, Seconds(7), 0, PHASE_TROLL);
+                events.RescheduleEvent(EVENT_WHIRLING_SLASH, Seconds(12), 0, PHASE_TROLL);
+                events.ScheduleEvent(EVENT_TRANSFORM, Milliseconds(30500));
             }
 
+            // the form changes by the clock, every phase is long enough for two slashes or two charges
             void SetPhase(CombatPhase phase)
             {
                 events.SetPhase(phase);
@@ -130,11 +133,11 @@ class boss_gal_darah : public CreatureScript
                 {
                     case PHASE_TROLL:
                         events.ScheduleEvent(EVENT_STAMPEDE, Seconds(10), 0, PHASE_TROLL);
-                        events.ScheduleEvent(EVENT_WHIRLING_SLASH, Seconds(21), 0, PHASE_TROLL);
+                        events.ScheduleEvent(EVENT_WHIRLING_SLASH, Seconds(15), 0, PHASE_TROLL);
                         break;
                     case PHASE_RHINO:
                         events.ScheduleEvent(EVENT_STOMP, Seconds(25), 0, PHASE_RHINO);
-                        events.ScheduleEvent(EVENT_IMPALING_CHARGE, Seconds(21), 0, PHASE_RHINO);
+                        events.ScheduleEvent(EVENT_IMPALING_CHARGE, Seconds(10), 0, PHASE_RHINO);
                         events.ScheduleEvent(EVENT_ENRAGE, Seconds(15), 0, PHASE_RHINO);
                         events.ScheduleEvent(EVENT_PUNCTURE, Seconds(10), 0, PHASE_RHINO);
                         break;
@@ -182,12 +185,16 @@ class boss_gal_darah : public CreatureScript
                 switch (eventId)
                 {
                     case EVENT_IMPALING_CHARGE:
-                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 60.0f, true))
-                            DoCast(target, SPELL_IMPALING_CHARGE);
-                        if (++_phaseCounter >= 2)
-                            events.ScheduleEvent(EVENT_TRANSFORM, 5 * IN_MILLISECONDS);
-                        events.Repeat(Seconds(31));
+                    {
+                        Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 60.0f, true);
+                        if (target && DoCast(target, SPELL_IMPALING_CHARGE) != SPELL_CAST_OK)
+                        {
+                            events.Repeat(Seconds(1));
+                            break;
+                        }
+                        events.Repeat(Seconds(15));
                         break;
+                    }
                     case EVENT_STOMP:
                         DoCastAOE(SPELL_STOMP);
                         events.Repeat(Seconds(20));
@@ -211,9 +218,7 @@ class boss_gal_darah : public CreatureScript
                             events.Repeat(Seconds(1));
                             break;
                         }
-                        if (++_phaseCounter >= 2)
-                            events.ScheduleEvent(EVENT_TRANSFORM, 5 * IN_MILLISECONDS);
-                        events.Repeat(Seconds(21));
+                        events.Repeat(Seconds(12));
                         break;
                     case EVENT_ENRAGE:
                         DoCastSelf(SPELL_ENRAGE);
@@ -222,17 +227,16 @@ class boss_gal_darah : public CreatureScript
                     case EVENT_TRANSFORM:
                         if (events.IsInPhase(PHASE_TROLL))
                         {
-                            Talk(SAY_TRANSFORM_1);
+                            Talk(RAND(SAY_TRANSFORM_1, SAY_TRANSFORM_2));
                             DoCast(me, SPELL_TRANSFORM_RHINO);
                             SetPhase(PHASE_RHINO);
                         }
                         else if (events.IsInPhase(PHASE_RHINO))
                         {
-                            Talk(SAY_TRANSFORM_2);
                             DoCast(me, SPELL_TRANSFORM_BACK);
                             SetPhase(PHASE_TROLL);
                         }
-                        _phaseCounter = 0;
+                        events.Repeat(Seconds(34));
                         break;
                     default:
                         break;
@@ -241,7 +245,6 @@ class boss_gal_darah : public CreatureScript
 
         private:
             GuidSet _impaledPlayers;
-            uint8 _phaseCounter;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

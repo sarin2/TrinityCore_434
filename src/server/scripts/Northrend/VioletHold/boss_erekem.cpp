@@ -36,6 +36,11 @@ enum Spells
     SPELL_WINDFURY                              = 54493
 };
 
+enum Actions
+{
+    ACTION_GUARD_DIED                           = 1
+};
+
 enum Yells
 {
     SAY_AGGRO                                   = 0,
@@ -95,10 +100,16 @@ class boss_erekem : public CreatureScript
                     Talk(SAY_SLAY);
             }
 
+            void DoAction(int32 action) override
+            {
+                if (action == ACTION_GUARD_DIED && me->IsAlive() && me->IsInCombat())
+                    Talk(CheckGuardAlive() ? SAY_ADD_KILLED : SAY_BOTH_ADDS_KILLED);
+            }
+
             void JustDied(Unit* /*killer*/) override
             {
                 Talk(SAY_DEATH);
-                    _JustDied();
+                _JustDied();
             }
 
             bool CheckGuardAuras(Creature* guard) const
@@ -284,6 +295,13 @@ class npc_erekem_guard : public CreatureScript
             {
                 DoZoneInCombat();
                 ScheduleTasks();
+            }
+
+            void JustDied(Unit* /*killer*/) override
+            {
+                if (InstanceScript* instance = me->GetInstanceScript())
+                    if (Creature* erekem = instance->GetCreature(DATA_EREKEM))
+                        erekem->AI()->DoAction(ACTION_GUARD_DIED);
             }
 
             void UpdateAI(uint32 diff) override

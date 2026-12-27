@@ -122,12 +122,17 @@ enum Misc
 {
     QUEST_HALLS_OF_STONE                = 13207,
 
-    DATA_BRANN_SPARKLIN_NEWS            = 1
+    DATA_BRANN_SPARKLIN_NEWS            = 1,
 
+    STEP_SJONNIR_DEAD                   = 60,
+    POINT_FORGE_CONSOLE                 = 100
 };
 
 #define GOSSIP_ITEM_START               "Brann, it would be our honor!"
 #define GOSSIP_ITEM_PROGRESS            "Let's move Brann, enough of the history lessons!"
+
+// in front of the console in Sjonnir's room
+Position const ForgeConsolePosition = { 1309.0f, 666.5f, 189.6f, 0.0f };
 
 static Position SpawnLocations[]=
 {
@@ -317,7 +322,8 @@ public:
             if (me->IsQuestGiver())
                 player->PrepareQuestMenu(me->GetGUID());
 
-            AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_START, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+            if (instance->GetBossState(DATA_TRIBUNAL_OF_AGES) == NOT_STARTED)
+                AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_START, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
             SendGossipMenuFor(player, TEXT_ID_START, me->GetGUID());
 
             return true;
@@ -331,8 +337,67 @@ public:
 
                 DespawnDwarf();
 
-                instance->SetBossState(DATA_TRIBUNAL_OF_AGES, NOT_STARTED);
+                if (instance->GetBossState(DATA_TRIBUNAL_OF_AGES) != DONE)
+                    instance->SetBossState(DATA_TRIBUNAL_OF_AGES, NOT_STARTED);
             }
+        }
+
+        // Only Sjonnir calls him
+        void IsSummonedBy(Unit* /*summoner*/) override
+        {
+            me->SetUInt32Value(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_NONE);
+            me->SetReactState(REACT_PASSIVE);
+            me->SetImmuneToAll(true);
+            me->SetWalk(false);
+            me->GetMotionMaster()->MovePoint(POINT_FORGE_CONSOLE, ForgeConsolePosition);
+            Talk(SAY_SPAWN_DWARF);
+        }
+
+        void MovementInform(uint32 type, uint32 pointId) override
+        {
+            if (type == POINT_MOTION_TYPE && pointId == POINT_FORGE_CONSOLE)
+                me->SetFacingTo(ForgeConsolePosition.GetOrientation());
+            else
+                EscortAI::MovementInform(type, pointId);
+        }
+
+        void DoAction(int32 action) override
+        {
+            switch (action)
+            {
+                case ACTION_SJONNIR_TROGGS:
+                    Talk(SAY_SPAWN_TROGG);
+                    break;
+                case ACTION_SJONNIR_OOZES:
+                    Talk(SAY_SPAWN_OOZE);
+                    break;
+                case ACTION_SJONNIR_EARTHEN:
+                    Talk(SAY_SPAWN_EARTHEN);
+                    break;
+                case ACTION_SJONNIR_DEAD:
+                    uiStep = STEP_SJONNIR_DEAD;
+                    JumpToNextStep(11000);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        void JustDied(Unit* killer) override
+        {
+            EscortAI::JustDied(killer);
+
+            if (instance->GetBossState(DATA_TRIBUNAL_OF_AGES) != IN_PROGRESS)
+                return;
+
+            // the event starts again when he is back
+            Talk(SAY_DEATH);
+            DespawnDwarf();
+            if (Creature* controller = ObjectAccessor::GetCreature(*me, uiControllerGUID))
+                controller->AI()->Reset();
+            instance->HandleGameObject(instance->GetGuidData(DATA_GO_TRIBUNAL_CONSOLE), false);
+            instance->SetBossState(DATA_TRIBUNAL_OF_AGES, NOT_STARTED);
+            me->DespawnOrUnsummon(10s, 30s);
         }
 
         void DespawnDwarf()
@@ -373,7 +438,7 @@ public:
                     instance->HandleGameObject(instance->GetGuidData(DATA_GO_TRIBUNAL_CONSOLE), true);
                     me->SetStandState(UNIT_STAND_STATE_KNEEL);
                     SetEscortPaused(true);
-                    JumpToNextStep(8500);
+                    JumpToNextStep(5000);
                     break;
                 case 18:
                     SetEscortPaused(true);
@@ -457,225 +522,243 @@ public:
                         SetEscortPaused(false);
                         JumpToNextStep(0);
                         break;
-                    case 5:
-                        if (Creature* temp = (ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_ABEDNEUM))))
+                    // seconds since SAY_EVENT_INTRO_2
+                    case 5: // 5
+                        if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_ABEDNEUM)))
                             temp->AI()->Talk(SAY_EVENT_INTRO_3_ABED);
-                        JumpToNextStep(8500);
+                        JumpToNextStep(12000);
                         break;
-                    case 6:
+                    case 6: // 17
                         Talk(SAY_EVENT_A_1);
-                        JumpToNextStep(6500);
+                        JumpToNextStep(4000);
                         break;
-                    case 7:
+                    case 7: // 21
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_KADDRAK)))
                             temp->AI()->Talk(SAY_EVENT_A_2_KADD);
-                        JumpToNextStep(12500);
+                        JumpToNextStep(13000);
                         break;
-                    case 8:
+                    case 8: // 34
                         Talk(SAY_EVENT_A_3);
                         instance->HandleGameObject(instance->GetGuidData(DATA_GO_KADDRAK), true);
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, uiControllerGUID))
                             ENSURE_AI(npc_tribuna_controller::npc_tribuna_controllerAI, temp->AI())->bKaddrakActivated = true;
-                        JumpToNextStep(5000);
+                        JumpToNextStep(9000);
                         break;
-                    case 9:
+                    case 9: // 43
                         me->SetReactState(REACT_PASSIVE);
                         SpawnDwarf(1);
-                        JumpToNextStep(20000);
+                        JumpToNextStep(23000);
                         break;
-                    case 10:
+                    case 10: // 66
+                        SpawnDwarf(1);
+                        JumpToNextStep(23000);
+                        break;
+                    case 11: // 89
+                        SpawnDwarf(1);
+                        JumpToNextStep(4000);
+                        break;
+                    case 12: // 93
                         Talk(SAY_EVENT_B_1);
-                        JumpToNextStep(6000);
+                        JumpToNextStep(4000);
                         break;
-                    case 11:
+                    case 13: // 97
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_MARNAK)))
                             temp->AI()->Talk(SAY_EVENT_B_2_MARN);
-                        SpawnDwarf(1);
-                        JumpToNextStep(20000);
+                        JumpToNextStep(9000);
                         break;
-                    case 12:
+                    case 14: // 106
                         Talk(SAY_EVENT_B_3);
                         instance->HandleGameObject(instance->GetGuidData(DATA_GO_MARNAK), true);
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, uiControllerGUID))
                             ENSURE_AI(npc_tribuna_controller::npc_tribuna_controllerAI, temp->AI())->bMarnakActivated = true;
-                        JumpToNextStep(10000);
+                        JumpToNextStep(7000);
                         break;
-                    case 13:
-                        SpawnDwarf(1);
-                        JumpToNextStep(10000);
-                        break;
-                    case 14:
+                    case 15: // 113
                         SpawnDwarf(2);
-                        JumpToNextStep(20000);
+                        JumpToNextStep(30000);
                         break;
-                    case 15:
+                    case 16: // 143
+                        SpawnDwarf(1);
+                        JumpToNextStep(25000);
+                        break;
+                    case 17: // 168
+                        SpawnDwarf(2);
+                        JumpToNextStep(12000);
+                        break;
+                    case 18: // 180
+                        SpawnDwarf(1);
+                        JumpToNextStep(9000);
+                        break;
+                    case 19: // 189
+                        SpawnDwarf(2);
+                        JumpToNextStep(4000);
+                        break;
+                    case 20: // 193
                         Talk(SAY_EVENT_C_1);
-                        SpawnDwarf(1);
-                        JumpToNextStep(10000);
+                        JumpToNextStep(4000);
                         break;
-                    case 16:
-                        SpawnDwarf(2);
-                        JumpToNextStep(20000);
-                        break;
-                    case 17:
+                    case 21: // 197
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_ABEDNEUM)))
                             temp->AI()->Talk(SAY_EVENT_C_2_ABED);
-                        SpawnDwarf(1);
-                        JumpToNextStep(20000);
+                        JumpToNextStep(8000);
                         break;
-                    case 18:
+                    case 22: // 205
                         Talk(SAY_EVENT_C_3);
                         instance->HandleGameObject(instance->GetGuidData(DATA_GO_ABEDNEUM), true);
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, uiControllerGUID))
                             ENSURE_AI(npc_tribuna_controller::npc_tribuna_controllerAI, temp->AI())->bAbedneumActivated = true;
-                        JumpToNextStep(5000);
+                        JumpToNextStep(8000);
                         break;
-                    case 19:
+                    case 23: // 213
+                        SpawnDwarf(1);
+                        JumpToNextStep(9000);
+                        break;
+                    case 24: // 222
+                        SpawnDwarf(3);
+                        JumpToNextStep(18000);
+                        break;
+                    case 25: // 240
+                        SpawnDwarf(1);
+                        JumpToNextStep(12000);
+                        break;
+                    case 26: // 252
                         SpawnDwarf(2);
                         JumpToNextStep(10000);
                         break;
-                    case 20:
-                        SpawnDwarf(1);
-                        JumpToNextStep(15000);
-                        break;
-                    case 21:
-                        Talk(SAY_EVENT_D_1);
+                    case 27: // 262
                         SpawnDwarf(3);
-                        JumpToNextStep(20000);
+                        JumpToNextStep(10000);
                         break;
-                    case 22:
+                    case 28: // 272
+                        SpawnDwarf(1);
+                        JumpToNextStep(10000);
+                        break;
+                    case 29: // 282
+                        SpawnDwarf(2);
+                        JumpToNextStep(16000);
+                        break;
+                    case 30: // 298
+                        Talk(SAY_EVENT_D_1);
+                        if (Creature* temp = ObjectAccessor::GetCreature(*me, uiControllerGUID))
+                            temp->KillSelf();
+                        JumpToNextStep(4000);
+                        break;
+                    case 31: // 302
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_ABEDNEUM)))
                             temp->AI()->Talk(SAY_EVENT_D_2_ABED);
-                        SpawnDwarf(1);
-                        JumpToNextStep(5000);
-                        break;
-                    case 23:
-                        SpawnDwarf(2);
-                        JumpToNextStep(15000);
-                        break;
-                    case 24:
-                        Talk(SAY_EVENT_D_3);
-                        SpawnDwarf(3);
-                        JumpToNextStep(5000);
-                        break;
-                    case 25:
-                        SpawnDwarf(1);
-                        JumpToNextStep(5000);
-                        break;
-                    case 26:
-                        SpawnDwarf(2);
                         JumpToNextStep(10000);
                         break;
-                    case 27:
+                    case 32: // 312
+                        Talk(SAY_EVENT_D_3);
+                        JumpToNextStep(4000);
+                        break;
+                    case 33: // 316
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_ABEDNEUM)))
                             temp->AI()->Talk(SAY_EVENT_D_4_ABED);
-                        SpawnDwarf(1);
-                        JumpToNextStep(10000);
+                        JumpToNextStep(6000);
                         break;
-                    case 28:
+                    case 34: // 322
                         me->SetReactState(REACT_DEFENSIVE);
                         Talk(SAY_EVENT_END_01);
                         me->SetStandState(UNIT_STAND_STATE_STAND);
                         instance->HandleGameObject(instance->GetGuidData(DATA_GO_SKY_FLOOR), true);
-                        if (Creature* temp = ObjectAccessor::GetCreature(*me, uiControllerGUID))
-                            temp->KillSelf();
                         bIsBattle = true;
                         SetEscortPaused(false);
-                        JumpToNextStep(6500);
+                        JumpToNextStep(7000);
                         break;
-                    case 29:
+                    case 35: // 329
                         Talk(SAY_EVENT_END_02);
                         instance->SetBossState(DATA_TRIBUNAL_OF_AGES, DONE);
                         me->CastSpell(me, SPELL_REWARD_ACHIEVEMENT, true);
                         JumpToNextStep(5500);
                         break;
-                    case 30:
+                    case 36:
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_ABEDNEUM)))
                             temp->AI()->Talk(SAY_EVENT_END_03_ABED);
                         JumpToNextStep(8500);
                         break;
-                    case 31:
+                    case 37:
                         Talk(SAY_EVENT_END_04);
                         JumpToNextStep(11500);
                         break;
-                    case 32:
+                    case 38:
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_ABEDNEUM)))
                             temp->AI()->Talk(SAY_EVENT_END_05_ABED);
                         JumpToNextStep(11500);
                         break;
-                    case 33:
+                    case 39:
                         Talk(SAY_EVENT_END_06);
                         JumpToNextStep(4500);
                         break;
-                    case 34:
+                    case 40:
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_ABEDNEUM)))
                             temp->AI()->Talk(SAY_EVENT_END_07_ABED);
                         JumpToNextStep(22500);
                         break;
-                    case 35:
+                    case 41:
                         Talk(SAY_EVENT_END_08);
                         JumpToNextStep(7500);
                         break;
-                    case 36:
+                    case 42:
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_KADDRAK)))
                             temp->AI()->Talk(SAY_EVENT_END_09_KADD);
                         JumpToNextStep(18500);
                         break;
-                    case 37:
+                    case 43:
                         Talk(SAY_EVENT_END_10);
                         JumpToNextStep(5500);
                         break;
-                    case 38:
+                    case 44:
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_KADDRAK)))
                             temp->AI()->Talk(SAY_EVENT_END_11_KADD);
                         JumpToNextStep(20500);
                         break;
-                    case 39:
+                    case 45:
                         Talk(SAY_EVENT_END_12);
                         JumpToNextStep(2500);
                         break;
-                    case 40:
+                    case 46:
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_KADDRAK)))
                             temp->AI()->Talk(SAY_EVENT_END_13_KADD);
                         JumpToNextStep(19500);
                         break;
-                    case 41:
+                    case 47:
                         Talk(SAY_EVENT_END_14);
                         JumpToNextStep(10500);
                         break;
-                    case 42:
+                    case 48:
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_MARNAK)))
                             temp->AI()->Talk(SAY_EVENT_END_15_MARN);
                         JumpToNextStep(6500);
                         break;
-                    case 43:
+                    case 49:
                         Talk(SAY_EVENT_END_16);
                         JumpToNextStep(6500);
                         break;
-                    case 44:
+                    case 50:
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_MARNAK)))
                             temp->AI()->Talk(SAY_EVENT_END_17_MARN);
                         JumpToNextStep(25500);
                         break;
-                    case 45:
+                    case 51:
                         Talk(SAY_EVENT_END_18);
                         JumpToNextStep(23500);
                         break;
-                    case 46:
+                    case 52:
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_MARNAK)))
                             temp->AI()->Talk(SAY_EVENT_END_19_MARN);
                         JumpToNextStep(3500);
                         break;
-                    case 47:
+                    case 53:
                         Talk(SAY_EVENT_END_20);
                         JumpToNextStep(8500);
                         break;
-                    case 48:
+                    case 54:
                         if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_ABEDNEUM)))
                             temp->AI()->Talk(SAY_EVENT_END_21_ABED);
                         JumpToNextStep(5500);
                         break;
-                    case 49:
+                    case 55:
                     {
                         instance->HandleGameObject(instance->GetGuidData(DATA_GO_KADDRAK), false);
                         instance->HandleGameObject(instance->GetGuidData(DATA_GO_MARNAK), false);
@@ -688,8 +771,16 @@ public:
                         JumpToNextStep(180000);
                         break;
                     }
-                    case 50:
+                    case 56:
                         SetEscortPaused(false);
+                        break;
+                    case STEP_SJONNIR_DEAD + 1:
+                        Talk(SAY_VICTORY_SJONNIR_1);
+                        JumpToNextStep(14000);
+                        break;
+                    case STEP_SJONNIR_DEAD + 2:
+                        Talk(SAY_VICTORY_SJONNIR_2);
+                        JumpToNextStep(0);
                         break;
                 }
             } else uiPhaseTimer -= uiDiff;

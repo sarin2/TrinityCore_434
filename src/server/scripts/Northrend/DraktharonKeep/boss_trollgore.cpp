@@ -100,8 +100,8 @@ class boss_trollgore : public CreatureScript
                 Talk(SAY_AGGRO);
 
                 events.ScheduleEvent(EVENT_CONSUME, 15000);
-                events.ScheduleEvent(EVENT_CRUSH, urand(1000, 5000));
-                events.ScheduleEvent(EVENT_INFECTED_WOUND, urand(10000, 60000));
+                events.ScheduleEvent(EVENT_CRUSH, 8500);
+                events.ScheduleEvent(EVENT_INFECTED_WOUND, 19000);
                 events.ScheduleEvent(EVENT_CORPSE_EXPLODE, 3000);
                 events.ScheduleEvent(EVENT_SPAWN, urand(30000, 40000));
             }
@@ -126,12 +126,13 @@ class boss_trollgore : public CreatureScript
                             events.ScheduleEvent(EVENT_CONSUME, 15000);
                             break;
                         case EVENT_CRUSH:
-                            DoCastVictim(SPELL_CRUSH);
-                            events.ScheduleEvent(EVENT_CRUSH, urand(10000, 15000));
+                            // shares a cooldown category with Infected Wound, would be lost within 4 s after it
+                            DoCastVictim(SPELL_CRUSH, TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD);
+                            events.ScheduleEvent(EVENT_CRUSH, urand(8000, 15000));
                             break;
                         case EVENT_INFECTED_WOUND:
                             DoCastVictim(SPELL_INFECTED_WOUND);
-                            events.ScheduleEvent(EVENT_INFECTED_WOUND, urand(25000, 35000));
+                            events.ScheduleEvent(EVENT_INFECTED_WOUND, urand(16000, 21000));
                             break;
                         case EVENT_CORPSE_EXPLODE:
                             Talk(SAY_EXPLODE);

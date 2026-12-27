@@ -369,7 +369,7 @@ class instance_violet_hold : public InstanceMapScript
                         WaveCount = data;
                         if (WaveCount)
                         {
-                            Scheduler.Schedule(Seconds(IsBossWave(WaveCount - 1) ? 45 : 5), [this](TaskContext /*task*/)
+                            Scheduler.Schedule(Seconds(IsBossWave(WaveCount - 1) ? 30 : 3), [this](TaskContext /*task*/)
                             {
                                 AddWave();
                             });
@@ -486,6 +486,17 @@ class instance_violet_hold : public InstanceMapScript
             void SpawnPortal()
             {
                 LastPortalLocation = (LastPortalLocation + urand(1, EncouterPortalsCount - 1)) % (EncouterPortalsCount);
+
+                // the next portal does not wait forever for the death of this one
+                Scheduler.Schedule(Seconds(LastPortalLocation < PortalPositionsSize ? 120 : 101), [this, wave = WaveCount](TaskContext /*task*/)
+                {
+                    if (EventState != IN_PROGRESS || WaveCount != wave)
+                        return;
+
+                    ++WaveCount;
+                    AddWave();
+                });
+
                 if (Creature* sinclari = GetCreature(DATA_SINCLARI))
                 {
                     if (LastPortalLocation < PortalPositionsSize)

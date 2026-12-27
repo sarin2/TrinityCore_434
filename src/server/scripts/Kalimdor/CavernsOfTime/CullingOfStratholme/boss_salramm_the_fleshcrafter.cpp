@@ -49,11 +49,15 @@ enum Yells
 enum Events
 {
     EVENT_CURSE_FLESH = 1,
-    EVENT_EXPLODE_GHOUL1,
-    EVENT_EXPLODE_GHOUL2,
+    EVENT_EXPLODE_GHOUL,
     EVENT_SHADOW_BOLT,
     EVENT_STEAL_FLESH,
     EVENT_SUMMON_GHOULS
+};
+
+enum Misc
+{
+    NPC_GHOUL_MINION    = 27733
 };
 
 class boss_salramm : public CreatureScript
@@ -77,11 +81,11 @@ class boss_salramm : public CreatureScript
                 Talk(SAY_AGGRO);
                 BossAI::JustEngagedWith(who);
 
-                events.ScheduleEvent(EVENT_SUMMON_GHOULS, randtime(Seconds(19),Seconds(24)));
+                events.ScheduleEvent(EVENT_SUMMON_GHOULS, Seconds(8), Seconds(10));
                 events.ScheduleEvent(EVENT_SHADOW_BOLT, Seconds(2));
-                events.ScheduleEvent(EVENT_STEAL_FLESH, Seconds(25), Seconds(35));
+                events.ScheduleEvent(EVENT_STEAL_FLESH, Seconds(8), Seconds(16));
                 if (IsHeroic())
-                    events.ScheduleEvent(EVENT_CURSE_FLESH, Seconds(40));
+                    events.ScheduleEvent(EVENT_CURSE_FLESH, Seconds(9), Seconds(14));
             }
 
             void ExecuteEvent(uint32 eventId) override
@@ -89,14 +93,23 @@ class boss_salramm : public CreatureScript
                 switch (eventId)
                 {
                     case EVENT_CURSE_FLESH:
-                        DoCastVictim(SPELL_CURSE_OF_TWISTED_FLESH);
-                        events.Repeat(Seconds(37));
+                        if (DoCastVictim(SPELL_CURSE_OF_TWISTED_FLESH) != SPELL_CAST_OK)
+                        {
+                            events.Repeat(Seconds(1));
+                            break;
+                        }
+                        events.Repeat(Seconds(27), Seconds(44));
                         break;
                     case EVENT_SUMMON_GHOULS:
+                        // shares its cooldown category with Steal Flesh
+                        if (DoCastAOE(SPELL_SUMMON_GHOULS) != SPELL_CAST_OK)
+                        {
+                            events.Repeat(Seconds(1));
+                            break;
+                        }
                         Talk(SAY_SUMMON_GHOULS);
-                        DoCastAOE(SPELL_SUMMON_GHOULS);
-                        events.ScheduleEvent(EVENT_EXPLODE_GHOUL1, Seconds(20), Seconds(24));
-                        events.ScheduleEvent(EVENT_EXPLODE_GHOUL2, Seconds(25), Seconds(29));
+                        events.ScheduleEvent(EVENT_EXPLODE_GHOUL, Seconds(15), Seconds(18));
+                        events.Repeat(Seconds(20), Seconds(26));
                         break;
                     case EVENT_SHADOW_BOLT:
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.0f, true))
@@ -104,17 +117,23 @@ class boss_salramm : public CreatureScript
                         events.Repeat(Seconds(3));
                         break;
                     case EVENT_STEAL_FLESH:
-                        Talk(SAY_STEAL_FLESH);
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 50.0f, true))
-                            DoCast(target, SPELL_STEAL_FLESH);
-                        events.Repeat(Seconds(15), Seconds(20));
+                        {
+                            if (DoCast(target, SPELL_STEAL_FLESH) != SPELL_CAST_OK)
+                            {
+                                events.Repeat(Seconds(1));
+                                break;
+                            }
+                            Talk(SAY_STEAL_FLESH);
+                        }
+                        events.Repeat(Seconds(15), Seconds(25));
                         break;
-                    case EVENT_EXPLODE_GHOUL2:
-                        events.ScheduleEvent(EVENT_SUMMON_GHOULS, Seconds(4));
-                        [[fallthrough]];
-                    case EVENT_EXPLODE_GHOUL1:
-                        Talk(SAY_EXPLODE_GHOUL);
-                        DoCastAOE(SPELL_EXPLODE_GHOUL, true);
+                    case EVENT_EXPLODE_GHOUL:
+                        if (me->FindNearestCreature(NPC_GHOUL_MINION, 45.0f))
+                        {
+                            Talk(SAY_EXPLODE_GHOUL);
+                            DoCastAOE(SPELL_EXPLODE_GHOUL, true);
+                        }
                         break;
                     default:
                         break;

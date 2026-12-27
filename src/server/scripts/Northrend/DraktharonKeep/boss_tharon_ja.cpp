@@ -82,11 +82,12 @@ class boss_tharon_ja : public CreatureScript
 
         struct boss_tharon_jaAI : public BossAI
         {
-            boss_tharon_jaAI(Creature* creature) : BossAI(creature, DATA_THARON_JA) { }
+            boss_tharon_jaAI(Creature* creature) : BossAI(creature, DATA_THARON_JA), _fleshStolen(false) { }
 
             void Reset() override
             {
                 _Reset();
+                _fleshStolen = false;
                 me->RestoreDisplayId();
             }
 
@@ -95,7 +96,6 @@ class boss_tharon_ja : public CreatureScript
                 Talk(SAY_AGGRO);
                 BossAI::JustEngagedWith(who);
 
-                events.ScheduleEvent(EVENT_DECAY_FLESH, 20000);
                 events.ScheduleEvent(EVENT_CURSE_OF_LIFE, 1000);
                 events.ScheduleEvent(EVENT_RAIN_OF_FIRE, urand(14000, 18000));
                 events.ScheduleEvent(EVENT_SHADOW_VOLLEY, urand(8000, 10000));
@@ -123,6 +123,18 @@ class boss_tharon_ja : public CreatureScript
 
                 events.Update(diff);
 
+                // he steals the flesh only once in a fight
+                if (!_fleshStolen && HealthBelowPct(50))
+                {
+                    _fleshStolen = true;
+                    events.ScheduleEvent(EVENT_DECAY_FLESH, 1);
+                }
+
+                // the flesh returns by the clock and cuts off any other spell
+                if (uint32 returnTime = events.GetNextEventTime(EVENT_RETURN_FLESH))
+                    if (returnTime <= events.GetTimer())
+                        me->InterruptNonMeleeSpells(false);
+
                 if (me->HasUnitState(UNIT_STATE_CASTING))
                     return;
 
@@ -147,12 +159,14 @@ class boss_tharon_ja : public CreatureScript
                         case EVENT_LIGHTNING_BREATH:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
                                 DoCast(target, SPELL_LIGHTNING_BREATH);
-                            events.ScheduleEvent(EVENT_LIGHTNING_BREATH, urand(6000, 7000));
+                            events.ScheduleEvent(EVENT_LIGHTNING_BREATH, urand(11000, 16000));
                             return;
                         case EVENT_EYE_BEAM:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
                                 DoCast(target, SPELL_EYE_BEAM);
-                            events.ScheduleEvent(EVENT_EYE_BEAM, urand(4000, 6000));
+                            // the last spell of the phase, its channel lasts until the flesh returns
+                            events.CancelEvent(EVENT_LIGHTNING_BREATH);
+                            events.CancelEvent(EVENT_POISON_CLOUD);
                             return;
                         case EVENT_POISON_CLOUD:
                             DoCastAOE(SPELL_POISON_CLOUD);
@@ -160,7 +174,9 @@ class boss_tharon_ja : public CreatureScript
                             return;
                         case EVENT_DECAY_FLESH:
                             DoCastAOE(SPELL_DECAY_FLESH);
-                            events.ScheduleEvent(EVENT_GOING_FLESH, 6000);
+                            // nothing may interrupt the channel
+                            events.Reset();
+                            events.ScheduleEvent(EVENT_GOING_FLESH, 3000);
                             return;
                         case EVENT_GOING_FLESH:
                             Talk(SAY_FLESH);
@@ -172,12 +188,15 @@ class boss_tharon_ja : public CreatureScript
                             events.Reset();
                             events.ScheduleEvent(EVENT_RETURN_FLESH, 20000);
                             events.ScheduleEvent(EVENT_LIGHTNING_BREATH, urand(3000, 4000));
-                            events.ScheduleEvent(EVENT_EYE_BEAM, urand(4000, 8000));
-                            events.ScheduleEvent(EVENT_POISON_CLOUD, urand(6000, 7000));
+                            events.ScheduleEvent(EVENT_POISON_CLOUD, 8000);
+                            // rarely seen: not in five recorded phases
+                            if (roll_chance_i(25))
+                                events.ScheduleEvent(EVENT_EYE_BEAM, 12500);
                             break;
                         case EVENT_RETURN_FLESH:
                             DoCastAOE(SPELL_RETURN_FLESH);
-                            events.ScheduleEvent(EVENT_GOING_SKELETAL, 6000);
+                            events.Reset();
+                            events.ScheduleEvent(EVENT_GOING_SKELETAL, 3000);
                             return;
                         case EVENT_GOING_SKELETAL:
                             Talk(SAY_SKELETON);
@@ -185,7 +204,6 @@ class boss_tharon_ja : public CreatureScript
                             DoCastAOE(SPELL_CLEAR_GIFT_OF_THARON_JA, true);
 
                             events.Reset();
-                            events.ScheduleEvent(EVENT_DECAY_FLESH, 20000);
                             events.ScheduleEvent(EVENT_CURSE_OF_LIFE, 1000);
                             events.ScheduleEvent(EVENT_RAIN_OF_FIRE, urand(14000, 18000));
                             events.ScheduleEvent(EVENT_SHADOW_VOLLEY, urand(8000, 10000));
@@ -200,6 +218,9 @@ class boss_tharon_ja : public CreatureScript
 
                 DoMeleeAttackIfReady();
             }
+
+        private:
+            bool _fleshStolen;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

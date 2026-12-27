@@ -68,6 +68,9 @@ static Position SpawnLoc[]=
     {1716.76f, 635.159f, 129.282f, 0.191986f}
 };
 
+// upper limit for groups that do not kill the snakes
+static constexpr uint32 MaxLivingSnakes = 10;
+
 enum Misc
 {
     DATA_SNAKES_WHYD_IT_HAVE_TO_BE_SNAKES       = 1,
@@ -88,17 +91,19 @@ public:
 
         void Initialize()
         {
-            uiPoisonNovaTimer = 10 * IN_MILLISECONDS;
+            uiPoisonNovaTimer = urand(26, 30) * IN_MILLISECONDS;
             uiPowerfullBiteTimer = 3 * IN_MILLISECONDS;
             uiVenomBoltTimer = 15 * IN_MILLISECONDS;
-            uiSpawnTimer = 5 * IN_MILLISECONDS;
+            uiViperTimer = 1 * IN_MILLISECONDS;
+            uiConstrictorTimer = 1 * IN_MILLISECONDS;
             uiPhase = 0;
         }
 
         uint32 uiPoisonNovaTimer;
         uint32 uiPowerfullBiteTimer;
         uint32 uiVenomBoltTimer;
-        uint32 uiSpawnTimer;
+        uint32 uiViperTimer;
+        uint32 uiConstrictorTimer;
 
         uint8 uiPhase;
 
@@ -126,9 +131,11 @@ public:
 
             if (uiPoisonNovaTimer <= diff)
             {
-                DoCastVictim(SPELL_POISON_NOVA);
-                Talk(EMOTE_NOVA);
-                uiPoisonNovaTimer = 15*IN_MILLISECONDS;
+                if (DoCastVictim(SPELL_POISON_NOVA) == SPELL_CAST_OK) // otherwise still casting
+                {
+                    Talk(EMOTE_NOVA);
+                    uiPoisonNovaTimer = urand(20, 30) * IN_MILLISECONDS;
+                }
             } else uiPoisonNovaTimer -= diff;
 
             if (uiPowerfullBiteTimer <= diff)
@@ -143,33 +150,58 @@ public:
                 uiVenomBoltTimer = 10*IN_MILLISECONDS;
             } else uiVenomBoltTimer -= diff;
 
-            if (uiPhase)
+            // single vipers come during the whole rest of the fight, constrictors join them in the second phase
+            if (uiPhase >= 1)
             {
-                if (uiSpawnTimer <= diff)
+                if (uiViperTimer <= diff)
                 {
-                    if (uiPhase == 1)
-                        for (uint8 i = 0; i < DUNGEON_MODE(3, 5); ++i)
-                            me->SummonCreature(CREATURE_SNAKE, SpawnLoc[i], TEMPSUMMON_CORPSE_TIMED_DESPAWN, 20*IN_MILLISECONDS);
-                    if (uiPhase == 2)
-                        for (uint8 i = 0; i < DUNGEON_MODE(3, 5); ++i)
-                            me->SummonCreature(CREATURE_CONSTRICTORS, SpawnLoc[i], TEMPSUMMON_CORPSE_TIMED_DESPAWN, 20*IN_MILLISECONDS);
-                    uiSpawnTimer = 5*IN_MILLISECONDS;
-                } else uiSpawnTimer -= diff;
+                    SummonSnakes(CREATURE_SNAKE, 1);
+                    uiViperTimer = urand(10, 15) * IN_MILLISECONDS;
+                } else uiViperTimer -= diff;
             }
 
-            if (uiPhase == 0 && HealthBelowPct(30))
+            if (uiPhase >= 2)
+            {
+                if (uiConstrictorTimer <= diff)
+                {
+                    SummonSnakes(CREATURE_CONSTRICTORS, DUNGEON_MODE(1, 2));
+                    uiConstrictorTimer = 5 * IN_MILLISECONDS;
+                } else uiConstrictorTimer -= diff;
+            }
+
+            if (uiPhase == 0 && HealthBelowPct(90))
             {
                 Talk(SAY_SUMMON_SNAKES);
                 uiPhase = 1;
             }
 
-            if (uiPhase == 1 && HealthBelowPct(25))
+            if (uiPhase == 1 && HealthBelowPct(75))
             {
                 Talk(SAY_SUMMON_CONSTRICTORS);
                 uiPhase = 2;
             }
 
             DoMeleeAttackIfReady();
+        }
+
+        // They crawl out of the holes around the room, each time from other ones
+        void SummonSnakes(uint32 entry, uint32 count)
+        {
+            uint32 living = GetLivingSnakes();
+            uint32 first = urand(0, std::size(SpawnLoc) - 1);
+            for (uint32 i = 0; i < count && living < MaxLivingSnakes; ++i, ++living)
+                me->SummonCreature(entry, SpawnLoc[(first + i) % std::size(SpawnLoc)], TEMPSUMMON_CORPSE_TIMED_DESPAWN, 20 * IN_MILLISECONDS);
+        }
+
+        uint32 GetLivingSnakes() const
+        {
+            uint32 living = 0;
+            for (ObjectGuid const& guid : summons)
+                if (Creature* snake = ObjectAccessor::GetCreature(*me, guid))
+                    if (snake->IsAlive())
+                        ++living;
+
+            return living;
         }
 
         void JustDied(Unit* /*killer*/) override

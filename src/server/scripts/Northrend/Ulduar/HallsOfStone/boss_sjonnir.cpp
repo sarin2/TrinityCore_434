@@ -21,6 +21,7 @@
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
+#include "TemporarySummon.h"
 
 namespace HallsOfStone::Sjonnir
 {
@@ -38,7 +39,8 @@ enum Yells
 {
     SAY_AGGRO                                         = 0,
     SAY_SLAY                                          = 1,
-    SAY_DEATH                                         = 2
+    SAY_DEATH                                         = 2,
+    EMOTE_FRENZY                                      = 3
 };
 
 enum SjonnirCreatures
@@ -62,8 +64,7 @@ enum Events
     EVENT_LIGHTNING_SHIELD,
     EVENT_STATIC_CHARGE,
     EVENT_LIGHTNING_RING,
-    EVENT_SUMMON,
-    EVENT_FRENZY,
+    EVENT_SUMMON
 };
 
 Position const PipeLocations[] =
@@ -73,6 +74,7 @@ Position const PipeLocations[] =
 };
 
 Position const CenterPoint = { 1295.21f, 667.157f, 189.691f, 0.0f };
+Position const BrannSpawnPoint = { 1203.0f, 667.0f, 196.4f, 0.0f };
 
 class boss_sjonnir : public CreatureScript
 {
@@ -89,12 +91,40 @@ class boss_sjonnir : public CreatureScript
             void Initialize()
             {
                 abuseTheOoze = 0;
+                addPhase = 0;
+                frenzied = false;
             }
 
             void Reset() override
             {
                 _Reset();
                 Initialize();
+
+                if (Creature* brann = ObjectAccessor::GetCreature(*me, brannGUID))
+                    brann->DespawnOrUnsummon();
+                brannGUID.Clear();
+            }
+
+            // Brann runs in behind the group and works on the console
+            void CallBrann()
+            {
+                if (!brannGUID && instance->GetBossState(DATA_TRIBUNAL_OF_AGES) == DONE)
+                    if (Creature* brann = me->SummonCreature(NPC_BRANN, BrannSpawnPoint, TEMPSUMMON_MANUAL_DESPAWN))
+                        brannGUID = brann->GetGUID();
+            }
+
+            void InformBrann(int32 action)
+            {
+                if (Creature* brann = ObjectAccessor::GetCreature(*me, brannGUID))
+                    brann->AI()->DoAction(action);
+            }
+
+            void MoveInLineOfSight(Unit* who) override
+            {
+                if (who->GetTypeId() == TYPEID_PLAYER)
+                    CallBrann();
+
+                BossAI::MoveInLineOfSight(who);
             }
 
             void JustEngagedWith(Unit* who) override
@@ -107,17 +137,20 @@ class boss_sjonnir : public CreatureScript
 
                 BossAI::JustEngagedWith(who);
                 Talk(SAY_AGGRO);
+                CallBrann();
 
                 events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, urand(3000, 8000));
                 events.ScheduleEvent(EVENT_LIGHTNING_SHIELD, urand(20000, 25000));
                 events.ScheduleEvent(EVENT_STATIC_CHARGE, urand(20000, 25000));
                 events.ScheduleEvent(EVENT_LIGHTNING_RING, urand(30000, 35000));
                 events.ScheduleEvent(EVENT_SUMMON, 5000);
-                events.ScheduleEvent(EVENT_FRENZY, 300000);
             }
 
             void JustSummoned(Creature* summon) override
             {
+                if (summon->GetEntry() == NPC_BRANN)
+                    return;
+
                 summon->GetMotionMaster()->MovePoint(0, CenterPoint);
                 /*if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true))
                     summon->AI()->AttackStart(target);*/
@@ -128,6 +161,7 @@ class boss_sjonnir : public CreatureScript
             {
                 _JustDied();
                 Talk(SAY_DEATH);
+                InformBrann(ACTION_SJONNIR_DEAD);
             }
 
             void KilledUnit(Unit* who) override
@@ -156,6 +190,17 @@ class boss_sjonnir : public CreatureScript
                     return;
 
                 events.Update(diff);
+
+                // the attackers change at 75, 50 and 25 percent
+                while (addPhase < 3 && !HealthAbovePct(75 - 25 * addPhase))
+                    InformBrann(ACTION_SJONNIR_TROGGS + addPhase++);
+
+                if (!frenzied && HealthBelowPct(20))
+                {
+                    frenzied = true;
+                    DoCast(me, SPELL_FRENZY, true);
+                    Talk(EMOTE_FRENZY);
+                }
 
                 if (me->HasUnitState(UNIT_STATE_CASTING))
                     return;
@@ -195,10 +240,6 @@ class boss_sjonnir : public CreatureScript
                             events.ScheduleEvent(EVENT_SUMMON, 20000);
                             break;
                         }
-                        case EVENT_FRENZY:
-                            /// @todo: add emote
-                            DoCast(me, SPELL_FRENZY, true);
-                            break;
                         default:
                             break;
                     }
@@ -212,6 +253,9 @@ class boss_sjonnir : public CreatureScript
 
             private:
                 uint8 abuseTheOoze;
+                uint8 addPhase;
+                bool frenzied;
+                ObjectGuid brannGUID;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

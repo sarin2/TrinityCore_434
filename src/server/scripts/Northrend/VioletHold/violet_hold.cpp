@@ -16,6 +16,7 @@
  */
 
 #include "ScriptMgr.h"
+#include "CreatureTextMgr.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "InstanceScript.h"
@@ -31,11 +32,6 @@
 
 namespace VioletHold
 {
-/*
- * TODO:
- * - add missing trash emotes
- */
-
 enum PortalCreatureIds
 {
     NPC_AZURE_INVADER_1         = 30661,
@@ -122,6 +118,14 @@ enum AzureSaboteurSpells
 enum TrashDoorSpell
 {
     SPELL_DESTROY_DOOR_SEAL     = 58040
+};
+
+enum TrashYells
+{
+    SAY_TRASH_AGGRO             = 0,
+    SAY_TRASH_SLAY              = 1,
+    SAY_TRASH_DEATH             = 2,
+    SAY_TRASH_DOOR_DESTROYED    = 3
 };
 
 enum DefenseSystemSpells
@@ -624,12 +628,16 @@ class npc_azure_saboteur : public CreatureScript
         }
 };
 
+// upper limit for groups that let a portal stay open
+static constexpr uint32 MaxPortalSummons = 30;
+
 struct npc_violet_hold_teleportation_portal_commonAI : public ScriptedAI
 {
     npc_violet_hold_teleportation_portal_commonAI(Creature* creature) : ScriptedAI(creature), _summons(me)
     {
         _instance = creature->GetInstanceScript();
         _portalLocation = 0;
+        _wave = _instance->GetData(DATA_WAVE_COUNT);
     }
 
     void InitializeAI() override
@@ -663,7 +671,22 @@ struct npc_violet_hold_teleportation_portal_commonAI : public ScriptedAI
 
     void UpdateAI(uint32 diff) override
     {
+        // several portals can be open at once when the event is lost or won
+        if (me->GetEntry() != NPC_TELEPORTATION_PORTAL_INTRO && _instance->GetData(DATA_MAIN_EVENT_STATE) != IN_PROGRESS)
+        {
+            _summons.DespawnAll();
+            me->DespawnOrUnsummon();
+            return;
+        }
+
         _scheduler.Update(diff);
+    }
+
+    // starts the next wave, unless it has already begun because this portal stayed open for too long
+    void FinishWave()
+    {
+        if (_instance->GetData(DATA_WAVE_COUNT) == _wave)
+            _instance->SetData(DATA_WAVE_COUNT, _wave + 1);
     }
 
 protected:
@@ -671,6 +694,7 @@ protected:
     SummonList _summons;
     TaskScheduler _scheduler;
     uint8 _portalLocation;
+    uint32 _wave;
 };
 
 class npc_violet_hold_teleportation_portal : public CreatureScript
@@ -696,6 +720,9 @@ class npc_violet_hold_teleportation_portal : public CreatureScript
 
                 if (type == DATA_PORTAL_PERIODIC_TICK)
                 {
+                    if (_summons.size() >= MaxPortalSummons)
+                        return;
+
                     if (data == 1)
                     {
                         uint32 entry = RAND(NPC_PORTAL_GUARDIAN, NPC_PORTAL_KEEPER);
@@ -728,7 +755,7 @@ class npc_violet_hold_teleportation_portal : public CreatureScript
 
                 if (summon->GetEntry() == NPC_PORTAL_GUARDIAN || summon->GetEntry() == NPC_PORTAL_KEEPER)
                 {
-                    _instance->SetData(DATA_WAVE_COUNT, _instance->GetData(DATA_WAVE_COUNT) + 1);
+                    FinishWave();
                     me->DespawnOrUnsummon();
                 }
             }
@@ -753,7 +780,7 @@ class npc_violet_hold_teleportation_portal_elite : public CreatureScript
 
             void ScheduleTasks() override
             {
-                _scheduler.Schedule(Seconds(15), [this](TaskContext task)
+                _scheduler.Schedule(Milliseconds(11500), [this](TaskContext task)
                 {
                     uint8 k = _instance->GetData(DATA_WAVE_COUNT) < 12 ? 3 : 4;
                     while (k--)
@@ -778,7 +805,7 @@ class npc_violet_hold_teleportation_portal_elite : public CreatureScript
 
                 if (_summons.empty())
                 {
-                    _instance->SetData(DATA_WAVE_COUNT, _instance->GetData(DATA_WAVE_COUNT) + 1);
+                    FinishWave();
                     me->DespawnOrUnsummon();
                 }
             }
@@ -827,6 +854,7 @@ struct violet_hold_trashAI : public EscortAI
     violet_hold_trashAI(Creature* creature) : EscortAI(creature)
     {
         _instance = creature->GetInstanceScript();
+        _belongsToEvent = _instance->GetData(DATA_MAIN_EVENT_STATE) == IN_PROGRESS;
 
         _lastWaypointId = 0;
 
@@ -909,13 +937,34 @@ struct violet_hold_trashAI : public EscortAI
     void JustEngagedWith(Unit* who) override
     {
         EscortAI::JustEngagedWith(who);
+        TalkByChance(SAY_TRASH_AGGRO, IsSquadMember() ? 100 : 10);
         ScheduledTasks();
+    }
+
+    void KilledUnit(Unit* victim) override
+    {
+        if (victim->GetTypeId() == TYPEID_PLAYER)
+            TalkByChance(SAY_TRASH_SLAY, 100);
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        EscortAI::JustDied(killer);
+        TalkByChance(SAY_TRASH_DEATH, 10);
     }
 
     void UpdateEscortAI(uint32 diff) override
     {
-        if (_instance->GetData(DATA_MAIN_EVENT_STATE) != IN_PROGRESS)
+        uint32 const eventState = _instance->GetData(DATA_MAIN_EVENT_STATE);
+        if (eventState != IN_PROGRESS)
             me->CastStop();
+
+        // the attackers of a lost event leave, also when their portal is already closed
+        if (_belongsToEvent && eventState == NOT_STARTED)
+        {
+            me->DespawnOrUnsummon();
+            return;
+        }
 
         if (!UpdateVictim())
             return;
@@ -925,6 +974,27 @@ struct violet_hold_trashAI : public EscortAI
     }
 
     virtual void ScheduledTasks() { }
+
+    bool IsSquadMember() const
+    {
+        switch (me->GetEntry())
+        {
+            case NPC_AZURE_CAPTAIN_1:
+            case NPC_AZURE_SORCEROR_1:
+            case NPC_AZURE_RAIDER_1:
+            case NPC_AZURE_STALKER_1:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // not every kind has a line for every occasion
+    void TalkByChance(uint8 textGroup, int32 chance)
+    {
+        if (sCreatureTextMgr->TextExist(me->GetEntry(), textGroup) && roll_chance_i(chance))
+            Talk(textGroup);
+    }
 
     void CreatureStartAttackDoor()
     {
@@ -937,6 +1007,7 @@ protected:
     TaskScheduler _scheduler;
 
     uint32 _lastWaypointId;
+    bool _belongsToEvent;
 };
 
 class npc_azure_invader : public CreatureScript
@@ -1336,7 +1407,14 @@ class spell_violet_hold_destroy_door_seal : public SpellScriptLoader
             {
                 PreventDefaultAction();
                 if (uint32 integrity = _instance->GetData(DATA_DOOR_INTEGRITY))
+                {
                     _instance->SetData(DATA_DOOR_INTEGRITY, integrity - 1);
+
+                    if (integrity == 1)
+                        if (Unit* attacker = GetCaster())
+                            if (attacker->GetTypeId() == TYPEID_UNIT && attacker->IsAIEnabled())
+                                attacker->ToCreature()->AI()->Talk(SAY_TRASH_DOOR_DESTROYED);
+                }
             }
 
             void Register() override

@@ -261,7 +261,7 @@ class boss_drakkari_elemental : public CreatureScript
             void Reset() override
             {
                 events.Reset();
-                events.ScheduleEvent(EVENT_SURGE, urand(5000, 15000));
+                events.ScheduleEvent(EVENT_SURGE, urand(12000, 16000));
 
                 me->AddAura(DUNGEON_MODE(SPELL_MOJO_VOLLEY, SPELL_MOJO_VOLLEY_H), me);
             }
@@ -289,10 +289,11 @@ class boss_drakkari_elemental : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_SURGE:
+                            Talk(EMOTE_MOJO);
                             DoCast(SPELL_SURGE_VISUAL);
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 0.0f, true))
                                 DoCast(target, SPELL_SURGE);
-                            events.ScheduleEvent(EVENT_SURGE, urand(5000, 15000));
+                            events.ScheduleEvent(EVENT_SURGE, urand(12000, 16000));
                             break;
                     }
 
@@ -308,7 +309,6 @@ class boss_drakkari_elemental : public CreatureScript
                 switch (action)
                 {
                     case ACTION_RETURN_TO_COLOSSUS:
-                        Talk(EMOTE_MOJO);
                         DoCast(SPELL_SURGE_VISUAL);
                         if (Creature* colossus = instance->GetCreature(DATA_DRAKKARI_COLOSSUS))
                             // what if the elemental is more than 80 yards from drakkari colossus ?

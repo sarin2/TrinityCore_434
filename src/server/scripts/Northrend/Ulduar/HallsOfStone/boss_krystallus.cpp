@@ -73,7 +73,7 @@ class boss_krystallus : public CreatureScript
                 BossAI::JustEngagedWith(who);
 
                 events.ScheduleEvent(EVENT_BOULDER_TOSS, urand(3000, 9000));
-                events.ScheduleEvent(EVENT_GROUND_SLAM, urand(15000, 18000));
+                events.ScheduleEvent(EVENT_GROUND_SLAM, urand(20000, 23000));
                 events.ScheduleEvent(EVENT_STOMP, urand(20000, 29000));
                 if (IsHeroic())
                     events.ScheduleEvent(EVENT_GROUND_SPIKE, urand(9000, 14000));
@@ -105,8 +105,9 @@ class boss_krystallus : public CreatureScript
                             events.ScheduleEvent(EVENT_GROUND_SPIKE, urand(12000, 17000));
                             break;
                         case EVENT_GROUND_SLAM:
+                            Talk(SAY_SHATTER);
                             DoCast(me, SPELL_GROUND_SLAM);
-                            events.ScheduleEvent(EVENT_SHATTER, 10000);
+                            events.ScheduleEvent(EVENT_SHATTER, 8000);
                             events.ScheduleEvent(EVENT_GROUND_SLAM, urand(15000, 18000));
                             break;
                         case EVENT_STOMP:
@@ -114,7 +115,8 @@ class boss_krystallus : public CreatureScript
                             events.ScheduleEvent(EVENT_STOMP, urand(20000, 29000));
                             break;
                         case EVENT_SHATTER:
-                            DoCast(me, SPELL_SHATTER);
+                            // Stomp shares the cooldown category, nobody may stay stone because of it
+                            DoCast(me, SPELL_SHATTER, TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD);
                             break;
                         default:
                             break;

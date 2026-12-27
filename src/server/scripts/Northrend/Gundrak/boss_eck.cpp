@@ -73,7 +73,7 @@ class boss_eck : public CreatureScript
                 events.ScheduleEvent(EVENT_BITE, 5 * IN_MILLISECONDS);
                 events.ScheduleEvent(EVENT_SPIT, 10 * IN_MILLISECONDS);
                 events.ScheduleEvent(EVENT_SPRING, 8 * IN_MILLISECONDS);
-                events.ScheduleEvent(EVENT_BERSERK, urand(60 * IN_MILLISECONDS, 90 * IN_MILLISECONDS)); // 60-90 secs according to wowwiki
+                events.ScheduleEvent(EVENT_BERSERK, 90 * IN_MILLISECONDS);
             }
 
             void DamageTaken(Unit* /*attacker*/, uint32& damage) override

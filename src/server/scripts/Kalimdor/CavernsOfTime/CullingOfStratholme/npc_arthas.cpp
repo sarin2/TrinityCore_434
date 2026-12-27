@@ -299,6 +299,7 @@ enum RPEvents
 
     RP5_EVENT_ARTHAS2,
     RP5_EVENT_MALGANIS1,
+    RP5_EVENT_MALGANIS_ATTACK,
     RP5_EVENT_MALGANIS_DONE,
     RP5_EVENT_MALGANIS12,
     RP5_EVENT_MALGANIS_LEAVE,
@@ -450,7 +451,10 @@ enum PositionIndices : uint32
 enum OtherLines
 {
     LINE_TOWN_HALL_PENDING = 15,
-    LINE_SLAY_ZOMBIE       = 39
+    LINE_SLAY              = 39,
+    LINE_HEALTH_50         = 41,
+    LINE_HEALTH_20         = 42,
+    LINE_DEATH             = 43
 };
 
 // @todo sniff
@@ -549,7 +553,7 @@ public:
 
     struct npc_arthas_stratholmeAI : public ScriptedAI
     {
-        npc_arthas_stratholmeAI(Creature* creature) : ScriptedAI(creature), instance(creature->GetInstanceScript()), _exorcismCooldown(urandms(7, 14)), _progressRP(true), _afterCombat(ACTION_NONE) { }
+        npc_arthas_stratholmeAI(Creature* creature) : ScriptedAI(creature), instance(creature->GetInstanceScript()), _exorcismCooldown(urandms(7, 14)), _slayLineCooldown(0), _lowHealthLine(0), _progressRP(true), _afterCombat(ACTION_NONE) { }
 
         inline COSProgressStates GetCurrentProgress()
         {
@@ -666,7 +670,7 @@ public:
                     instance->SetData(DATA_TOWN_HALL_DONE, 1);
                     break;
                 case RP5_ACTION_AFTER_MALGANIS:
-                    events.ScheduleEvent(RP5_EVENT_MALGANIS_DONE, 3s);
+                    events.ScheduleEvent(RP5_EVENT_MALGANIS_DONE, 1s);
                     break;
                 default:
                     break;
@@ -915,6 +919,8 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
+            _slayLineCooldown -= std::min(_slayLineCooldown, diff);
+
             // Still engaged after the last enemy died: UpdateVictim has to start the evade that resumes the RP
             if (me->IsInCombat() || IsEngaged())
             {
@@ -1420,8 +1426,12 @@ public:
                         break;
                     case RP5_EVENT_MALGANIS1:
                         if (Creature* malganis = me->FindNearestCreature(NPC_MALGANIS, 100.0f, true))
-                        {
                             malganis->AI()->Talk(RP5_LINE_MALGANIS1, ObjectAccessor::GetUnit(*malganis, _eventStarterGuid));
+                        events.ScheduleEvent(RP5_EVENT_MALGANIS_ATTACK, 2s + 500ms);
+                        break;
+                    case RP5_EVENT_MALGANIS_ATTACK:
+                        if (Creature* malganis = me->FindNearestCreature(NPC_MALGANIS, 100.0f, true))
+                        {
                             malganis->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_NPC | UNIT_FLAG_IMMUNE_TO_PC);
                             AttackStart(malganis);
                             if (malganis->IsAIEnabled())
@@ -1438,16 +1448,16 @@ public:
                             if (GameObject* chest = malganis->FindNearestGameObject(RAID_MODE(GO_CHEST_NORMAL, GO_CHEST_HEROIC), 100.0f))
                                 chest->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
                         }
-                        events.ScheduleEvent(RP5_EVENT_MALGANIS12, 3s);
-                        events.ScheduleEvent(RP5_EVENT_MALGANIS_LEAVE, 19s);
-                        events.ScheduleEvent(RP5_EVENT_ARTHAS10, 20s);
-                        events.ScheduleEvent(RP5_EVENT_ARTHAS10_2, 27s);
-                        events.ScheduleEvent(RP5_EVENT_ARTHAS11, 30s);
-                        events.ScheduleEvent(RP5_EVENT_ARTHAS11_2, 35s);
-                        events.ScheduleEvent(RP5_EVENT_ARTHAS_LEAVE, 45s);
-                        events.ScheduleEvent(RP5_EVENT_CHROMIE_SPAWN, 65s);
-                        events.ScheduleEvent(RP5_EVENT_CHROMIE_LAND, 76s + 668ms);
-                        events.ScheduleEvent(RP5_EVENT_CHROMIE_TRANSFORM, 79s + 491ms);
+                        events.ScheduleEvent(RP5_EVENT_MALGANIS12, 1s);
+                        events.ScheduleEvent(RP5_EVENT_MALGANIS_LEAVE, 17s);
+                        events.ScheduleEvent(RP5_EVENT_ARTHAS10, 18s);
+                        events.ScheduleEvent(RP5_EVENT_ARTHAS10_2, 25s);
+                        events.ScheduleEvent(RP5_EVENT_ARTHAS11, 28s);
+                        events.ScheduleEvent(RP5_EVENT_ARTHAS11_2, 33s);
+                        events.ScheduleEvent(RP5_EVENT_ARTHAS_LEAVE, 43s);
+                        events.ScheduleEvent(RP5_EVENT_CHROMIE_SPAWN, 63s);
+                        events.ScheduleEvent(RP5_EVENT_CHROMIE_LAND, 74s + 668ms);
+                        events.ScheduleEvent(RP5_EVENT_CHROMIE_TRANSFORM, 77s + 491ms);
                         instance->SetBossState(DATA_MAL_GANIS, DONE);
                         instance->SetData(DATA_MALGANIS_DONE, 1);
                         break;
@@ -1543,12 +1553,37 @@ public:
 
         void KilledUnit(Unit* who) override
         {
-            if (who && who->GetEntry() == NPC_RISEN_ZOMBIE)
-                Talk(LINE_SLAY_ZOMBIE, who);
+            // not at the killings that belong to the RP
+            if (_progressRP || _slayLineCooldown || !roll_chance_i(33))
+                return;
+
+            _slayLineCooldown = 20 * IN_MILLISECONDS;
+            Talk(LINE_SLAY, who);
+        }
+
+        void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+        {
+            if (_progressRP || damage >= me->GetHealth())
+                return;
+
+            // each line once per fight
+            for (uint32 line : { LINE_HEALTH_20, LINE_HEALTH_50 })
+            {
+                if (_lowHealthLine >= line)
+                    break;
+
+                if (me->HealthBelowPctDamaged(line == LINE_HEALTH_20 ? 20 : 50, damage))
+                {
+                    _lowHealthLine = line;
+                    Talk(line);
+                    break;
+                }
+            }
         }
 
         void JustEngagedWith(Unit* who) override
         {
+            _lowHealthLine = 0;
             TC_LOG_TRACE("scripts.cos", "npc_arthas_stratholmeAI::JustEngagedWith: RP in progress? '%s'", _progressRP ? "YES" : "NO");
             if (_progressRP)
             {
@@ -1595,6 +1630,8 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
+            Talk(LINE_DEATH);
+
             // Instance failure: regress back to last stable state
             instance->SetData(DATA_ARTHAS_DIED, 1);
             me->DespawnOrUnsummon(5s);
@@ -1636,6 +1673,8 @@ public:
             EventMap events;
             ObjectGuid _eventStarterGuid;
             uint32 _exorcismCooldown; // no EventMap entry for this, it's reserved for RP handling
+            uint32 _slayLineCooldown;
+            uint32 _lowHealthLine;
 
             bool _progressRP;
             Actions _afterCombat;

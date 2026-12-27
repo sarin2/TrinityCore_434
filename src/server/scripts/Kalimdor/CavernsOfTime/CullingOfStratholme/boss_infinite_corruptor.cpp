@@ -36,7 +36,10 @@ namespace CullingOfStratholme::InfiniteCorruptor
     {
         SAY_AGGRO = 0,
         SAY_DEATH = 1,
-        SAY_FAIL = 2
+        SAY_FAIL = 2,
+
+        // Guardian of Time
+        SAY_THANKS = 0
     };
 
     enum Events
@@ -93,7 +96,8 @@ namespace CullingOfStratholme::InfiniteCorruptor
                 if (Creature* guardian = me->FindNearestCreature(NPC_GUARDIAN_OF_TIME, 100.0f))
                 {
                     guardian->RemoveAurasDueToSpell(SPELL_CORRUPTION_OF_TIME_TARGET);
-                    guardian->DespawnOrUnsummon(5000);
+                    guardian->m_Events.AddEventAtOffset([guardian]() { guardian->AI()->Talk(SAY_THANKS); }, 5s);
+                    guardian->DespawnOrUnsummon(12s);
                 }
 
                 if (Creature* rift = me->FindNearestCreature(NPC_TIME_RIFT, 100.0f))

@@ -128,7 +128,7 @@ class boss_xevozz : public CreatureScript
             void SpellHit(WorldObject* /*who*/, SpellInfo const* spell) override
             {
                 if (spell->Id == SPELL_ARCANE_POWER || spell->Id == H_SPELL_ARCANE_POWER)
-                    Talk(SAY_SUMMON_ENERGY);
+                    Talk(SAY_CHARGED);
             }
 
             void UpdateAI(uint32 diff) override
@@ -155,9 +155,10 @@ class boss_xevozz : public CreatureScript
                     task.Repeat(Seconds(15), Seconds(20));
                 });
 
-                scheduler.Schedule(Seconds(5), [this](TaskContext task)
+                scheduler.Schedule(Seconds(8), [this](TaskContext task)
                 {
-                    Talk(SAY_REPEAT_SUMMON);
+                    // the first sphere of the fight has a line of its own
+                    Talk(task.GetRepeatCounter() ? SAY_REPEAT_SUMMON : SAY_SUMMON_ENERGY);
 
                     std::list<uint8> summonSpells = { 0, 1, 2 };
 
@@ -170,11 +171,12 @@ class boss_xevozz : public CreatureScript
                         spell = Trinity::Containers::SelectRandomContainerElement(summonSpells);
                         task.Schedule(Milliseconds(2500), [this, spell](TaskContext /*task*/)
                         {
+                            Talk(SAY_REPEAT_SUMMON);
                             DoCast(me, EtherealSphereHeroicSummonSpells[spell]);
                         });
                     }
 
-                    task.Schedule(Seconds(33), Seconds(35), [this](TaskContext /*task*/)
+                    task.Schedule(Seconds(37), Seconds(40), [this](TaskContext /*task*/)
                     {
                         DummyEntryCheckPredicate pred;
                         summons.DoAction(ACTION_SUMMON, pred);
@@ -211,7 +213,7 @@ class npc_ethereal_sphere : public CreatureScript
                 DoCast(me, SPELL_POWER_BALL_VISUAL);
                 DoCast(me, SPELL_POWER_BALL_DAMAGE_TRIGGER);
 
-                me->DespawnOrUnsummon(40000);
+                me->DespawnOrUnsummon(45000);
             }
 
             void DoAction(int32 action) override

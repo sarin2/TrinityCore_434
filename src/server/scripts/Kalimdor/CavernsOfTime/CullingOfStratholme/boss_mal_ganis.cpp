@@ -38,11 +38,9 @@ enum Spells
 
 enum Yells
 {
+    // the lines of the groups 4, 6 and 7 belong to his fight in Icecrown
     SAY_KILL        = 3,
-    SAY_SLAY        = 4,
-    SAY_SLEEP       = 5,
-    SAY_30HEALTH    = 6,
-    SAY_15HEALTH    = 7
+    SAY_SLEEP       = 5
 };
 
 enum Events
@@ -71,7 +69,7 @@ class boss_mal_ganis : public CreatureScript
 
         struct boss_mal_ganisAI : public BossAI
         {
-            boss_mal_ganisAI(Creature* creature) : BossAI(creature, DATA_MAL_GANIS), _defeated(false), _hadYell30(false), _hadYell15(false) { }
+            boss_mal_ganisAI(Creature* creature) : BossAI(creature, DATA_MAL_GANIS), _defeated(false) { }
 
             void Reset() override
             {
@@ -97,12 +95,10 @@ class boss_mal_ganis : public CreatureScript
             void JustEngagedWith(Unit* /*who*/) override
             {
                 _defeated = false;
-                _hadYell30 = false;
-                _hadYell15 = false;
                 events.ScheduleEvent(EVENT_CARRION_SWARM, Seconds(5));
                 events.ScheduleEvent(EVENT_MIND_BLAST, Seconds(6), Seconds(8));
                 events.ScheduleEvent(EVENT_VAMPIRIC_TOUCH, Seconds(4));
-                events.ScheduleEvent(EVENT_SLEEP, Seconds(17), Seconds(21));
+                events.ScheduleEvent(EVENT_SLEEP, Seconds(9));
             }
 
             void JustReachedHome() override
@@ -125,18 +121,6 @@ class boss_mal_ganis : public CreatureScript
 
                 if (!UpdateVictim())
                     return;
-
-                if (!_hadYell30 && HealthBelowPct(30))
-                {
-                    Talk(SAY_30HEALTH);
-                    _hadYell30 = true;
-                }
-
-                if (!_hadYell15 && HealthBelowPct(15))
-                {
-                    Talk(SAY_15HEALTH);
-                    _hadYell15 = true;
-                }
 
                 events.Update(diff);
 
@@ -167,7 +151,7 @@ class boss_mal_ganis : public CreatureScript
                                 DoCast(target, SPELL_SLEEP);
                             else
                                 DoCastVictim(SPELL_SLEEP);
-                            events.Repeat(Seconds(10), Seconds(15));
+                            events.Repeat(Seconds(11), Seconds(15));
                             break;
                         default:
                             break;
@@ -183,13 +167,11 @@ class boss_mal_ganis : public CreatureScript
             void KilledUnit(Unit* victim) override
             {
                 if (!_defeated && victim->GetTypeId() == TYPEID_PLAYER)
-                    Talk(SAY_SLAY);
+                    Talk(SAY_KILL);
             }
 
         private:
             bool _defeated;
-            bool _hadYell30;
-            bool _hadYell15;
         };
 };
 }
