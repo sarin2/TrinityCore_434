@@ -88,13 +88,15 @@ enum OCOculusSpells
 enum OCInstanceTexts
 {
     SAY_EREGOS_INTRO_TEXT = 0,
+    SAY_BELGARISTRASZ     = 0,
     SAY_VAROS_INTRO_TEXT  = 4
 };
 
 enum OCInstanceEvents
 {
     EVENT_VAROS_INTRO = 1,
-    EVENT_EREGOS_INTRO
+    EVENT_EREGOS_INTRO,
+    EVENT_BELGARISTRASZ_FREED
 };
 
 enum OCConstructKillState

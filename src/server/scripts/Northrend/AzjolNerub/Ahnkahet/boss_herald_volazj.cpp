@@ -81,10 +81,15 @@ enum VisageData
 
 enum Yells
 {
-    SAY_AGGRO   = 0,
-    SAY_SLAY    = 1,
-    SAY_DEATH   = 2,
-    SAY_PHASE   = 3
+    SAY_AGGRO       = 0,
+    SAY_SLAY_1      = 1,
+    SAY_SLAY_2      = 2,
+    SAY_SLAY_3      = 3,
+    SAY_DEATH       = 4,
+    SAY_PHASE       = 5,
+
+    // each yell is followed by a whisper with its meaning
+    WHISPER_OFFSET  = 6
 };
 
 enum Achievements
@@ -122,6 +127,13 @@ public:
         uint32 insanityHandled;
         SummonList Summons;
 
+        void YellAndWhisper(uint8 group)
+        {
+            Talk(group);
+            for (MapReference const& ref : me->GetMap()->GetPlayers())
+                Talk(group + WHISPER_OFFSET, ref.GetSource());
+        }
+
         // returns the percentage of health after taking the given damage.
         uint32 GetHealthPct(uint32 damage)
         {
@@ -153,6 +165,7 @@ public:
                 // First target - start channel visual and set self as unnattackable
                 if (!insanityHandled)
                 {
+                    YellAndWhisper(SAY_PHASE);
                     // Channel visual
                     DoCast(me, INSANITY_VISUAL, true);
                     // Unattackable
@@ -226,7 +239,7 @@ public:
 
         void JustEngagedWith(Unit* /*who*/) override
         {
-            Talk(SAY_AGGRO);
+            YellAndWhisper(SAY_AGGRO);
 
             instance->SetBossState(DATA_HERALD_VOLAZJ, IN_PROGRESS);
             instance->TriggerGameEvent(ACHIEV_QUICK_DEMISE_START_EVENT);
@@ -316,7 +329,8 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
-            Talk(SAY_DEATH);
+            // both lines were heard at his death
+            YellAndWhisper(urand(SAY_SLAY_3, SAY_DEATH));
 
             instance->SetBossState(DATA_HERALD_VOLAZJ, DONE);
 
@@ -327,7 +341,7 @@ public:
         void KilledUnit(Unit* who) override
         {
             if (who->GetTypeId() == TYPEID_PLAYER)
-                Talk(SAY_SLAY);
+                YellAndWhisper(urand(SAY_SLAY_1, SAY_SLAY_3));
         }
     };
 

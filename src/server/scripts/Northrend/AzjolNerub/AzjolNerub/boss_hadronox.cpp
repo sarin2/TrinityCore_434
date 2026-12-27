@@ -108,8 +108,8 @@ enum SummonGroups : uint32
 
 enum Actions
 {
-    ACTION_HADRONOX_MOVE = 1,
-    ACTION_CRUSHER_ENGAGED,
+    ACTION_CRUSHER_ENGAGED = 1,
+    ACTION_CRUSHER_DIED,
     ACTION_PACK_WALK
 };
 
@@ -160,7 +160,7 @@ public:
 
     struct boss_hadronoxAI : public BossAI
     {
-        boss_hadronoxAI(Creature* creature) : BossAI(creature, DATA_HADRONOX), _enteredCombat(false), _doorsWebbed(false), _lastPlayerCombatState(false), _step(0) { }
+        boss_hadronoxAI(Creature* creature) : BossAI(creature, DATA_HADRONOX), _enteredCombat(false), _doorsWebbed(false), _lastPlayerCombatState(false), _step(0), _crushersDied(0), _secondStepTimer(0) { }
 
         bool IsInCombatWithPlayer() const
         {
@@ -245,13 +245,13 @@ public:
                     _enteredCombat = true;
                     SummonCrusherPack(SUMMON_GROUP_CRUSHER_2);
                     SummonCrusherPack(SUMMON_GROUP_CRUSHER_3);
+                    SetStep(1);
+                    Talk(HADRONOX_EMOTE_MOVE);
+                    _secondStepTimer = 46500;
                     break;
-                case ACTION_HADRONOX_MOVE:
-                    if (_step < NUM_STEPS-1)
-                    {
-                        SetStep(_step + 1);
-                        Talk(HADRONOX_EMOTE_MOVE);
-                    }
+                case ACTION_CRUSHER_DIED:
+                    if (++_crushersDied == 3 && _step < NUM_STEPS-1)
+                        SetStep(NUM_STEPS-1);
                     break;
             }
         }
@@ -264,6 +264,7 @@ public:
                 if (trigger->HasAura(SPELL_SUMMON_CHAMPION_PERIODIC) || trigger->HasAura(SPELL_WEB_FRONT_DOORS) || trigger->HasAura(SPELL_WEB_SIDE_DOORS))
                     _DespawnAtEvade(25, trigger);
             _DespawnAtEvade(25);
+            _secondStepTimer = 0;
             summons.DespawnAll();
             for (ObjectGuid gNerubian : _anubar)
                 if (Creature* nerubian = ObjectAccessor::GetCreature(*me, gNerubian))
@@ -284,6 +285,8 @@ public:
             _enteredCombat = false;
             _doorsWebbed = false;
             _lastPlayerCombatState = false;
+            _crushersDied = 0;
+            _secondStepTimer = 0;
             SetStep(0);
         }
 
@@ -296,6 +299,22 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
+            // she moves on by herself, also while the crushers above her are still alive
+            if (_secondStepTimer)
+            {
+                if (_secondStepTimer > diff)
+                    _secondStepTimer -= diff;
+                else
+                {
+                    _secondStepTimer = 0;
+                    if (_step < 2 && !_lastPlayerCombatState)
+                    {
+                        SetStep(2);
+                        Talk(HADRONOX_EMOTE_MOVE);
+                    }
+                }
+            }
+
             if (!UpdateVictim())
                 return;
 
@@ -318,7 +337,9 @@ public:
                         events.Repeat(randtime(Seconds(16), Seconds(23)));
                         break;
                     case EVENT_WEB_GRAB:
-                        DoCastAOE(SPELL_WEB_GRAB);
+                        // do not pull players down who still fight the crushers above her
+                        if (_lastPlayerCombatState)
+                            DoCastAOE(SPELL_WEB_GRAB);
                         events.Repeat(randtime(Seconds(20), Seconds(25)));
                         break;
                     case EVENT_PIERCE_ARMOR:
@@ -381,6 +402,8 @@ public:
             bool _doorsWebbed;   // obvious - have we reached the top and webbed the doors shut? (trigger for hadronox denied achievement)
             bool _lastPlayerCombatState; // was there a player in our threat list the last time we checked (we check every second)
             uint8 _step;
+            uint8 _crushersDied;
+            uint32 _secondStepTimer; // time until she leaves the first step
             std::list<ObjectGuid> _anubar;
     };
 
@@ -554,7 +577,7 @@ class npc_anub_ar_crusher : public CreatureScript
             void JustDied(Unit* killer) override
             {
                 if (Creature* hadronox = _instance->GetCreature(DATA_HADRONOX))
-                    hadronox->AI()->DoAction(ACTION_HADRONOX_MOVE);
+                    hadronox->AI()->DoAction(ACTION_CRUSHER_DIED);
                 ScriptedAI::JustDied(killer);
             }
 

@@ -51,8 +51,6 @@ class instance_oculus : public InstanceMapScript
                 SetHeaders(DataHeader);
                 SetBossNumber(EncounterCount);
                 LoadDoorData(doorData);
-
-                CentrifugueConstructCounter = 0;
             }
 
             void OnCreatureCreate(Creature* creature) override
@@ -78,8 +76,12 @@ class instance_oculus : public InstanceMapScript
                             PhasingHandler::AddPhase(creature, 170, true);
                         break;
                     case NPC_CENTRIFUGE_CONSTRUCT:
+                        // the constructs lie in several grids and can be created again after an unload, so every spawn is only counted once
                         if (creature->IsAlive())
-                            DoUpdateWorldState(WORLD_STATE_CENTRIFUGE_CONSTRUCT_AMOUNT, ++CentrifugueConstructCounter);
+                        {
+                            CentrifugeConstructSpawnIds.insert(creature->GetSpawnId());
+                            DoUpdateWorldState(WORLD_STATE_CENTRIFUGE_CONSTRUCT_AMOUNT, CentrifugeConstructSpawnIds.size());
+                        }
                         break;
                     case NPC_BELGARISTRASZ:
                         BelgaristraszGUID = creature->GetGUID();
@@ -140,9 +142,10 @@ class instance_oculus : public InstanceMapScript
 
                 if (creature->GetEntry() == NPC_CENTRIFUGE_CONSTRUCT)
                 {
-                     DoUpdateWorldState(WORLD_STATE_CENTRIFUGE_CONSTRUCT_AMOUNT, --CentrifugueConstructCounter);
+                     CentrifugeConstructSpawnIds.erase(creature->GetSpawnId());
+                     DoUpdateWorldState(WORLD_STATE_CENTRIFUGE_CONSTRUCT_AMOUNT, CentrifugeConstructSpawnIds.size());
 
-                     if (!CentrifugueConstructCounter)
+                     if (CentrifugeConstructSpawnIds.empty())
                         if (Creature* varos = instance->GetCreature(VarosGUID))
                             varos->RemoveAllAuras();
                 }
@@ -169,11 +172,12 @@ class instance_oculus : public InstanceMapScript
                         if (state == DONE)
                         {
                             DoUpdateWorldState(WORLD_STATE_CENTRIFUGE_CONSTRUCT_SHOW, 1);
-                            DoUpdateWorldState(WORLD_STATE_CENTRIFUGE_CONSTRUCT_AMOUNT, CentrifugueConstructCounter);
+                            DoUpdateWorldState(WORLD_STATE_CENTRIFUGE_CONSTRUCT_AMOUNT, CentrifugeConstructSpawnIds.size());
                             FreeDragons();
                             if (Creature* varos = instance->GetCreature(VarosGUID))
                                 PhasingHandler::AddPhase(varos, 170, true);
-                            events.ScheduleEvent(EVENT_VAROS_INTRO, 15000);
+                            events.ScheduleEvent(EVENT_BELGARISTRASZ_FREED, 11000);
+                            events.ScheduleEvent(EVENT_VAROS_INTRO, 24000);
                         }
                         break;
                     case DATA_VAROS:
@@ -214,9 +218,9 @@ class instance_oculus : public InstanceMapScript
             {
                 if (type == DATA_CONSTRUCTS)
                 {
-                    if (CentrifugueConstructCounter == 0)
+                    if (CentrifugeConstructSpawnIds.empty())
                         return KILL_NO_CONSTRUCT;
-                    else if (CentrifugueConstructCounter == 1)
+                    else if (CentrifugeConstructSpawnIds.size() == 1)
                         return KILL_ONE_CONSTRUCT;
                     else
                         return KILL_MORE_CONSTRUCT;
@@ -273,6 +277,10 @@ class instance_oculus : public InstanceMapScript
                 {
                     switch (eventId)
                     {
+                        case EVENT_BELGARISTRASZ_FREED:
+                            if (Creature* belgaristrasz = instance->GetCreature(BelgaristraszGUID))
+                                belgaristrasz->AI()->Talk(SAY_BELGARISTRASZ);
+                            break;
                         case EVENT_VAROS_INTRO:
                             if (Creature* varos = instance->GetCreature(VarosGUID))
                                 varos->AI()->Talk(SAY_VAROS_INTRO_TEXT);
@@ -304,7 +312,7 @@ class instance_oculus : public InstanceMapScript
             ObjectGuid EternosGUID;
             ObjectGuid VerdisaGUID;
 
-            uint8 CentrifugueConstructCounter;
+            std::set<ObjectGuid::LowType> CentrifugeConstructSpawnIds;
 
             ObjectGuid EregosCacheGUID;
 

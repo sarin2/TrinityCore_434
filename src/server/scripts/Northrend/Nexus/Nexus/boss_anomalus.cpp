@@ -90,6 +90,7 @@ class boss_anomalus : public CreatureScript
                 Phase = 0;
                 uiSparkTimer = 5000;
                 uiCreateRiftTimer = 25000;
+                uiShieldRiftTimer = 0;
                 uiChaoticRiftGUID.Clear();
                 chaosTheory = true;
             }
@@ -99,6 +100,7 @@ class boss_anomalus : public CreatureScript
             uint8 Phase;
             uint32 uiSparkTimer;
             uint32 uiCreateRiftTimer;
+            uint32 uiShieldRiftTimer;
             ObjectGuid uiChaoticRiftGUID;
             bool chaosTheory;
 
@@ -165,6 +167,19 @@ class boss_anomalus : public CreatureScript
 
                 if (me->HasAura(SPELL_RIFT_SHIELD))
                 {
+                    if (uiShieldRiftTimer)
+                    {
+                        if (uiShieldRiftTimer <= diff)
+                        {
+                            uiShieldRiftTimer = 0;
+                            if (Creature* Rift = OpenRift())
+                                uiChaoticRiftGUID = Rift->GetGUID();
+                        }
+                        else
+                            uiShieldRiftTimer -= diff;
+                        return;
+                    }
+
                     if (uiChaoticRiftGUID)
                     {
                         Creature* Rift = ObjectAccessor::GetCreature(*me, uiChaoticRiftGUID);
@@ -185,8 +200,7 @@ class boss_anomalus : public CreatureScript
                     Talk(SAY_SHIELD);
                     DoCast(me, SPELL_RIFT_SHIELD);
                     Talk(SAY_SHIELD_EMOTE);
-                    if (Creature* Rift = OpenRift())
-                        uiChaoticRiftGUID = Rift->GetGUID();
+                    uiShieldRiftTimer = 2000;
                     return;
                 }
 

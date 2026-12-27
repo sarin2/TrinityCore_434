@@ -41,8 +41,6 @@ enum AKDataTypes
     DATA_SPHERE_2                   = 6,
     DATA_PRINCE_TALDARAM_PLATFORM   = 7,
     DATA_PL_JEDOGA_TARGET           = 8,
-    DATA_ADD_JEDOGA_OPFER           = 9,
-    DATA_ADD_JEDOGA_INITIAND        = 10,
     DATA_JEDOGA_TRIGGER_SWITCH      = 11,
     DATA_JEDOGA_RESET_INITIANDS     = 12,
     DATA_ALL_INITIAND_DEAD          = 13
@@ -63,6 +61,7 @@ enum AKCreatureIds
     // Jedoga Shadowseeker
     NPC_INITIAND                    = 30114,
     NPC_JEDOGA_CONTROLLER           = 30181,
+    NPC_TWILIGHT_VOLUNTEER          = 30385,
 
     // Amanitar
     NPC_HEALTHY_MUSHROOM            = 30391,

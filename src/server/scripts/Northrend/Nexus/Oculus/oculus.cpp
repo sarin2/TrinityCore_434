@@ -107,7 +107,7 @@ enum Says
 {
     SAY_VAROS                         = 0,
     SAY_UROM                          = 1,
-    SAY_BELGARISTRASZ                 = 0,
+    SAY_UROM_2                        = 2,
     SAY_DRAKES_TAKEOFF                = 0,
     WHISPER_DRAKES_WELCOME            = 1,
     WHISPER_DRAKES_ABILITIES          = 2,
@@ -202,10 +202,6 @@ class npc_verdisa_beglaristrasz_eternos : public CreatureScript
                 if (id != POINT_MOVE_OUT)
                     return;
 
-                // When Belgaristraz finish his moving say grateful text
-                if (me->GetEntry() == NPC_BELGARISTRASZ)
-                    Talk(SAY_BELGARISTRASZ);
-
                 // The gossip flag should activate when Drakos die and not from DB
                 me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
             }
@@ -238,8 +234,20 @@ class npc_image_belgaristrasz : public CreatureScript
                 {
                    Talk(SAY_UROM);
                    me->DespawnOrUnsummon(60000);
+                   _scheduler.Schedule(Seconds(8), [this](TaskContext /*context*/)
+                   {
+                       Talk(SAY_UROM_2);
+                   });
                 }
             }
+
+            void UpdateAI(uint32 diff) override
+            {
+                _scheduler.Update(diff);
+            }
+
+        private:
+            TaskScheduler _scheduler;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

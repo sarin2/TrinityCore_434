@@ -34,8 +34,8 @@ enum Texts
 {
     // Texts are common for both bosses and their ghosts.
     SAY_AGGRO                  = 0,
-    SAY_DEATH                  = 1, // Said once both bosses are dead.
-    SAY_DIED_FIRST             = 2, // Said by the first boss that dies.
+    SAY_DIED_FIRST             = 1, // Said by the first boss that dies.
+    SAY_DEATH                  = 2, // Said once both bosses are dead.
     SAY_KILL                   = 3,
     SAY_DEATH_RESPONSE         = 4  // Said by the boss alive after the first one dies.
 
@@ -254,13 +254,13 @@ class boss_dalronn_the_controller : public CreatureScript
                 generic_boss_controllerAI::JustEngagedWith(who);
 
                 events.ScheduleEvent(EVENT_SHADOW_BOLT, 1000);
-                events.ScheduleEvent(EVENT_DEBILITATE, 5000);
+                events.ScheduleEvent(EVENT_DEBILITATE, urand(13000, 14000));
 
                 if (!IsInGhostForm)
                     events.ScheduleEvent(EVENT_DELAYED_AGGRO_SAY, 5000);
 
                 if (IsHeroic())
-                    events.ScheduleEvent(EVENT_SUMMON_SKELETONS, 10000);
+                    events.ScheduleEvent(EVENT_SUMMON_SKELETONS, 12000);
             }
 
             void ExecuteEvent(uint32 eventId) override
@@ -275,11 +275,11 @@ class boss_dalronn_the_controller : public CreatureScript
                     case EVENT_DEBILITATE:
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 50.0f, true))
                             DoCast(target, SPELL_DEBILITATE);
-                        events.ScheduleEvent(EVENT_DEBILITATE, urand(5000, 10000));
+                        events.ScheduleEvent(EVENT_DEBILITATE, urand(14000, 16000));
                         break;
                     case EVENT_SUMMON_SKELETONS:
                         DoCast(me, SPELL_SUMMON_SKELETONS);
-                        events.ScheduleEvent(EVENT_SUMMON_SKELETONS, urand(10000, 30000));
+                        events.ScheduleEvent(EVENT_SUMMON_SKELETONS, urand(21000, 26000));
                         break;
                     case EVENT_DELAYED_AGGRO_SAY:
                         Talk(SAY_AGGRO);

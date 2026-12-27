@@ -58,6 +58,8 @@ enum Events
     EVENT_JUST_TRANSFORMED,
     EVENT_SUMMON_BANSHEE,
 
+    EVENT_REMOVE_BANSHEE_VISUAL,
+    EVENT_RESURRECT_BEAM,
     EVENT_RESURRECT_1,
     EVENT_RESURRECT_2
 };
@@ -126,7 +128,7 @@ class boss_ingvar_the_plunderer : public CreatureScript
                 if (damage >= me->GetHealth() && events.IsInPhase(PHASE_HUMAN))
                 {
                     events.SetPhase(PHASE_EVENT);
-                    events.ScheduleEvent(EVENT_SUMMON_BANSHEE, 3 * IN_MILLISECONDS, 0, PHASE_EVENT);
+                    events.ScheduleEvent(EVENT_SUMMON_BANSHEE, 500, 0, PHASE_EVENT);
 
                     me->RemoveAllAuras();
                     me->StopMoving();
@@ -302,7 +304,8 @@ class npc_annhylde_the_caller : public CreatureScript
                 _events.Reset();
 
                 me->GetPosition(x, y, z);
-                me->GetMotionMaster()->MovePoint(1, x, y, z - 15.0f);
+                // she sinks down slowly
+                me->GetMotionMaster()->MovePoint(1, x, y, z - 15.0f, true, 2.0f);
             }
 
             void MovementInform(uint32 type, uint32 id) override
@@ -314,13 +317,8 @@ class npc_annhylde_the_caller : public CreatureScript
                 {
                     case 1:
                         Talk(YELL_RESURRECT);
-                        if (Creature* ingvar = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_INGVAR)))
-                        {
-                            ingvar->RemoveAura(SPELL_SUMMON_BANSHEE);
-                            ingvar->CastSpell(ingvar, SPELL_SCOURG_RESURRECTION_DUMMY, true);
-                            DoCast(ingvar, SPELL_SCOURG_RESURRECTION_BEAM);
-                        }
-                        _events.ScheduleEvent(EVENT_RESURRECT_1, 8000);
+                        _events.ScheduleEvent(EVENT_REMOVE_BANSHEE_VISUAL, 2500);
+                        _events.ScheduleEvent(EVENT_RESURRECT_BEAM, 4500);
                         break;
                     case 2:
                         me->DespawnOrUnsummon();
@@ -342,6 +340,18 @@ class npc_annhylde_the_caller : public CreatureScript
                 {
                     switch (eventId)
                     {
+                        case EVENT_REMOVE_BANSHEE_VISUAL:
+                            if (Creature* ingvar = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_INGVAR)))
+                                ingvar->RemoveAura(SPELL_SUMMON_BANSHEE);
+                            break;
+                        case EVENT_RESURRECT_BEAM:
+                            if (Creature* ingvar = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_INGVAR)))
+                            {
+                                ingvar->CastSpell(ingvar, SPELL_SCOURG_RESURRECTION_DUMMY, true);
+                                DoCast(ingvar, SPELL_SCOURG_RESURRECTION_BEAM);
+                            }
+                            _events.ScheduleEvent(EVENT_RESURRECT_1, 8000);
+                            break;
                         case EVENT_RESURRECT_1:
                             if (Creature* ingvar = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_INGVAR)))
                             {

@@ -130,7 +130,8 @@ public:
             kingsBane = true;
             ActivedNumber = 0;
             HealthAmountModifier = 1;
-            HealthAmountMultipler = DUNGEON_MODE(20, 25);
+            HealthAmountMultipler = DUNGEON_MODE(33, 20);
+            BoatCount = DUNGEON_MODE(2, 4);
             ActiveAncestorGUID.Clear();
             SpiritFountGUID.Clear();
         }
@@ -146,8 +147,8 @@ public:
         {
             BossAI::JustEngagedWith(who);
             Talk(SAY_AGGRO);
-            events.ScheduleEvent(EVENT_BANE, urand(18000, 23000), EVENT_GROUP_BASE_SPELLS);
-            events.ScheduleEvent(EVENT_FETID_ROT, urand(8000, 13000), EVENT_GROUP_BASE_SPELLS);
+            events.ScheduleEvent(EVENT_BANE, urand(16000, 18000), EVENT_GROUP_BASE_SPELLS);
+            events.ScheduleEvent(EVENT_FETID_ROT, urand(10000, 11000), EVENT_GROUP_BASE_SPELLS);
             events.ScheduleEvent(EVENT_DARK_SLASH, urand(28000, 33000), EVENT_GROUP_BASE_SPELLS);
             events.ScheduleEvent(EVENT_ANCESTORS_VENGEANCE, DUNGEON_MODE(60000, 45000), EVENT_GROUP_BASE_SPELLS);
         }
@@ -212,7 +213,7 @@ public:
 
         void DamageTaken(Unit* /*attacker*/, uint32& damage) override
         {
-            if (me->HealthBelowPctDamaged(100 - HealthAmountMultipler * HealthAmountModifier, damage) && !(damage >= me->GetHealth()))
+            if (HealthAmountModifier <= BoatCount && me->HealthBelowPctDamaged(HealthAmountMultipler * (BoatCount + 1 - HealthAmountModifier), damage) && !(damage >= me->GetHealth()))
             {
                 uint8 Order = HealthAmountModifier - 1;
                 ++HealthAmountModifier;
@@ -240,19 +241,19 @@ public:
             {
                 case EVENT_BANE:
                     DoCast(SPELL_BANE);
-                    events.ScheduleEvent(EVENT_BANE, urand(20000, 25000));
+                    events.ScheduleEvent(EVENT_BANE, urand(19400, 20500), EVENT_GROUP_BASE_SPELLS);
                     break;
                 case EVENT_FETID_ROT:
                     DoCastVictim(SPELL_FETID_ROT);
-                    events.ScheduleEvent(EVENT_FETID_ROT, urand(10000, 15000));
+                    events.ScheduleEvent(EVENT_FETID_ROT, urand(15500, 16500), EVENT_GROUP_BASE_SPELLS);
                     break;
                 case EVENT_DARK_SLASH:
                     DoCastVictim(SPELL_DARK_SLASH);
-                    events.ScheduleEvent(EVENT_DARK_SLASH, urand(30000, 35000));
+                    events.ScheduleEvent(EVENT_DARK_SLASH, urand(30000, 35000), EVENT_GROUP_BASE_SPELLS);
                     break;
                 case EVENT_ANCESTORS_VENGEANCE:
                     DoCast(me, SPELL_ANCESTORS_VENGEANCE);
-                    events.ScheduleEvent(EVENT_ANCESTORS_VENGEANCE, DUNGEON_MODE(urand(60000, 65000), urand(45000, 50000)));
+                    events.ScheduleEvent(EVENT_ANCESTORS_VENGEANCE, DUNGEON_MODE(urand(60000, 65000), urand(45000, 50000)), EVENT_GROUP_BASE_SPELLS);
                     break;
                 case EVENT_RESUME_COMBAT:
                     me->SetReactState(REACT_AGGRESSIVE);
@@ -307,6 +308,7 @@ public:
         uint8 ActivedNumber;
         uint32 HealthAmountModifier;
         uint32 HealthAmountMultipler;
+        uint32 BoatCount;
         ObjectGuid ActiveAncestorGUID;
         ObjectGuid SpiritFountGUID;
     };

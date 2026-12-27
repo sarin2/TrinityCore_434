@@ -21,7 +21,9 @@
 #include "InstanceScript.h"
 #include "MotionMaster.h"
 #include "nexus.h"
+#include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
+#include "SpellInfo.h"
 #include "TemporarySummon.h"
 
 namespace Nexus::MagusTelestra
@@ -34,6 +36,7 @@ enum Spells
     H_SPELL_FIREBOMB                              = 56934,
     SPELL_GRAVITY_WELL                            = 47756,
     SPELL_TELESTRA_BACK                           = 47714,
+    SPELL_SUMMON_TELESTRA_CLONES                  = 47710,
 
     SPELL_FIRE_MAGUS_VISUAL                       = 47705,
     SPELL_FROST_MAGUS_VISUAL                      = 47706,
@@ -108,6 +111,7 @@ public:
 
             splitPersonality = 0;
             bIsWaitingToAppear = false;
+            bIsSplitting = false;
         }
 
         InstanceScript* instance;
@@ -120,6 +124,7 @@ public:
         bool bFrostMagusDead;
         bool bArcaneMagusDead;
         bool bIsWaitingToAppear;
+        bool bIsSplitting;
 
         uint32 uiIsWaitingToAppearTimer;
         uint32 uiIceNovaTimer;
@@ -133,6 +138,11 @@ public:
 
         void Reset() override
         {
+            // images of an interrupted fight do not wait for the next one
+            for (ObjectGuid const& guid : { uiFireMagusGUID, uiFrostMagusGUID, uiArcaneMagusGUID })
+                if (Creature* image = ObjectAccessor::GetCreature(*me, guid))
+                    image->DespawnOrUnsummon();
+
             Initialize();
 
             me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
@@ -185,6 +195,24 @@ public:
                 return splitPersonality;
 
             return 0;
+        }
+
+        void SpellHit(WorldObject* /*caster*/, SpellInfo const* spellInfo) override
+        {
+            if (spellInfo->Id != SPELL_SUMMON_TELESTRA_CLONES || !bIsSplitting)
+                return;
+
+            bIsSplitting = false;
+            ++Phase;
+            me->RemoveAllAuras();
+            me->SetVisible(false);
+            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+            uiFireMagusGUID = SplitPersonality(NPC_FIRE_MAGUS);
+            uiFrostMagusGUID = SplitPersonality(NPC_FROST_MAGUS);
+            uiArcaneMagusGUID = SplitPersonality(NPC_ARCANE_MAGUS);
+            bFireMagusDead = false;
+            bFrostMagusDead = false;
+            bArcaneMagusDead = false;
         }
 
         ObjectGuid SplitPersonality(uint32 entry)
@@ -264,6 +292,7 @@ public:
                         time[n] = 0;
                     me->GetMotionMaster()->Clear();
                     me->SetPosition(CenterOfRoom.GetPositionX(), CenterOfRoom.GetPositionY(), CenterOfRoom.GetPositionZ(), CenterOfRoom.GetOrientation());
+                    me->RemoveAurasDueToSpell(SPELL_SUMMON_TELESTRA_CLONES);
                     DoCast(me, SPELL_TELESTRA_BACK);
                     me->SetVisible(true);
                     if (Phase == 1)
@@ -281,38 +310,13 @@ public:
                     return;
             }
 
-            if ((Phase == 0) && HealthBelowPct(50))
+            if (bIsSplitting)
             {
-                Phase = 1;
-                me->CastStop();
-                me->RemoveAllAuras();
-                me->SetVisible(false);
-                me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-                uiFireMagusGUID = SplitPersonality(NPC_FIRE_MAGUS);
-                uiFrostMagusGUID = SplitPersonality(NPC_FROST_MAGUS);
-                uiArcaneMagusGUID = SplitPersonality(NPC_ARCANE_MAGUS);
-                bFireMagusDead = false;
-                bFrostMagusDead = false;
-                bArcaneMagusDead = false;
-                Talk(SAY_SPLIT);
-                return;
-            }
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
 
-            if (IsHeroic() && (Phase == 2) && HealthBelowPct(10))
-            {
-                Phase = 3;
-                me->CastStop();
-                me->RemoveAllAuras();
-                me->SetVisible(false);
-                me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-                uiFireMagusGUID = SplitPersonality(NPC_FIRE_MAGUS);
-                uiFrostMagusGUID = SplitPersonality(NPC_FROST_MAGUS);
-                uiArcaneMagusGUID = SplitPersonality(NPC_ARCANE_MAGUS);
-                bFireMagusDead = false;
-                bFrostMagusDead = false;
-                bArcaneMagusDead = false;
-                Talk(SAY_SPLIT);
-                return;
+                // the cast was interrupted
+                bIsSplitting = false;
             }
 
             if (uiCooldown)
@@ -324,6 +328,21 @@ public:
                     uiCooldown -= diff;
                     return;
                 }
+            }
+
+            // she finishes the current spell first; the second split only happens in heroic difficulty
+            if ((Phase == 0 && HealthBelowPct(DUNGEON_MODE(50, 70))) || (Phase == 2 && IsHeroic() && HealthBelowPct(25)))
+            {
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
+
+                bIsSplitting = true;
+                if (DoCast(me, SPELL_SUMMON_TELESTRA_CLONES) == SPELL_CAST_OK)
+                {
+                    Talk(SAY_SPLIT);
+                    return;
+                }
+                bIsSplitting = false;
             }
 
             if (uiIceNovaTimer <= diff)

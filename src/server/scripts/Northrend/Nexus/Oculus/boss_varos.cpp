@@ -31,7 +31,8 @@ enum Says
     SAY_AGGRO           = 0,
     SAY_AZURE           = 1,
     SAY_AZURE_EMOTE     = 2,
-    SAY_DEATH           = 3
+    SAY_DEATH           = 3,
+    SAY_KILL            = 5
 };
 
 enum Spells
@@ -90,8 +91,7 @@ class boss_varos : public CreatureScript
 
                 events.ScheduleEvent(EVENT_AMPLIFY_MAGIC, urand(20, 25) * IN_MILLISECONDS);
                 events.ScheduleEvent(EVENT_ENERGIZE_CORES_VISUAL, 5000);
-                // not sure if this is handled by a timer or hp percentage
-                events.ScheduleEvent(EVENT_CALL_AZURE, urand(15, 30) * IN_MILLISECONDS);
+                events.ScheduleEvent(EVENT_CALL_AZURE, IsHeroic() ? urand(6000, 10000) : 22000);
 
                 Initialize();
             }
@@ -144,7 +144,7 @@ class boss_varos : public CreatureScript
                             DoCast(me, SPELL_CALL_AZURE_RING_CAPTAIN);
                             Talk(SAY_AZURE);
                             Talk(SAY_AZURE_EMOTE);
-                            events.ScheduleEvent(EVENT_CALL_AZURE, urand(20, 25) * IN_MILLISECONDS);
+                            events.ScheduleEvent(EVENT_CALL_AZURE, urand(13000, 17000));
                             break;
                         case EVENT_AMPLIFY_MAGIC:
                             DoCastVictim(DUNGEON_MODE(SPELL_CALL_AMPLIFY_MAGIC, SPELL_CALL_AMPLIFY_MAGIC_H));
@@ -159,6 +159,12 @@ class boss_varos : public CreatureScript
                 }
 
                 DoMeleeAttackIfReady();
+            }
+
+            void KilledUnit(Unit* who) override
+            {
+                if (who->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_KILL);
             }
 
             void JustDied(Unit* /*killer*/) override

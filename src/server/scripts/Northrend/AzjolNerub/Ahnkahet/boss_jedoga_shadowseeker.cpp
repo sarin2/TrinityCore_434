@@ -22,11 +22,14 @@
 
 #include "ScriptMgr.h"
 #include "ahnkahet.h"
+#include "Containers.h"
 #include "InstanceScript.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "TaskScheduler.h"
+#include "TemporarySummon.h"
 
 namespace Ankahet::JedogaShadowseeker
 {
@@ -37,12 +40,17 @@ enum Yells
     TEXT_SACRIFICE_2    = 2,
     TEXT_SLAY           = 3,
     TEXT_DEATH          = 4,
-    TEXT_PREACHING      = 5
+    TEXT_PREACHING      = 5,
+
+    // Twilight Volunteer
+    SAY_CHOSEN          = 0
 };
 
 enum Spells
 {
-    SPELL_SPHERE_VISUAL                           = 56075,
+    SPELL_SPHERE_VISUAL                           = 56075, // purple, Jedoga
+    SPELL_SPHERE_VISUAL_VOLUNTEER                 = 56102, // blue
+    SPELL_SACRIFICE_VISUAL                        = 56133,
     SPELL_GIFT_OF_THE_HERALD                      = 56219,
     SPELL_CYCLONE_STRIKE                          = 56855, // Self
     SPELL_LIGHTNING_BOLT                          = 56891, // 40Y
@@ -57,9 +65,20 @@ const Position JedogaPosition[2] =
 
 enum Misc
 {
-    ACTION_INITIAND_KILLED                      = 1,
-    DATA_VOLUNTEER_WORK                         = 2
+    ACTION_VOLUNTEER_KILLED                     = 1,
+    ACTION_VOLUNTEER_CHOSEN,
+    ACTION_VOLUNTEER_ARRIVED,
+    ACTION_VOLUNTEER_DIED,
+    DATA_VOLUNTEER_WORK                         = 2,
+    SUMMON_GROUP_VOLUNTEERS                     = 1,
+    POINT_VOLUNTEER_RING                        = 1,
+    POINT_VOLUNTEER_SACRIFICE                   = 2,
+    POINT_ASCEND                                = 3,
+    POINT_LAND                                  = 4
 };
+
+float const VolunteerRingRadius                 = 22.0f;
+float const DescentVelocity                     = 5.0f;
 
 class boss_jedoga_shadowseeker : public CreatureScript
 {
@@ -68,7 +87,7 @@ public:
 
     struct boss_jedoga_shadowseekerAI : public ScriptedAI
     {
-        boss_jedoga_shadowseekerAI(Creature* creature) : ScriptedAI(creature)
+        boss_jedoga_shadowseekerAI(Creature* creature) : ScriptedAI(creature), volunteers(me)
         {
             Initialize();
             instance = creature->GetInstanceScript();
@@ -78,49 +97,58 @@ public:
 
         void Initialize()
         {
-            uiOpFerTimer = urand(15 * IN_MILLISECONDS, 20 * IN_MILLISECONDS);
-
-            uiCycloneTimer = 3 * IN_MILLISECONDS;
+            uiCycloneTimer = urand(12 * IN_MILLISECONDS, 15 * IN_MILLISECONDS);
             uiBoltTimer = 7 * IN_MILLISECONDS;
             uiThunderTimer = 12 * IN_MILLISECONDS;
 
-            bOpFerok = false;
-            bOpFerokFail = false;
             bOnGround = false;
-            bCanDown = false;
+            bLanding = false;
             bAscended = false;
             volunteerWork = true;
         }
 
         InstanceScript* instance;
 
-        uint32 uiOpFerTimer;
         uint32 uiCycloneTimer;
         uint32 uiBoltTimer;
         uint32 uiThunderTimer;
 
         bool bPreDone;
-        bool bOpFerok;
         bool bOnGround;
-        bool bOpFerokFail;
-        bool bCanDown;
+        bool bLanding;
         bool bAscended;
         bool volunteerWork;
         bool bFirstTime;
 
+        SummonList volunteers;
+        ObjectGuid sacrificeCircleGUID;
+        TaskScheduler scheduler;
+
         void Reset() override
         {
             Initialize();
+            scheduler.CancelAll();
+            volunteers.DespawnAll();
+            RemoveSacrificeCircle();
 
             if (!bFirstTime)
                 instance->SetBossState(DATA_JEDOGA_SHADOWSEEKER, FAIL);
 
             instance->SetGuidData(DATA_PL_JEDOGA_TARGET, ObjectGuid::Empty);
-            instance->SetGuidData(DATA_ADD_JEDOGA_OPFER, ObjectGuid::Empty);
             instance->SetData(DATA_JEDOGA_RESET_INITIANDS, 0);
             MoveUp();
 
             bFirstTime = false;
+        }
+
+        void EnterEvadeMode(EvadeReason why) override
+        {
+            // she does not walk home, Reset() lets her float back to her place above the platform
+            if (!_EnterEvadeMode(why))
+                return;
+
+            Reset();
+            me->SetSpawnHealth();
         }
 
         void JustEngagedWith(Unit* who) override
@@ -131,6 +159,23 @@ public:
             Talk(TEXT_AGGRO);
             DoZoneInCombat();
             instance->SetBossState(DATA_JEDOGA_SHADOWSEEKER, IN_PROGRESS);
+
+            // the volunteers come from all sides and form a ring around the platform
+            scheduler.Schedule(Seconds(2), [this](TaskContext /*context*/)
+            {
+                me->SummonCreatureGroup(SUMMON_GROUP_VOLUNTEERS);
+            });
+        }
+
+        void JustSummoned(Creature* summon) override
+        {
+            if (summon->GetEntry() == NPC_TWILIGHT_VOLUNTEER)
+                volunteers.Summon(summon);
+        }
+
+        void SummonedCreatureDespawn(Creature* summon) override
+        {
+            volunteers.Despawn(summon);
         }
 
         void AttackStart(Unit* who) override
@@ -152,13 +197,30 @@ public:
         void JustDied(Unit* /*killer*/) override
         {
             Talk(TEXT_DEATH);
+            scheduler.CancelAll();
+            volunteers.DespawnAll();
+            RemoveSacrificeCircle();
             instance->SetBossState(DATA_JEDOGA_SHADOWSEEKER, DONE);
         }
 
         void DoAction(int32 action) override
         {
-            if (action == ACTION_INITIAND_KILLED)
-                volunteerWork = false;
+            switch (action)
+            {
+                case ACTION_VOLUNTEER_KILLED:
+                    volunteerWork = false;
+                    break;
+                case ACTION_VOLUNTEER_ARRIVED:
+                    Talk(TEXT_SACRIFICE_2);
+                    DoCast(me, SPELL_GIFT_OF_THE_HERALD, false);
+                    MoveDown();
+                    break;
+                case ACTION_VOLUNTEER_DIED:
+                    MoveDown();
+                    break;
+                default:
+                    break;
+            }
         }
 
         uint32 GetData(uint32 type) const override
@@ -204,78 +266,114 @@ public:
 
         void MoveDown()
         {
-            bOpFerokFail = false;
+            if (bLanding || bOnGround)
+                return;
 
+            bLanding = true;
             instance->SetData(DATA_JEDOGA_TRIGGER_SWITCH, 0);
-            me->GetMotionMaster()->MovePoint(1, JedogaPosition[1]);
-            me->ApplySpellImmune(0, IMMUNITY_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, false);
-            me->ApplySpellImmune(0, IMMUNITY_DAMAGE, SPELL_SCHOOL_MASK_MAGIC, false);
-            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE + UNIT_FLAG_NON_ATTACKABLE);
+            RemoveSacrificeCircle();
 
-            me->RemoveAurasDueToSpell(SPELL_SPHERE_VISUAL);
-
-            bOnGround = true;
-
-            if (UpdateVictim())
-            {
-                AttackStart(me->GetVictim());
-                me->GetMotionMaster()->MoveChase(me->GetVictim());
-            }
+            if (me->IsInCombat())
+                Descend();
             else
+                scheduler.Schedule(Seconds(2), [this](TaskContext /*context*/) { Descend(); });
+        }
+
+        void Descend()
+        {
+            me->RemoveAurasDueToSpell(SPELL_SPHERE_VISUAL);
+            me->GetMotionMaster()->Clear();
+            me->GetMotionMaster()->MoveLand(POINT_LAND, JedogaPosition[1], DescentVelocity);
+        }
+
+        void RemoveSacrificeCircle()
+        {
+            if (Creature* circle = ObjectAccessor::GetCreature(*me, sacrificeCircleGUID))
+                circle->DespawnOrUnsummon();
+            sacrificeCircleGUID.Clear();
+        }
+
+        void MovementInform(uint32 type, uint32 id) override
+        {
+            if (type != EFFECT_MOTION_TYPE || id != POINT_LAND || !bLanding)
+                return;
+
+            bLanding = false;
+            bOnGround = true;
+            me->SetDisableGravity(false);
+            me->SetAnimTier(AnimTier::Ground);
+            SetProtected(false);
+
+            if (!me->IsInCombat())
             {
-                if (Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_PL_JEDOGA_TARGET)))
-                {
+                Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_PL_JEDOGA_TARGET));
+                if (target && target->IsAlive())
                     AttackStart(target);
-                    instance->SetData(DATA_JEDOGA_RESET_INITIANDS, 0);
-                    if (instance->GetBossState(DATA_JEDOGA_SHADOWSEEKER) != IN_PROGRESS)
-                        JustEngagedWith(target);
-                }
-                else if (!me->IsInCombat())
-                    EnterEvadeMode();
+                else
+                    DoZoneInCombat();
             }
+
+            if (!me->IsInCombat())
+                EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
         }
 
         void MoveUp()
         {
-            me->ApplySpellImmune(0, IMMUNITY_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, true);
-            me->ApplySpellImmune(0, IMMUNITY_DAMAGE, SPELL_SCHOOL_MASK_MAGIC, true);
-            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE + UNIT_FLAG_NON_ATTACKABLE);
+            SetProtected(true);
 
             me->AttackStop();
             me->RemoveAllAuras();
             me->LoadCreaturesAddon();
-            me->GetMotionMaster()->MovePoint(0, JedogaPosition[0]);
+            me->SetDisableGravity(true);
+            me->GetMotionMaster()->Clear();
+            if (me->GetExactDist(&JedogaPosition[0]) > 1.0f)
+                me->GetMotionMaster()->MoveTakeoff(POINT_ASCEND, JedogaPosition[0], me->GetSpeed(MOVE_RUN));
 
             instance->SetData(DATA_JEDOGA_TRIGGER_SWITCH, 1);
-            if (instance->GetBossState(DATA_JEDOGA_SHADOWSEEKER) == IN_PROGRESS)
-                OpferRufen();
-
             bOnGround = false;
-            uiOpFerTimer = urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS);
+            bLanding = false;
         }
 
-        void OpferRufen()
+        void SetProtected(bool apply)
         {
-            ObjectGuid opfer = instance->GetGuidData(DATA_ADD_JEDOGA_INITIAND);
-
-            if (opfer)
-            {
-                Talk(TEXT_SACRIFICE_1);
-                instance->SetGuidData(DATA_ADD_JEDOGA_OPFER, opfer);
-            }
+            me->ApplySpellImmune(0, IMMUNITY_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, apply);
+            me->ApplySpellImmune(0, IMMUNITY_DAMAGE, SPELL_SCHOOL_MASK_MAGIC, apply);
+            if (apply)
+                me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
             else
-                bCanDown = true;
+                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
         }
 
-        void Opfern()
+        // only once during the encounter since patch 3.3.2
+        void Ascend()
         {
-            Talk(TEXT_SACRIFICE_2);
-
+            bAscended = true;
             me->InterruptNonMeleeSpells(false);
-            DoCast(me, SPELL_GIFT_OF_THE_HERALD, false);
+            MoveUp();
 
-            bOpFerok = false;
-            bCanDown = true;
+            // the sphere and the beams come back with the sacrifice
+            me->RemoveAurasDueToSpell(SPELL_SPHERE_VISUAL);
+            instance->SetData(DATA_JEDOGA_TRIGGER_SWITCH, 0);
+
+            scheduler.Schedule(Seconds(6), [this](TaskContext /*context*/)
+            {
+                Creature* volunteer = volunteers.empty() ? nullptr : ObjectAccessor::GetCreature(*me, Trinity::Containers::SelectRandomContainerElement(volunteers));
+                if (!volunteer)
+                {
+                    MoveDown();
+                    return;
+                }
+
+                Talk(TEXT_SACRIFICE_1);
+                DoCastSelf(SPELL_SPHERE_VISUAL, true);
+                instance->SetData(DATA_JEDOGA_TRIGGER_SWITCH, 1);
+                if (Creature* circle = me->SummonCreature(WORLD_TRIGGER, JedogaPosition[1], TEMPSUMMON_TIMED_DESPAWN, 30 * IN_MILLISECONDS))
+                {
+                    sacrificeCircleGUID = circle->GetGUID();
+                    circle->CastSpell(circle, SPELL_SACRIFICE_VISUAL, true);
+                }
+                volunteer->AI()->DoAction(ACTION_VOLUNTEER_CHOSEN);
+            });
         }
 
         void UpdateAI(uint32 diff) override
@@ -283,26 +381,23 @@ public:
             if (instance->GetBossState(DATA_JEDOGA_SHADOWSEEKER) != IN_PROGRESS && instance->GetData(DATA_ALL_INITIAND_DEAD))
                 MoveDown();
 
-            if (bOpFerok && !bOnGround && !bCanDown) Opfern();
-
-            if (bOpFerokFail && !bOnGround && !bCanDown)
-                bCanDown = true;
-
-            if (bCanDown)
-            {
-                MoveDown();
-                bCanDown = false;
-            }
+            scheduler.Update(diff);
 
             if (bOnGround)
             {
                 if (!UpdateVictim())
                     return;
 
+                if (!bAscended && HealthBelowPct(50))
+                {
+                    Ascend();
+                    return;
+                }
+
                 if (uiCycloneTimer <= diff)
                 {
                     DoCast(me, SPELL_CYCLONE_STRIKE, false);
-                    uiCycloneTimer = urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS);
+                    uiCycloneTimer = urand(12*IN_MILLISECONDS, 30*IN_MILLISECONDS);
                 } else uiCycloneTimer -= diff;
 
                 if (uiBoltTimer <= diff)
@@ -321,18 +416,6 @@ public:
                     uiThunderTimer = urand(15*IN_MILLISECONDS, 30*IN_MILLISECONDS);
                 } else uiThunderTimer -= diff;
 
-                // only once during the encounter since patch 3.3.2
-                if (!bAscended)
-                {
-                    if (uiOpFerTimer <= diff)
-                    {
-                        bAscended = true;
-                        MoveUp();
-                    }
-                    else
-                        uiOpFerTimer -= diff;
-                }
-
                 DoMeleeAttackIfReady();
             }
         }
@@ -344,176 +427,104 @@ public:
     }
 };
 
-class npc_jedoga_initiand : public CreatureScript
+// 30114 - Twilight Initiate
+struct npc_jedoga_initiand : public ScriptedAI
 {
-public:
-    npc_jedoga_initiand() : CreatureScript("npc_jedoga_initiand") { }
+    npc_jedoga_initiand(Creature* creature) : ScriptedAI(creature) { }
 
-    struct npc_jedoga_initiandAI : public ScriptedAI
+    void JustDied(Unit* killer) override
     {
-        npc_jedoga_initiandAI(Creature* creature) : ScriptedAI(creature)
-        {
-            Initialize();
-            instance = creature->GetInstanceScript();
-        }
+        if (!killer)
+            return;
 
-        void Initialize()
-        {
-            bWalking = false;
-            bCheckTimer = 2 * IN_MILLISECONDS;
-        }
-
-        InstanceScript* instance;
-
-        uint32 bCheckTimer;
-
-        bool bWalking;
-
-        void Reset() override
-        {
-            Initialize();
-
-            if (instance->GetBossState(DATA_JEDOGA_SHADOWSEEKER) != IN_PROGRESS)
-            {
-                me->RemoveAurasDueToSpell(SPELL_SPHERE_VISUAL);
-                me->ApplySpellImmune(0, IMMUNITY_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, false);
-                me->ApplySpellImmune(0, IMMUNITY_DAMAGE, SPELL_SCHOOL_MASK_MAGIC, false);
-                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE + UNIT_FLAG_NON_ATTACKABLE);
-            }
-            else
-            {
-                DoCast(me, SPELL_SPHERE_VISUAL, false);
-                me->ApplySpellImmune(0, IMMUNITY_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, true);
-                me->ApplySpellImmune(0, IMMUNITY_DAMAGE, SPELL_SCHOOL_MASK_MAGIC, true);
-                me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE + UNIT_FLAG_NON_ATTACKABLE);
-            }
-        }
-
-        void JustDied(Unit* killer) override
-        {
-            if (!killer || !instance)
-                return;
-
-            // pets and totems count for their owner
-            Player* player = killer->GetCharmerOrOwnerPlayerOrPlayerItself();
-
-            if (bWalking)
-            {
-                if (Creature* boss = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_JEDOGA_SHADOWSEEKER)))
-                {
-                    if (!ENSURE_AI(boss_jedoga_shadowseeker::boss_jedoga_shadowseekerAI, boss->AI())->bOpFerok)
-                        ENSURE_AI(boss_jedoga_shadowseeker::boss_jedoga_shadowseekerAI, boss->AI())->bOpFerokFail = true;
-
-                    if (player)
-                        boss->AI()->DoAction(ACTION_INITIAND_KILLED);
-                }
-
-                instance->SetGuidData(DATA_ADD_JEDOGA_OPFER, ObjectGuid::Empty);
-
-                bWalking = false;
-            }
-            if (player)
+        // pets and totems count for their owner
+        if (Player* player = killer->GetCharmerOrOwnerPlayerOrPlayerItself())
+            if (InstanceScript* instance = me->GetInstanceScript())
                 instance->SetGuidData(DATA_PL_JEDOGA_TARGET, player->GetGUID());
-        }
-
-        void JustEngagedWith(Unit* /*who*/) override
-        {
-        }
-
-        void AttackStart(Unit* victim) override
-        {
-            if ((instance->GetBossState(DATA_JEDOGA_SHADOWSEEKER) == IN_PROGRESS) || !victim)
-                return;
-
-            ScriptedAI::AttackStart(victim);
-        }
-
-        void MoveInLineOfSight(Unit* who) override
-
-        {
-            if ((instance->GetBossState(DATA_JEDOGA_SHADOWSEEKER) == IN_PROGRESS) || !who)
-                return;
-
-            ScriptedAI::MoveInLineOfSight(who);
-        }
-
-        void MovementInform(uint32 uiType, uint32 uiPointId) override
-        {
-            if (uiType != POINT_MOTION_TYPE || !instance)
-                return;
-
-            switch (uiPointId)
-            {
-                case 1:
-                    {
-                        Creature* boss = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_JEDOGA_SHADOWSEEKER));
-                        if (boss)
-                        {
-                            ENSURE_AI(boss_jedoga_shadowseeker::boss_jedoga_shadowseekerAI, boss->AI())->bOpFerok = true;
-                            ENSURE_AI(boss_jedoga_shadowseeker::boss_jedoga_shadowseekerAI, boss->AI())->bOpFerokFail = false;
-                            me->KillSelf();
-                        }
-                    }
-                    break;
-            }
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            if (bCheckTimer <= diff)
-            {
-                if (me->GetGUID() == instance->GetGuidData(DATA_ADD_JEDOGA_OPFER) && !bWalking)
-                {
-                    me->RemoveAurasDueToSpell(SPELL_SPHERE_VISUAL);
-                    me->ApplySpellImmune(0, IMMUNITY_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, false);
-                    me->ApplySpellImmune(0, IMMUNITY_DAMAGE, SPELL_SCHOOL_MASK_MAGIC, false);
-                    me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE + UNIT_FLAG_NON_ATTACKABLE);
-
-                    float distance = me->GetDistance(JedogaPosition[1]);
-
-                    if (distance < 9.0f)
-                        me->SetSpeedRate(MOVE_WALK, 0.5f);
-                    else if (distance < 15.0f)
-                        me->SetSpeedRate(MOVE_WALK, 0.75f);
-                    else if (distance < 20.0f)
-                        me->SetSpeedRate(MOVE_WALK, 1.0f);
-
-                    me->GetMotionMaster()->Clear(false);
-                    me->GetMotionMaster()->MovePoint(1, JedogaPosition[1]);
-                    bWalking = true;
-                }
-                if (!bWalking)
-                {
-                    if (instance->GetBossState(DATA_JEDOGA_SHADOWSEEKER) != IN_PROGRESS && me->HasAura(SPELL_SPHERE_VISUAL))
-                    {
-                        me->RemoveAurasDueToSpell(SPELL_SPHERE_VISUAL);
-                        me->ApplySpellImmune(0, IMMUNITY_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, false);
-                        me->ApplySpellImmune(0, IMMUNITY_DAMAGE, SPELL_SCHOOL_MASK_MAGIC, false);
-                        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE + UNIT_FLAG_NON_ATTACKABLE);
-                    }
-                    if (instance->GetBossState(DATA_JEDOGA_SHADOWSEEKER) == IN_PROGRESS && !me->HasAura(SPELL_SPHERE_VISUAL))
-                    {
-                        DoCast(me, SPELL_SPHERE_VISUAL, false);
-                        me->ApplySpellImmune(0, IMMUNITY_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, true);
-                        me->ApplySpellImmune(0, IMMUNITY_DAMAGE, SPELL_SCHOOL_MASK_MAGIC, true);
-                        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE + UNIT_FLAG_NON_ATTACKABLE);
-                    }
-                }
-                bCheckTimer = 2*IN_MILLISECONDS;
-            } else bCheckTimer -= diff;
-
-            //Return since we have no target
-            if (!UpdateVictim())
-                return;
-
-            DoMeleeAttackIfReady();
-        }
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetAhnKahetAI<npc_jedoga_initiandAI>(creature);
     }
+};
+
+// 30385 - Twilight Volunteer
+struct npc_jedoga_twilight_volunteer : public ScriptedAI
+{
+    npc_jedoga_twilight_volunteer(Creature* creature) : ScriptedAI(creature), _chosen(false) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        _jedogaGUID = summoner->GetGUID();
+        SetProtected(true);
+        me->SetReactState(REACT_PASSIVE);
+
+        // the floor is even and the navmesh has gaps, so all of them move in a straight line
+        float const angle = JedogaPosition[1].GetAngle(me);
+        me->GetMotionMaster()->MovePoint(POINT_VOLUNTEER_RING, JedogaPosition[1].GetPositionX() + VolunteerRingRadius * std::cos(angle),
+            JedogaPosition[1].GetPositionY() + VolunteerRingRadius * std::sin(angle), JedogaPosition[1].GetPositionZ(), false);
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action != ACTION_VOLUNTEER_CHOSEN)
+            return;
+
+        _chosen = true;
+        Talk(SAY_CHOSEN);
+        me->RemoveAurasDueToSpell(SPELL_SPHERE_VISUAL_VOLUNTEER);
+        SetProtected(false);
+        me->SetWalk(true);
+        me->GetMotionMaster()->Clear();
+        me->GetMotionMaster()->MovePoint(POINT_VOLUNTEER_SACRIFICE, JedogaPosition[1], false);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type != POINT_MOTION_TYPE)
+            return;
+
+        if (id == POINT_VOLUNTEER_RING)
+        {
+            me->SetFacingTo(me->GetAngle(&JedogaPosition[1]));
+            DoCastSelf(SPELL_SPHERE_VISUAL_VOLUNTEER);
+        }
+        else if (id == POINT_VOLUNTEER_SACRIFICE)
+        {
+            _chosen = false;
+            NotifyJedoga(ACTION_VOLUNTEER_ARRIVED);
+            me->KillSelf();
+        }
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        if (!_chosen)
+            return;
+
+        // pets and totems count for their owner
+        if (killer && killer->GetCharmerOrOwnerPlayerOrPlayerItself())
+            NotifyJedoga(ACTION_VOLUNTEER_KILLED);
+        NotifyJedoga(ACTION_VOLUNTEER_DIED);
+    }
+
+    void AttackStart(Unit* /*who*/) override { }
+    void EnterEvadeMode(EvadeReason /*why*/) override { }
+    void UpdateAI(uint32 /*diff*/) override { }
+
+private:
+    void SetProtected(bool apply)
+    {
+        if (apply)
+            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
+        else
+            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
+    }
+
+    void NotifyJedoga(int32 action)
+    {
+        if (Creature* jedoga = ObjectAccessor::GetCreature(*me, _jedogaGUID))
+            jedoga->AI()->DoAction(action);
+    }
+
+    ObjectGuid _jedogaGUID;
+    bool _chosen;
 };
 
 // ------------------------------------------------------------------------------------------------------------
@@ -625,7 +636,8 @@ void AddSC_boss_jedoga_shadowseeker()
     using namespace Ankahet;
     using namespace Ankahet::JedogaShadowseeker;
     new boss_jedoga_shadowseeker();
-    new npc_jedoga_initiand();
+    RegisterCreatureAIWithFactory(npc_jedoga_initiand, GetAhnKahetAI);
+    RegisterCreatureAIWithFactory(npc_jedoga_twilight_volunteer, GetAhnKahetAI);
     new npc_jedogas_aufseher_trigger();
     new achievement_volunteer_work();
 }

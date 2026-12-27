@@ -20,7 +20,6 @@
 #include "AreaBoundary.h"
 #include "Creature.h"
 #include "CreatureAI.h"
-#include "Containers.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "Map.h"
@@ -198,9 +197,6 @@ class instance_ahnkahet : public InstanceMapScript
             {
                 switch (type)
                 {
-                    case DATA_ADD_JEDOGA_OPFER:
-                        JedogaSacrifices = data;
-                        break;
                     case DATA_PL_JEDOGA_TARGET:
                         JedogaTarget = data;
                         break;
@@ -225,23 +221,6 @@ class instance_ahnkahet : public InstanceMapScript
                         return HeraldVolazjGUID;
                     case DATA_PRINCE_TALDARAM_PLATFORM:
                         return PrinceTaldaramPlatformGUID;
-                    case DATA_ADD_JEDOGA_INITIAND:
-                    {
-                        GuidVector vInitiands;
-                        vInitiands.reserve(InitiandGUIDs.size());
-                        for (ObjectGuid guid : InitiandGUIDs)
-                        {
-                            Creature* cr = instance->GetCreature(guid);
-                            if (cr && cr->IsAlive())
-                                vInitiands.push_back(guid);
-                        }
-                        if (vInitiands.empty())
-                            return ObjectGuid::Empty;
-
-                        return Trinity::Containers::SelectRandomContainerElement(vInitiands);
-                    }
-                    case DATA_ADD_JEDOGA_OPFER:
-                        return JedogaSacrifices;
                     case DATA_PL_JEDOGA_TARGET:
                         return JedogaTarget;
                     default:
@@ -290,7 +269,6 @@ class instance_ahnkahet : public InstanceMapScript
             ObjectGuid HeraldVolazjGUID;
 
             ObjectGuid PrinceTaldaramPlatformGUID;
-            ObjectGuid JedogaSacrifices;
             ObjectGuid JedogaTarget;
 
             GuidSet InitiandGUIDs;

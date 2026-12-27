@@ -42,6 +42,7 @@ enum Says
     SAY_KILL            = 3,
     SAY_DEATH           = 4,
     SAY_SHIELD          = 5,
+    EMOTE_SHIELD        = 6
 };
 
 enum Spells
@@ -173,6 +174,7 @@ class boss_eregos : public CreatureScript
                     _phase = (me->GetHealthPct() < 60.0f  && me->GetHealthPct() > 20.0f) ? PHASE_FIRST_PLANAR : PHASE_SECOND_PLANAR;
 
                     Talk(SAY_SHIELD);
+                    Talk(EMOTE_SHIELD);
                     DoCast(SPELL_PLANAR_SHIFT);
 
                     // not sure if we should despawn previous spawns (dragon trashs)

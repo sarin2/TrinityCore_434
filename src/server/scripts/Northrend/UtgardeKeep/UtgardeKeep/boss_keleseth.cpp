@@ -57,6 +57,9 @@ enum KelsethEncounter
     SAY_FROST_TOMB_EMOTE,
     SAY_DEATH,
 
+    // Vrykul Skeleton
+    EMOTE_RISE = 0,
+
     EVENT_SHADOWBOLT = 1,
     EVENT_FROST_TOMB,
     EVENT_SUMMON_SKELETONS,
@@ -308,6 +311,7 @@ class npc_vrykul_skeleton : public CreatureScript
                             DoCast(me, SPELL_FULL_HEAL, true);
                             break;
                         case EVENT_SHADOW_FISSURE:
+                            Talk(EMOTE_RISE);
                             DoCast(me, SPELL_SHADOW_FISSURE, true);
                             DoCastAOE(SPELL_BONE_ARMOR, true);
                             me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);

@@ -37,6 +37,7 @@ enum Events
     EVENT_SEND_GROUP = 1,
     EVENT_SWARM,
     EVENT_MIND_FLAY,
+    EVENT_CURSE_OF_FATIGUE,
     EVENT_FRENZY,
 
     // Watchers - Shared
@@ -124,7 +125,8 @@ enum Yells
     SAY_DEATH       = 2,
     SAY_SWARM       = 3,
     SAY_PREFIGHT    = 4,
-    SAY_SEND_GROUP  = 5
+    SAY_SEND_GROUP  = 5,
+    EMOTE_FRENZY    = 6
 };
 
 class boss_krik_thir : public CreatureScript
@@ -173,6 +175,7 @@ class boss_krik_thir : public CreatureScript
 
             void JustDied(Unit* /*killer*/) override
             {
+                _petsInCombat = false;
                 summons.clear();
                 _JustDied();
                 Talk(SAY_DEATH);
@@ -180,13 +183,19 @@ class boss_krik_thir : public CreatureScript
 
             void JustEngagedWith(Unit* who) override
             {
+                // MoveInLineOfSight calls this function as well
+                if (instance->GetBossState(DATA_KRIKTHIR) == IN_PROGRESS)
+                    return;
+
+                Talk(SAY_AGGRO);
                 _petsInCombat = false;
                 me->SetReactState(REACT_AGGRESSIVE);
                 summons.DoZoneInCombat();
 
                 events.CancelEvent(EVENT_SEND_GROUP);
-                events.ScheduleEvent(EVENT_SWARM, Seconds(5));
+                events.ScheduleEvent(EVENT_SWARM, randtime(Seconds(12), Seconds(14)));
                 events.ScheduleEvent(EVENT_MIND_FLAY, randtime(Seconds(1), Seconds(3)));
+                events.ScheduleEvent(EVENT_CURSE_OF_FATIGUE, Seconds(30));
 
                 BossAI::JustEngagedWith(who);
             }
@@ -238,7 +247,6 @@ class boss_krik_thir : public CreatureScript
                         if (_petsInCombat || me->IsInCombat())
                             break;
                         _petsInCombat = true;
-                        Talk(SAY_AGGRO);
                         events.ScheduleEvent(EVENT_SEND_GROUP, Seconds(70));
                         break;
                     case ACTION_PET_EVADE:
@@ -257,9 +265,10 @@ class boss_krik_thir : public CreatureScript
                 if (me->HasUnitState(UNIT_STATE_CASTING))
                     return;
 
-                if (me->HealthBelowPct(10) && !_hadFrenzy)
+                if (me->HealthBelowPct(20) && !_hadFrenzy)
                 {
                     _hadFrenzy = true;
+                    Talk(EMOTE_FRENZY);
                     events.ScheduleEvent(EVENT_FRENZY, Seconds(1));
                 }
 
@@ -275,6 +284,7 @@ class boss_krik_thir : public CreatureScript
                         case EVENT_SWARM:
                             DoCastAOE(SPELL_SWARM);
                             Talk(SAY_SWARM);
+                            events.Repeat(Seconds(30));
                             break;
 
                         case EVENT_MIND_FLAY:
@@ -282,9 +292,13 @@ class boss_krik_thir : public CreatureScript
                             events.Repeat(randtime(Seconds(9), Seconds(11)));
                             break;
 
+                        case EVENT_CURSE_OF_FATIGUE:
+                            // shares a category cooldown of 15 seconds with the swarm
+                            events.Repeat(DoCastAOE(SPELL_CURSE_OF_FATIGUE) == SPELL_CAST_OK ? Seconds(20) : Seconds(1));
+                            break;
+
                         case EVENT_FRENZY:
                             DoCastSelf(SPELL_FRENZY);
-                            DoCastAOE(SPELL_CURSE_OF_FATIGUE);
                             events.Repeat(Seconds(15));
                             break;
                     }

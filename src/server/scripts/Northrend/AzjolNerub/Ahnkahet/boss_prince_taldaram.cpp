@@ -80,7 +80,6 @@ enum Events
     EVENT_BLOODTHIRST,
     EVENT_VANISH,
     EVENT_START_FEEDING,
-    EVENT_DONE_FEEDING,
 
     // Flame Sphere
     EVENT_START_MOVE,
@@ -98,6 +97,7 @@ class boss_prince_taldaram : public CreatureScript
             {
                 me->SetDisableGravity(true);
                 _embraceTakenDamage = 0;
+                _feeding = false;
                 _initialCheckTimer = 3000;
             }
 
@@ -107,6 +107,7 @@ class boss_prince_taldaram : public CreatureScript
                 _flameSphereTargetGUID.Clear();
                 _embraceTargetGUID.Clear();
                 _embraceTakenDamage = 0;
+                _feeding = false;
             }
 
             void JustEngagedWith(Unit* who) override
@@ -114,7 +115,7 @@ class boss_prince_taldaram : public CreatureScript
                 BossAI::JustEngagedWith(who);
                 Talk(SAY_AGGRO);
                 events.ScheduleEvent(EVENT_BLOODTHIRST, 10000);
-                events.ScheduleEvent(EVENT_VANISH, urand(25000, 35000));
+                events.ScheduleEvent(EVENT_VANISH, urand(15000, 17000));
                 events.ScheduleEvent(EVENT_CONJURE_FLAME_SPHERES, 5000);
             }
 
@@ -166,6 +167,15 @@ class boss_prince_taldaram : public CreatureScript
                 if (me->HasUnitState(UNIT_STATE_CASTING))
                     return;
 
+                // the embrace is over, by itself or by the damage he took
+                if (_feeding)
+                {
+                    _feeding = false;
+                    _embraceTargetGUID.Clear();
+                    Talk(SAY_FEED);
+                    events.RescheduleEvent(EVENT_VANISH, urand(3500, 10000));
+                }
+
                 while (uint32 eventId = events.ExecuteEvent())
                 {
                     switch (eventId)
@@ -192,10 +202,11 @@ class boss_prince_taldaram : public CreatureScript
                                     _embraceTargetGUID = embraceTarget->GetGUID();
                                 Talk(SAY_VANISH);
                                 DoCast(me, SPELL_VANISH);
-                                events.DelayEvents(500);
-                                events.ScheduleEvent(EVENT_START_FEEDING, 2000);
+                                // nothing else comes between the vanish and the embrace
+                                events.DelayEvents(4500);
+                                events.ScheduleEvent(EVENT_START_FEEDING, 4300);
                             }
-                            events.ScheduleEvent(EVENT_VANISH, urand(25000, 35000));
+                            events.ScheduleEvent(EVENT_VANISH, urand(12000, 20000));
                             break;
                         }
                         case EVENT_START_FEEDING:
@@ -203,13 +214,9 @@ class boss_prince_taldaram : public CreatureScript
                             if (Unit* embraceTarget = GetEmbraceTarget())
                             {
                                 DoCast(embraceTarget, SPELL_SHADOWSTEP);
-                                DoCast(embraceTarget, SPELL_EMBRACE_OF_THE_VAMPYR);
-                                Talk(SAY_FEED);
-                                events.ScheduleEvent(EVENT_DONE_FEEDING, 20000);
+                                _embraceTakenDamage = 0;
+                                _feeding = DoCast(embraceTarget, SPELL_EMBRACE_OF_THE_VAMPYR) == SPELL_CAST_OK;
                             }
-                            break;
-                        case EVENT_DONE_FEEDING:
-                            _embraceTargetGUID.Clear();
                             break;
                         default:
                             break;
@@ -226,14 +233,12 @@ class boss_prince_taldaram : public CreatureScript
             {
                 Unit* embraceTarget = GetEmbraceTarget();
 
-                if (embraceTarget && embraceTarget->IsAlive())
+                // only the damage during the embrace counts
+                if (embraceTarget && embraceTarget->IsAlive() && me->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
                 {
                     _embraceTakenDamage += damage;
                     if (_embraceTakenDamage > DUNGEON_MODE<uint32>(DATA_EMBRACE_DMG, H_DATA_EMBRACE_DMG))
-                    {
-                        _embraceTargetGUID.Clear();
                         me->CastStop();
-                    }
                 }
             }
 
@@ -249,7 +254,15 @@ class boss_prince_taldaram : public CreatureScript
                     return;
 
                 if (victim->GetGUID() == _embraceTargetGUID)
+                {
                     _embraceTargetGUID.Clear();
+                    if (_feeding)
+                    {
+                        // the timer went on during the embrace, without a new one he would vanish again at once
+                        _feeding = false;
+                        events.RescheduleEvent(EVENT_VANISH, urand(3500, 10000));
+                    }
+                }
 
                 Talk(SAY_SLAY);
             }
@@ -288,6 +301,7 @@ class boss_prince_taldaram : public CreatureScript
             ObjectGuid _flameSphereTargetGUID;
             ObjectGuid _embraceTargetGUID;
             uint32 _embraceTakenDamage;
+            bool _feeding;
             uint32 _initialCheckTimer;
         };
 

@@ -80,6 +80,7 @@ enum Events
     EVENT_ASSASSIN,
     EVENT_GUARDIAN,
     EVENT_VENOMANCER,
+    EVENT_EMERGE,
     EVENT_CLOSE_DOOR
 };
 
@@ -98,6 +99,11 @@ enum Phases
 {
     PHASE_EMERGE = 1,
     PHASE_SUBMERGE
+};
+
+enum EventGroups
+{
+    EVENT_GROUP_PHASE = 1
 };
 
 enum GUIDTypes
@@ -144,9 +150,9 @@ public:
 
             events.SetPhase(PHASE_EMERGE);
             events.ScheduleEvent(EVENT_CLOSE_DOOR, Seconds(5));
-            events.ScheduleEvent(EVENT_POUND, randtime(Seconds(2), Seconds(4)), 0, PHASE_EMERGE);
-            events.ScheduleEvent(EVENT_LEECHING_SWARM, randtime(Seconds(5), Seconds(7)), 0, PHASE_EMERGE);
-            events.ScheduleEvent(EVENT_CARRION_BEETLES, randtime(Seconds(14), Seconds(17)), 0, PHASE_EMERGE);
+            events.ScheduleEvent(EVENT_POUND, randtime(Seconds(2), Seconds(4)), EVENT_GROUP_PHASE, PHASE_EMERGE);
+            events.ScheduleEvent(EVENT_LEECHING_SWARM, randtime(Seconds(5), Seconds(7)), EVENT_GROUP_PHASE, PHASE_EMERGE);
+            events.ScheduleEvent(EVENT_CARRION_BEETLES, randtime(Seconds(14), Seconds(17)), EVENT_GROUP_PHASE, PHASE_EMERGE);
 
             // set up world triggers
             std::list<TempSummon*> summoned;
@@ -277,6 +283,17 @@ public:
                         else
                             EnterEvadeMode(EVADE_REASON_OTHER);
                         break;
+                    case EVENT_EMERGE:
+                        me->RemoveAurasDueToSpell(SPELL_SUBMERGE);
+                        me->RemoveAurasDueToSpell(SPELL_IMPALE_AURA);
+                        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+                        DoCastSelf(SPELL_EMERGE);
+                        events.CancelEventGroup(EVENT_GROUP_PHASE);
+                        events.SetPhase(PHASE_EMERGE);
+                        events.ScheduleEvent(EVENT_POUND, randtime(Seconds(13), Seconds(18)), EVENT_GROUP_PHASE, PHASE_EMERGE);
+                        events.ScheduleEvent(EVENT_LEECHING_SWARM, randtime(Seconds(3), Seconds(7)), EVENT_GROUP_PHASE, PHASE_EMERGE);
+                        events.ScheduleEvent(EVENT_CARRION_BEETLES, randtime(Seconds(10), Seconds(15)), EVENT_GROUP_PHASE, PHASE_EMERGE);
+                        break;
                     default:
                         break;
                 }
@@ -331,16 +348,7 @@ public:
                         return;
                     }
                     if (!--_petCount) // last pet died, emerge
-                    {
-                        me->RemoveAurasDueToSpell(SPELL_SUBMERGE);
-                        me->RemoveAurasDueToSpell(SPELL_IMPALE_AURA);
-                        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
-                        DoCastSelf(SPELL_EMERGE);
-                        events.SetPhase(PHASE_EMERGE);
-                        events.ScheduleEvent(EVENT_POUND, randtime(Seconds(13), Seconds(18)), 0, PHASE_EMERGE);
-                        events.ScheduleEvent(EVENT_LEECHING_SWARM, randtime(Seconds(3), Seconds(7)), 0, PHASE_EMERGE);
-                        events.ScheduleEvent(EVENT_CARRION_BEETLES, randtime(Seconds(10), Seconds(15)), 0, PHASE_EMERGE);
-                    }
+                        events.ScheduleEvent(EVENT_EMERGE, Seconds(6), 0, PHASE_SUBMERGE);
                     break;
                 case ACTION_PET_EVADE:
                     EnterEvadeMode(EVADE_REASON_OTHER);
@@ -369,6 +377,8 @@ public:
                 me->RemoveAurasDueToSpell(SPELL_LEECHING_SWARM);
                 DoCastSelf(SPELL_IMPALE_AURA, true);
 
+                // the timers of the phase before would go on beside the new ones after a short phase
+                events.CancelEventGroup(EVENT_GROUP_PHASE);
                 events.SetPhase(PHASE_SUBMERGE);
                 switch (_nextSubmerge)
                 {
@@ -386,16 +396,16 @@ public:
                         _assassinCount = 6;
                         _guardianCount = 2;
                         _venomancerCount = 2;
-                        events.ScheduleEvent(EVENT_DARTER, 0s, 0, PHASE_SUBMERGE);
+                        events.ScheduleEvent(EVENT_DARTER, 0s, EVENT_GROUP_PHASE, PHASE_SUBMERGE);
                         break;
                 }
                 _petCount = _guardianCount + _venomancerCount;
                 if (_assassinCount)
-                    events.ScheduleEvent(EVENT_ASSASSIN, 0s, 0, PHASE_SUBMERGE);
+                    events.ScheduleEvent(EVENT_ASSASSIN, 0s, EVENT_GROUP_PHASE, PHASE_SUBMERGE);
                 if (_guardianCount)
-                    events.ScheduleEvent(EVENT_GUARDIAN, Seconds(4), 0, PHASE_SUBMERGE);
+                    events.ScheduleEvent(EVENT_GUARDIAN, Seconds(4), EVENT_GROUP_PHASE, PHASE_SUBMERGE);
                 if (_venomancerCount)
-                    events.ScheduleEvent(EVENT_VENOMANCER, Seconds(20), 0, PHASE_SUBMERGE);
+                    events.ScheduleEvent(EVENT_VENOMANCER, Seconds(20), EVENT_GROUP_PHASE, PHASE_SUBMERGE);
             }
         }
 

@@ -90,18 +90,18 @@ public:
         {
             BossAI::JustEngagedWith(who);
 
-            events.ScheduleEvent(EVENT_CRYSTAL_SPIKES, 12000);
+            events.ScheduleEvent(EVENT_CRYSTAL_SPIKES, urand(10000, 13500));
             events.ScheduleEvent(EVENT_TRAMPLE, 10000);
-            events.ScheduleEvent(EVENT_SPELL_REFLECTION, 30000);
+            events.ScheduleEvent(EVENT_SPELL_REFLECTION, urand(20000, 26000));
             if (IsHeroic())
-                events.ScheduleEvent(EVENT_CRYSTALLINE_TANGLER, 17000);
+                events.ScheduleEvent(EVENT_CRYSTALLINE_TANGLER, urand(9500, 10000));
 
             Talk(SAY_AGGRO);
         }
 
         void DamageTaken(Unit* /*attacker*/, uint32& /*damage*/) override
         {
-            if (!frenzy && HealthBelowPct(25))
+            if (!frenzy && HealthBelowPct(30))
             {
                 Talk(SAY_FRENZY);
                 DoCast(me, SPELL_FRENZY);
@@ -145,14 +145,17 @@ public:
                         events.ScheduleEvent(EVENT_SPELL_REFLECTION, 30000);
                         break;
                     case EVENT_CRYSTAL_SPIKES:
-                        Talk(SAY_CRYSTAL_SPIKES);
+                        // rarely heard, the chance is an estimate
+                        if (roll_chance_i(25))
+                            Talk(SAY_CRYSTAL_SPIKES);
                         DoCast(SPELL_CRYSTAL_SPIKES);
-                        events.ScheduleEvent(EVENT_CRYSTAL_SPIKES, 12000);
+                        // 57082 has a category cooldown of 12 seconds
+                        events.ScheduleEvent(EVENT_CRYSTAL_SPIKES, urand(12500, 14500));
                         break;
                     case EVENT_CRYSTALLINE_TANGLER:
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, OrmorokTanglerPredicate(me)))
                             DoCast(target, SPELL_SUMMON_CRYSTALLINE_TANGLER);
-                        events.ScheduleEvent(EVENT_CRYSTALLINE_TANGLER, 17000);
+                        events.ScheduleEvent(EVENT_CRYSTALLINE_TANGLER, 11000);
                         break;
                     default:
                         break;

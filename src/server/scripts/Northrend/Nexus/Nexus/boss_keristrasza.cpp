@@ -103,7 +103,7 @@ class boss_keristrasza : public CreatureScript
                 instance->TriggerGameEvent(ACHIEV_INTENSE_COLD_START_EVENT);
 
                 events.ScheduleEvent(EVENT_CRYSTAL_FIRE_BREATH, 14000);
-                events.ScheduleEvent(EVENT_CRYSTAL_CHAINS_CRYSTALIZE, DUNGEON_MODE(30000, 11000));
+                events.ScheduleEvent(EVENT_CRYSTAL_CHAINS_CRYSTALIZE, 15000);
                 events.ScheduleEvent(EVENT_TAIL_SWEEP, 5000);
             }
 
@@ -190,17 +190,17 @@ class boss_keristrasza : public CreatureScript
                             DoCastVictim(SPELL_CRYSTALFIRE_BREATH);
                             events.ScheduleEvent(EVENT_CRYSTAL_FIRE_BREATH, 14000);
                             break;
-                        case EVENT_CRYSTAL_CHAINS_CRYSTALIZE:
-                            DoCast(me, SPELL_TAIL_SWEEP);
-                            events.ScheduleEvent(EVENT_CRYSTAL_CHAINS_CRYSTALIZE, 5000);
-                            break;
                         case EVENT_TAIL_SWEEP:
+                            DoCast(me, SPELL_TAIL_SWEEP);
+                            events.ScheduleEvent(EVENT_TAIL_SWEEP, urand(10000, 15000));
+                            break;
+                        case EVENT_CRYSTAL_CHAINS_CRYSTALIZE:
                             Talk(SAY_CRYSTAL_NOVA);
                             if (IsHeroic())
                                 DoCast(me, SPELL_CRYSTALIZE);
                             else if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
                                 DoCast(target, SPELL_CRYSTAL_CHAINS);
-                            events.ScheduleEvent(EVENT_TAIL_SWEEP, DUNGEON_MODE(30000, 11000));
+                            events.ScheduleEvent(EVENT_CRYSTAL_CHAINS_CRYSTALIZE, IsHeroic() ? urand(14000, 15500) : 30000);
                             break;
                         default:
                             break;

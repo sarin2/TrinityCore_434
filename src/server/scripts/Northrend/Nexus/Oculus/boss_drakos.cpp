@@ -39,7 +39,8 @@ enum Yells
     SAY_KILL                                      = 1,
     SAY_DEATH                                     = 2,
     SAY_PULL                                      = 3,
-    SAY_STOMP                                     = 4
+    SAY_STOMP                                     = 4,
+    EMOTE_PULL                                    = 5
 };
 
 enum DrakosAchievement
@@ -49,8 +50,7 @@ enum DrakosAchievement
 
 enum DrakosEvents
 {
-    EVENT_MAGIC_PULL = 1,
-    EVENT_STOMP,
+    EVENT_STOMP = 1,
     EVENT_BOMB_SUMMON
 };
 
@@ -69,14 +69,14 @@ class boss_drakos : public CreatureScript
             void Initialize()
             {
                 postPull = false;
+                pullHealthPct = 80;
             }
 
             void Reset() override
             {
                 _Reset();
 
-                events.ScheduleEvent(EVENT_MAGIC_PULL, 15000);
-                events.ScheduleEvent(EVENT_STOMP, 17000);
+                events.ScheduleEvent(EVENT_STOMP, 14700);
                 events.ScheduleEvent(EVENT_BOMB_SUMMON, 2000);
 
                 Initialize();
@@ -98,6 +98,19 @@ class boss_drakos : public CreatureScript
                 if (me->HasUnitState(UNIT_STATE_CASTING))
                     return;
 
+                // at 80, 60, 40 and 20 percent
+                if (pullHealthPct && HealthBelowPct(pullHealthPct))
+                {
+                    while (pullHealthPct && HealthBelowPct(pullHealthPct))
+                        pullHealthPct -= 20;
+
+                    Talk(EMOTE_PULL);
+                    Talk(SAY_PULL);
+                    DoCast(SPELL_MAGIC_PULL);
+                    postPull = true;
+                    return;
+                }
+
                 while (uint32 eventId = events.ExecuteEvent())
                 {
                     switch (eventId)
@@ -112,15 +125,10 @@ class boss_drakos : public CreatureScript
                             }
                             events.ScheduleEvent(EVENT_BOMB_SUMMON, 2000);
                             break;
-                        case EVENT_MAGIC_PULL:
-                            DoCast(SPELL_MAGIC_PULL);
-                            postPull = true;
-                            events.ScheduleEvent(EVENT_MAGIC_PULL, 15000);
-                            break;
                         case EVENT_STOMP:
                             Talk(SAY_STOMP);
                             DoCast(SPELL_THUNDERING_STOMP);
-                            events.ScheduleEvent(EVENT_STOMP, 17000);
+                            events.ScheduleEvent(EVENT_STOMP, DUNGEON_MODE(urand(14600, 17000), urand(12200, 15000)));
                             break;
                         default:
                             break;
@@ -150,6 +158,7 @@ class boss_drakos : public CreatureScript
 
         private:
             bool postPull;
+            uint8 pullHealthPct;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

@@ -116,7 +116,7 @@ class boss_urom : public CreatureScript
                 canCast = false;
                 canGoBack = false;
 
-                teleportTimer = urand(30000, 35000);
+                teleportTimer = urand(25500, 28500);
                 arcaneExplosionTimer = 9000;
                 castArcaneExplosionTimer = 2000;
                 frostBombTimer = urand(5000, 8000);
@@ -128,6 +128,7 @@ class boss_urom : public CreatureScript
                 me->CastSpell(me, SPELL_EVOCATE);
 
                 _Reset();
+                Initialize();
 
                 me->GetMotionMaster()->MoveIdle();
             }
@@ -217,7 +218,7 @@ class boss_urom : public CreatureScript
                     me->InterruptNonMeleeSpells(false);
                     me->GetMotionMaster()->MoveIdle();
                     DoCast(SPELL_TELEPORT);
-                    teleportTimer = urand(30000, 35000);
+                    teleportTimer = urand(38000, 39000);
                 }
                 else
                     teleportTimer -= diff;
@@ -228,6 +229,8 @@ class boss_urom : public CreatureScript
                     {
                         canCast = false;
                         canGoBack = true;
+                        Talk(EMOTE_ARCANE_EXPLOSION);
+                        Talk(SAY_ARCANE_EXPLOSION);
                         DoCastAOE(DUNGEON_MODE(SPELL_EMPOWERED_ARCANE_EXPLOSION, SPELL_EMPOWERED_ARCANE_EXPLOSION_2));
                         castArcaneExplosionTimer = 2000;
                     }
@@ -248,9 +251,6 @@ class boss_urom : public CreatureScript
                         }
                         me->SetWalk(true);
 
-                        Talk(EMOTE_ARCANE_EXPLOSION);
-                        Talk(SAY_ARCANE_EXPLOSION);
-
                         canCast = false;
                         canGoBack = false;
                         arcaneExplosionTimer = 9000;
@@ -259,26 +259,24 @@ class boss_urom : public CreatureScript
                         arcaneExplosionTimer -= diff;
                 }
 
+                frostBombTimer -= std::min(frostBombTimer, diff);
+                timeBombTimer -= std::min(timeBombTimer, diff);
+
                 // no bombs between the teleport and the explosion: a bomb in progress made the cast of the explosion fail
                 if (!canCast && !me->IsNonMeleeSpellCast(false, true, true))
                 {
-                    if (frostBombTimer <= diff)
-                    {
-                        DoCastVictim(SPELL_FROSTBOMB);
-                        frostBombTimer = urand(5000, 8000);
-                    }
-                    else
-                        frostBombTimer -= diff;
-
-                    if (timeBombTimer <= diff)
+                    if (!timeBombTimer)
                     {
                         if (Unit* unit = SelectTarget(SELECT_TARGET_RANDOM))
                             DoCast(unit, DUNGEON_MODE(SPELL_TIME_BOMB, SPELL_TIME_BOMB_2));
 
-                        timeBombTimer = urand(20000, 25000);
+                        timeBombTimer = urand(14000, 18000);
                     }
-                    else
-                        timeBombTimer -= diff;
+                    else if (!frostBombTimer)
+                    {
+                        DoCastVictim(SPELL_FROSTBOMB);
+                        frostBombTimer = urand(7000, 10000);
+                    }
                 }
 
                 DoMeleeAttackIfReady();

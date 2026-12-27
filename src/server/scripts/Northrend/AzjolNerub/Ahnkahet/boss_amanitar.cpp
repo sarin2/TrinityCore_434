@@ -75,7 +75,7 @@ class boss_amanitar : public CreatureScript
                 events.ScheduleEvent(EVENT_ROOT, urand(5, 9) * IN_MILLISECONDS);
                 events.ScheduleEvent(EVENT_BASH, urand(10, 14) * IN_MILLISECONDS);
                 events.ScheduleEvent(EVENT_BOLT, urand(15, 20) * IN_MILLISECONDS);
-                events.ScheduleEvent(EVENT_MINI, urand(12, 18) * IN_MILLISECONDS);
+                events.ScheduleEvent(EVENT_MINI, 30 * IN_MILLISECONDS);
                 events.ScheduleEvent(EVENT_SPAWN, 5  * IN_MILLISECONDS);
             }
 
@@ -132,7 +132,7 @@ class boss_amanitar : public CreatureScript
                             break;
                         case EVENT_MINI:
                             DoCast(SPELL_MINI);
-                            events.ScheduleEvent(EVENT_MINI, urand(25, 30) * IN_MILLISECONDS);
+                            events.ScheduleEvent(EVENT_MINI, 30 * IN_MILLISECONDS);
                             break;
                         case EVENT_ROOT:
                             DoCast(SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true), SPELL_ENTANGLING_ROOTS, true);

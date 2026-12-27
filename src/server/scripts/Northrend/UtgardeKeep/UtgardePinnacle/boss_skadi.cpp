@@ -366,7 +366,7 @@ public:
             me->SetCanFly(true);
             me->SetDisableGravity(true);
 
-            _scheduler.Schedule(Seconds(2), [this](TaskContext /*context*/)
+            _scheduler.Schedule(Seconds(7), [this](TaskContext /*context*/)
             {
                 me->GetMotionMaster()->MoveAlongSplineChain(POINT_BREACH, SPLINE_CHAIN_INITIAL, false);
             });
@@ -386,7 +386,7 @@ public:
                             me->SetFacingTo(BreachPoint);
                             Talk(EMOTE_ON_RANGE);
                         })
-                        .Schedule(Seconds(10), [this](TaskContext /*context*/)
+                        .Schedule(Milliseconds(5500), [this](TaskContext /*context*/)
                         {
                             if (RAND(POINT_LEFT, POINT_RIGHT) == POINT_LEFT)
                                 me->GetMotionMaster()->MoveAlongSplineChain(POINT_LEFT, SPLINE_CHAIN_BREACH_LEFT, false);
