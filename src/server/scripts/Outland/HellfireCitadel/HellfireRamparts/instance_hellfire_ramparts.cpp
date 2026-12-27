@@ -23,6 +23,7 @@ SDCategory: Hellfire Ramparts
 EndScriptData */
 
 #include "ScriptMgr.h"
+#include "Creature.h"
 #include "GameObject.h"
 #include "hellfire_ramparts.h"
 #include "InstanceScript.h"
@@ -30,6 +31,13 @@ EndScriptData */
 
 namespace HellfireRamparts
 {
+ObjectData const creatureData[] =
+{
+    { NPC_VAZRUDEN, DATA_VAZRUDEN },
+    { NPC_NAZAN,    DATA_NAZAN    },
+    { 0,            0             } // END
+};
+
 class instance_ramparts : public InstanceMapScript
 {
     public:
@@ -41,6 +49,7 @@ class instance_ramparts : public InstanceMapScript
             {
                 SetHeaders(DataHeader);
                 SetBossNumber(EncounterCount);
+                LoadObjectData(creatureData, nullptr);
             }
 
             void OnGameObjectCreate(GameObject* go) override
@@ -56,7 +65,20 @@ class instance_ramparts : public InstanceMapScript
 
             bool SetBossState(uint32 type, EncounterState state) override
             {
-                if (!InstanceScript::SetBossState(type, state))
+                bool changed = false;
+
+                // Vazruden and Nazan are one fight, it is won when both are dead
+                if (state == DONE && (type == DATA_VAZRUDEN || type == DATA_NAZAN) && GetBossState(type) != TO_BE_DECIDED)
+                {
+                    uint32 const partnerType = type == DATA_VAZRUDEN ? DATA_NAZAN : DATA_VAZRUDEN;
+                    Creature* partner = GetCreature(partnerType);
+                    if (partner && partner->IsAlive())
+                        return false;
+
+                    changed = InstanceScript::SetBossState(partnerType, DONE);
+                }
+
+                if (!InstanceScript::SetBossState(type, state) && !changed)
                     return false;
 
                 switch (type)
@@ -64,8 +86,12 @@ class instance_ramparts : public InstanceMapScript
                     case DATA_VAZRUDEN:
                     case DATA_NAZAN:
                         if (GetBossState(DATA_VAZRUDEN) == DONE && GetBossState(DATA_NAZAN) == DONE)
+                        {
+                            // The chest appears after the fight
+                            DoRespawnGameObject(felIronChestGUID, 7 * DAY);
                             if (GameObject* chest = instance->GetGameObject(felIronChestGUID))
                                 chest->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+                        }
                         break;
                     default:
                         break;

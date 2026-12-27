@@ -20,7 +20,10 @@
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "Map.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
+#include <cmath>
+#include <set>
 
 namespace BloodFurnace
 {
@@ -35,6 +38,18 @@ DoorData const doorData[] =
     { 0,                 0,                        DOOR_TYPE_ROOM } // END
 };
 
+// The cells of Broggok's room in the order in which they are opened
+uint8 const BroggokCellCount = 4;
+uint8 const BroggokCells[BroggokCellCount] = { DATA_PRISON_CELL8, DATA_PRISON_CELL6, DATA_PRISON_CELL7, DATA_PRISON_CELL5 };
+// The places in front of the bars
+Position const BroggokCellFronts[BroggokCellCount] =
+{
+    { 489.0f, 84.4f,  9.7f, 3.14159f },
+    { 423.0f, 83.6f,  9.7f, 0.0f     },
+    { 489.0f, 115.2f, 9.7f, 3.14159f },
+    { 423.0f, 114.7f, 9.7f, 0.0f     }
+};
+
 class instance_blood_furnace : public InstanceMapScript
 {
     public:
@@ -47,11 +62,8 @@ class instance_blood_furnace : public InstanceMapScript
                 SetHeaders(DataHeader);
                 SetBossNumber(EncounterCount);
                 LoadDoorData(doorData);
-
-                PrisonerCounter5        = 0;
-                PrisonerCounter6        = 0;
-                PrisonerCounter7        = 0;
-                PrisonerCounter8        = 0;
+                OpenCell = 0;
+                CellCheckTimer = 1000;
             }
 
             void OnCreatureCreate(Creature* creature) override
@@ -68,6 +80,7 @@ class instance_blood_furnace : public InstanceMapScript
                         KelidanTheBreakerGUID = creature->GetGUID();
                         break;
                     case NPC_PRISONER:
+                    case NPC_FEL_ORC_NEOPHYTE:
                         StorePrisoner(creature);
                         break;
                     default:
@@ -75,9 +88,17 @@ class instance_blood_furnace : public InstanceMapScript
                 }
             }
 
+            void OnCreatureRemove(Creature* creature) override
+            {
+                InstanceScript::OnCreatureRemove(creature);
+
+                for (GuidSet& prisoners : Prisoners)
+                    prisoners.erase(creature->GetGUID());
+            }
+
             void OnUnitDeath(Unit* unit) override
             {
-                if (unit->GetTypeId() == TYPEID_UNIT && unit->GetEntry() == NPC_PRISONER)
+                if (unit->GetTypeId() == TYPEID_UNIT && (unit->GetEntry() == NPC_PRISONER || unit->GetEntry() == NPC_FEL_ORC_NEOPHYTE))
                     PrisonerDied(unit->GetGUID());
             }
 
@@ -150,7 +171,7 @@ class instance_blood_furnace : public InstanceMapScript
                         switch (state)
                         {
                             case IN_PROGRESS:
-                                ActivateCell(DATA_PRISON_CELL5);
+                                ActivateCell(0);
                                 break;
                             case NOT_STARTED:
                                 ResetPrisons();
@@ -170,127 +191,148 @@ class instance_blood_furnace : public InstanceMapScript
 
             void ResetPrisons()
             {
-                PrisonerCounter5 = PrisonersCell5.size();
-                ResetPrisoners(PrisonersCell5);
-                HandleGameObject(PrisonCellGUIDs[DATA_PRISON_CELL5 - DATA_PRISON_CELL1], false);
+                OpenCell = 0;
+                for (uint8 cell = 0; cell < BroggokCellCount; ++cell)
+                {
+                    HandleGameObject(PrisonCellGUIDs[BroggokCells[cell] - DATA_PRISON_CELL1], false);
 
-                PrisonerCounter6 = PrisonersCell6.size();
-                ResetPrisoners(PrisonersCell6);
-                HandleGameObject(PrisonCellGUIDs[DATA_PRISON_CELL6 - DATA_PRISON_CELL1], false);
+                    for (ObjectGuid const& guid : Prisoners[cell])
+                        if (Creature* prisoner = instance->GetCreature(guid))
+                            if (prisoner->IsAlive())
+                                LockPrisoner(prisoner);
 
-                PrisonerCounter7 = PrisonersCell7.size();
-                ResetPrisoners(PrisonersCell7);
-                HandleGameObject(PrisonCellGUIDs[DATA_PRISON_CELL7 - DATA_PRISON_CELL1], false);
-
-                PrisonerCounter8 = PrisonersCell8.size();
-                ResetPrisoners(PrisonersCell8);
-                HandleGameObject(PrisonCellGUIDs[DATA_PRISON_CELL8 - DATA_PRISON_CELL1], false);
+                    // The dead ones return as new creatures and are stored again
+                    for (ObjectGuid::LowType spawnId : PrisonerSpawns[cell])
+                        instance->Respawn(SPAWN_TYPE_CREATURE, spawnId);
+                }
             }
 
-            void ResetPrisoners(GuidSet const& prisoners)
+            void LockPrisoner(Creature* prisoner)
             {
-                for (GuidSet::const_iterator i = prisoners.begin(); i != prisoners.end(); ++i)
-                    if (Creature* prisoner = instance->GetCreature(*i))
-                        ResetPrisoner(prisoner);
-            }
-
-            void ResetPrisoner(Creature* prisoner)
-            {
-                if (!prisoner->IsAlive())
-                    prisoner->Respawn(true);
                 prisoner->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
                 prisoner->SetImmuneToAll(true);
+            }
+
+            void ReleasePrisoner(Creature* prisoner)
+            {
+                prisoner->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+                prisoner->SetImmuneToAll(false);
+                if (prisoner->IsAIEnabled())
+                    prisoner->AI()->DoZoneInCombat();
             }
 
             void StorePrisoner(Creature* creature)
             {
                 float posX = creature->GetPositionX();
                 float posY = creature->GetPositionY();
+                uint8 door = 0;
 
                 if (posX >= 405.0f && posX <= 423.0f)
                 {
                     if (posY >= 106.0f && posY <= 123.0f)
-                    {
-                        PrisonersCell5.insert(creature->GetGUID());
-                        ++PrisonerCounter5;
-                    }
+                        door = DATA_PRISON_CELL5;
                     else if (posY >= 76.0f && posY <= 91.0f)
-                    {
-                        PrisonersCell6.insert(creature->GetGUID());
-                        ++PrisonerCounter6;
-                    }
-                    else return;
+                        door = DATA_PRISON_CELL6;
                 }
                 else if (posX >= 490.0f && posX <= 506.0f)
                 {
                     if (posY >= 106.0f && posY <= 123.0f)
-                    {
-                        PrisonersCell7.insert(creature->GetGUID());
-                        ++PrisonerCounter7;
-                    }
+                        door = DATA_PRISON_CELL7;
                     else if (posY >= 76.0f && posY <= 91.0f)
-                    {
-                        PrisonersCell8.insert(creature->GetGUID());
-                        ++PrisonerCounter8;
-                    }
-                    else
-                        return;
+                        door = DATA_PRISON_CELL8;
                 }
-                else
-                    return;
 
-                ResetPrisoner(creature);
+                for (uint8 cell = 0; cell < BroggokCellCount; ++cell)
+                {
+                    if (BroggokCells[cell] != door)
+                        continue;
+
+                    Prisoners[cell].insert(creature->GetGUID());
+                    PrisonerSpawns[cell].insert(creature->GetSpawnId());
+
+                    // He may return while the next try has already begun
+                    if (cell == OpenCell && GetBossState(DATA_BROGGOK) == IN_PROGRESS)
+                        ReleasePrisoner(creature);
+                    else
+                        LockPrisoner(creature);
+                }
             }
 
             void PrisonerDied(ObjectGuid guid)
             {
-                if (PrisonersCell5.find(guid) != PrisonersCell5.end() && --PrisonerCounter5 <= 0)
-                    ActivateCell(DATA_PRISON_CELL6);
-                else if (PrisonersCell6.find(guid) != PrisonersCell6.end() && --PrisonerCounter6 <= 0)
-                    ActivateCell(DATA_PRISON_CELL7);
-                else if (PrisonersCell7.find(guid) != PrisonersCell7.end() && --PrisonerCounter7 <= 0)
-                    ActivateCell(DATA_PRISON_CELL8);
-                else if (PrisonersCell8.find(guid) != PrisonersCell8.end() && --PrisonerCounter8 <= 0)
-                    ActivateCell(DATA_DOOR_4);
+                if (GetBossState(DATA_BROGGOK) != IN_PROGRESS || OpenCell >= BroggokCellCount || Prisoners[OpenCell].find(guid) == Prisoners[OpenCell].end())
+                    return;
+
+                if (!HasLivingPrisoner(OpenCell))
+                    ActivateCell(OpenCell + 1);
             }
 
-            void ActivateCell(uint8 id)
+            // Nobody stays behind the bars when the cells are closed after a wipe
+            void FreePlayers()
             {
-                switch (id)
+                if (GetBossState(DATA_BROGGOK) == DONE)
+                    return;
+
+                for (MapReference const& ref : instance->GetPlayers())
                 {
-                    case DATA_PRISON_CELL5:
-                        HandleGameObject(PrisonCellGUIDs[id - DATA_PRISON_CELL1], true);
-                        ActivatePrisoners(PrisonersCell5);
-                        break;
-                    case DATA_PRISON_CELL6:
-                        HandleGameObject(PrisonCellGUIDs[id - DATA_PRISON_CELL1], true);
-                        ActivatePrisoners(PrisonersCell6);
-                        break;
-                    case DATA_PRISON_CELL7:
-                        HandleGameObject(PrisonCellGUIDs[id - DATA_PRISON_CELL1], true);
-                        ActivatePrisoners(PrisonersCell7);
-                        break;
-                    case DATA_PRISON_CELL8:
-                        HandleGameObject(PrisonCellGUIDs[id - DATA_PRISON_CELL1], true);
-                        ActivatePrisoners(PrisonersCell8);
-                        break;
-                    case DATA_DOOR_4:
-                        HandleGameObject(PrisonDoor4GUID, true);
-                        if (Creature* broggok = instance->GetCreature(BroggokGUID))
-                            broggok->AI()->DoAction(ACTION_ACTIVATE_BROGGOK);
-                        break;
+                    Player* player = ref.GetSource();
+                    if (!player || !player->IsAlive() || player->IsGameMaster())
+                        continue;
+
+                    for (uint8 cell = GetBossState(DATA_BROGGOK) == IN_PROGRESS ? OpenCell + 1 : 0; cell < BroggokCellCount; ++cell)
+                    {
+                        Position const& front = BroggokCellFronts[cell];
+                        float const depth = std::fabs(player->GetPositionX() - front.GetPositionX());
+                        if (depth > 8.0f && depth < 20.0f && std::fabs(player->GetPositionY() - front.GetPositionY()) < 9.0f && std::fabs(player->GetPositionZ() - front.GetPositionZ()) < 10.0f
+                            && (player->GetPositionX() < front.GetPositionX()) == (front.GetOrientation() == 0.0f))
+                            player->NearTeleportTo(front);
+                    }
                 }
             }
 
-            void ActivatePrisoners(GuidSet const& prisoners)
+            void Update(uint32 diff) override
             {
-                for (GuidSet::const_iterator i = prisoners.begin(); i != prisoners.end(); ++i)
-                    if (Creature* prisoner = instance->GetCreature(*i))
-                    {
-                        prisoner->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-                        prisoner->SetImmuneToAll(false);
-                        prisoner->AI()->DoZoneInCombat();
-                    }
+                if (CellCheckTimer <= diff)
+                {
+                    CellCheckTimer = 1000;
+                    FreePlayers();
+                }
+                else
+                    CellCheckTimer -= diff;
+            }
+
+            bool HasLivingPrisoner(uint8 cell) const
+            {
+                for (ObjectGuid const& guid : Prisoners[cell])
+                    if (Creature* prisoner = instance->GetCreature(guid))
+                        if (prisoner->IsAlive())
+                            return true;
+
+                return false;
+            }
+
+            void ActivateCell(uint8 cell)
+            {
+                // The dead prisoners of an interrupted try are missing after a restart
+                while (cell < BroggokCellCount && !HasLivingPrisoner(cell))
+                    HandleGameObject(PrisonCellGUIDs[BroggokCells[cell++] - DATA_PRISON_CELL1], true);
+
+                OpenCell = cell;
+
+                if (cell < BroggokCellCount)
+                {
+                    HandleGameObject(PrisonCellGUIDs[BroggokCells[cell] - DATA_PRISON_CELL1], true);
+                    for (ObjectGuid const& guid : Prisoners[cell])
+                        if (Creature* prisoner = instance->GetCreature(guid))
+                            if (prisoner->IsAlive())
+                                ReleasePrisoner(prisoner);
+                }
+                else
+                {
+                    HandleGameObject(PrisonDoor4GUID, true);
+                    if (Creature* broggok = instance->GetCreature(BroggokGUID))
+                        broggok->AI()->DoAction(ACTION_ACTIVATE_BROGGOK);
+                }
             }
 
         protected:
@@ -303,15 +345,10 @@ class instance_blood_furnace : public InstanceMapScript
 
             ObjectGuid PrisonCellGUIDs[8];
 
-            GuidSet PrisonersCell5;
-            GuidSet PrisonersCell6;
-            GuidSet PrisonersCell7;
-            GuidSet PrisonersCell8;
-
-            uint8 PrisonerCounter5;
-            uint8 PrisonerCounter6;
-            uint8 PrisonerCounter7;
-            uint8 PrisonerCounter8;
+            GuidSet Prisoners[BroggokCellCount];
+            std::set<ObjectGuid::LowType> PrisonerSpawns[BroggokCellCount];
+            uint8 OpenCell;
+            uint32 CellCheckTimer;
         };
 
         InstanceScript* GetInstanceScript(InstanceMap* map) const override

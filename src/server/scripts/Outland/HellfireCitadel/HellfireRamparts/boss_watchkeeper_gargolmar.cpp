@@ -83,7 +83,7 @@ class boss_watchkeeper_gargolmar : public CreatureScript
             {
                 BossAI::JustEngagedWith(who);
                 Talk(SAY_AGGRO);
-                events.ScheduleEvent(EVENT_MORTAL_WOUND, 5000);
+                events.ScheduleEvent(EVENT_MORTAL_WOUND, urand(12000, 13000));
                 events.ScheduleEvent(EVENT_SURGE, 4000);
                 events.ScheduleEvent(EVENT_OVERPOWER, urand(7000, 12000));
             }
@@ -133,13 +133,13 @@ class boss_watchkeeper_gargolmar : public CreatureScript
                     {
                         case EVENT_MORTAL_WOUND:
                             DoCastVictim(SPELL_MORTAL_WOUND);
-                            events.ScheduleEvent(EVENT_MORTAL_WOUND, urand (5000, 13000));
+                            events.ScheduleEvent(EVENT_MORTAL_WOUND, urand(11000, 13000));
                             break;
                         case EVENT_SURGE:
                             Talk(SAY_SURGE);
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
                                 DoCast(target, SPELL_SURGE);
-                            events.ScheduleEvent(EVENT_SURGE, urand (5000, 13000));
+                            events.ScheduleEvent(EVENT_SURGE, urand(13000, 15500));
                             break;
                         case EVENT_OVERPOWER:
                             // The interval is an estimate

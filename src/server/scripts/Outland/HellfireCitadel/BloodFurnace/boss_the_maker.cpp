@@ -33,7 +33,8 @@ enum Spells
     SPELL_ACID_SPRAY            = 38153,
     SPELL_EXPLODING_BREAKER     = 30925,
     SPELL_KNOCKDOWN             = 20276,
-    SPELL_DOMINATION            = 25772
+    SPELL_DOMINATION            = 25772,
+    H_SPELL_DOMINATION          = 30923
 };
 
 enum Events
@@ -60,8 +61,16 @@ class boss_the_maker : public CreatureScript
 
                 events.ScheduleEvent(EVENT_ACID_SPRAY, 15000);
                 events.ScheduleEvent(EVENT_EXPLODING_BREAKER, 6000);
-                events.ScheduleEvent(EVENT_DOMINATION, 120000);
+                events.ScheduleEvent(EVENT_DOMINATION, IsHeroic() ? urand(16000, 22000) : 120000);
                 events.ScheduleEvent(EVENT_KNOCKDOWN, 10000);
+            }
+
+            void Reset() override
+            {
+                _Reset();
+                // Nobody stays charmed when he is the last one alive
+                instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_DOMINATION);
+                instance->DoRemoveAurasDueToSpellOnPlayers(H_SPELL_DOMINATION);
             }
 
             void KilledUnit(Unit* who) override
@@ -91,8 +100,9 @@ class boss_the_maker : public CreatureScript
                         break;
                     case EVENT_DOMINATION:
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
-                            DoCast(target, SPELL_DOMINATION);
-                        events.ScheduleEvent(EVENT_DOMINATION, 120000);
+                            DoCast(target, DUNGEON_MODE(SPELL_DOMINATION, H_SPELL_DOMINATION));
+                        // The interval of the heroic mode is an estimate
+                        events.ScheduleEvent(EVENT_DOMINATION, IsHeroic() ? urand(20000, 30000) : 120000);
                         break;
                     case EVENT_KNOCKDOWN:
                         DoCastVictim(SPELL_KNOCKDOWN);

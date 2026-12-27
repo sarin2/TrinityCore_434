@@ -20,7 +20,9 @@
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
@@ -29,7 +31,8 @@ namespace BloodFurnace::Broggok
 {
 enum Yells
 {
-    SAY_AGGRO                   = 0
+    SAY_AGGRO                   = 0,
+    SAY_RELEASE_PRISONERS       = 1
 };
 
 enum Spells
@@ -63,12 +66,6 @@ class boss_broggok : public CreatureScript
                 DoAction(ACTION_RESET_BROGGOK);
             }
 
-            void JustEngagedWith(Unit* who) override
-            {
-                BossAI::JustEngagedWith(who);
-                Talk(SAY_AGGRO);
-            }
-
             void JustSummoned(Creature* summoned) override
             {
                 if (summoned->GetEntry() == NPC_BROGGOK_POISON_CLOUD)
@@ -77,6 +74,35 @@ class boss_broggok : public CreatureScript
                     summoned->CastSpell(summoned, SPELL_POISON_CLOUD_PASSIVE, true);
                     summons.Summon(summoned);
                 }
+            }
+
+            bool IsPlayerInRoom() const
+            {
+                for (MapReference const& ref : me->GetMap()->GetPlayers())
+                    if (Player* player = ref.GetSource())
+                        if (player->IsAlive() && player->GetPositionX() > 395.0f && player->GetPositionX() < 516.0f && player->GetPositionY() > -60.0f && player->GetPositionY() < 152.0f)
+                            return true;
+
+                return false;
+            }
+
+            void UpdateAI(uint32 diff) override
+            {
+                // Passive during the fight against the prisoners, he does not notice a wipe. The room is closed until he is reset.
+                if (instance->GetBossState(DATA_BROGGOK) == IN_PROGRESS && !me->IsInEvadeMode() && (!me->IsInCombat() || !IsPlayerInRoom()))
+                {
+                    if (me->IsEngaged())
+                        EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+                    else
+                    {
+                        me->CombatStop(true);
+                        me->setActive(false);
+                        Reset();
+                    }
+                    return;
+                }
+
+                BossAI::UpdateAI(diff);
             }
 
             void ExecuteEvent(uint32 eventId) override
@@ -105,9 +131,12 @@ class boss_broggok : public CreatureScript
                 switch (action)
                 {
                     case ACTION_PREPARE_BROGGOK:
+                        me->setActive(true); // has to notice that everybody has left
+                        Talk(SAY_RELEASE_PRISONERS);
                         DoZoneInCombat();
                         break;
                     case ACTION_ACTIVATE_BROGGOK:
+                        Talk(SAY_AGGRO);
                         me->SetReactState(REACT_AGGRESSIVE);
                         me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
                         me->SetImmuneToAll(false);

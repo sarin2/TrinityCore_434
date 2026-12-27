@@ -27,7 +27,6 @@ namespace BloodFurnace::KelidanTheBreaker
 enum Kelidan
 {
     SAY_WAKE                    = 0,
-    SAY_ADD_AGGRO               = 1,
     SAY_KILL                    = 2,
     SAY_NOVA                    = 3,
     SAY_DIE                     = 4,
@@ -47,7 +46,9 @@ enum Kelidan
     ENTRY_KELIDAN               = 17377,
     ENTRY_CHANNELER             = 17653,
 
-    ACTION_ACTIVATE_ADDS        = 92
+    ACTION_ACTIVATE_ADDS        = 92,
+
+    SAY_CHANNELER_AGGRO         = 0
 };
 
 const float ShadowmoonChannelers[5][4]=
@@ -79,7 +80,6 @@ class boss_kelidan_the_breaker : public CreatureScript
                 Corruption_Timer = 5000;
                 check_Timer = 0;
                 Firenova = false;
-                addYell = false;
             }
 
             uint32 ShadowVolley_Timer;
@@ -88,7 +88,6 @@ class boss_kelidan_the_breaker : public CreatureScript
             uint32 Corruption_Timer;
             uint32 check_Timer;
             bool Firenova;
-            bool addYell;
             ObjectGuid Channelers[5];
 
             void Reset() override
@@ -120,11 +119,6 @@ class boss_kelidan_the_breaker : public CreatureScript
 
             void ChannelerEngaged(Unit* who)
             {
-                if (who && !addYell)
-                {
-                    addYell = true;
-                    Talk(SAY_ADD_AGGRO);
-                }
                 for (uint8 i = 0; i<5; ++i)
                 {
                     Creature* channeler = ObjectAccessor::GetCreature(*me, Channelers[i]);
@@ -241,7 +235,8 @@ class boss_kelidan_the_breaker : public CreatureScript
                     if (IsHeroic())
                         DoTeleportAll(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), me->GetOrientation());
 
-                    BurningNova_Timer = 20000 + rand32() % 8000;
+                    // The timer stands still until the nova
+                    BurningNova_Timer = urand(13000, 21000);
                     Firenova_Timer= 5000;
                     Firenova = true;
                 }
@@ -304,6 +299,8 @@ class npc_shadowmoon_channeler : public CreatureScript
 
             void JustEngagedWith(Unit* who) override
             {
+                Talk(SAY_CHANNELER_AGGRO);
+
                 if (Creature* Kelidan = me->FindNearestCreature(ENTRY_KELIDAN, 100))
                     ENSURE_AI(boss_kelidan_the_breaker::boss_kelidan_the_breakerAI, Kelidan->AI())->ChannelerEngaged(who);
                 if (me->IsNonMeleeSpellCast(false))
@@ -322,6 +319,10 @@ class npc_shadowmoon_channeler : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
+                // Keli'dan's engagement also reaches the corpses, they must not call new channelers
+                if (!me->IsAlive())
+                    return;
+
                 if (!UpdateVictim())
                 {
                     if (check_Timer <= diff)

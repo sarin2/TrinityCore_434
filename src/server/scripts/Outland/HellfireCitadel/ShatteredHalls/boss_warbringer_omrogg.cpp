@@ -39,7 +39,7 @@ enum Yells
 {
     YELL_DIE_L                  = 0,
     YELL_DIE_R                  = 1,
-    EMOTE_ENRAGE                = 2,
+    EMOTE_ROAR                  = 2,
 };
 
 enum Spells
@@ -90,6 +90,9 @@ static Yell GoCombatDelay[]=
     {2, NPC_RIGHT_HEAD},
 };
 
+// Only the first dialogue has a third line
+static Yell GoCombatDelay2 = {8, NPC_LEFT_HEAD};
+
 static Yell Threat[]=
 {
     {3, NPC_LEFT_HEAD},
@@ -110,7 +113,7 @@ static Yell ThreatDelay2[]=
 {
     {7, NPC_LEFT_HEAD},
     {7, NPC_RIGHT_HEAD},
-    {8, NPC_LEFT_HEAD},
+    {-1, NPC_LEFT_HEAD}, // no third line
     {9, NPC_LEFT_HEAD},
 };
 
@@ -148,6 +151,7 @@ class boss_warbringer_omrogg : public CreatureScript
             void Initialize()
             {
                 AggroYell = false;
+                AggroYell2 = false;
                 ThreatYell = false;
                 ThreatYell2 = false;
                 KillingYell = false;
@@ -155,8 +159,7 @@ class boss_warbringer_omrogg : public CreatureScript
                 Delay_Timer = 4000;
                 BlastWave_Timer = 0;
                 BlastCount = 0;
-                Fear_Timer = 8000;
-                BurningMaul_Timer = 25000;
+                BurningMaul_Timer = urand(46000, 52000);
                 ThunderClap_Timer = 15000;
                 ResetThreat_Timer = 30000;
             }
@@ -283,10 +286,17 @@ class boss_warbringer_omrogg : public CreatureScript
                     if (!LeftHead || !RightHead)
                         return;
 
+                    if (AggroYell2)
+                    {
+                        LeftHead->AI()->Talk(GoCombatDelay2.id);
+                        AggroYell2 = false;
+                    }
+
                     if (AggroYell)
                     {
                         RightHead->AI()->Talk(GoCombatDelay[iaggro].id);
                         AggroYell = false;
+                        AggroYell2 = iaggro == 0;
                     }
 
                     if (ThreatYell2)
@@ -303,7 +313,7 @@ class boss_warbringer_omrogg : public CreatureScript
 
                         source->AI()->Talk(ThreatDelay1[ithreat].id);
                         ThreatYell = false;
-                        ThreatYell2 = true;
+                        ThreatYell2 = ThreatDelay2[ithreat].id >= 0;
                     }
 
                     if (KillingYell)
@@ -321,7 +331,7 @@ class boss_warbringer_omrogg : public CreatureScript
                 if (BlastCount && BlastWave_Timer <= diff)
                 {
                     DoCast(me, SPELL_BLAST_WAVE);
-                    BlastWave_Timer = 5000;
+                    BlastWave_Timer = urand(7000, 10000);
                     ++BlastCount;
 
                     if (BlastCount == 3)
@@ -332,10 +342,11 @@ class boss_warbringer_omrogg : public CreatureScript
 
                 if (BurningMaul_Timer <= diff)
                 {
-                    Talk(EMOTE_ENRAGE);
+                    Talk(EMOTE_ROAR);
+                    DoCast(me, SPELL_FEAR);
                     DoCast(me, SPELL_BURNING_MAUL);
-                    BurningMaul_Timer = 40000;
-                    BlastWave_Timer = 16000;
+                    BurningMaul_Timer = urand(45000, 50000);
+                    BlastWave_Timer = urand(4000, 6000);
                     BlastCount = 1;
                 }
                 else
@@ -349,18 +360,10 @@ class boss_warbringer_omrogg : public CreatureScript
                         ResetThreatList();
                         AddThreat(target, 0.0f);
                     }
-                    ResetThreat_Timer = 25000 + rand32() % 15000;
+                    ResetThreat_Timer = urand(38000, 55000);
                 }
                 else
                     ResetThreat_Timer -= diff;
-
-                if (Fear_Timer <= diff)
-                {
-                    DoCast(me, SPELL_FEAR);
-                    Fear_Timer = 15000 + rand32() % 20000;
-                }
-                else
-                    Fear_Timer -= diff;
 
                 if (ThunderClap_Timer <= diff)
                 {
@@ -381,6 +384,7 @@ class boss_warbringer_omrogg : public CreatureScript
                 int ikilling;
 
                 bool AggroYell;
+                bool AggroYell2;
                 bool ThreatYell;
                 bool ThreatYell2;
                 bool KillingYell;
@@ -388,7 +392,6 @@ class boss_warbringer_omrogg : public CreatureScript
                 uint32 Delay_Timer;
                 uint32 BlastWave_Timer;
                 uint32 BlastCount;
-                uint32 Fear_Timer;
                 uint32 BurningMaul_Timer;
                 uint32 ThunderClap_Timer;
                 uint32 ResetThreat_Timer;

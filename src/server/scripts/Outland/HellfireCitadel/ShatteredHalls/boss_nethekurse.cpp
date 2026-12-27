@@ -17,8 +17,8 @@
 
 /* ScriptData
 SDName: Boss_Grand_Warlock_Nethekurse
-SD%Complete: 75
-SDComment: encounter not fully completed. missing part where boss kill minions.
+SD%Complete: 95
+SDComment: He does not kill the last convert himself when the group is too slow.
 SDCategory: Hellfire Citadel, Shattered Halls
 EndScriptData */
 
@@ -29,13 +29,17 @@ npc_lesser_shadow_fissure
 EndContentData */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "shattered_halls.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
+#include <set>
 
 namespace ShatteredHalls::Nethekurse
 {
@@ -44,10 +48,17 @@ enum Says
     SAY_INTRO          = 0,
     SAY_PEON_ATTACKED  = 1,
     SAY_PEON_DIES      = 2,
-    SAY_TAUNT          = 3,
+    SAY_TORMENT_FISSURE = 3,
     SAY_AGGRO          = 4,
     SAY_SLAY           = 5,
-    SAY_DIE            = 6
+    SAY_DIE            = 6,
+    SAY_TORMENT_COIL   = 7,
+    SAY_TORMENT_SEAR   = 8,
+
+    // Fel Orc Convert
+    SAY_PEON_FEARED    = 0,
+    SAY_PEON_AGGRO     = 1,
+    SAY_PEON_SEARED    = 2
 };
 
 enum Spells
@@ -68,10 +79,13 @@ enum Spells
 
 enum SetData
 {
-    SETDATA_DATA               = 1,
     SETDATA_PEON_AGGRO         = 1,
-    SETDATA_PEON_DEATH         = 2
+    SETDATA_PEON_DEATH         = 2, // the value is the spawn id
+    SETDATA_PEON_EVADE         = 3
 };
+
+uint32 const PeonCount = 4;
+float const PeonDistance = 45.0f;
 
 enum Events
 {
@@ -97,18 +111,17 @@ class boss_grand_warlock_nethekurse : public CreatureScript
 
             void Initialize()
             {
-                IsIntroEvent = false;
-                IntroOnce = false;
                 IsMainEvent = false;
-                //HasTaunted = false;
                 SpinOnce = false;
                 Phase = false;
 
                 PeonEngagedCount = 0;
-                PeonKilledCount = 0;
 
-                IntroEvent_Timer = 90000;    // how long before getting bored and kills his minions?
-                DeathCoil_Timer = 20000;
+                Torment_Timer = 1000;
+                Cry_Timer = 0;
+                Cry_Group = 0;
+                Attack_Timer = 0;
+                DeathCoil_Timer = urand(20000, 24000);
                 ShadowFissure_Timer = 8000;
                 Cleave_Timer = 5000;
             }
@@ -116,9 +129,11 @@ class boss_grand_warlock_nethekurse : public CreatureScript
             void Reset() override
             {
                 _Reset();
-                me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-
                 Initialize();
+
+                for (ObjectGuid::LowType spawnId : KilledPeons)
+                    me->GetMap()->Respawn(SPAWN_TYPE_CREATURE, spawnId);
+                KilledPeons.clear();
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -129,30 +144,31 @@ class boss_grand_warlock_nethekurse : public CreatureScript
 
             void SetData(uint32 data, uint32 value) override
             {
-                if (data != SETDATA_DATA)
-                    return;
-
-                switch (value)
+                switch (data)
                 {
                     case SETDATA_PEON_AGGRO:
-                        if (PeonEngagedCount >= 4)
+                        if (IsMainEvent)
                             return;
 
+                        me->InterruptNonMeleeSpells(false);
                         Talk(SAY_PEON_ATTACKED);
                         ++PeonEngagedCount;
                         break;
+                    case SETDATA_PEON_EVADE:
+                        if (PeonEngagedCount > KilledPeons.size())
+                            --PeonEngagedCount;
+                        break;
                     case SETDATA_PEON_DEATH:
-                        if (PeonKilledCount >= 4)
+                        KilledPeons.insert(value);
+                        if (IsMainEvent)
                             return;
 
                         Talk(SAY_PEON_DIES);
-                        ++PeonKilledCount;
 
-                        if (PeonKilledCount == 4)
+                        if (KilledPeons.size() == PeonCount)
                         {
-                            IsIntroEvent = false;
                             IsMainEvent = true;
-                            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+                            Attack_Timer = urand(4000, 5000);
                         }
                         break;
                     default:
@@ -160,23 +176,85 @@ class boss_grand_warlock_nethekurse : public CreatureScript
                 }
             }
 
-            void DoTauntPeons()
+            std::vector<Creature*> GetPeons()
             {
-                Talk(SAY_TAUNT);
+                std::vector<Creature*> peons;
+                me->GetCreatureListWithEntryInGrid(peons, NPC_FEL_ORC_CONVERT, PeonDistance);
+                Trinity::Containers::EraseIf(peons, [](Creature const* peon) { return !peon->IsAlive(); });
+                return peons;
+            }
 
-                /// @todo kill the peons first
-                IsIntroEvent = false;
-                PeonEngagedCount = 4;
-                PeonKilledCount = 4;
-                IsMainEvent = true;
-                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+            // The tormented one cries out when the horror or the channel ends
+            void LetPeonCry(uint32 diff)
+            {
+                if (!Cry_Timer)
+                    return;
+
+                if (Cry_Timer > diff)
+                {
+                    Cry_Timer -= diff;
+                    return;
+                }
+
+                Cry_Timer = 0;
+                if (Creature* peon = ObjectAccessor::GetCreature(*me, CryingPeonGUID))
+                    if (peon->IsAlive() && !peon->IsEngaged() && peon->IsAIEnabled())
+                        peon->AI()->Talk(Cry_Group);
+            }
+
+            void TormentPeons(uint32 diff)
+            {
+                LetPeonCry(diff);
+
+                if (Torment_Timer > diff)
+                {
+                    Torment_Timer -= diff;
+                    return;
+                }
+
+                Torment_Timer = 1000;
+
+                Player* player = me->SelectNearestPlayer(60.0f);
+                if (!player || !me->IsWithinLOSInMap(player))
+                    return;
+
+                std::vector<Creature*> peons = GetPeons();
+                if (peons.empty())
+                {
+                    IsMainEvent = true;
+                    return;
+                }
+
+                me->InterruptNonMeleeSpells(false);
+
+                Creature* peon = Trinity::Containers::SelectRandomContainerElement(peons);
+                Torment_Timer = urand(3000, 8000);
+                CryingPeonGUID = peon->GetGUID();
+                switch (urand(0, 2))
+                {
+                    case 0:
+                        Talk(SAY_TORMENT_FISSURE);
+                        // The spell only accepts enemies
+                        DoCast(peon, SPELL_SHADOW_FISSURE, TRIGGERED_IGNORE_TARGET_CHECK);
+                        break;
+                    case 1:
+                        Talk(SAY_TORMENT_COIL);
+                        DoCast(peon, SPELL_DEATH_COIL);
+                        Cry_Timer = 3000;
+                        Cry_Group = SAY_PEON_FEARED;
+                        break;
+                    default:
+                        Talk(SAY_TORMENT_SEAR);
+                        DoCast(SPELL_SHADOW_SEAR);
+                        Torment_Timer = urand(12000, 15000);
+                        Cry_Timer = 12000;
+                        Cry_Group = SAY_PEON_SEARED;
+                        break;
+                }
             }
 
             void AttackStart(Unit* who) override
             {
-                if (IsIntroEvent || !IsMainEvent)
-                    return;
-
                 if (me->Attack(who, true))
                 {
                     if (Phase)
@@ -188,31 +266,31 @@ class boss_grand_warlock_nethekurse : public CreatureScript
 
             void MoveInLineOfSight(Unit* who) override
             {
-                if (!IntroOnce && me->IsWithinDistInMap(who, 30.0f))
-                {
-                    if (who->GetTypeId() != TYPEID_PLAYER)
-                        return;
-
-                    Talk(SAY_INTRO);
-                    IntroOnce = true;
-                    IsIntroEvent = true;
-
-                    instance->SetBossState(DATA_NETHEKURSE, IN_PROGRESS);
-                }
-
-                if (IsIntroEvent || !IsMainEvent)
-                    return;
-
-                ScriptedAI::MoveInLineOfSight(who);
+                if (IsMainEvent)
+                    ScriptedAI::MoveInLineOfSight(who);
             }
 
-            void JustEngagedWith(Unit* /*who*/) override
+            void JustEngagedWith(Unit* who) override
             {
-                Talk(SAY_AGGRO);
+                std::vector<Creature*> peons;
+                if (!IsMainEvent)
+                    peons = GetPeons();
+
+                IsMainEvent = true;
+                Attack_Timer = 0;
+                me->InterruptNonMeleeSpells(false);
+                BossAI::JustEngagedWith(who);
+
+                Talk(peons.empty() ? SAY_AGGRO : SAY_INTRO);
+                for (Creature* peon : peons)
+                    if (peon->IsAIEnabled() && !peon->IsEngaged())
+                        peon->AI()->AttackStart(who);
             }
 
             void JustSummoned(Creature* summoned) override
             {
+                summons.Summon(summoned);
+
                 summoned->SetFaction(FACTION_MONSTER_2);
                 summoned->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
                 summoned->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
@@ -222,29 +300,34 @@ class boss_grand_warlock_nethekurse : public CreatureScript
                 summoned->CastSpell(summoned, SPELL_CONSUMPTION, CastSpellExtraArgs(false).SetOriginalCaster(me->GetGUID()));
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                Talk(SAY_SLAY);
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_SLAY);
             }
 
             void UpdateAI(uint32 diff) override
             {
-                if (IsIntroEvent)
-                {
-                    if (instance->GetBossState(DATA_NETHEKURSE) == IN_PROGRESS)
-                    {
-                        if (IntroEvent_Timer <= diff)
-                            DoTauntPeons();
-                        else
-                            IntroEvent_Timer -= diff;
-                    }
-                }
-
                 if (!UpdateVictim())
+                {
+                    if (!IsMainEvent)
+                    {
+                        if (!PeonEngagedCount)
+                            TormentPeons(diff);
+                    }
+                    else if (Attack_Timer)
+                    {
+                        if (Attack_Timer <= diff)
+                        {
+                            Attack_Timer = 0;
+                            if (Player* player = me->SelectNearestPlayer(100.0f))
+                                AttackStart(player);
+                        }
+                        else
+                            Attack_Timer -= diff;
+                    }
                     return;
-
-                if (!IsMainEvent)
-                    return;
+                }
 
                 if (Phase)
                 {
@@ -267,23 +350,27 @@ class boss_grand_warlock_nethekurse : public CreatureScript
                 {
                     if (ShadowFissure_Timer <= diff)
                     {
-                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                            DoCast(target, SPELL_SHADOW_FISSURE);
-                        ShadowFissure_Timer = urand(7500, 15000);
+                        Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0);
+                        if (target && DoCast(target, SPELL_SHADOW_FISSURE) == SPELL_CAST_OK)
+                            ShadowFissure_Timer = urand(8400, 9000);
+                        else
+                            ShadowFissure_Timer = 1000;
                     }
                     else
                         ShadowFissure_Timer -= diff;
 
                     if (DeathCoil_Timer <= diff)
                     {
-                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                            DoCast(target, SPELL_DEATH_COIL);
-                        DeathCoil_Timer = urand(15000, 20000);
+                        Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 30.0f);
+                        if (target && DoCast(target, SPELL_DEATH_COIL) == SPELL_CAST_OK)
+                            DeathCoil_Timer = urand(10000, 12000);
+                        else
+                            DeathCoil_Timer = 1000;
                     }
                     else
                         DeathCoil_Timer -= diff;
 
-                    if (!HealthAbovePct(20))
+                    if (!HealthAbovePct(25))
                     {
                         Phase = true;
 
@@ -299,17 +386,18 @@ class boss_grand_warlock_nethekurse : public CreatureScript
             }
 
             private:
+                std::set<ObjectGuid::LowType> KilledPeons;
                 uint32 PeonEngagedCount;
-                uint32 PeonKilledCount;
-                uint32 IntroEvent_Timer;
+                uint32 Torment_Timer;
+                uint32 Cry_Timer;
+                uint8 Cry_Group;
+                ObjectGuid CryingPeonGUID;
+                uint32 Attack_Timer;
                 uint32 DeathCoil_Timer;
                 uint32 ShadowFissure_Timer;
                 uint32 Cleave_Timer;
-                bool IntroOnce;
-                bool IsIntroEvent;
                 bool IsMainEvent;
                 bool SpinOnce;
-                //bool HasTaunted;
                 bool Phase;
         };
 
@@ -342,28 +430,48 @@ class npc_fel_orc_convert : public CreatureScript
 
             void MoveInLineOfSight(Unit* /*who*/) override { }
 
+            void InformNethekurse(uint32 data, uint32 value = 0)
+            {
+                if (Creature* Kurse = ObjectAccessor::GetCreature(*me, instance->GetGuidData(NPC_GRAND_WARLOCK_NETHEKURSE)))
+                    if (Kurse->IsAIEnabled() && Kurse->GetHomePosition().IsInDist(me->GetHomePosition(), PeonDistance))
+                        Kurse->AI()->SetData(data, value);
+            }
+
             void JustEngagedWith(Unit* /*who*/) override
             {
                 events.ScheduleEvent(EVENT_HEMORRHAGE, 3000);
+                Talk(SAY_PEON_AGGRO);
+                InformNethekurse(SETDATA_PEON_AGGRO);
+            }
 
-                if (Creature* Kurse = ObjectAccessor::GetCreature(*me, instance->GetGuidData(NPC_GRAND_WARLOCK_NETHEKURSE)))
-                    if (me->IsWithinDist(Kurse, 45.0f))
-                        Kurse->AI()->SetData(SETDATA_DATA, SETDATA_PEON_AGGRO);
+            void EnterEvadeMode(EvadeReason why) override
+            {
+                if (me->IsEngaged())
+                    InformNethekurse(SETDATA_PEON_EVADE);
+                ScriptedAI::EnterEvadeMode(why);
+            }
+
+            // The torments of Nethekurse are only a scene
+            void DamageTaken(Unit* attacker, uint32& damage) override
+            {
+                if (attacker && attacker->GetEntry() == NPC_GRAND_WARLOCK_NETHEKURSE)
+                    damage = 0;
             }
 
             void JustDied(Unit* /*killer*/) override
             {
-                if (instance->GetBossState(DATA_NETHEKURSE) != IN_PROGRESS)
-                    return;
-
-                if (Creature* Kurse = ObjectAccessor::GetCreature(*me, instance->GetGuidData(NPC_GRAND_WARLOCK_NETHEKURSE)))
-                    Kurse->AI()->SetData(SETDATA_DATA, SETDATA_PEON_DEATH);
+                InformNethekurse(SETDATA_PEON_DEATH, me->GetSpawnId());
             }
 
             void UpdateAI(uint32 diff) override
             {
                 if (!UpdateVictim())
+                {
+                    // Back to his place after the fear of a Death Coil
+                    if (!me->IsEngaged() && me->GetMotionMaster()->GetCurrentMovementGeneratorType() == IDLE_MOTION_TYPE && me->GetExactDist2d(me->GetHomePosition()) > 1.0f)
+                        me->GetMotionMaster()->MoveTargetedHome();
                     return;
+                }
 
                 events.Update(diff);
 

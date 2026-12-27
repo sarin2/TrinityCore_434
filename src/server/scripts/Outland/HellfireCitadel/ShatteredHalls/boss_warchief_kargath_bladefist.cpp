@@ -32,6 +32,7 @@ EndContentData */
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "shattered_halls.h"
+#include <algorithm>
 
 namespace ShatteredHalls::WarchiefKargathBladefist
 {
@@ -42,7 +43,8 @@ enum Says
     SAY_DEATH                      = 2,
 
     SAY_CALL_EXECUTIONER_A         = 3,
-    SAY_CALL_EXECUTIONER_H         = 4
+    SAY_CALL_EXECUTIONER_H         = 4,
+    SAY_LEFT_ARENA                 = 5
 };
 
 enum Spells
@@ -60,7 +62,17 @@ enum Creatures
     NPC_REAVER_GUARD               = 17623
 };
 
-#define TARGET_NUM                   5
+// The guards arrive in this order
+uint32 const Guards[] = { NPC_HEARTHEN_GUARD, NPC_REAVER_GUARD, NPC_SHARPSHOOTER_GUARD };
+
+bool IsInArena(Unit const* unit)
+{
+    return unit->GetPositionX() >= 205.0f && unit->GetPositionX() < 256.0f;
+}
+
+uint32 const MAX_DANCE_TARGETS     = 9;
+uint32 const MAX_GUARDS_PER_WAVE   = 4;
+uint32 const MAX_LIVING_GUARDS     = 12;
 
 float AssassEntrance[3] = { 275.136f, -84.29f, 2.3f  }; // y -8
 float AssassExit[3]     = { 184.233f, -84.29f, 2.3f  }; // y -8
@@ -82,11 +94,13 @@ class boss_warchief_kargath_bladefist : public CreatureScript
             void Initialize()
             {
                 summoned = 2;
+                guardWave = 0;
+                danceTargets = urand(3, 4);
                 InBlade = false;
                 Wait_Timer = 0;
 
                 Charge_timer = 0;
-                Blade_Dance_Timer = 45000;
+                Blade_Dance_Timer = urand(30000, 33000);
                 Summon_Assistant_Timer = 30000;
                 Assassins_Timer = 5000;
                 SweepingStrikes_Timer = 10000;
@@ -128,8 +142,9 @@ class boss_warchief_kargath_bladefist : public CreatureScript
                 removeAdds();
             }
 
-            void JustEngagedWith(Unit* /*who*/) override
+            void JustEngagedWith(Unit* who) override
             {
+                BossAI::JustEngagedWith(who);
                 Talk(SAY_AGGRO);
             }
 
@@ -258,7 +273,9 @@ class boss_warchief_kargath_bladefist : public CreatureScript
                     {
                         if (Blade_Dance_Timer <= diff)
                         {
-                            target_num = TARGET_NUM;
+                            target_num = danceTargets;
+                            // Every dance has more targets than the last one
+                            danceTargets = std::min(danceTargets + urand(1, 2), MAX_DANCE_TARGETS);
                             Wait_Timer = 1;
                             InBlade = true;
                             Blade_Dance_Timer = 0;
@@ -273,7 +290,9 @@ class boss_warchief_kargath_bladefist : public CreatureScript
                     {
                         if (Charge_timer <= diff)
                         {
-                            DoCast(SelectTarget(SELECT_TARGET_RANDOM, 0), H_SPELL_CHARGE);
+                            // A charge out of the arena would reset him
+                            if (Unit* target = SelectTarget(SELECT_TARGET_MAXDISTANCE, 0, [](Unit* unit) { return unit->GetTypeId() == TYPEID_PLAYER && IsInArena(unit); }))
+                                DoCast(target, H_SPELL_CHARGE);
                             Charge_timer = 0;
                         }
                         else
@@ -289,38 +308,32 @@ class boss_warchief_kargath_bladefist : public CreatureScript
                     else
                         SweepingStrikes_Timer -= diff;
 
-                    if (Summon_Assistant_Timer <= diff)
-                    {
-                        for (uint8 i = 0; i < summoned; ++i)
-                        {
-                            switch (urand(0, 2))
-                            {
-                                case 0:
-                                    me->SummonCreature(NPC_HEARTHEN_GUARD, AddsEntrance[0], AddsEntrance[1], AddsEntrance[2], 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 30000);
-                                    break;
-                                case 1:
-                                    me->SummonCreature(NPC_SHARPSHOOTER_GUARD, AddsEntrance[0], AddsEntrance[1], AddsEntrance[2], 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 30000);
-                                    break;
-                                case 2:
-                                    me->SummonCreature(NPC_REAVER_GUARD, AddsEntrance[0], AddsEntrance[1], AddsEntrance[2], 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 30000);
-                                    break;
-                            }
-                        }
-                        if (urand(0, 9) < 2)
-                            ++summoned;
-                        Summon_Assistant_Timer = urand(25000, 35000);
-                    }
-                    else
-                        Summon_Assistant_Timer -= diff;
-
                     DoMeleeAttackIfReady();
                 }
 
+                if (Summon_Assistant_Timer <= diff)
+                {
+                    uint32 living = uint32(std::count_if(adds.begin(), adds.end(), [this](ObjectGuid guid)
+                    {
+                        Creature* guard = ObjectAccessor::GetCreature(*me, guid);
+                        return guard && guard->IsAlive();
+                    }));
+                    for (uint32 i = 0; i < summoned && living < MAX_LIVING_GUARDS; ++i, ++living)
+                        me->SummonCreature(Guards[guardWave], AddsEntrance[0], AddsEntrance[1], AddsEntrance[2], 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 30000);
+
+                    guardWave = (guardWave + 1) % std::size(Guards);
+                    if (summoned < MAX_GUARDS_PER_WAVE && urand(0, 9) < 2)
+                        ++summoned;
+                    Summon_Assistant_Timer = 21000;
+                }
+                else
+                    Summon_Assistant_Timer -= diff;
+
                 if (resetcheck_timer <= diff)
                 {
-                    uint32 tempx = uint32(me->GetPositionX());
-                    if (tempx > 255 || tempx < 205)
+                    if (!IsInArena(me))
                     {
+                        Talk(SAY_LEFT_ARENA);
                         EnterEvadeMode();
                         return;
                     }
@@ -341,6 +354,8 @@ class boss_warchief_kargath_bladefist : public CreatureScript
                 uint32 Assassins_Timer;
                 uint32 SweepingStrikes_Timer;
                 uint32 summoned;
+                uint32 guardWave;
+                uint32 danceTargets;
                 uint32 target_num;
                 bool InBlade;
         };

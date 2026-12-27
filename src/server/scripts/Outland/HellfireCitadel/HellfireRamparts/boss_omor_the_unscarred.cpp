@@ -27,6 +27,7 @@ EndScriptData */
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include <algorithm>
 
 namespace HellfireRamparts::OmorTheUnscarred
 {
@@ -37,7 +38,8 @@ enum Says
     SAY_CURSE                    = 2,
     SAY_KILL_1                   = 3,
     SAY_DIE                      = 4,
-    SAY_WIPE                     = 5
+    SAY_WIPE                     = 5,
+    EMOTE_DEMONIC_SHIELD         = 6
 };
 
 enum Spells
@@ -45,11 +47,25 @@ enum Spells
     SPELL_ORBITAL_STRIKE         = 30637,
     SPELL_SHADOW_WHIP            = 30638,
     SPELL_TREACHEROUS_AURA       = 30695,
-    H_SPELL_BANE_OF_TREACHERY    = 37566,
     SPELL_DEMONIC_SHIELD         = 31901,
     SPELL_SHADOW_BOLT            = 30686,
-    H_SPELL_SHADOW_BOLT          = 39297,
     SPELL_SUMMON_FIENDISH_HOUND  = 30707
+};
+
+enum Events
+{
+    EVENT_SHADOW_BOLT            = 1,
+    EVENT_MELEE_SHADOW_BOLT,
+    EVENT_SUMMON_HOUND,
+    EVENT_ORBITAL_STRIKE,
+    EVENT_SHADOW_WHIP,
+    EVENT_TREACHEROUS_AURA,
+    EVENT_DEMONIC_SHIELD
+};
+
+enum Misc
+{
+    MAX_LIVING_HOUNDS            = 5 // safeguard, no limit is known
 };
 
 class boss_omor_the_unscarred : public CreatureScript
@@ -68,23 +84,15 @@ class boss_omor_the_unscarred : public CreatureScript
 
             void Initialize()
             {
-                OrbitalStrike_Timer = 25000;
-                ShadowWhip_Timer = 2000;
-                Aura_Timer = 10000;
-                DemonicShield_Timer = 1000;
-                Shadowbolt_Timer = 2000;
-                Summon_Timer = 10000;
-                SummonedCount = 0;
-                PlayerGUID.Clear();
-                CanPullBack = false;
+                _whipTargetGUID.Clear();
+                _hasSummoned = false;
+                _shieldActive = false;
+                _canShootInMelee = true;
             }
 
             void Reset() override
             {
-                Talk(SAY_WIPE);
-
                 Initialize();
-
                 _Reset();
             }
 
@@ -92,6 +100,19 @@ class boss_omor_the_unscarred : public CreatureScript
             {
                 BossAI::JustEngagedWith(who);
                 Talk(SAY_AGGRO);
+
+                events.ScheduleEvent(EVENT_SHADOW_BOLT, 500);
+                events.ScheduleEvent(EVENT_SUMMON_HOUND, 10000);
+                events.ScheduleEvent(EVENT_TREACHEROUS_AURA, urand(22000, 25000));
+                events.ScheduleEvent(EVENT_ORBITAL_STRIKE, 25000);
+            }
+
+            void EnterEvadeMode(EvadeReason why) override
+            {
+                if (me->IsAlive() && !me->IsInEvadeMode())
+                    Talk(SAY_WIPE);
+
+                BossAI::EnterEvadeMode(why);
             }
 
             void KilledUnit(Unit* /*victim*/) override
@@ -104,130 +125,116 @@ class boss_omor_the_unscarred : public CreatureScript
 
             void JustSummoned(Creature* summoned) override
             {
-                Talk(SAY_SUMMON);
+                BossAI::JustSummoned(summoned);
+
+                if (!_hasSummoned)
+                {
+                    Talk(SAY_SUMMON);
+                    _hasSummoned = true;
+                }
 
                 if (Unit* random = SelectTarget(SELECT_TARGET_RANDOM, 0))
                     summoned->AI()->AttackStart(random);
-
-                ++SummonedCount;
             }
 
             void JustDied(Unit* /*killer*/) override
             {
                 Talk(SAY_DIE);
+                // The hounds fight on after his death
+                summons.clear();
                 _JustDied();
             }
 
-            void UpdateAI(uint32 diff) override
+            void DamageTaken(Unit* /*attacker*/, uint32& damage) override
             {
-                if (!UpdateVictim())
-                    return;
-
-                //only two may be wrong, perhaps increase timer and spawn periodically instead.
-                if (SummonedCount < 2)
+                if (!_shieldActive && me->HealthBelowPctDamaged(20, damage))
                 {
-                    if (Summon_Timer <= diff)
-                    {
-                        me->InterruptNonMeleeSpells(false);
-                        DoCast(me, SPELL_SUMMON_FIENDISH_HOUND);
-                        Summon_Timer = 15000 + rand32() % 15000;
-                    }
-                    else
-                        Summon_Timer -= diff;
+                    _shieldActive = true;
+                    events.ScheduleEvent(EVENT_DEMONIC_SHIELD, 1000);
                 }
+            }
 
-                if (CanPullBack)
+            void ExecuteEvent(uint32 eventId) override
+            {
+                switch (eventId)
                 {
-                    if (ShadowWhip_Timer <= diff)
-                    {
-                        if (Player* temp = ObjectAccessor::GetPlayer(*me, PlayerGUID))
-                        {
-                            //if unit dosen't have this flag, then no pulling back (script will attempt cast, even if orbital strike was resisted)
-                            if (temp->HasUnitMovementFlag(MOVEMENTFLAG_FALLING_FAR))
-                            {
-                                me->InterruptNonMeleeSpells(false);
-                                DoCast(temp, SPELL_SHADOW_WHIP);
-                            }
-                        }
-                        PlayerGUID.Clear();
-                        ShadowWhip_Timer = 2000;
-                        CanPullBack = false;
-                    }
-                    else
-                        ShadowWhip_Timer -= diff;
-                }
-                else
-                    if (OrbitalStrike_Timer <= diff)
-                    {
-                        Unit* temp = nullptr;
+                    case EVENT_SHADOW_BOLT:
+                        // Somebody in front of him is rarely the target of a bolt, the interval of these is an estimate
                         if (me->IsWithinMeleeRange(me->GetVictim()))
-                            temp = me->GetVictim();
-                        else temp = SelectTarget(SELECT_TARGET_RANDOM, 0);
-
-                        if (temp && temp->GetTypeId() == TYPEID_PLAYER)
                         {
-                            DoCast(temp, SPELL_ORBITAL_STRIKE);
-                            OrbitalStrike_Timer = 14000 + rand32() % 2000;
-                            PlayerGUID = temp->GetGUID();
-
-                            if (PlayerGUID)
-                                CanPullBack = true;
+                            if (!_canShootInMelee)
+                            {
+                                events.ScheduleEvent(EVENT_SHADOW_BOLT, 1000);
+                                break;
+                            }
+                            _canShootInMelee = false;
+                            events.ScheduleEvent(EVENT_MELEE_SHADOW_BOLT, urand(20000, 30000));
                         }
-                    }
-                    else
-                        OrbitalStrike_Timer -= diff;
-
-                if (HealthBelowPct(20))
-                {
-                    if (DemonicShield_Timer <= diff)
+                        DoCastVictim(SPELL_SHADOW_BOLT);
+                        events.ScheduleEvent(EVENT_SHADOW_BOLT, urand(4000, 6500));
+                        break;
+                    case EVENT_MELEE_SHADOW_BOLT:
+                        _canShootInMelee = true;
+                        break;
+                    case EVENT_SUMMON_HOUND:
                     {
-                        DoCast(me, SPELL_DEMONIC_SHIELD);
-                        DemonicShield_Timer = 15000;
+                        uint32 const hounds = uint32(std::count_if(summons.begin(), summons.end(), [this](ObjectGuid guid)
+                        {
+                            Creature* hound = ObjectAccessor::GetCreature(*me, guid);
+                            return hound && hound->IsAlive();
+                        }));
+                        if (hounds < MAX_LIVING_HOUNDS)
+                            DoCastSelf(SPELL_SUMMON_FIENDISH_HOUND);
+                        events.ScheduleEvent(EVENT_SUMMON_HOUND, IsHeroic() ? urand(10000, 12500) : urand(15000, 30000));
+                        break;
                     }
-                    else
-                        DemonicShield_Timer -= diff;
-                }
-
-                if (Aura_Timer <= diff)
-                {
-                    Talk(SAY_CURSE);
-
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                    case EVENT_ORBITAL_STRIKE:
                     {
-                        DoCast(target, SPELL_TREACHEROUS_AURA);
-                        Aura_Timer = 8000 + rand32() % 8000;
+                        Unit* target = me->IsWithinMeleeRange(me->GetVictim()) ? me->GetVictim() : SelectTarget(SELECT_TARGET_RANDOM, 0);
+                        if (!target || target->GetTypeId() != TYPEID_PLAYER)
+                        {
+                            events.ScheduleEvent(EVENT_ORBITAL_STRIKE, 1000);
+                            break;
+                        }
+
+                        DoCast(target, SPELL_ORBITAL_STRIKE);
+                        _whipTargetGUID = target->GetGUID();
+                        // Nothing may delay the whip while the player is in the air
+                        events.DelayEvents(2500);
+                        events.ScheduleEvent(EVENT_SHADOW_WHIP, 2000);
+                        events.ScheduleEvent(EVENT_ORBITAL_STRIKE, urand(16000, 18000));
+                        break;
                     }
+                    case EVENT_SHADOW_WHIP:
+                        // The player is not pulled back when he was not thrown into the air
+                        if (Player* target = ObjectAccessor::GetPlayer(*me, _whipTargetGUID))
+                            if (target->HasUnitMovementFlag(MOVEMENTFLAG_FALLING_FAR))
+                                DoCast(target, SPELL_SHADOW_WHIP);
+                        _whipTargetGUID.Clear();
+                        break;
+                    case EVENT_TREACHEROUS_AURA:
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                        {
+                            Talk(SAY_CURSE);
+                            DoCast(target, SPELL_TREACHEROUS_AURA);
+                        }
+                        events.ScheduleEvent(EVENT_TREACHEROUS_AURA, urand(12000, 18000));
+                        break;
+                    case EVENT_DEMONIC_SHIELD:
+                        Talk(EMOTE_DEMONIC_SHIELD);
+                        DoCastSelf(SPELL_DEMONIC_SHIELD);
+                        events.ScheduleEvent(EVENT_DEMONIC_SHIELD, 15000);
+                        break;
+                    default:
+                        break;
                 }
-                else
-                    Aura_Timer -= diff;
-
-                if (Shadowbolt_Timer <= diff)
-                {
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                    {
-                        if (target)
-                            target = me->GetVictim();
-
-                        DoCast(target, SPELL_SHADOW_BOLT);
-                        Shadowbolt_Timer = 4000 + rand32() % 2500;
-                    }
-                }
-                else
-                    Shadowbolt_Timer -= diff;
-
-                DoMeleeAttackIfReady();
             }
 
             private:
-                uint32 OrbitalStrike_Timer;
-                uint32 ShadowWhip_Timer;
-                uint32 Aura_Timer;
-                uint32 DemonicShield_Timer;
-                uint32 Shadowbolt_Timer;
-                uint32 Summon_Timer;
-                uint32 SummonedCount;
-                ObjectGuid PlayerGUID;
-                bool CanPullBack;
+                ObjectGuid _whipTargetGUID;
+                bool _hasSummoned;
+                bool _shieldActive;
+                bool _canShootInMelee;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

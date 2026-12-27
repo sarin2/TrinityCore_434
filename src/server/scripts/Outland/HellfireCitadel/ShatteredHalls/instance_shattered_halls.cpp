@@ -23,14 +23,18 @@ SDCategory: Hellfire Citadel, Shattered Halls
 EndScriptData */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
+#include "EventMap.h"
 #include "InstanceScript.h"
 #include "Map.h"
+#include "MotionMaster.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "shattered_halls.h"
 #include "SpellAuras.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
+#include <limits>
 
 namespace ShatteredHalls
 {
@@ -40,6 +44,31 @@ DoorData const doorData[] =
     { GO_GRAND_WARLOCK_CHAMBER_DOOR_2, DATA_NETHEKURSE, DOOR_TYPE_PASSAGE },
     { 0,                               0,               DOOR_TYPE_ROOM }
 };
+
+enum GauntletTexts
+{
+    SAY_FORM_RANKS = 0,
+    SAY_READY      = 1,
+    SAY_AIM        = 2,
+    SAY_FIRE       = 3
+};
+
+enum GauntletEvents
+{
+    EVENT_CHECK_GAUNTLET = 1,
+    EVENT_FORM_RANKS,
+    EVENT_READY,
+    EVENT_AIM,
+    EVENT_FIRE,
+    EVENT_FLAME_ARROW,
+    EVENT_RUNNER
+};
+
+uint8 const MaxRunners = 3;
+// They come until the last fight begins, only as many as one passage takes give loot, experience and reputation (estimate)
+uint32 const MaxRewardedRunners = 10;
+Position const RunnerStart = { 527.0f, 312.0f, 1.92f, 3.14159f };
+Position const RunnerEnd   = { 296.0f, 312.0f, 1.92f, 3.14159f };
 
 class instance_shattered_halls : public InstanceMapScript
 {
@@ -61,6 +90,9 @@ class instance_shattered_halls : public InstanceMapScript
                 executionTimer = 0;
                 executed = 0;
                 _team = 0;
+                gauntletAlarm = false;
+                runnerCount = 0;
+                gauntletEvents.ScheduleEvent(EVENT_CHECK_GAUNTLET, 1s);
             }
 
             void OnPlayerEnter(Player* player) override
@@ -111,6 +143,16 @@ class instance_shattered_halls : public InstanceMapScript
                         break;
                     case NPC_KARGATH_BLADEFIST:
                         kargathGUID = creature->GetGUID();
+                        break;
+                    case NPC_SHATTERED_HAND_BLOOD_GUARD:
+                    case NPC_BLOOD_GUARD_PORUNG:
+                        gauntletGuardGUID = creature->GetGUID();
+                        break;
+                    case NPC_SHATTERED_HAND_ARCHER:
+                        archerGUIDs.insert(creature->GetGUID());
+                        break;
+                    case NPC_SHATTERED_HAND_SCOUT:
+                        scoutGUID = creature->GetGUID();
                         break;
                     case NPC_RANDY_WHIZZLESPROCKET:
                         if (_team == HORDE)
@@ -237,8 +279,179 @@ class instance_shattered_halls : public InstanceMapScript
                 }
             }
 
+            void OnUnitDeath(Unit* unit) override
+            {
+                if (unit->GetTypeId() != TYPEID_UNIT)
+                    return;
+
+                switch (unit->GetEntry())
+                {
+                    case NPC_SHATTERED_HAND_SAVAGE:
+                    case NPC_SHATTERED_HAND_BRAWLER:
+                    case NPC_SHADOWMOON_ACOLYTE:
+                    case NPC_SHATTERED_HAND_REAVER:
+                    case NPC_SHATTERED_HAND_SHARPSHOOTER:
+                    case NPC_SHATTERED_HAND_HEATHEN:
+                    case NPC_SHADOWMOON_DARKCASTER:
+                    {
+                        std::vector<Creature*> legionnaires;
+                        unit->GetCreatureListWithEntryInGrid(legionnaires, NPC_SHATTERED_HAND_LEGIONNAIRE, 40.0f);
+                        for (Creature* legionnaire : legionnaires)
+                            if (legionnaire->IsAlive() && legionnaire->IsEngaged() && legionnaire->IsAIEnabled())
+                                legionnaire->AI()->DoAction(ACTION_COMPANION_DIED);
+                        break;
+                    }
+                    default:
+                        break;
+                }
+            }
+
+            void SetData(uint32 type, uint32 /*data*/) override
+            {
+                if (type != DATA_GAUNTLET_ALARM || gauntletAlarm)
+                    return;
+
+                gauntletAlarm = true;
+                gauntletEvents.ScheduleEvent(EVENT_FORM_RANKS, 17s);
+            }
+
+            bool IsPlayerInGauntlet() const
+            {
+                for (MapReference const& ref : instance->GetPlayers())
+                    if (Player* player = ref.GetSource())
+                        if (player->IsAlive() && !player->IsGameMaster() && player->GetPositionX() > 290.0f && player->GetPositionX() < 512.0f
+                            && player->GetPositionY() > 300.0f && player->GetPositionY() < 332.0f)
+                            return true;
+
+                return false;
+            }
+
+            std::vector<Creature*> GetArchers() const
+            {
+                std::vector<Creature*> archers;
+                for (ObjectGuid const& guid : archerGUIDs)
+                    if (Creature* archer = instance->GetCreature(guid))
+                        if (archer->IsAlive())
+                            archers.push_back(archer);
+
+                return archers;
+            }
+
+            // The last fight of the gauntlet stops the arrows and the runners
+            bool IsGauntletFought(Creature* guard) const
+            {
+                if (guard->IsEngaged())
+                    return true;
+
+                for (Creature* archer : GetArchers())
+                    if (archer->IsEngaged())
+                        return true;
+
+                return false;
+            }
+
+            void UpdateRunners(bool despawnAll)
+            {
+                for (auto itr = runnerGUIDs.begin(); itr != runnerGUIDs.end();)
+                {
+                    Creature* runner = instance->GetCreature(*itr);
+                    if (runner && runner->IsAlive())
+                    {
+                        if (runner->IsEngaged() || (!despawnAll && !runner->IsInEvadeMode() && runner->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE))
+                        {
+                            ++itr;
+                            continue;
+                        }
+                        runner->DespawnOrUnsummon();
+                    }
+                    itr = runnerGUIDs.erase(itr);
+                }
+            }
+
+            void UpdateGauntlet(uint32 diff)
+            {
+                gauntletEvents.Update(diff);
+
+                while (uint32 eventId = gauntletEvents.ExecuteEvent())
+                {
+                    Creature* guard = instance->GetCreature(gauntletGuardGUID);
+                    bool guardAlive = guard && guard->IsAlive();
+                    bool playerInGauntlet = IsPlayerInGauntlet();
+
+                    switch (eventId)
+                    {
+                        case EVENT_CHECK_GAUNTLET:
+                            UpdateRunners(!guardAlive || !playerInGauntlet);
+
+                            // The alarm was already raised before the instance was loaded again
+                            if (guardAlive && !gauntletAlarm && playerInGauntlet && !instance->GetCreature(scoutGUID))
+                            {
+                                gauntletAlarm = true;
+                                gauntletEvents.ScheduleEvent(EVENT_FIRE, 1s);
+                            }
+                            gauntletEvents.Repeat(1s);
+                            break;
+                        case EVENT_FORM_RANKS:
+                            GauntletTalk(guard, SAY_FORM_RANKS);
+                            gauntletEvents.ScheduleEvent(EVENT_READY, 4s);
+                            break;
+                        case EVENT_READY:
+                            GauntletTalk(guard, SAY_READY);
+                            gauntletEvents.ScheduleEvent(EVENT_AIM, 2s);
+                            break;
+                        case EVENT_AIM:
+                            GauntletTalk(guard, SAY_AIM);
+                            gauntletEvents.ScheduleEvent(EVENT_FIRE, 1s);
+                            break;
+                        case EVENT_FIRE:
+                            GauntletTalk(guard, SAY_FIRE);
+                            gauntletEvents.ScheduleEvent(EVENT_FLAME_ARROW, 1s);
+                            gauntletEvents.ScheduleEvent(EVENT_RUNNER, 1s);
+                            break;
+                        case EVENT_FLAME_ARROW:
+                            if (guardAlive && playerInGauntlet && !IsGauntletFought(guard))
+                            {
+                                std::vector<Creature*> archers = GetArchers();
+                                Trinity::Containers::EraseIf(archers, [](Creature* archer) { return archer->IsNonMeleeSpellCast(false); });
+                                if (!archers.empty())
+                                {
+                                    Creature* archer = Trinity::Containers::SelectRandomContainerElement(archers);
+                                    archer->setActive(true);
+                                    archer->CastSpell(archer, SPELL_SHOOT_FLAME_ARROW);
+                                }
+                            }
+                            gauntletEvents.Repeat(2s);
+                            break;
+                        case EVENT_RUNNER:
+                            if (guardAlive && playerInGauntlet && !IsGauntletFought(guard) && runnerGUIDs.size() < MaxRunners)
+                            {
+                                if (TempSummon* runner = instance->SummonCreature(NPC_SHATTERED_HAND_ZEALOT, RunnerStart))
+                                {
+                                    if (++runnerCount > MaxRewardedRunners)
+                                        runner->m_PlayerDamageReq = std::numeric_limits<uint32>::max();
+                                    runner->setActive(true);
+                                    runner->GetMotionMaster()->MovePoint(0, RunnerEnd);
+                                    runnerGUIDs.insert(runner->GetGUID());
+                                }
+                            }
+                            gauntletEvents.Repeat(23s);
+                            break;
+                        default:
+                            break;
+                    }
+                }
+            }
+
+            void GauntletTalk(Creature* guard, uint8 text)
+            {
+                if (guard && guard->IsAlive() && !guard->IsEngaged() && guard->IsAIEnabled())
+                    guard->AI()->Talk(text);
+            }
+
             void Update(uint32 diff) override
             {
+                UpdateGauntlet(diff);
+
                 if (!executionTimer)
                     return;
 
@@ -274,6 +487,13 @@ class instance_shattered_halls : public InstanceMapScript
             ObjectGuid kargathGUID;
             ObjectGuid executionerGUID;
             ObjectGuid victimsGUID[3];
+            ObjectGuid gauntletGuardGUID;
+            ObjectGuid scoutGUID;
+            GuidSet archerGUIDs;
+            GuidSet runnerGUIDs;
+            EventMap gauntletEvents;
+            bool gauntletAlarm;
+            uint32 runnerCount;
 
             uint8 executed;
             uint32 executionTimer;

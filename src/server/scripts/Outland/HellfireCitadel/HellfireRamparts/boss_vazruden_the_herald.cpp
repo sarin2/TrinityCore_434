@@ -24,11 +24,14 @@ EndScriptData */
 
 #include "ScriptMgr.h"
 #include "hellfire_ramparts.h"
+#include "InstanceScript.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "SpellInfo.h"
 #include "TemporarySummon.h"
+#include <set>
 
 namespace HellfireRamparts::VazrudenTheHerald
 {
@@ -69,6 +72,18 @@ const float VazrudenRing[2][3] =
     { -1377.0f, 1760.0f, 112.0f }
 };
 
+enum NazanPhases
+{
+    PHASE_FLIGHT,
+    PHASE_LANDING,
+    PHASE_GROUND
+};
+
+enum Misc
+{
+    PATH_VAZRUDEN_HERALD          = 2026930
+};
+
 class boss_nazan : public CreatureScript
 {
     public:
@@ -79,15 +94,16 @@ class boss_nazan : public CreatureScript
             boss_nazanAI(Creature* creature) : BossAI(creature, DATA_NAZAN)
             {
                 Initialize();
-                flight = true;
-                BellowingRoar_Timer = 0;
+                phase = PHASE_FLIGHT;
+                waypoint = 0;
+                Land_Timer = 0;
                 ConeOfFire_Timer = 0;
             }
 
             void Initialize()
             {
                 Fireball_Timer = 4000;
-                Fly_Timer = 45000;
+                BellowingRoar_Timer = 35000;
                 Turn_Timer = 0;
             }
 
@@ -102,19 +118,13 @@ class boss_nazan : public CreatureScript
             void AttackStart(Unit* who) override
             {
                 // Vazruden's Mark changes his victim also during the flight. He must stay in the air and only shoot at the new one.
-                if (flight)
+                if (phase != PHASE_GROUND)
                 {
                     if (who)
                         me->Attack(who, true);
                 }
                 else
                     BossAI::AttackStart(who);
-            }
-
-            void IsSummonedBy(Unit* summoner) override
-            {
-                if (summoner->GetEntry() == NPC_VAZRUDEN_HERALD)
-                    VazrudenGUID = summoner->GetGUID();
             }
 
             void JustSummoned(Creature* summoned) override
@@ -140,6 +150,34 @@ class boss_nazan : public CreatureScript
                 if (!UpdateVictim())
                     return;
 
+                // The roar has one timer for the whole fight, the landing does not change it
+                if (IsHeroic())
+                {
+                    if (BellowingRoar_Timer > diff)
+                        BellowingRoar_Timer -= diff;
+                    else if (phase != PHASE_LANDING)
+                        BellowingRoar_Timer = DoCast(me, SPELL_BELLOWING_ROAR) == SPELL_CAST_OK ? 45000 : 1000;
+                }
+
+                if (phase == PHASE_LANDING)
+                {
+                    if (Land_Timer <= diff)
+                    {
+                        phase = PHASE_GROUND;
+                        ConeOfFire_Timer = 12000;
+                        me->SetDisableGravity(false);
+                        me->SetWalk(true);
+                        me->GetMotionMaster()->Clear();
+                        DoStartMovement(me->GetVictim());
+                    }
+                    else
+                        Land_Timer -= diff;
+                    return;
+                }
+
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
+
                 if (Fireball_Timer <= diff)
                 {
                     // The player with Vazruden's Mark taunts Nazan
@@ -150,37 +188,25 @@ class boss_nazan : public CreatureScript
                 else
                     Fireball_Timer -= diff;
 
-                if (flight) // phase 1 - the flight
+                if (phase == PHASE_FLIGHT)
                 {
-                    Creature* Vazruden = ObjectAccessor::GetCreature(*me, VazrudenGUID);
-                    if (Fly_Timer < diff || !(Vazruden && Vazruden->IsAlive() && Vazruden->HealthAbovePct(20)))
+                    Creature* vazruden = instance->GetCreature(DATA_VAZRUDEN);
+                    if (!vazruden || !vazruden->IsAlive() || vazruden->HealthBelowPct(40) || me->HealthBelowPct(20))
                     {
-                        flight = false;
-                        BellowingRoar_Timer = 6000;
-                        ConeOfFire_Timer = 12000;
-                        me->SetDisableGravity(false);
-                        me->SetWalk(true);
-                        me->GetMotionMaster()->Clear();
-                        if (Unit* victim = SelectTarget(SELECT_TARGET_MINDISTANCE, 0))
-                            AttackStart(victim);
-                        DoStartMovement(me->GetVictim());
-                        Talk(EMOTE);
+                        Land(vazruden);
                         return;
                     }
-                    else
-                        Fly_Timer -= diff;
 
                     if (Turn_Timer <= diff)
                     {
-                        uint32 waypoint = (Fly_Timer/10000)%2;
-                        if (!me->IsWithinDist3d(VazrudenRing[waypoint][0], VazrudenRing[waypoint][1], VazrudenRing[waypoint][2], 5))
-                            me->GetMotionMaster()->MovePoint(0, VazrudenRing[waypoint][0], VazrudenRing[waypoint][1], VazrudenRing[waypoint][2]);
+                        me->GetMotionMaster()->MovePoint(0, VazrudenRing[waypoint][0], VazrudenRing[waypoint][1], VazrudenRing[waypoint][2]);
+                        waypoint = (waypoint + 1) % 2;
                         Turn_Timer = 10000;
                     }
                     else
                         Turn_Timer -= diff;
                 }
-                else // phase 2 - land fight
+                else // land fight
                 {
                     if (ConeOfFire_Timer <= diff)
                     {
@@ -196,29 +222,47 @@ class boss_nazan : public CreatureScript
                     else
                         ConeOfFire_Timer -= diff;
 
-                    if (IsHeroic())
-                    {
-                        if (BellowingRoar_Timer <= diff)
-                        {
-                            DoCast(me, SPELL_BELLOWING_ROAR);
-                            BellowingRoar_Timer = 45000;
-                        }
-                        else
-                            BellowingRoar_Timer -= diff;
-                    }
-
                     DoMeleeAttackIfReady();
                 }
             }
 
             private:
+                // He forgets his threat and starts with somebody who does not stand next to Vazruden, so the tank has to pick him up
+                void Land(Creature* vazruden)
+                {
+                    phase = PHASE_LANDING;
+                    Talk(EMOTE);
+
+                    ResetThreatList();
+                    Unit* victim = SelectTarget(SELECT_TARGET_RANDOM, 0, [vazruden](Unit* target)
+                    {
+                        return target->GetTypeId() == TYPEID_PLAYER && (!vazruden || !vazruden->IsWithinMeleeRange(target));
+                    });
+                    if (!victim)
+                        victim = SelectTarget(SELECT_TARGET_RANDOM, 0);
+
+                    Position ground = me->GetPosition();
+                    if (victim)
+                    {
+                        AddThreat(victim, 1.0f);
+                        AttackStart(victim);
+                        ground = victim->GetPosition();
+                    }
+                    else
+                        ground.m_positionZ = VazrudenMiddle[2];
+
+                    Land_Timer = 6500;
+                    me->GetMotionMaster()->Clear();
+                    me->GetMotionMaster()->MoveLand(0, ground, me->GetExactDist(&ground) / (Land_Timer / 1000.0f));
+                }
+
                 uint32 Fireball_Timer;
                 uint32 ConeOfFire_Timer;
                 uint32 BellowingRoar_Timer;
-                uint32 Fly_Timer;
+                uint32 Land_Timer;
                 uint32 Turn_Timer;
-                bool flight;
-                ObjectGuid VazrudenGUID;
+                uint8 waypoint;
+                uint8 phase;
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -245,7 +289,6 @@ class boss_vazruden : public CreatureScript
                 ShieldSlam_Timer = 12000;
                 Mark_Timer = 15000;
                 UnsummonCheck = 2000;
-                WipeSaid = false;
             }
 
             void Reset() override
@@ -258,6 +301,14 @@ class boss_vazruden : public CreatureScript
             {
                 Talk(SAY_AGGRO);
                 BossAI::JustEngagedWith(who);
+            }
+
+            void EnterEvadeMode(EvadeReason why) override
+            {
+                if (me->IsAlive() && !me->IsInEvadeMode())
+                    Talk(SAY_WIPE);
+
+                BossAI::EnterEvadeMode(why);
             }
 
             void KilledUnit(Unit* who) override
@@ -278,14 +329,7 @@ class boss_vazruden : public CreatureScript
                 if (!UpdateVictim())
                 {
                     if (UnsummonCheck < diff && me->IsAlive())
-                    {
-                        if (!WipeSaid)
-                        {
-                            Talk(SAY_WIPE);
-                            WipeSaid = true;
-                        }
                         me->DisappearAndDie();
-                    }
                     else
                         UnsummonCheck -= diff;
                     return;
@@ -325,7 +369,6 @@ class boss_vazruden : public CreatureScript
                 uint32 Revenge_Timer;
                 uint32 ShieldSlam_Timer;
                 uint32 Mark_Timer;
-                bool WipeSaid;
                 uint32 UnsummonCheck;
         };
 
@@ -342,11 +385,12 @@ class boss_vazruden_the_herald : public CreatureScript
 
         struct boss_vazruden_the_heraldAI : public ScriptedAI
         {
-            boss_vazruden_the_heraldAI(Creature* creature) : ScriptedAI(creature)
+            boss_vazruden_the_heraldAI(Creature* creature) : ScriptedAI(creature), instance(creature->GetInstanceScript())
             {
                 Initialize();
                 summoned = false;
                 sentryDown = false;
+                sentryRespawn = 0;
             }
 
             void Initialize()
@@ -384,9 +428,27 @@ class boss_vazruden_the_herald : public CreatureScript
                         VazrudenGUID.Clear();
                     }
                     summoned = false;
+                    instance->SetBossState(DATA_VAZRUDEN, NOT_STARTED);
+                    instance->SetBossState(DATA_NAZAN, NOT_STARTED);
                     me->ClearUnitState(UNIT_STATE_ROOT);
                     me->SetVisible(true);
                 }
+            }
+
+            void EnterEvadeMode(EvadeReason why) override
+            {
+                if (!_EnterEvadeMode(why))
+                    return;
+
+                Reset();
+
+                // He circles around the platform again and the guards come back
+                Position pos;
+                me->GetRespawnPosition(pos.m_positionX, pos.m_positionY, pos.m_positionZ);
+                me->GetMotionMaster()->Clear();
+                me->NearTeleportTo(pos);
+                me->GetMotionMaster()->MovePath(PATH_VAZRUDEN_HERALD, true);
+                sentryRespawn = 32000;
             }
 
             void SummonAdds()
@@ -423,15 +485,20 @@ class boss_vazruden_the_herald : public CreatureScript
                     summon->SetDisableGravity(true);
                     summon->SetSpeedRate(MOVE_FLIGHT, 2.5f);
                     if (victim)
-                        AttackStartNoMove(victim);
+                    {
+                        summon->AI()->AttackStart(victim);
+                        summon->AI()->DoZoneInCombat();
+                    }
                 }
                 else
                     if (victim)
                         summon->AI()->AttackStart(victim);
             }
 
-            void SentryDownBy(Unit* killer)
+            void SentryDownBy(Creature* sentry, Unit* killer)
             {
+                deadSentries.insert(sentry->GetSpawnId());
+
                 if (sentryDown)
                 {
                     AttackStartNoMove(killer);
@@ -443,10 +510,29 @@ class boss_vazruden_the_herald : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
+                // The fight is won, he would keep his attacker in combat
+                if (instance->GetBossState(DATA_NAZAN) == DONE)
+                {
+                    me->DespawnOrUnsummon();
+                    return;
+                }
+
                 switch (phase)
                 {
                 case 0: // circle around the platform
-                    return;
+                    if (sentryRespawn)
+                    {
+                        if (sentryRespawn <= diff)
+                        {
+                            sentryRespawn = 0;
+                            sentryDown = false;
+                            for (ObjectGuid::LowType spawnId : deadSentries)
+                                me->GetMap()->Respawn(SPAWN_TYPE_CREATURE, spawnId);
+                            deadSentries.clear();
+                        }
+                        else
+                            sentryRespawn -= diff;
+                    }
                     break;
                 case 1: // go to the middle and begin the fight
                     if (check <= diff)
@@ -467,23 +553,21 @@ class boss_vazruden_the_herald : public CreatureScript
                     else
                         check -= diff;
                     break;
-                default: // adds do the job now
+                default: // adds do the job now, phase 3: the group is beaten and they are about to leave
                     if (check <= diff)
                     {
                         Creature* Nazan = ObjectAccessor::GetCreature(*me, NazanGUID);
                         Creature* Vazruden = ObjectAccessor::GetCreature(*me, VazrudenGUID);
-                        if ((Nazan && Nazan->IsAlive()) || (Vazruden && Vazruden->IsAlive()))
+                        check = 500;
+                        if ((Nazan && Nazan->GetVictim()) || (Vazruden && Vazruden->GetVictim()))
+                            phase = 2;
+                        else if (phase == 3)
+                            EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+                        else if ((Nazan && Nazan->IsAlive()) || (Vazruden && Vazruden->IsAlive()))
                         {
-                            if ((Nazan && Nazan->GetVictim()) || (Vazruden && Vazruden->GetVictim()))
-                                return;
-                            else
-                            {
-                                UnsummonAdds();
-                                EnterEvadeMode();
-                                return;
-                            }
+                            phase = 3;
+                            check = 2000;
                         }
-                        check = 2000;
                     }
                     else
                         check -= diff;
@@ -492,10 +576,13 @@ class boss_vazruden_the_herald : public CreatureScript
             }
 
             private:
+                InstanceScript* instance;
                 uint32 phase;
                 uint32 waypoint;
                 uint32 check;
+                uint32 sentryRespawn;
                 bool sentryDown;
+                std::set<ObjectGuid::LowType> deadSentries;
                 ObjectGuid NazanGUID;
                 ObjectGuid VazrudenGUID;
                 bool summoned;
@@ -537,7 +624,7 @@ class npc_hellfire_sentry : public CreatureScript
                     return;
 
                 if (Creature* herald = me->FindNearestCreature(NPC_VAZRUDEN_HERALD, 150))
-                    ENSURE_AI(boss_vazruden_the_herald::boss_vazruden_the_heraldAI, herald->AI())->SentryDownBy(killer);
+                    ENSURE_AI(boss_vazruden_the_herald::boss_vazruden_the_heraldAI, herald->AI())->SentryDownBy(me, killer);
             }
 
             void UpdateAI(uint32 diff) override
