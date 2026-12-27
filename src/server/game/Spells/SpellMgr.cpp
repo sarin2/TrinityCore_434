@@ -5627,6 +5627,14 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->Speed = 0.0f;
     });
 
+    // Twilight Shift
+    ApplySpellFix({ 106368 }, [](SpellInfo* spellInfo)
+    {
+        // Ultraxion, the Aspects and their gifts are part of both realms, which are told apart by the aura.
+        // A phase would hide them from the player
+        spellInfo->Effects[EFFECT_2].Effect = 0;
+    });
+
     // Holy Mending (Item - Paladin T8 Holy 2P Bonus)
     ApplySpellFix({ 64891 }, [](SpellInfo* spellInfo)
     {

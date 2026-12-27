@@ -57,6 +57,12 @@ enum Spells
     SPELL_SEARING_BLOOD         = 105033,
     SPELL_MANA_VOID             = 105034,
     SPELL_DEEP_CORRUPTION       = 105171,
+    SPELL_COLOR_COMBINATION_1   = 105420,
+    SPELL_COLOR_COMBINATION_2   = 105435,
+    SPELL_COLOR_COMBINATION_3   = 105436,
+    SPELL_COLOR_COMBINATION_4   = 105437,
+    SPELL_COLOR_COMBINATION_5   = 105439,
+    SPELL_COLOR_COMBINATION_6   = 105440,
     SPELL_BERSERK               = 26662,
 
     // Powers of the globules
@@ -69,6 +75,15 @@ enum Spells
 
     // Globules
     SPELL_FUSING_VAPORS         = 103968,
+    SPELL_TRANSFUSION           = 103969,
+
+    // Maw of Shu'ma, a beam of light in the color of the pit
+    SPELL_COLOR_KEY_BLUE        = 105473,
+    SPELL_COLOR_KEY_RED         = 105474,
+    SPELL_COLOR_KEY_GREEN       = 105475,
+    SPELL_COLOR_KEY_YELLOW      = 105476,
+    SPELL_COLOR_KEY_PURPLE      = 105477,
+    SPELL_COLOR_KEY_BLACK       = 105478,
 
     // Mana Void
     SPELL_MANA_VOID_LEECH       = 105530,
@@ -82,10 +97,24 @@ enum Spells
     SPELL_DEEP_CORRUPTION_BURST = 105173
 };
 
+// The blood which gushes out of the pits
+enum SpellVisuals
+{
+    SPELL_VISUAL_FOUNTAIN_GREEN     = 22155,
+    SPELL_VISUAL_FOUNTAIN_BLACK     = 22159,
+    SPELL_VISUAL_FOUNTAIN_PURPLE    = 22160,
+    SPELL_VISUAL_FOUNTAIN_RED       = 22161,
+    SPELL_VISUAL_FOUNTAIN_YELLOW    = 22162,
+    SPELL_VISUAL_FOUNTAIN_BLUE      = 22163
+};
+
 enum Events
 {
     // Yor'sahj the Unsleeping
     EVENT_VOID_BOLT = 1,
+    EVENT_RETURN_TO_CENTER,
+    EVENT_CALL_GLOBULES,
+    EVENT_OPEN_PITS,
     EVENT_SUMMON_GLOBULES,
     EVENT_DEEP_CORRUPTION,
     EVENT_SEARING_BLOOD,
@@ -94,8 +123,17 @@ enum Events
     EVENT_FORGOTTEN_ONES,
     EVENT_BERSERK,
 
+    // Globules
+    EVENT_CRAWL,
+
     // Forgotten One
     EVENT_PSYCHIC_SLICE
+};
+
+enum EventGroups
+{
+    // Everything that he does not use while the globules are on their way
+    EVENT_GROUP_ATTACKS         = 1
 };
 
 enum Data
@@ -106,7 +144,8 @@ enum Data
 
 enum MovePoints
 {
-    POINT_YORSAHJ               = 1
+    POINT_YORSAHJ               = 1,
+    POINT_CENTER
 };
 
 enum Globules : uint8
@@ -125,18 +164,21 @@ struct GlobuleInfo
 {
     uint32 Entry;
     uint32 PowerSpellId;
-    float SummonAngle;
+    uint32 ColorKeySpellId;
+    uint32 FountainVisualId;
+    float PitAngle;
+    float PitDistance;
 };
 
 // The order equals the enum Globules
 static GlobuleInfo const GlobuleData[MAX_GLOBULES] =
 {
-    { NPC_SHADOWED_GLOBULE, SPELL_SHADOWED_BLOOD, 5.89f },
-    { NPC_GLOWING_GLOBULE,  SPELL_GLOWING_BLOOD,  2.75f },
-    { NPC_COBALT_GLOBULE,   SPELL_COBALT_BLOOD,   5.13f },
-    { NPC_DARK_GLOBULE,     SPELL_BLACK_BLOOD,    4.32f },
-    { NPC_CRIMSON_GLOBULE,  SPELL_CRIMSON_BLOOD,  0.37f },
-    { NPC_ACIDIC_GLOBULE,   SPELL_ACIDIC_BLOOD,   1.17f }
+    { NPC_SHADOWED_GLOBULE, SPELL_SHADOWED_BLOOD, SPELL_COLOR_KEY_PURPLE, SPELL_VISUAL_FOUNTAIN_PURPLE, 5.878f, 112.2f },
+    { NPC_GLOWING_GLOBULE,  SPELL_GLOWING_BLOOD,  SPELL_COLOR_KEY_YELLOW, SPELL_VISUAL_FOUNTAIN_YELLOW, 2.740f, 110.0f },
+    { NPC_COBALT_GLOBULE,   SPELL_COBALT_BLOOD,   SPELL_COLOR_KEY_BLUE,   SPELL_VISUAL_FOUNTAIN_BLUE,   5.121f, 112.0f },
+    { NPC_DARK_GLOBULE,     SPELL_BLACK_BLOOD,    SPELL_COLOR_KEY_BLACK,  SPELL_VISUAL_FOUNTAIN_BLACK,  4.320f, 111.3f },
+    { NPC_CRIMSON_GLOBULE,  SPELL_CRIMSON_BLOOD,  SPELL_COLOR_KEY_RED,    SPELL_VISUAL_FOUNTAIN_RED,    0.393f, 112.0f },
+    { NPC_ACIDIC_GLOBULE,   SPELL_ACIDIC_BLOOD,   SPELL_COLOR_KEY_GREEN,  SPELL_VISUAL_FOUNTAIN_GREEN,  1.161f, 111.3f }
 };
 
 // Achievement "Taste the Rainbow!"
@@ -155,25 +197,31 @@ static ColorPair const ColorPairs[] =
     { WORLD_STATE_ID_PURPLE_AND_YELLOW, NPC_SHADOWED_GLOBULE, NPC_GLOWING_GLOBULE }
 };
 
+struct ColorCombination
+{
+    uint32 SpellId;
+    std::array<Globules, 4> Colors;
+};
+
 // The last color only appears in heroic difficulty. The order equals the order of the emotes
-static constexpr std::array<std::array<Globules, 4>, 6> const ColorCombinations =
+static constexpr std::array<ColorCombination, 6> const ColorCombinations =
 {{
-    {{ GLOBULE_SHADOWED, GLOBULE_ACIDIC,  GLOBULE_COBALT,  GLOBULE_DARK     }},
-    {{ GLOBULE_ACIDIC,   GLOBULE_CRIMSON, GLOBULE_DARK,    GLOBULE_COBALT   }},
-    {{ GLOBULE_ACIDIC,   GLOBULE_GLOWING, GLOBULE_CRIMSON, GLOBULE_DARK     }},
-    {{ GLOBULE_SHADOWED, GLOBULE_COBALT,  GLOBULE_GLOWING, GLOBULE_ACIDIC   }},
-    {{ GLOBULE_COBALT,   GLOBULE_DARK,    GLOBULE_GLOWING, GLOBULE_SHADOWED }},
-    {{ GLOBULE_SHADOWED, GLOBULE_CRIMSON, GLOBULE_DARK,    GLOBULE_GLOWING  }}
+    { SPELL_COLOR_COMBINATION_1, {{ GLOBULE_SHADOWED, GLOBULE_ACIDIC,  GLOBULE_COBALT,  GLOBULE_DARK     }} },
+    { SPELL_COLOR_COMBINATION_2, {{ GLOBULE_ACIDIC,   GLOBULE_CRIMSON, GLOBULE_DARK,    GLOBULE_COBALT   }} },
+    { SPELL_COLOR_COMBINATION_3, {{ GLOBULE_ACIDIC,   GLOBULE_GLOWING, GLOBULE_CRIMSON, GLOBULE_DARK     }} },
+    { SPELL_COLOR_COMBINATION_4, {{ GLOBULE_SHADOWED, GLOBULE_COBALT,  GLOBULE_GLOWING, GLOBULE_ACIDIC   }} },
+    { SPELL_COLOR_COMBINATION_5, {{ GLOBULE_COBALT,   GLOBULE_DARK,    GLOBULE_GLOWING, GLOBULE_SHADOWED }} },
+    { SPELL_COLOR_COMBINATION_6, {{ GLOBULE_SHADOWED, GLOBULE_CRIMSON, GLOBULE_DARK,    GLOBULE_GLOWING  }} }
 }};
 
-static constexpr float const GlobuleDistance        = 75.f; // the pools at the wall
-static constexpr float const GlobuleTravelTime      = 28.f; // seconds
-static constexpr uint32 const GlobuleActivationTime = 7 * IN_MILLISECONDS;
+static constexpr float const FountainDuration       = 10.f; // seconds
+static constexpr float const AbsorbDistance         = 5.f;
 static constexpr float const ForgottenOneDistance   = 40.f;
+static constexpr float const ManaVoidRange          = 30.f;
 
 struct boss_yorsahj_the_unsleeping : public BossAI
 {
-    boss_yorsahj_the_unsleeping(Creature* creature) : BossAI(creature, DATA_YORSAHJ_THE_UNSLEEPING), _lastCombination(ColorCombinations.size()) { }
+    boss_yorsahj_the_unsleeping(Creature* creature) : BossAI(creature, DATA_YORSAHJ_THE_UNSLEEPING), _combination(ColorCombinations.size()) { }
 
     void JustEngagedWith(Unit* who) override
     {
@@ -181,27 +229,31 @@ struct boss_yorsahj_the_unsleeping : public BossAI
         if (instance->GetBossState(DATA_YORSAHJ_THE_UNSLEEPING) != IN_PROGRESS)
             return;
 
+        // The shallow pool in the center must not slow him down
+        me->SetSpeed(MOVE_SWIM, me->GetSpeed(MOVE_RUN));
         TalkWithTranslation(me, SAY_AGGRO, SAY_AGGRO + 1);
-        _absorbedGlobules.clear();
         for (ColorPair const& pair : ColorPairs)
             instance->DoUpdateWorldState(pair.WorldStateId, 0);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
-        events.ScheduleEvent(EVENT_VOID_BOLT, 6s);
-        events.ScheduleEvent(EVENT_SUMMON_GLOBULES, 22s);
+        events.ScheduleEvent(EVENT_VOID_BOLT, 6s, EVENT_GROUP_ATTACKS);
+        events.ScheduleEvent(EVENT_RETURN_TO_CENTER, 20s + 700ms);
         events.ScheduleEvent(EVENT_BERSERK, 10min);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
     {
+        _globules.clear();
         summons.DespawnAll();
         _EnterEvadeMode();
         CleanUp();
+        me->SetReactState(REACT_AGGRESSIVE);
         instance->SetBossState(DATA_YORSAHJ_THE_UNSLEEPING, FAIL);
         _DespawnAtEvade(10s);
     }
 
     void JustDied(Unit* killer) override
     {
+        _globules.clear();
         BossAI::JustDied(killer);
         CleanUp();
         TalkWithTranslation(me, SAY_DEATH, SAY_DEATH + 1);
@@ -227,6 +279,9 @@ struct boss_yorsahj_the_unsleeping : public BossAI
                 summon->SetNoCallAssistance(true);
                 DoZoneInCombat(summon);
                 break;
+            case NPC_MAW_OF_SHUMA:
+                summon->SetReactState(REACT_PASSIVE);
+                break;
             default:
                 break;
         }
@@ -236,8 +291,9 @@ struct boss_yorsahj_the_unsleeping : public BossAI
     void SummonedCreatureDies(Creature* summon, Unit* killer) override
     {
         BossAI::SummonedCreatureDies(summon, killer);
-        if (IsGlobule(summon->GetEntry()))
+        if (_globules.count(summon->GetEntry()))
             DoCastAOE(SPELL_FUSED, true);
+        RemoveGlobule(summon->GetEntry());
     }
 
     // A globule reached the boss
@@ -255,27 +311,7 @@ struct boss_yorsahj_the_unsleeping : public BossAI
             if (_absorbedGlobules.count(pair.FirstEntry) && _absorbedGlobules.count(pair.SecondEntry))
                 instance->DoUpdateWorldState(pair.WorldStateId, 1);
 
-        // Glowing Blood changes the frequency of the other powers, so they start after all the globules have arrived
-        switch (value)
-        {
-            case NPC_SHADOWED_GLOBULE:
-                events.RescheduleEvent(EVENT_DEEP_CORRUPTION, 5s);
-                break;
-            case NPC_CRIMSON_GLOBULE:
-                events.RescheduleEvent(EVENT_SEARING_BLOOD, 3s);
-                break;
-            case NPC_ACIDIC_GLOBULE:
-                events.RescheduleEvent(EVENT_DIGESTIVE_ACID, 3s);
-                break;
-            case NPC_COBALT_GLOBULE:
-                events.RescheduleEvent(EVENT_MANA_VOID, 3s);
-                break;
-            case NPC_DARK_GLOBULE:
-                events.RescheduleEvent(EVENT_FORGOTTEN_ONES, 3s);
-                break;
-            default:
-                break;
-        }
+        RemoveGlobule(value);
     }
 
     void ExecuteEvent(uint32 eventId) override
@@ -288,11 +324,37 @@ struct boss_yorsahj_the_unsleeping : public BossAI
                     DoCastAOE(SPELL_VOID_BOLT_AREA, true);
                 events.Repeat(GetCooldown(6s, 3s));
                 break;
-            case EVENT_SUMMON_GLOBULES:
-                SummonGlobules();
-                // The boss does not use his bolt while the globules are on their way
-                events.RescheduleEvent(EVENT_VOID_BOLT, 42s);
+            case EVENT_RETURN_TO_CENTER:
+                if (!_globules.empty())
+                {
+                    events.Repeat(1s); // the last wave has not arrived yet
+                    break;
+                }
+                PrepareCall();
+                events.ScheduleEvent(EVENT_CALL_GLOBULES, 1s + 300ms);
                 events.Repeat(IsHeroic() ? 75s : 90s);
+                break;
+            case EVENT_CALL_GLOBULES:
+                if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+                {
+                    events.Repeat(100ms); // still on his way to the center
+                    break;
+                }
+                DoCastSelf(ColorCombinations[_combination].SpellId);
+                Talk(uint8(SAY_ANNOUNCE_COLORS + _combination * 2 + (IsHeroic() ? 1 : 0)));
+                TalkWithTranslation(me, SAY_SUMMON_GLOBULES, SAY_SUMMON_GLOBULES + 1);
+                events.ScheduleEvent(EVENT_OPEN_PITS, 1s);
+                events.ScheduleEvent(EVENT_SUMMON_GLOBULES, 8s);
+                break;
+            case EVENT_OPEN_PITS:
+                OpenPits();
+                break;
+            case EVENT_SUMMON_GLOBULES:
+                ForEachColor([this](GlobuleInfo const& globule)
+                {
+                    if (!DoSummon(globule.Entry, GetArenaPosition(globule.PitAngle, globule.PitDistance), 0, TEMPSUMMON_CORPSE_TIMED_DESPAWN))
+                        RemoveGlobule(globule.Entry);
+                });
                 break;
             case EVENT_DEEP_CORRUPTION:
                 if (!me->HasAura(SPELL_SHADOWED_BLOOD))
@@ -319,9 +381,9 @@ struct boss_yorsahj_the_unsleeping : public BossAI
                 if (!me->HasAura(SPELL_COBALT_BLOOD))
                     break;
                 // Appears close to somebody who has mana to lose
-                Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [](Unit* unit)
+                Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit* unit)
                 {
-                    return unit->GetTypeId() == TYPEID_PLAYER && unit->GetPowerType() == POWER_MANA;
+                    return unit->GetTypeId() == TYPEID_PLAYER && unit->GetPowerType() == POWER_MANA && me->GetExactDist(unit) < ManaVoidRange;
                 });
                 me->CastSpell(target ? target->GetPosition() : me->GetPosition(), SPELL_MANA_VOID, true);
                 if (me->HasAura(SPELL_GLOWING_BLOOD))
@@ -344,11 +406,6 @@ struct boss_yorsahj_the_unsleeping : public BossAI
     }
 
 private:
-    static bool IsGlobule(uint32 entry)
-    {
-        return std::any_of(std::begin(GlobuleData), std::end(GlobuleData), [entry](GlobuleInfo const& globule) { return globule.Entry == entry; });
-    }
-
     // Glowing Blood halves the cooldowns
     Milliseconds GetCooldown(Milliseconds normal, Milliseconds glowing) const
     {
@@ -368,30 +425,91 @@ private:
         Position pos = YorsahjCenterPosition;
         pos.m_positionX += std::cos(angle) * distance;
         pos.m_positionY += std::sin(angle) * distance;
-        pos.m_positionZ += 5.0f; // the floor rises towards the walls
+        pos.m_positionZ += 15.0f; // the floor rises towards the walls
         me->UpdateAllowedPositionZ(pos.GetPositionX(), pos.GetPositionY(), pos.m_positionZ);
         pos.SetOrientation(pos.GetAngle(&YorsahjCenterPosition));
         return pos;
     }
 
-    void SummonGlobules()
+    template<class Action>
+    void ForEachColor(Action action)
     {
-        _absorbedGlobules.clear();
+        for (uint8 i = 0; i < (IsHeroic() ? 4 : 3); ++i)
+            action(GlobuleData[ColorCombinations[_combination].Colors[i]]);
+    }
 
+    // He runs to the center of the maw and stays there until the last globule is gone, even his former powers rest
+    void PrepareCall()
+    {
         // The same combination does not appear twice in a row
-        uint32 combination = urand(0, ColorCombinations.size() - 1);
-        if (combination == _lastCombination)
-            combination = (combination + urand(1, ColorCombinations.size() - 1)) % ColorCombinations.size();
-        _lastCombination = combination;
+        uint32 const lastCombination = _combination;
+        _combination = urand(0, ColorCombinations.size() - 1);
+        if (_combination == lastCombination)
+            _combination = (_combination + urand(1, ColorCombinations.size() - 1)) % ColorCombinations.size();
 
-        TalkWithTranslation(me, SAY_SUMMON_GLOBULES, SAY_SUMMON_GLOBULES + 1);
-        Talk(uint8(SAY_ANNOUNCE_COLORS + combination * 2 + (IsHeroic() ? 1 : 0)));
+        events.CancelEventGroup(EVENT_GROUP_ATTACKS);
+        me->SetReactState(REACT_PASSIVE);
+        me->AttackStop();
+        me->GetMotionMaster()->MovePoint(POINT_CENTER, YorsahjCenterPosition);
 
-        uint8 const count = IsHeroic() ? 4 : 3;
-        for (uint8 i = 0; i < count; ++i)
+        _absorbedGlobules.clear();
+        ForEachColor([this](GlobuleInfo const& globule)
         {
-            GlobuleInfo const& globule = GlobuleData[ColorCombinations[combination][i]];
-            DoSummon(globule.Entry, GetArenaPosition(globule.SummonAngle, GlobuleDistance), 0, TEMPSUMMON_CORPSE_TIMED_DESPAWN);
+            // The bolts of his call fly to these creatures
+            Creature* pit = DoSummon(NPC_MAW_OF_SHUMA, GetArenaPosition(globule.PitAngle, globule.PitDistance), 40 * IN_MILLISECONDS, TEMPSUMMON_TIMED_DESPAWN);
+            _globules[globule.Entry] = pit ? pit->GetGUID() : ObjectGuid::Empty;
+        });
+    }
+
+    void OpenPits()
+    {
+        ForEachColor([this](GlobuleInfo const& globule)
+        {
+            if (Creature* pit = ObjectAccessor::GetCreature(*me, _globules[globule.Entry]))
+            {
+                pit->CastSpell(pit, globule.ColorKeySpellId, true);
+                pit->SendPlaySpellVisual(globule.FountainVisualId, pit, pit->GetPosition(), FountainDuration, 0, 0, true);
+            }
+        });
+    }
+
+    // The fight goes on as soon as the last globule of the wave has been absorbed or killed
+    void RemoveGlobule(uint32 entry)
+    {
+        if (!_globules.erase(entry) || !_globules.empty())
+            return;
+
+        // He stays in the center when the next call is already due
+        if (events.GetTimeUntilEvent(EVENT_RETURN_TO_CENTER) <= 1 * IN_MILLISECONDS)
+        {
+            events.RescheduleEvent(EVENT_RETURN_TO_CENTER, 1ms);
+            return;
+        }
+
+        me->SetReactState(REACT_AGGRESSIVE);
+        events.RescheduleEvent(EVENT_VOID_BOLT, 6s + 500ms, EVENT_GROUP_ATTACKS);
+        for (uint32 absorbed : _absorbedGlobules)
+        {
+            switch (absorbed)
+            {
+                case NPC_SHADOWED_GLOBULE:
+                    events.RescheduleEvent(EVENT_DEEP_CORRUPTION, 5s, EVENT_GROUP_ATTACKS);
+                    break;
+                case NPC_CRIMSON_GLOBULE:
+                    events.RescheduleEvent(EVENT_SEARING_BLOOD, 3s, EVENT_GROUP_ATTACKS);
+                    break;
+                case NPC_ACIDIC_GLOBULE:
+                    events.RescheduleEvent(EVENT_DIGESTIVE_ACID, 3s, EVENT_GROUP_ATTACKS);
+                    break;
+                case NPC_COBALT_GLOBULE:
+                    events.RescheduleEvent(EVENT_MANA_VOID, 3s, EVENT_GROUP_ATTACKS);
+                    break;
+                case NPC_DARK_GLOBULE:
+                    events.RescheduleEvent(EVENT_FORGOTTEN_ONES, 3s, EVENT_GROUP_ATTACKS);
+                    break;
+                default:
+                    break;
+            }
         }
     }
 
@@ -406,28 +524,39 @@ private:
         }
     }
 
-    uint32 _lastCombination;
-    std::set<uint32> _absorbedGlobules; // Entries of the current wave
+    uint32 _combination;
+    std::map<uint32, ObjectGuid> _globules; // Entries of the current wave which are not yet gone, with their pits
+    std::set<uint32> _absorbedGlobules;     // Entries of the current wave
 };
 
 // 55862, 55863, 55864, 55865, 55866, 55867 - Globules of the Maw of Shu'ma
 struct npc_yorsahj_globule : public ScriptedAI
 {
-    npc_yorsahj_globule(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()), _speed(0.f), _activationTimer(GlobuleActivationTime), _moveTimer(0), _active(false), _absorbed(false)
+    npc_yorsahj_globule(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()), _absorbed(false)
     {
         me->SetReactState(REACT_PASSIVE);
+    }
+
+    void JustAppeared() override
+    {
+        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+        _instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 2);
+        _events.ScheduleEvent(EVENT_CRAWL, 6s);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override { }
 
     void JustDied(Unit* /*killer*/) override
     {
+        _instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
         me->DespawnOrUnsummon(3s);
     }
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage) override
     {
-        if (me->HealthBelowPctDamaged(50, damage) && !me->HasAura(SPELL_FUSING_VAPORS) && !me->HasAura(SPELL_FUSED))
+        if (_absorbed)
+            damage = 0;
+        else if (me->HealthBelowPctDamaged(50, damage) && !me->HasAura(SPELL_FUSING_VAPORS) && !me->HasAura(SPELL_FUSED))
             DoCastSelf(SPELL_FUSING_VAPORS, true);
     }
 
@@ -436,57 +565,35 @@ struct npc_yorsahj_globule : public ScriptedAI
         if (_absorbed || !me->IsAlive())
             return;
 
-        if (!_active)
-        {
-            if (_activationTimer > diff)
-            {
-                _activationTimer -= diff;
-                return;
-            }
-
-            _active = true;
-            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-        }
-
-        if (_moveTimer > diff)
-        {
-            _moveTimer -= diff;
+        _events.Update(diff);
+        if (_events.ExecuteEvent() != EVENT_CRAWL)
             return;
-        }
-        _moveTimer = 500;
 
+        _events.Repeat(200ms);
         Creature* yorsahj = _instance->GetCreature(DATA_YORSAHJ_THE_UNSLEEPING);
         if (!yorsahj || !yorsahj->IsAlive())
             return;
 
-        // All of them reach the boss at the same time
-        float const absorbDistance = yorsahj->GetCombatReach() + 2.f;
-        if (!_speed)
-            _speed = std::max(1.f, (me->GetExactDist2d(yorsahj) - absorbDistance) / GlobuleTravelTime);
-
-        if (me->GetExactDist2d(yorsahj) <= absorbDistance)
+        if (me->GetExactDist2d(yorsahj) <= AbsorbDistance)
         {
             _absorbed = true;
+            _instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
+            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+            me->GetMotionMaster()->Clear();
+            me->StopMoving();
+            me->RemoveAllAuras();
+            // Turns it into an invisible creature
+            DoCast(yorsahj, SPELL_TRANSFUSION, true);
             yorsahj->AI()->SetData(DATA_GLOBULE_ABSORBED, me->GetEntry());
-            me->DespawnOrUnsummon();
-            return;
+            me->DespawnOrUnsummon(3s);
         }
-
-        // Follow the boss when the tank moves him
-        if (!me->isMoving() || _destination.GetExactDist2d(yorsahj) > 2.f)
-        {
-            _destination = yorsahj->GetPosition();
-            me->GetMotionMaster()->MovePoint(POINT_YORSAHJ, _destination, false, _speed);
-        }
+        else if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+            me->GetMotionMaster()->MovePoint(POINT_YORSAHJ, yorsahj->GetPosition());
     }
 
 private:
     InstanceScript* const _instance;
-    Position _destination;
-    float _speed;
-    uint32 _activationTimer;
-    uint32 _moveTimer;
-    bool _active;
+    EventMap _events;
     bool _absorbed;
 };
 

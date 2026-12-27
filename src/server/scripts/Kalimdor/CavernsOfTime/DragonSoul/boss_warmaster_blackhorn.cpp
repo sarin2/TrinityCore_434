@@ -124,7 +124,9 @@ enum Spells
     // Players
     SPELL_PARACHUTE                 = 45472,
     SPELL_PLAY_MOVIE_DEATHWING_2    = 106085,
-    SPELL_TELEPORT_DEATHWINGS_BACK  = 106054
+    SPELL_TELEPORT_DEATHWINGS_BACK  = 106054,
+    SPELL_TELEPORT_SKYFIRE          = 108263,
+    SPELL_TELEPORT_MAELSTROM        = 108449
 };
 
 enum Events
@@ -1251,6 +1253,13 @@ struct npc_dragon_soul_sky_captain_swayze : public ScriptedAI
             Talk(SAY_SWAYZE_START_EVENT);
             me->GetMap()->SummonCreature(BOSS_WARMASTER_BLACKHORN, GorionaSummonPosition);
         }
+        else if (CanLeaveShip() && _instance->GetBossState(DATA_SPINE_OF_DEATHWING) == DONE)
+        {
+            // Deathwing has fallen into the Maelstrom, nothing is left on his back
+            player->CastSpell(player, SPELL_TELEPORT_MAELSTROM, true);
+            if (_instance->GetBossState(DATA_MADNESS_OF_DEATHWING) == DONE)
+                player->CastSpell(player, SPELL_CALM_MAELSTROM_SKYBOX, true);
+        }
         else if (CanLeaveShip())
         {
             // The whole raid jumps onto the back of Deathwing
@@ -1277,6 +1286,37 @@ private:
     bool CanLeaveShip() const
     {
         return _instance->GetBossState(DATA_WARMASTER_BLACKHORN) == DONE && !_instance->IsEncounterInProgress();
+    }
+
+    InstanceScript* const _instance;
+};
+
+// 55870 - Sky Captain Swayze, on the ship beside Wyrmrest Temple
+struct npc_dragon_soul_sky_captain_swayze_docked : public ScriptedAI
+{
+    npc_dragon_soul_sky_captain_swayze_docked(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()) { }
+
+    bool GossipHello(Player* player) override
+    {
+        InitGossipMenuFor(player, GOSSIP_MENU_SWAYZE_BEFORE_FIGHT);
+        if (CanDepart())
+            AddGossipItemFor(player, GOSSIP_MENU_SWAYZE_BEFORE_FIGHT, player->GetTeam() == ALLIANCE ? GOSSIP_OPTION_ALLIANCE : GOSSIP_OPTION_HORDE, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
+        SendGossipMenuFor(player, player->GetGossipTextId(GOSSIP_MENU_SWAYZE_BEFORE_FIGHT, me), me->GetGUID());
+        return true;
+    }
+
+    bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 /*gossipListId*/) override
+    {
+        CloseGossipMenuFor(player);
+        if (CanDepart())
+            player->CastSpell(player, SPELL_TELEPORT_SKYFIRE, true);
+        return true;
+    }
+
+private:
+    bool CanDepart() const
+    {
+        return _instance->GetBossState(DATA_WARMASTER_BLACKHORN) != IN_PROGRESS;
     }
 
     InstanceScript* const _instance;
@@ -1471,6 +1511,7 @@ void AddSC_boss_warmaster_blackhorn()
     RegisterDragonSoulCreatureAI(npc_blackhorn_twilight_flames);
     RegisterDragonSoulCreatureAI(npc_blackhorn_deck_fire);
     RegisterDragonSoulCreatureAI(npc_dragon_soul_sky_captain_swayze);
+    RegisterDragonSoulCreatureAI(npc_dragon_soul_sky_captain_swayze_docked);
     RegisterSpellScriptWithArgs(spell_blackhorn_split_damage, "spell_blackhorn_twilight_onslaught", uint32(SPELL_TWILIGHT_ONSLAUGHT_SHIP), true);
     RegisterSpellScriptWithArgs(spell_blackhorn_split_damage, "spell_blackhorn_twilight_barrage", uint32(SPELL_TWILIGHT_BARRAGE_SHIP), false);
     RegisterSpellScript(spell_blackhorn_blade_rush);

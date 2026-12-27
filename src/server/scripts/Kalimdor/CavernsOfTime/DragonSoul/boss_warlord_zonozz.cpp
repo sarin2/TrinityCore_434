@@ -55,15 +55,17 @@ enum Spells
     SPELL_DISRUPTING_SHADOWS        = 103434,
     SPELL_DISRUPTING_SHADOWS_DISPEL = 103948,
     SPELL_VOID_OF_THE_UNMAKING      = 103571,
-    SPELL_VOID_DIFFUSION_BOSS       = 104031,
+    SPELL_VOID_CHANNEL              = 103946,
     SPELL_TANTRUM                   = 103953,
     SPELL_BLACK_BLOOD_OF_GORATH     = 104378,
     SPELL_DARKNESS                  = 109413,
     SPELL_BERSERK                   = 26662,
 
     // Void of the Unmaking
+    SPELL_VOID_SHELL                = 109187,
+    SPELL_VOID_RECOIL               = 105336,
     SPELL_VOID_DIFFUSION            = 103527,
-    SPELL_VOID_DIFFUSION_STACKS     = 106836,
+    SPELL_VOID_DIFFUSION_BOSS       = 104031,
     SPELL_BLACK_BLOOD_ERUPTION      = 108799,
 
     // Tentacles of Go'rath
@@ -81,9 +83,12 @@ enum Events
     EVENT_PSYCHIC_DRAIN,
     EVENT_DISRUPTING_SHADOWS,
     EVENT_VOID_OF_THE_UNMAKING,
-    EVENT_BLACK_BLOOD_YELL,
     EVENT_BLACK_BLOOD,
+    EVENT_RESUME_ATTACK,
     EVENT_BERSERK,
+
+    // Void of the Unmaking
+    EVENT_VOID_SHELL,
 
     // Tentacles of Go'rath
     EVENT_SHADOW_GAZE,
@@ -92,26 +97,43 @@ enum Events
     EVENT_SLUDGE_SPEW
 };
 
-enum Data
+enum Actions
 {
-    // The value is the number of bounces of the void
-    DATA_HIT_BY_VOID                = 1
+    ACTION_HIT_BY_VOID              = 1
 };
 
 enum MovePoints
 {
-    POINT_VOID                      = 1
+    POINT_VOID                      = 1,
+    POINT_CENTER
 };
 
-static constexpr float const MawRadius              = 80.f; // the void breaks at the wall
-static constexpr float const VoidSpeed              = 7.f;
+struct TentaclePosition
+{
+    uint32 Entry;
+    float Angle;
+    float Distance;
+};
+
+static constexpr float const MawRadius              = 105.f; // the void breaks at the wall
+static constexpr float const VoidSpeed              = 8.f;
+static constexpr float const VoidPathStep           = 5.f;
 static constexpr float const VoidContactDistance    = 4.f;
-static constexpr uint32 const VoidBounceCooldown    = 5 * IN_MILLISECONDS;
 static constexpr uint32 const VoidCheckInterval     = 100;
 static constexpr uint32 const PingPongBounces       = 10;
-static constexpr float const EyeDistance            = 75.f; // the pools at the wall
-static constexpr uint8 const PoolCount              = 8;
-static constexpr float const TentacleDistance       = 43.f;
+
+// The eyes grow out of the pits in the ridge, ten players only see the five in the north
+static constexpr uint8 const PitCount               = 8;
+static constexpr float const FirstPitAngle          = 5.18363f;
+static constexpr float const PitDistance            = 75.5f;
+
+// 25 players face a second group on the opposite side
+static constexpr TentaclePosition const TentaclePositions[] =
+{
+    { NPC_CLAW_OF_GORATH,  0.05236f, 44.f },
+    { NPC_FLAIL_OF_GORATH, 0.87266f, 57.f },
+    { NPC_FLAIL_OF_GORATH, 4.79966f, 57.f }
+};
 
 struct boss_warlord_zonozz : public BossAI
 {
@@ -123,6 +145,8 @@ struct boss_warlord_zonozz : public BossAI
         if (instance->GetBossState(DATA_WARLORD_ZONOZZ) != IN_PROGRESS)
             return;
 
+        // The shallow pool in the center must not slow him down
+        me->SetSpeed(MOVE_SWIM, me->GetSpeed(MOVE_RUN));
         TalkWithTranslation(me, SAY_AGGRO, SAY_AGGRO + 1);
         instance->DoUpdateWorldState(WORLD_STATE_ID_PING_PONG_CHAMPION, 0);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 1);
@@ -139,6 +163,7 @@ struct boss_warlord_zonozz : public BossAI
         _EnterEvadeMode();
         CleanUp();
         _bloodEvents.Reset();
+        me->SetReactState(REACT_AGGRESSIVE);
         instance->SetBossState(DATA_WARLORD_ZONOZZ, FAIL);
         _DespawnAtEvade(10s);
     }
@@ -162,50 +187,47 @@ struct boss_warlord_zonozz : public BossAI
     void JustSummoned(Creature* summon) override
     {
         summons.Summon(summon);
-        if (summon->GetEntry() != NPC_VOID_OF_THE_UNMAKING)
+        if (summon->GetEntry() == NPC_VOID_OF_THE_UNMAKING)
+            DoCast(summon, SPELL_VOID_CHANNEL);
+        else
             DoZoneInCombat(summon);
     }
 
-    void SetData(uint32 type, uint32 value) override
+    void DoAction(int32 action) override
     {
-        if (type != DATA_HIT_BY_VOID || !me->IsEngaged())
+        if (action != ACTION_HIT_BY_VOID || !me->IsEngaged())
             return;
 
-        // The bonus damage grows with every bounce of the void
-        if (value)
-        {
-            Aura* aura = me->GetAura(SPELL_VOID_DIFFUSION_BOSS);
-            uint32 const stacks = (aura ? aura->GetStackAmount() : 0) + value;
-            if (!aura)
-                aura = me->AddAura(SPELL_VOID_DIFFUSION_BOSS, me);
-            if (aura)
-            {
-                aura->SetStackAmount(uint8(std::min<uint32>(stacks, std::max<uint32>(1, aura->GetSpellInfo()->StackAmount))));
-                aura->RefreshDuration();
-            }
-        }
+        // The shock drives him back to the center of the maw, which awakens as soon as he throws his Tantrum there
+        me->InterruptNonMeleeSpells(false);
+        me->SetReactState(REACT_PASSIVE);
+        me->AttackStop();
+        me->GetMotionMaster()->MovePoint(POINT_CENTER, ZonozzCenterPosition);
+        _bloodEvents.RescheduleEvent(EVENT_BLACK_BLOOD, 3s + 500ms);
 
-        DoCastSelf(SPELL_TANTRUM, true);
         // His other abilities rest until the end of the Black Blood of Go'rath, the next void brings the Psychic Drain back
         events.CancelEvent(EVENT_PSYCHIC_DRAIN);
-        events.CancelEvent(EVENT_FOCUSED_ANGER);
-        events.CancelEvent(EVENT_DISRUPTING_SHADOWS);
-        _bloodEvents.RescheduleEvent(EVENT_BLACK_BLOOD_YELL, 2s);
+        events.RescheduleEvent(EVENT_FOCUSED_ANGER, 39s + 500ms);
+        events.RescheduleEvent(EVENT_DISRUPTING_SHADOWS, 49s + 500ms);
+
+        // The next void must not appear before the players had time to recover
+        Milliseconds const minDelay = IsHeroic() ? 48s + 800ms : 57s + 800ms;
+        if (events.GetTimeUntilEvent(EVENT_VOID_OF_THE_UNMAKING) < uint32(minDelay.count()))
+            events.RescheduleEvent(EVENT_VOID_OF_THE_UNMAKING, minDelay);
     }
 
     void UpdateAI(uint32 diff) override
     {
-        // The Black Blood of Go'rath rises while he is still channeling his Tantrum
+        // The own events are blocked while he is channeling his Tantrum
         if (me->IsEngaged())
         {
             _bloodEvents.Update(diff);
             while (uint32 eventId = _bloodEvents.ExecuteEvent())
             {
-                if (eventId == EVENT_BLACK_BLOOD_YELL)
-                {
-                    TalkWithTranslation(me, SAY_BLACK_BLOOD, SAY_BLACK_BLOOD + 1);
-                    _bloodEvents.ScheduleEvent(EVENT_BLACK_BLOOD, 1s + 500ms);
-                }
+                if (eventId == EVENT_RESUME_ATTACK)
+                    me->SetReactState(REACT_AGGRESSIVE);
+                else if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() == POINT_MOTION_TYPE)
+                    _bloodEvents.Repeat(100ms); // still on his way to the center
                 else
                     StartBlackBlood();
             }
@@ -259,40 +281,26 @@ private:
 
     void StartBlackBlood()
     {
-        events.RescheduleEvent(EVENT_FOCUSED_ANGER, 36s);
-        events.RescheduleEvent(EVENT_DISRUPTING_SHADOWS, 44s + 500ms); // 46 seconds after the yell
-
-        // The next void must not appear before the players had time to recover
-        Milliseconds const minDelay = IsHeroic() ? 45s + 300ms : 54s + 300ms;
-        if (events.GetTimeUntilEvent(EVENT_VOID_OF_THE_UNMAKING) < uint32(minDelay.count()))
-            events.RescheduleEvent(EVENT_VOID_OF_THE_UNMAKING, minDelay);
-
+        TalkWithTranslation(me, SAY_BLACK_BLOOD, SAY_BLACK_BLOOD + 1);
+        DoCastSelf(SPELL_TANTRUM, true);
+        // Also ends his Focused Anger, but the effect has no trigger spell and only names the version of the normal difficulty
+        me->RemoveAurasDueToSpell(sSpellMgr->GetSpellIdForDifficulty(SPELL_FOCUSED_ANGER, me));
         DoCastSelf(SPELL_DARKNESS, true);
-        if (IsHeroic())
-            SummonTentacles();
-        else
+        if (!IsHeroic())
             DoCastSelf(SPELL_BLACK_BLOOD_OF_GORATH, true);
+
+        SummonTentacles();
+        _bloodEvents.ScheduleEvent(EVENT_RESUME_ATTACK, 10s + 900ms);
     }
 
     void SummonTentacles()
     {
-        bool const is25ManRaid = Is25ManRaid();
+        for (uint8 i = 0; i < (Is25ManRaid() ? PitCount : 5); ++i)
+            SummonTentacle(NPC_EYE_OF_GORATH, FirstPitAngle + float(2 * M_PI) / float(PitCount) * float(i), PitDistance);
 
-        // The eyes grow out of the pools, five neighboring ones are enough for ten players
-        uint32 const firstPool = urand(0, PoolCount - 1);
-        for (uint8 i = 0; i < (is25ManRaid ? PoolCount : 5); ++i)
-            SummonTentacle(NPC_EYE_OF_GORATH, float(2 * M_PI) / float(PoolCount) * (float(firstPool + i) + 0.5f), EyeDistance);
-
-        // Two flails stand on both sides of every claw
-        float const clawAngle = frand(0.f, float(2 * M_PI));
-        float const flailOffset = is25ManRaid ? float(M_PI) / 3.f : float(M_PI) / 2.f;
-        for (uint8 i = 0; i < (is25ManRaid ? 2 : 1); ++i)
-        {
-            float const angle = clawAngle + float(M_PI) * float(i);
-            SummonTentacle(NPC_CLAW_OF_GORATH, angle, TentacleDistance);
-            SummonTentacle(NPC_FLAIL_OF_GORATH, angle - flailOffset, TentacleDistance);
-            SummonTentacle(NPC_FLAIL_OF_GORATH, angle + flailOffset, TentacleDistance);
-        }
+        for (uint8 i = 0; i < (Is25ManRaid() ? 2 : 1); ++i)
+            for (TentaclePosition const& tentacle : TentaclePositions)
+                SummonTentacle(tentacle.Entry, tentacle.Angle + float(M_PI) * float(i), tentacle.Distance);
     }
 
     void SummonTentacle(uint32 entry, float angle, float distance)
@@ -313,7 +321,7 @@ private:
 struct npc_zonozz_void_of_the_unmaking : public ScriptedAI
 {
     npc_zonozz_void_of_the_unmaking(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()),
-        _direction(0.f), _bounces(0), _checkTimer(VoidCheckInterval), _bounceCooldown(0), _expired(false)
+        _direction(0.f), _bounces(0), _checkTimer(VoidCheckInterval), _expired(false)
     {
         me->SetReactState(REACT_PASSIVE);
         me->SetDisableGravity(true);
@@ -321,8 +329,9 @@ struct npc_zonozz_void_of_the_unmaking : public ScriptedAI
 
     void IsSummonedBy(Unit* summoner) override
     {
-        _direction = summoner->GetOrientation();
-        Advance();
+        _direction = summoner->GetAngle(me);
+        // Zon'ozz shapes it for 4 seconds
+        _events.ScheduleEvent(EVENT_VOID_SHELL, 4s);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override { }
@@ -332,7 +341,19 @@ struct npc_zonozz_void_of_the_unmaking : public ScriptedAI
         if (_expired)
             return;
 
-        _bounceCooldown -= std::min(_bounceCooldown, diff);
+        _events.Update(diff);
+        if (_events.ExecuteEvent() == EVENT_VOID_SHELL)
+        {
+            DoCastSelf(SPELL_VOID_SHELL, true);
+            if (!_bounces)
+                Advance();
+        }
+
+        // Without its shell nobody can touch it
+        bool const hasShell = me->HasAura(SPELL_VOID_SHELL);
+        if (!_bounces && !hasShell)
+            return;
+
         if (_checkTimer > diff)
         {
             _checkTimer -= diff;
@@ -349,8 +370,10 @@ struct npc_zonozz_void_of_the_unmaking : public ScriptedAI
 
         if (zonozz->IsEngaged() && me->GetExactDist2d(zonozz) <= zonozz->GetCombatReach() + 1.f)
         {
-            zonozz->AI()->SetData(DATA_HIT_BY_VOID, _bounces);
-            Expire(500ms);
+            if (_bounces)
+                DiffuseIntoZonozz(zonozz);
+            zonozz->AI()->DoAction(ACTION_HIT_BY_VOID);
+            Expire(1s + 500ms);
             return;
         }
 
@@ -362,12 +385,14 @@ struct npc_zonozz_void_of_the_unmaking : public ScriptedAI
             return;
         }
 
-        if (!_bounceCooldown && HasContactWithPlayer())
+        if (hasShell && HasContactWithPlayer())
         {
             if (++_bounces == PingPongBounces)
                 _instance->DoUpdateWorldState(WORLD_STATE_ID_PING_PONG_CHAMPION, 1);
-            _bounceCooldown = VoidBounceCooldown;
             DoCastAOE(SPELL_VOID_DIFFUSION, true);
+            // The recoil takes the shell away
+            DoCastSelf(SPELL_VOID_RECOIL, true);
+            _events.RescheduleEvent(EVENT_VOID_SHELL, 4s);
             _direction = Position::NormalizeOrientation(_direction + float(M_PI));
             Advance();
         }
@@ -384,28 +409,48 @@ private:
         return false;
     }
 
+    // The bonus damage grows with every bounce
+    void DiffuseIntoZonozz(Creature* zonozz)
+    {
+        uint32 const stacks = zonozz->GetAuraCount(SPELL_VOID_DIFFUSION_BOSS) + _bounces;
+        DoCastAOE(SPELL_VOID_DIFFUSION_BOSS, true);
+        if (Aura* aura = zonozz->GetAura(SPELL_VOID_DIFFUSION_BOSS))
+            aura->SetStackAmount(uint8(std::min<uint32>(stacks, aura->GetSpellInfo()->StackAmount)));
+    }
+
+    // Rolls over the floor, which rises towards the wall
     void Advance()
     {
-        Position pos = me->GetPosition();
-        pos.m_positionX += std::cos(_direction) * MawRadius * 2.f;
-        pos.m_positionY += std::sin(_direction) * MawRadius * 2.f;
-        me->GetMotionMaster()->Clear();
-        me->GetMotionMaster()->MovePoint(POINT_VOID, pos, false, VoidSpeed);
+        std::vector<Position> path = { me->GetPosition() };
+        Position pos = path.front();
+        do
+        {
+            pos.m_positionX += std::cos(_direction) * VoidPathStep;
+            pos.m_positionY += std::sin(_direction) * VoidPathStep;
+            float const floorZ = me->GetMapHeight(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ() + VoidPathStep);
+            if (floorZ > INVALID_HEIGHT)
+                pos.m_positionZ = floorZ;
+            path.push_back(pos);
+        }
+        while (pos.GetExactDist2d(&ZonozzCenterPosition) < MawRadius);
+
+        me->GetMotionMaster()->MoveSmoothPath(POINT_VOID, path.data(), path.size(), false, false, VoidSpeed);
     }
 
     void Expire(Milliseconds delay)
     {
         _expired = true;
+        me->RemoveAurasDueToSpell(SPELL_VOID_SHELL);
         me->GetMotionMaster()->Clear();
         me->StopMoving();
         me->DespawnOrUnsummon(delay);
     }
 
     InstanceScript* const _instance;
+    EventMap _events;
     float _direction;
     uint32 _bounces;
     uint32 _checkTimer;
-    uint32 _bounceCooldown;
     bool _expired;
 };
 
@@ -419,12 +464,24 @@ struct npc_zonozz_tentacle_of_gorath : public ScriptedAI
 
     void JustAppeared() override
     {
-        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-        DoCastSelf(SPELL_BLACK_BLOOD_TENTACLE, true);
+        if (IsHeroic())
+        {
+            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+            DoCastSelf(SPELL_BLACK_BLOOD_TENTACLE, true);
+        }
+        else
+        {
+            // Nobody can fight them on normal difficulty, they vanish together with the Black Blood of Go'rath
+            me->SetReactState(REACT_PASSIVE);
+            me->DespawnOrUnsummon(30s);
+        }
     }
 
     void JustEngagedWith(Unit* /*who*/) override
     {
+        if (!IsHeroic() && me->GetEntry() != NPC_EYE_OF_GORATH)
+            return;
+
         switch (me->GetEntry())
         {
             case NPC_EYE_OF_GORATH:
@@ -464,7 +521,7 @@ struct npc_zonozz_tentacle_of_gorath : public ScriptedAI
             switch (eventId)
             {
                 case EVENT_SHADOW_GAZE:
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 300.f, true))
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 300.f, true, true, -int32(sSpellMgr->GetSpellIdForDifficulty(SPELL_SHADOW_GAZE, me))))
                         DoCast(target, SPELL_SHADOW_GAZE);
                     _events.Repeat(5s, 7s);
                     break;
@@ -475,8 +532,10 @@ struct npc_zonozz_tentacle_of_gorath : public ScriptedAI
                     _events.Repeat(3s);
                     break;
                 case EVENT_WILD_FLAIL:
-                    DoCastAOE(SPELL_WILD_FLAIL);
-                    _events.Repeat(8s, 10s);
+                    if (DoCastAOE(SPELL_WILD_FLAIL) == SPELL_CAST_OK)
+                        _events.Repeat(8s, 10s);
+                    else
+                        _events.Repeat(500ms);
                     break;
                 case EVENT_SLUDGE_SPEW:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 200.f, true))

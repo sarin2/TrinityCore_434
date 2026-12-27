@@ -293,6 +293,7 @@ struct boss_spine_of_deathwing : public BossAI
         {
             me->CastSpell(me, SPELL_PLAY_MOVIE_DEATHWING_3, true);
             instance->UpdateEncounterStateForSpellCast(SPELL_PLAY_MOVIE_DEATHWING_3, me);
+            instance->SaveToDB();
             me->GetMap()->DoOnPlayers([](Player* player)
             {
                 if (player->GetExactDist2d(SpineCenterPosition) > 250.f)

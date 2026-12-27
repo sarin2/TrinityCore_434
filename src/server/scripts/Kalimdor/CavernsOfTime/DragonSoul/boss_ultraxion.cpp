@@ -22,6 +22,8 @@
 #include "InstanceScript.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
 #include "PassiveAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
@@ -99,6 +101,7 @@ enum Spells
     // Players
     SPELL_TWILIGHT_SHIFT                = 106368,
     SPELL_HEROIC_WILL                   = 106108,
+    SPELL_HEROIC_WILL_ROOT              = 106175,
     SPELL_LOOMING_DARKNESS              = 106498,
     SPELL_FADING_LIGHT_TANK             = 105925,
     SPELL_FADING_LIGHT                  = 109075,
@@ -153,12 +156,13 @@ enum Events
 {
     // Introduction
     EVENT_INTRO_1 = 1,
+    EVENT_INTRO_APPEAR,
     EVENT_INTRO_TWILIGHT_SHIFT,
-    EVENT_INTRO_ANNOUNCE_TWILIGHT_REALM,
     EVENT_INTRO_LIGHTNING_1,
     EVENT_INTRO_2,
     EVENT_INTRO_LIGHTNING_2,
     EVENT_INTRO_LIGHTNING_3,
+    EVENT_INTRO_ROAR,
     EVENT_INTRO_FINISHED,
 
     // Fight
@@ -192,11 +196,15 @@ enum TwilightAssaultEvents
     EVENT_END_RITUAL,
 
     // Deathwing
+    EVENT_DEATHWING_GOOD_TO_SEE_YOU,
     EVENT_DEATHWING_PITIFUL_WHELPS,
     EVENT_DEATHWING_EXPERIMENTS,
     EVENT_DEATHWING_ULTIMATE_CREATION,
     EVENT_DEATHWING_HOUR_OF_TWILIGHT,
     EVENT_DEATHWING_LEAVE,
+    EVENT_DEATHWING_PATROL,
+    EVENT_DEATHWING_BREATHE_FIRE,
+    EVENT_DEATHWING_FLY_ON,
 
     // Twilight Assaulter
     EVENT_LAND,
@@ -212,7 +220,10 @@ enum Actions
 enum Data
 {
     // SetGUID, the player who has been hit
-    DATA_HIT_BY_HOUR_OF_TWILIGHT = 1
+    DATA_HIT_BY_HOUR_OF_TWILIGHT = 1,
+
+    // GetData, milliseconds until Deathwing begins to speak
+    DATA_SPEECH_DELAY
 };
 
 enum MovePoints
@@ -222,16 +233,18 @@ enum MovePoints
 
 enum TwilightAssaultActions
 {
-    ACTION_ATTACK_SUMMIT = 1,
-    ACTION_ESCAPE
+    ACTION_FLY_IN_CIRCLES = 1,
+    ACTION_ATTACK_SUMMIT,
+    ACTION_ESCAPE,
+    ACTION_RETURN_TO_SUMMIT
 };
 
 enum TwilightAssaultMovePoints
 {
     // Deathwing
-    POINT_DEATHWING_CIRCLE = 1,
+    POINT_DEATHWING_STOP = 1,
     POINT_DEATHWING_SUMMIT,
-    POINT_DEATHWING_HOME,
+    POINT_DEATHWING_GONE,
 
     // Twilight Assaulter
     POINT_FLAMES,
@@ -262,24 +275,58 @@ static constexpr std::array<uint32, 3> const AspectGifts = { SPELL_GIFT_OF_LIFE,
 
 Position const UltraxionSummonPosition      = { -1564.f, -2369.f, 250.083f, 3.28122f };
 Position const UltraxionFightPosition       = { -1699.47f, -2388.03f, 355.77f, 3.12264f };
-Position const LesserCacheSummonPosition    = { -1763.f, -2391.5f, 341.44f, 3.12264f };
+Position const LesserCacheSummonPosition    = { -1753.f, -2373.f, 340.84f, 4.f };
 
 // The crystals appear behind the raid which faces Ultraxion
 Position const GiftOfLifePosition           = { -1788.9f, -2375.1f, 341.44f };
 Position const EssenceOfDreamsPosition      = { -1785.2f, -2411.1f, 341.44f };
 Position const SourceOfMagicPosition        = { -1773.3f, -2393.5f, 341.44f };
 
-// Deathwing circles in the east of the temple and hovers in front of the platform while he talks
-Position const DeathwingCircleCenter        = { -1650.f, -2393.f, 365.f };
-Position const DeathwingCircleStart         = { -1650.f, -2333.f, 365.f, 3.14159f };
-Position const DeathwingSummitPosition      = { -1675.f, -2393.f, 335.f, 3.14159f };
-static constexpr float const DeathwingCircleRadius  = 60.f;
-static constexpr float const DeathwingCircleSpeed   = 19.f;
-static constexpr float const DeathwingTravelSpeed   = 45.f;
+struct DeathwingStop
+{
+    Position Place;
+    Milliseconds Duration; // He passes places without a duration
+};
+
+// He flies around in the north of the temple while the Aspects speak to the raid and in the west of it afterwards
+static DeathwingStop const DeathwingRoute[] =
+{
+    { { -1345.f, -2200.f, 340.f, 4.9f }, 0ms           },
+    { { -1370.f, -2315.f, 372.f, 3.4f }, 8s            },
+    { { -1458.f, -2392.f, 393.f, 3.2f }, 8s + 500ms    },
+    { { -1492.f, -2250.f, 391.f, 1.9f }, 0ms           },
+    { { -1640.f, -2255.f, 385.f, 3.6f }, 4s            },
+    { { -1845.f, -2155.f, 389.f, 2.9f }, 5s            },
+    { { -1800.f, -2160.f, 376.f, 5.5f }, 0ms           },
+    { { -1705.f, -2190.f, 387.f, 4.36f }, 5s           }
+};
+static constexpr size_t const DeathwingPatrolStart      = 5;
+static constexpr Milliseconds const DeathwingFireTime   = 2s + 500ms; // before he flies on
+
+// He hovers in the north of the platform while he talks and leaves to the west. The approach keeps him away from the raid and from the drakes
+Position const DeathwingSummitPosition      = { -1655.f, -2385.f, 359.5f, 3.14159f };
+Position const DeathwingSummitApproach      = { -1650.f, -2230.f, 372.f, 5.2f };
+static constexpr float const DeathwingApproachDistance = 40.f; // he does not need the approach when he is closer to it
+Position const DeathwingLeavePath[]         =
+{
+    { -1650.f, -2200.f, 362.f, 1.5708f },
+    { -1680.f, -1850.f, 380.f, 1.5708f }
+};
+static constexpr Milliseconds const DeathwingSpeechLead = 2s; // before he reaches the platform
+static constexpr float const DeathwingFlightSpeed   = 28.f;
+static constexpr float const DeathwingReturnSpeed   = 32.f;
+static constexpr float const DeathwingTurnRadius    = 25.f;
+static constexpr float const DeathwingFlightStep    = 10.f;
 
 // Attack of the twilight drakes
 static constexpr uint8 const AssaulterCount         = 15;
 static constexpr uint8 const MaxAttackingAssaulters = 3;
+static constexpr uint8 const LastAssaulters         = 2; // Deathwing comes back at this time
+Position const FirstAssaulterPosition       = { -1539.f, -2271.f, 362.f, 3.6f };
+Position const LastAssaulterPosition        = { -1535.f, -2400.f, 345.f, 3.11f };
+static constexpr float const AssaulterTurnRadius     = 20.f;
+static constexpr float const AssaulterFlightStep     = 8.f;
+static constexpr float const AssaulterFlightSpeed    = 30.f;
 static constexpr float const FlamesStartDistance    = 40.f;
 static constexpr float const FlamesEndDistance      = 15.f;
 static constexpr float const FlamesFlightHeight     = 12.f;
@@ -295,9 +342,15 @@ static constexpr std::pair<uint32, uint32> const RitualSpells[] =
     { DATA_KALECGOS_WYRMREST_SUMMIT,    SPELL_WARDING_OF_MAGIC  }
 };
 
+// The Dragon Soul rises when the Aspects begin their ritual
+static constexpr float const DragonSoulRitualHeight = 3.7f;
+static constexpr float const DragonSoulRitualSpeed  = 0.4f;
+
 // Players who take part in the fight are on the summit, the base of the temple is 300 yards below
 static constexpr float const SummitRange    = 150.f;
 static constexpr float const FlightSpeed    = 20.f;
+
+static constexpr uint32 const InvisibleDisplayId = 11686;
 
 static bool IsInTwilightRealm(WorldObject* target)
 {
@@ -318,6 +371,78 @@ static bool IsHealer(Player const* player)
         default:
             return false;
     }
+}
+
+// Returns the point which is reached by a turn to the new orientation, side is 1 for a turn to the left and -1 for a turn to the right
+static Position GetTurnPoint(Position const& start, float side, float radius, float orientation)
+{
+    return { start.GetPositionX() + side * radius * (std::sin(orientation) - std::sin(start.GetOrientation())),
+        start.GetPositionY() + side * radius * (std::cos(start.GetOrientation()) - std::cos(orientation)), start.GetPositionZ(), orientation };
+}
+
+// Adds the shortest way with two turns and a straight line in between, so that a large flying creature never turns on the spot
+static void AddFlight(std::vector<Position>& path, Position const& from, Position const& to, float radius, float step)
+{
+    Position const start(from.GetPositionX() + step * std::cos(from.GetOrientation()), from.GetPositionY() + step * std::sin(from.GetOrientation()), from.GetPositionZ(), from.GetOrientation());
+    Position const end(to.GetPositionX() - step * std::cos(to.GetOrientation()), to.GetPositionY() - step * std::sin(to.GetOrientation()), to.GetPositionZ(), to.GetOrientation());
+
+    auto getTurn = [](float side, float orientation, float newOrientation)
+    {
+        float const turn = Position::NormalizeOrientation(side * (newOrientation - orientation));
+        return turn > float(2 * M_PI) - 0.01f ? 0.f : turn;
+    };
+
+    float length = std::numeric_limits<float>::max();
+    float startSide = 0.f, endSide = 0.f, startLength = 0.f, straightLength = 0.f, orientation = 0.f;
+    for (float side : { 1.f, -1.f })
+    {
+        for (float otherSide : { 1.f, -1.f })
+        {
+            // The line touches the circles of both turns
+            float const x = end.GetPositionX() - otherSide * radius * std::sin(end.GetOrientation()) - start.GetPositionX() + side * radius * std::sin(start.GetOrientation());
+            float const y = end.GetPositionY() + otherSide * radius * std::cos(end.GetOrientation()) - start.GetPositionY() - side * radius * std::cos(start.GetOrientation());
+            float const distance = std::hypot(x, y);
+            float const offset = (side - otherSide) * radius;
+            if (distance <= std::fabs(offset))
+                continue;
+
+            float const direction = std::atan2(y, x) + std::asin(offset / distance);
+            float const firstTurn = radius * getTurn(side, start.GetOrientation(), direction);
+            float const straight = std::sqrt(distance * distance - offset * offset);
+            float const total = firstTurn + straight + radius * getTurn(otherSide, direction, end.GetOrientation());
+            if (total >= length)
+                continue;
+
+            length = total;
+            startSide = side;
+            endSide = otherSide;
+            startLength = firstTurn;
+            straightLength = straight;
+            orientation = direction;
+        }
+    }
+
+    if (startSide != 0.f)
+    {
+        Position const straightStart = GetTurnPoint(start, startSide, radius, orientation);
+        uint32 const steps = std::max(1, int32(std::ceil(length / step)));
+        for (uint32 i = 0; i <= steps; ++i)
+        {
+            float const covered = length * i / steps;
+            Position position;
+            if (covered < startLength)
+                position = GetTurnPoint(start, startSide, radius, start.GetOrientation() + startSide * covered / radius);
+            else if (covered < startLength + straightLength)
+                position.Relocate(straightStart.GetPositionX() + (covered - startLength) * std::cos(orientation), straightStart.GetPositionY() + (covered - startLength) * std::sin(orientation));
+            else
+                position = GetTurnPoint(end, endSide, radius, end.GetOrientation() - endSide * (length - covered) / radius);
+
+            position.m_positionZ = from.GetPositionZ() + (to.GetPositionZ() - from.GetPositionZ()) * i / steps;
+            path.push_back(position);
+        }
+    }
+
+    path.push_back(to);
 }
 
 // Returns the version of Last Defender of Azeroth which fits the player, zero for everybody who is not a tank
@@ -345,21 +470,33 @@ struct boss_ultraxion : public BossAI
         SetCombatMovement(false);
     }
 
-    void JustAppeared() override
+    void InitializeAI() override
     {
-        // He comes with every attempt and can be attacked when he has reached the temple
+        BossAI::InitializeAI();
+
+        // He is far away from the raid when he is summoned
+        me->setActive(true);
+
+        // His voice is heard before he can be seen, players must know him already at this time
+        me->SetDisplayId(InvisibleDisplayId);
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
         me->SetReactState(REACT_PASSIVE);
         me->SetSessile(false);
         me->SetDisableGravity(true);
-        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
-        me->setActive(true);
+    }
+
+    void JustAppeared() override
+    {
+        // He comes with every attempt and can be attacked when he has reached the temple
         _introEvents.ScheduleEvent(EVENT_INTRO_1, 6s);
-        _introEvents.ScheduleEvent(EVENT_INTRO_TWILIGHT_SHIFT, 9s + 700ms);
-        _introEvents.ScheduleEvent(EVENT_INTRO_ANNOUNCE_TWILIGHT_REALM, 13s);
-        _introEvents.ScheduleEvent(EVENT_INTRO_LIGHTNING_1, 16s);
-        _introEvents.ScheduleEvent(EVENT_INTRO_2, 18s);
-        _introEvents.ScheduleEvent(EVENT_INTRO_LIGHTNING_2, 22s);
-        _introEvents.ScheduleEvent(EVENT_INTRO_LIGHTNING_3, 26s);
+        _introEvents.ScheduleEvent(EVENT_INTRO_APPEAR, 9s);
+        _introEvents.ScheduleEvent(EVENT_INTRO_TWILIGHT_SHIFT, 12s + 700ms);
+        _introEvents.ScheduleEvent(EVENT_INTRO_LIGHTNING_1, 13s);
+        _introEvents.ScheduleEvent(EVENT_INTRO_2, 17s + 900ms);
+        _introEvents.ScheduleEvent(EVENT_INTRO_LIGHTNING_2, 19s);
+        _introEvents.ScheduleEvent(EVENT_INTRO_LIGHTNING_3, 23s);
+        _introEvents.ScheduleEvent(EVENT_INTRO_LIGHTNING_3, 27s);
+        _introEvents.ScheduleEvent(EVENT_INTRO_ROAR, 28s + 800ms);
         _introEvents.ScheduleEvent(EVENT_INTRO_FINISHED, 35s);
     }
 
@@ -371,7 +508,6 @@ struct boss_ultraxion : public BossAI
         me->SetSessile(true);
         me->SetFacingTo(UltraxionFightPosition.GetOrientation());
         me->SetHomePosition(UltraxionFightPosition);
-        DoCastSelf(SPELL_INTRO_VISUAL, true);
     }
 
     void JustEngagedWith(Unit* who) override
@@ -421,7 +557,11 @@ struct boss_ultraxion : public BossAI
         BossAI::JustDied(killer);
         CleanUp();
         Talk(SAY_DEATH);
+
+        // He drops out of sight, rooted creatures do not fall
+        me->SetSessile(false);
         me->GetMotionMaster()->MoveFall();
+        me->DespawnOrUnsummon(10s);
 
         SummonCache();
     }
@@ -458,19 +598,22 @@ struct boss_ultraxion : public BossAI
                 {
                     case EVENT_INTRO_1:
                         Talk(SAY_INTRO_1);
-                        me->GetMotionMaster()->MovePoint(POINT_WYRMREST_SUMMIT, UltraxionFightPosition, false, FlightSpeed);
+                        break;
+                    case EVENT_INTRO_APPEAR:
+                        me->RestoreDisplayId();
+                        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                         break;
                     case EVENT_INTRO_TWILIGHT_SHIFT:
-                        DoCastAOE(SPELL_TWILIGHT_SHIFT_AREA, true);
-                        break;
-                    case EVENT_INTRO_ANNOUNCE_TWILIGHT_REALM:
                         Talk(SAY_ANNOUNCE_TWILIGHT_REALM);
+                        DoCastAOE(SPELL_TWILIGHT_SHIFT_AREA, true);
                         break;
                     case EVENT_INTRO_LIGHTNING_1:
                         DoCastSelf(SPELL_INTRO_LIGHTNING_1, true);
                         break;
                     case EVENT_INTRO_2:
                         Talk(SAY_INTRO_2);
+                        DoCastAOE(SPELL_HEROIC_WILL_BUTTON, true);
+                        me->GetMotionMaster()->MovePoint(POINT_WYRMREST_SUMMIT, UltraxionFightPosition, false, FlightSpeed);
                         break;
                     case EVENT_INTRO_LIGHTNING_2:
                         DoCastSelf(SPELL_INTRO_LIGHTNING_2, true);
@@ -478,9 +621,14 @@ struct boss_ultraxion : public BossAI
                     case EVENT_INTRO_LIGHTNING_3:
                         DoCastSelf(SPELL_INTRO_LIGHTNING_3, true);
                         break;
+                    case EVENT_INTRO_ROAR:
+                        DoCastSelf(SPELL_INTRO_VISUAL);
+                        break;
                     case EVENT_INTRO_FINISHED:
-                        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
-                        me->SetReactState(REACT_AGGRESSIVE);
+                        // He waits for the first attack of the raid
+                        DoCastAOE(SPELL_TWILIGHT_SHIFT_AREA, true);
+                        me->SetImmuneToAll(false);
+                        me->SetReactState(REACT_DEFENSIVE);
                         break;
                     default:
                         break;
@@ -497,10 +645,13 @@ struct boss_ultraxion : public BossAI
         {
             case EVENT_CHECK_PLAYERS:
                 // Heroic Will ended or the player has been resurrected
-                DoOnPlayers([](Player* player)
+                DoOnPlayers([this](Player* player)
                 {
                     if (!player->HasAura(SPELL_TWILIGHT_SHIFT) && !player->HasAura(SPELL_HEROIC_WILL))
                         player->CastSpell(player, SPELL_TWILIGHT_SHIFT, true);
+                    // Players who have joined the fight late
+                    if (!player->HasAura(SPELL_HEROIC_WILL_BUTTON))
+                        me->AddAura(SPELL_HEROIC_WILL_BUTTON, player);
                 });
                 events.Repeat(500ms);
                 break;
@@ -617,7 +768,7 @@ private:
     void CleanUp()
     {
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
-        for (uint32 spellId : { SPELL_TWILIGHT_SHIFT, SPELL_HEROIC_WILL, SPELL_HEROIC_WILL_BUTTON, SPELL_LOOMING_DARKNESS, SPELL_FADING_LIGHT_TANK, SPELL_FADING_LIGHT, SPELL_FADED_INTO_TWILIGHT,
+        for (uint32 spellId : { SPELL_TWILIGHT_SHIFT, SPELL_HEROIC_WILL, SPELL_HEROIC_WILL_ROOT, SPELL_HEROIC_WILL_BUTTON, SPELL_LOOMING_DARKNESS, SPELL_FADING_LIGHT_TANK, SPELL_FADING_LIGHT, SPELL_FADED_INTO_TWILIGHT,
             SPELL_LAST_DEFENDER_SCALE, SPELL_LAST_DEFENDER_WARRIOR, SPELL_LAST_DEFENDER_DRUID, SPELL_LAST_DEFENDER_PALADIN, SPELL_LAST_DEFENDER_DEATH_KNIGHT,
             SPELL_GIFT_OF_LIFE, SPELL_ESSENCE_OF_DREAMS, SPELL_SOURCE_OF_MAGIC, SPELL_TIMELOOP })
             instance->DoRemoveAurasDueToSpellOnPlayers(sSpellMgr->GetSpellIdForDifficulty(spellId, me));
@@ -718,13 +869,14 @@ struct npc_dragon_soul_thrall_summit : public ScriptedAI
 
         _isBusy = true;
         _instance->SetData(DATA_TWILIGHT_ASSAULT, IN_PROGRESS);
-        _events.ScheduleEvent(EVENT_ASSAULTERS_ARRIVE, 2s);
+        _events.ScheduleEvent(EVENT_ASSAULTERS_ARRIVE, 1s);
         _events.ScheduleEvent(EVENT_CHECK_DEFENDERS, 5s);
-        _events.ScheduleEvent(EVENT_BRING_THEM_DOWN, 27s);
-        _events.ScheduleEvent(EVENT_BEGIN_RITUAL, 29s);
-        _events.ScheduleEvent(EVENT_SEND_ASSAULTER, 32s);
+        Milliseconds const speechDelay = GetSpeechDelay();
+        _events.ScheduleEvent(EVENT_BRING_THEM_DOWN, speechDelay + 27s + 500ms);
+        _events.ScheduleEvent(EVENT_BEGIN_RITUAL, speechDelay + 33s);
+        _events.ScheduleEvent(EVENT_SEND_ASSAULTER, speechDelay + 36s);
         // Drakes which are still alive at this time flee
-        _events.ScheduleEvent(EVENT_ASSAULT_ENDS, 253s);
+        _events.ScheduleEvent(EVENT_ASSAULT_ENDS, speechDelay + 253s);
         return true;
     }
 
@@ -737,8 +889,14 @@ struct npc_dragon_soul_thrall_summit : public ScriptedAI
     {
         _assaulters.Despawn(summon);
         _attackers.erase(summon->GetGUID());
-        if (_assaulters.empty() && _isBusy)
+        if (!_isBusy)
+            return;
+
+        if (_assaulters.empty())
             FinishAssault();
+        else if (_assaulters.size() == LastAssaulters)
+            if (Creature* deathwing = _instance->GetCreature(DATA_DEATHWING_WYRMREST))
+                deathwing->AI()->DoAction(ACTION_RETURN_TO_SUMMIT);
     }
 
     void UpdateAI(uint32 diff) override
@@ -749,13 +907,17 @@ struct npc_dragon_soul_thrall_summit : public ScriptedAI
             switch (eventId)
             {
                 case EVENT_ASSAULTERS_ARRIVE:
-                    for (uint8 i = 0; i < AssaulterCount; ++i)
+                    // They attack in this order. The first and the last one wait behind Deathwing, the others leave the north of the platform to him
+                    SummonAssaulter(FirstAssaulterPosition, false);
+                    for (uint8 i = 0; i < AssaulterCount - 2; ++i)
                     {
-                        float const angle = i * float(2 * M_PI) / AssaulterCount;
-                        float const distance = frand(90.f, 140.f);
-                        me->SummonCreature(Trinity::Containers::SelectRandomContainerElement(AssaulterEntries), SummitCenterPosition.GetPositionX() + distance * std::cos(angle),
-                            SummitCenterPosition.GetPositionY() + distance * std::sin(angle), SummitCenterPosition.GetPositionZ() + frand(10.f, 45.f), 0.f, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10 * IN_MILLISECONDS);
+                        bool const isCircling = i % 3 == 0;
+                        float const angle = float(M_PI) * (0.22f + 1.56f * i / (AssaulterCount - 3));
+                        float const distance = frand(80.f, 95.f);
+                        SummonAssaulter({ SummitCenterPosition.GetPositionX() + distance * std::cos(angle), SummitCenterPosition.GetPositionY() + distance * std::sin(angle),
+                            SummitCenterPosition.GetPositionZ() + frand(10.f, 40.f), angle + float(isCircling ? M_PI_2 : M_PI) }, isCircling);
                     }
+                    SummonAssaulter(LastAssaulterPosition, false);
                     break;
                 case EVENT_BRING_THEM_DOWN:
                     if (Creature* alexstrasza = _instance->GetCreature(DATA_ALEXSTRASZA_WYRMREST_SUMMIT))
@@ -813,6 +975,20 @@ private:
         me->GetMap()->SummonCreature(BOSS_ULTRAXION, UltraxionSummonPosition);
     }
 
+    // Deathwing is on his way to the platform, the event goes on with his words
+    Milliseconds GetSpeechDelay() const
+    {
+        Creature* deathwing = _instance->GetCreature(DATA_DEATHWING_WYRMREST);
+        return Milliseconds(deathwing ? deathwing->AI()->GetData(DATA_SPEECH_DELAY) : 0);
+    }
+
+    void SummonAssaulter(Position const& position, bool isCircling)
+    {
+        if (Creature* assaulter = me->SummonCreature(Trinity::Containers::SelectRandomContainerElement(AssaulterEntries), position, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10s))
+            if (isCircling)
+                assaulter->AI()->DoAction(ACTION_FLY_IN_CIRCLES);
+    }
+
     // Returns false when there are enough drakes on the platform
     bool SendAssaulter()
     {
@@ -856,8 +1032,8 @@ private:
     void FinishAssault()
     {
         _events.Reset();
-        _events.ScheduleEvent(EVENT_CALL_ULTRAXION, 38s);
         _instance->SetData(DATA_TWILIGHT_ASSAULT, DONE);
+        _events.ScheduleEvent(EVENT_CALL_ULTRAXION, GetSpeechDelay() + 39s + 500ms);
     }
 
     void FailAssault()
@@ -886,6 +1062,22 @@ private:
                 creature->RemoveAurasDueToSpell(ritual.second);
             }
         }
+
+        if (Creature* dragonSoul = _instance->GetCreature(DATA_THE_DRAGON_SOUL))
+            MoveDragonSoul(dragonSoul, dragonSoul->GetHomePosition().GetPositionZ() + (active ? DragonSoulRitualHeight : 0.f));
+    }
+
+    static void MoveDragonSoul(Creature* dragonSoul, float height)
+    {
+        if (G3D::fuzzyEq(dragonSoul->GetPositionZ(), height))
+            return;
+
+        Movement::MoveSplineInit init(dragonSoul);
+        init.MoveTo(dragonSoul->GetPositionX(), dragonSoul->GetPositionY(), height, false);
+        init.SetFly();
+        init.SetOrientationFixed(true);
+        init.SetVelocity(DragonSoulRitualSpeed);
+        dragonSoul->GetMotionMaster()->LaunchMoveSpline(std::move(init));
     }
 
     InstanceScript* const _instance;
@@ -929,60 +1121,79 @@ private:
 // 55971 - Deathwing
 struct npc_dragon_soul_deathwing_summit : public ScriptedAI
 {
-    npc_dragon_soul_deathwing_summit(Creature* creature) : ScriptedAI(creature)
+    npc_dragon_soul_deathwing_summit(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()), _speechDelay(0ms), _nextStop(0), _isAtSummit(false)
     {
         me->SetReactState(REACT_PASSIVE);
         me->setActive(true);
     }
 
+    void JustAppeared() override
+    {
+        if (_instance->GetData(DATA_TWILIGHT_ASSAULT) == DONE)
+            me->SetVisible(false);
+        else if (_instance->GetData(DATA_RITUAL_SPEECH) == DONE)
+            Patrol(DeathwingPatrolStart);
+    }
+
     void SetData(uint32 type, uint32 value) override
     {
         if (type == DATA_RITUAL_SPEECH && value == IN_PROGRESS)
-            me->GetMotionMaster()->MovePoint(POINT_DEATHWING_CIRCLE, DeathwingCircleStart, false, DeathwingTravelSpeed);
+            Patrol(0);
         else if (type == DATA_TWILIGHT_ASSAULT)
         {
-            _events.Reset();
             switch (value)
             {
                 case IN_PROGRESS:
                     FlyToSummit();
-                    Talk(SAY_DEATHWING_GOOD_TO_SEE_YOU);
-                    _events.ScheduleEvent(EVENT_DEATHWING_PITIFUL_WHELPS, 11s);
-                    _events.ScheduleEvent(EVENT_DEATHWING_LEAVE, 32s);
+                    _speechDelay = GetSpeechDelay(9s);
+                    _events.ScheduleEvent(EVENT_DEATHWING_GOOD_TO_SEE_YOU, _speechDelay);
+                    _events.ScheduleEvent(EVENT_DEATHWING_PITIFUL_WHELPS, _speechDelay + 11s);
+                    _events.ScheduleEvent(EVENT_DEATHWING_PATROL, _speechDelay + 78s);
                     break;
                 case DONE:
+                    _events.Reset();
                     FlyToSummit();
-                    _events.ScheduleEvent(EVENT_DEATHWING_EXPERIMENTS, 4s);
-                    _events.ScheduleEvent(EVENT_DEATHWING_ULTIMATE_CREATION, 13s);
-                    _events.ScheduleEvent(EVENT_DEATHWING_HOUR_OF_TWILIGHT, 26s);
-                    _events.ScheduleEvent(EVENT_DEATHWING_LEAVE, 38s);
+                    _speechDelay = GetSpeechDelay(4s);
+                    _events.ScheduleEvent(EVENT_DEATHWING_EXPERIMENTS, _speechDelay);
+                    _events.ScheduleEvent(EVENT_DEATHWING_ULTIMATE_CREATION, _speechDelay + 13s + 500ms);
+                    _events.ScheduleEvent(EVENT_DEATHWING_HOUR_OF_TWILIGHT, _speechDelay + 27s);
+                    _events.ScheduleEvent(EVENT_DEATHWING_LEAVE, _speechDelay + 39s + 500ms);
                     break;
                 default:
-                    Leave();
+                    if (_isAtSummit)
+                        Patrol(DeathwingPatrolStart);
                     break;
             }
         }
     }
 
+    uint32 GetData(uint32 type) const override
+    {
+        return type == DATA_SPEECH_DELAY ? _speechDelay.count() : 0;
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action == ACTION_RETURN_TO_SUMMIT)
+            FlyToSummit();
+    }
+
     void MovementInform(uint32 type, uint32 id) override
     {
-        if (type != POINT_MOTION_TYPE)
+        // Flights which are replaced by another one report their end as well
+        if (type != EFFECT_MOTION_TYPE || !me->movespline->Finalized())
             return;
 
-        switch (id)
+        if (id == POINT_DEATHWING_STOP)
         {
-            case POINT_DEATHWING_CIRCLE:
-                me->GetMotionMaster()->MoveCirclePath(DeathwingCircleCenter.GetPositionX(), DeathwingCircleCenter.GetPositionY(), DeathwingCircleCenter.GetPositionZ(), DeathwingCircleRadius, false, 12, DeathwingCircleSpeed);
-                break;
-            case POINT_DEATHWING_SUMMIT:
-                me->SetFacingTo(DeathwingSummitPosition.GetOrientation());
-                break;
-            case POINT_DEATHWING_HOME:
-                me->SetFacingTo(me->GetHomePosition().GetOrientation());
-                break;
-            default:
-                break;
+            Milliseconds const duration = DeathwingRoute[_nextStop].Duration;
+            _events.ScheduleEvent(EVENT_DEATHWING_BREATHE_FIRE, duration - DeathwingFireTime);
+            _events.ScheduleEvent(EVENT_DEATHWING_FLY_ON, duration);
+            if (++_nextStop == std::size(DeathwingRoute))
+                _nextStop = DeathwingPatrolStart;
         }
+        else if (id == POINT_DEATHWING_GONE)
+            me->SetVisible(false);
     }
 
     void UpdateAI(uint32 diff) override
@@ -992,6 +1203,9 @@ struct npc_dragon_soul_deathwing_summit : public ScriptedAI
         {
             switch (eventId)
             {
+                case EVENT_DEATHWING_GOOD_TO_SEE_YOU:
+                    Talk(SAY_DEATHWING_GOOD_TO_SEE_YOU);
+                    break;
                 case EVENT_DEATHWING_PITIFUL_WHELPS:
                     Talk(SAY_DEATHWING_PITIFUL_WHELPS);
                     break;
@@ -1005,7 +1219,16 @@ struct npc_dragon_soul_deathwing_summit : public ScriptedAI
                     Talk(SAY_DEATHWING_HOUR_OF_TWILIGHT);
                     break;
                 case EVENT_DEATHWING_LEAVE:
-                    Leave();
+                    Fly(POINT_DEATHWING_GONE, { std::begin(DeathwingLeavePath), std::end(DeathwingLeavePath) });
+                    break;
+                case EVENT_DEATHWING_PATROL:
+                    Patrol(DeathwingPatrolStart);
+                    break;
+                case EVENT_DEATHWING_BREATHE_FIRE:
+                    me->HandleEmoteCommand(EMOTE_ONESHOT_FLY_DRAGON_SPIT);
+                    break;
+                case EVENT_DEATHWING_FLY_ON:
+                    FlyToNextStop();
                     break;
                 default:
                     break;
@@ -1014,30 +1237,77 @@ struct npc_dragon_soul_deathwing_summit : public ScriptedAI
     }
 
 private:
+    void Fly(uint32 pointId, std::vector<Position> const& places, float speed = DeathwingFlightSpeed)
+    {
+        std::vector<Position> path = { me->GetPosition() };
+        Position start = me->GetPosition();
+        for (Position const& place : places)
+        {
+            AddFlight(path, start, place, DeathwingTurnRadius, DeathwingFlightStep);
+            start = place;
+        }
+
+        me->GetMotionMaster()->MoveSmoothPath(pointId, path.data(), path.size(), false, true, speed);
+    }
+
+    void FlyToNextStop()
+    {
+        std::vector<Position> places;
+        for (; DeathwingRoute[_nextStop].Duration == 0ms; ++_nextStop)
+            places.push_back(DeathwingRoute[_nextStop].Place);
+        places.push_back(DeathwingRoute[_nextStop].Place);
+        Fly(POINT_DEATHWING_STOP, places);
+    }
+
+    void Patrol(uint8 firstStop)
+    {
+        _events.Reset();
+        _isAtSummit = false;
+        _nextStop = firstStop;
+        FlyToNextStop();
+    }
+
     void FlyToSummit()
     {
-        me->GetMotionMaster()->MovePoint(POINT_DEATHWING_SUMMIT, DeathwingSummitPosition, false, DeathwingTravelSpeed);
+        for (uint32 eventId : { EVENT_DEATHWING_PATROL, EVENT_DEATHWING_BREATHE_FIRE, EVENT_DEATHWING_FLY_ON })
+            _events.CancelEvent(eventId);
+        if (_isAtSummit)
+            return;
+
+        _isAtSummit = true;
+        std::vector<Position> places = { DeathwingSummitPosition };
+        if (me->GetExactDist2d(&DeathwingSummitApproach) > DeathwingApproachDistance)
+            places.insert(places.begin(), DeathwingSummitApproach);
+        Fly(POINT_DEATHWING_SUMMIT, places, DeathwingReturnSpeed);
     }
 
-    void Leave()
+    Milliseconds GetSpeechDelay(Milliseconds minDelay) const
     {
-        me->GetMotionMaster()->MovePoint(POINT_DEATHWING_HOME, me->GetHomePosition(), false, DeathwingTravelSpeed);
+        Milliseconds const arrival(me->movespline->Finalized() ? 0 : me->movespline->timeRemaining());
+        return std::max(arrival - DeathwingSpeechLead, minDelay);
     }
 
+    InstanceScript* const _instance;
     EventMap _events;
+    Milliseconds _speechDelay;
+    uint8 _nextStop;
+    bool _isAtSummit;
 };
 
 // 56249, 56250, 56251, 56252 - Twilight Assaulter
 struct npc_dragon_soul_twilight_assaulter : public ScriptedAI
 {
-    npc_dragon_soul_twilight_assaulter(Creature* creature) : ScriptedAI(creature), _hasLanded(false) { }
+    npc_dragon_soul_twilight_assaulter(Creature* creature) : ScriptedAI(creature), _hasLanded(false)
+    {
+        // Some of them wait far away from the raid
+        me->setActive(true);
+    }
 
     void JustAppeared() override
     {
         me->SetReactState(REACT_PASSIVE);
         me->SetDisableGravity(true);
         DoCastSelf(SPELL_TWILIGHT_SPAWN, true);
-        me->GetMotionMaster()->MoveCirclePath(SummitCenterPosition.GetPositionX(), SummitCenterPosition.GetPositionY(), me->GetPositionZ(), me->GetExactDist2d(&SummitCenterPosition), roll_chance_i(50), 16, frand(12.f, 18.f));
     }
 
     void JustDied(Unit* /*killer*/) override
@@ -1052,15 +1322,22 @@ struct npc_dragon_soul_twilight_assaulter : public ScriptedAI
     {
         switch (action)
         {
+            case ACTION_FLY_IN_CIRCLES:
+                FlyInCircles();
+                break;
             case ACTION_ATTACK_SUMMIT:
             {
                 // He crosses the open side of the platform on his way to the Dragon Soul
-                float const angle = frand(-float(M_PI) / 3, float(M_PI) / 3);
+                float const side = me->GetPositionY() < SummitCenterPosition.GetPositionY() ? -1.f : 1.f;
+                float const angle = side * frand(0.f, float(M_PI) / 3);
                 _flamesStart = GetSummitPosition(angle, FlamesStartDistance);
                 _flamesEnd = GetSummitPosition(angle, FlamesEndDistance);
                 Position position = _flamesStart;
                 position.m_positionZ += FlamesFlightHeight;
-                me->GetMotionMaster()->MovePoint(POINT_FLAMES, position, false, 25.f);
+                position.SetOrientation(angle + float(M_PI));
+                std::vector<Position> path = { me->GetPosition() };
+                AddFlight(path, me->GetPosition(), position, AssaulterTurnRadius, AssaulterFlightStep);
+                me->GetMotionMaster()->MoveSmoothPath(POINT_FLAMES, path.data(), path.size(), false, true, AssaulterFlightSpeed);
                 break;
             }
             case ACTION_ESCAPE:
@@ -1080,7 +1357,7 @@ struct npc_dragon_soul_twilight_assaulter : public ScriptedAI
 
     void MovementInform(uint32 type, uint32 id) override
     {
-        if (type != POINT_MOTION_TYPE && type != EFFECT_MOTION_TYPE)
+        if (type != EFFECT_MOTION_TYPE || !me->movespline->Finalized() || !me->IsAlive())
             return;
 
         switch (id)
@@ -1094,7 +1371,6 @@ struct npc_dragon_soul_twilight_assaulter : public ScriptedAI
                     flames->GetMotionMaster()->MovePoint(0, _flamesEnd, false, FlamesSpeed);
                 }
                 // He stays in the air while the flames run to the Dragon Soul
-                me->SetFacingTo(me->GetAngle(&_flamesEnd));
                 DoCastSelf(SPELL_TWILIGHT_FLAMES);
                 _events.ScheduleEvent(EVENT_LAND, 5s + 500ms);
                 break;
@@ -1156,6 +1432,24 @@ struct npc_dragon_soul_twilight_assaulter : public ScriptedAI
     }
 
 private:
+    void FlyInCircles()
+    {
+        // The circle lies on the side which is turned away from the platform
+        float const side = std::sin(me->GetAngle(&SummitCenterPosition) - me->GetOrientation()) > 0.f ? -1.f : 1.f;
+        Movement::MoveSplineInit init(me);
+        for (uint8 i = 0; i <= 12; ++i)
+        {
+            Position const point = GetTurnPoint(me->GetPosition(), side, AssaulterTurnRadius, me->GetOrientation() + side * i * float(M_PI) / 6);
+            init.Path().emplace_back(point.GetPositionX(), point.GetPositionY(), point.GetPositionZ());
+        }
+        init.SetFly();
+        init.SetSmooth();
+        init.SetUncompressed();
+        init.SetCyclic();
+        init.SetVelocity(frand(12.f, 18.f));
+        me->GetMotionMaster()->LaunchMoveSpline(std::move(init), 0, MOTION_SLOT_ACTIVE, CYCLIC_SPLINE_MOTION_TYPE);
+    }
+
     static Position GetSummitPosition(float angle, float distance)
     {
         return { SummitCenterPosition.GetPositionX() + distance * std::cos(angle), SummitCenterPosition.GetPositionY() + distance * std::sin(angle), SummitCenterPosition.GetPositionZ() };
@@ -1275,23 +1569,6 @@ class spell_ultraxion_aspect_gift : public SpellScript
     void Register() override
     {
         OnDestinationTargetSelect.Register(&spell_ultraxion_aspect_gift::SetDestination, EFFECT_0, TARGET_DEST_NEARBY_ENTRY);
-    }
-};
-
-// 106368 - Twilight Shift
-class spell_ultraxion_twilight_shift : public AuraScript
-{
-    void HandlePhase(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-    {
-        // Ultraxion, the Aspects and their gifts are part of both realms.
-        // The realms are told apart by this aura, a different phase would hide them
-        PreventDefaultAction();
-    }
-
-    void Register() override
-    {
-        OnEffectApply.Register(&spell_ultraxion_twilight_shift::HandlePhase, EFFECT_2, SPELL_AURA_PHASE, AURA_EFFECT_HANDLE_REAL);
-        OnEffectRemove.Register(&spell_ultraxion_twilight_shift::HandlePhase, EFFECT_2, SPELL_AURA_PHASE, AURA_EFFECT_HANDLE_REAL);
     }
 };
 
@@ -1583,7 +1860,6 @@ void AddSC_boss_ultraxion()
     RegisterSpellScript(spell_ultraxion_twilight_flames);
     RegisterSpellScript(spell_ultraxion_intro_lightning);
     RegisterSpellScript(spell_ultraxion_aspect_gift);
-    RegisterSpellScript(spell_ultraxion_twilight_shift);
     RegisterSpellScript(spell_ultraxion_twilight_instability_targeting);
     RegisterSpellScript(spell_ultraxion_twilight_instability);
     RegisterSpellScript(spell_ultraxion_hour_of_twilight);

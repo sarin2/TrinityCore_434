@@ -18,10 +18,12 @@
 #include "AreaBoundary.h"
 #include "CreatureAI.h"
 #include "EventMap.h"
+#include "GridDefines.h"
 #include "InstanceScript.h"
 #include "Map.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "TemporarySummon.h"
 #include "dragon_soul.h"
 
 namespace DragonSoul
@@ -39,10 +41,10 @@ ObjectData const creatureData[] =
     { NPC_YSERA_WYRMREST_SUMMIT,            DATA_YSERA_WYRMREST_SUMMIT              },
     { NPC_NOZDORMU_WYRMREST_SUMMIT,         DATA_NOZDORMU_WYRMREST_SUMMIT           },
     { NPC_KALECGOS_WYRMREST_SUMMIT,         DATA_KALECGOS_WYRMREST_SUMMIT           },
+    { NPC_THE_DRAGON_SOUL,                  DATA_THE_DRAGON_SOUL                    },
     { BOSS_WARMASTER_BLACKHORN,             DATA_WARMASTER_BLACKHORN                },
     { NPC_GORIONA,                          DATA_GORIONA                            },
     { NPC_THE_SKYFIRE,                      DATA_SKYFIRE                            },
-    { NPC_SKY_CAPTAIN_SWAYZE,               DATA_SKY_CAPTAIN_SWAYZE                 },
     { BOSS_SPINE_OF_DEATHWING,              DATA_SPINE_OF_DEATHWING                 },
     { NPC_DEATHWING_WYRMREST,               DATA_DEATHWING_WYRMREST                 },
     { NPC_LORD_AFRASASTRASZ,                DATA_LORD_AFRASASTRASZ                  },
@@ -72,8 +74,8 @@ DoorData const doorData[] =
 BossBoundaryData const boundaries =
 {
     { DATA_MORCHOK,                 new CircleBoundary(Position(-1981.03f, -2409.3f), 130.0) },
-    { DATA_WARLORD_ZONOZZ,          new CircleBoundary(ZonozzCenterPosition, 100.0)          },
-    { DATA_YORSAHJ_THE_UNSLEEPING,  new CircleBoundary(YorsahjCenterPosition, 100.0)         },
+    { DATA_WARLORD_ZONOZZ,          new CircleBoundary(ZonozzCenterPosition, 120.0)          },
+    { DATA_YORSAHJ_THE_UNSLEEPING,  new CircleBoundary(YorsahjCenterPosition, 130.0)         },
     { DATA_HAGARA_THE_STORMBINDER,  new CircleBoundary(HagaraCenterPosition, 60.0)           }
 };
 
@@ -85,7 +87,8 @@ enum Scenes : uint8
     SCENE_SIEGE_BROKEN,
     SCENE_SUMMIT,
     SCENE_RITUAL,                   // Kalecgos has been told about the Focusing Iris
-    SCENE_ULTRAXION_DEFEATED
+    SCENE_ULTRAXION_DEFEATED,
+    SCENE_MAELSTROM                 // Thrall has been told that the Destroyer is defeated
 };
 
 enum SceneTexts
@@ -132,7 +135,13 @@ enum SceneTexts
     SAY_KALECGOS_MAELSTROM      = 6,
 
     // Sky Captain Swayze
-    SAY_SWAYZE_WELCOME          = 10
+    SAY_SWAYZE_WELCOME          = 10,
+
+    // Maelstrom
+    SAY_THRALL_DESTROYER_FALLEN = 0,
+    SAY_ALEXSTRASZA_IMPOSSIBLE  = 4,
+    SAY_ALEXSTRASZA_CACHE       = 5,
+    SAY_NOZDORMU_HURRY          = 5
 };
 
 struct SceneLine
@@ -155,15 +164,15 @@ static SceneLine const SceneLines[] =
     { SCENE_SIEGE_LAST_GROUP,   9s,             DATA_LORD_AFRASASTRASZ,             SAY_AFRASASTRASZ_ADVANCE     },
     { SCENE_SIEGE_LAST_GROUP,   21s,            DATA_LORD_AFRASASTRASZ,             SAY_AFRASASTRASZ_DEFEND      },
     { SCENE_SIEGE_LAST_GROUP,   31s,            DATA_MORCHOK,                       SAY_MORCHOK_RUBBLE           },
-    { SCENE_SIEGE_BROKEN,       7s,             DATA_LORD_AFRASASTRASZ,             SAY_AFRASASTRASZ_VICTORY     },
-    { SCENE_SUMMIT,             0s,             DATA_THRALL_WYRMREST_SUMMIT,        SAY_THRALL_NO_USE            },
-    { SCENE_SUMMIT,             13s,            DATA_ALEXSTRASZA_WYRMREST_SUMMIT,   SAY_ALEXSTRASZA_LOST         },
-    { SCENE_SUMMIT,             18s,            DATA_KALECGOS_WYRMREST_SUMMIT,      SAY_KALECGOS_NOT_NECESSARILY },
-    { SCENE_SUMMIT,             27s + 500ms,    DATA_KALECGOS_WYRMREST_SUMMIT,      SAY_KALECGOS_FOCUSING_IRIS   },
-    { SCENE_SUMMIT,             40s,            DATA_THRALL_WYRMREST_SUMMIT,        SAY_THRALL_I_SEE             },
-    { SCENE_SUMMIT,             47s + 500ms,    DATA_YSERA_WYRMREST_SUMMIT,         SAY_YSERA_TRAP               },
-    { SCENE_SUMMIT,             59s + 500ms,    DATA_THRALL_WYRMREST_SUMMIT,        SAY_THRALL_NO_CHOICE         },
-    { SCENE_SUMMIT,             67s + 500ms,    DATA_KALECGOS_WYRMREST_SUMMIT,      SAY_KALECGOS_OPEN_THE_WAY    },
+    { SCENE_SIEGE_BROKEN,       10s + 500ms,    DATA_LORD_AFRASASTRASZ,             SAY_AFRASASTRASZ_VICTORY     },
+    { SCENE_SUMMIT,             5s,             DATA_THRALL_WYRMREST_SUMMIT,        SAY_THRALL_NO_USE            },
+    { SCENE_SUMMIT,             18s,            DATA_ALEXSTRASZA_WYRMREST_SUMMIT,   SAY_ALEXSTRASZA_LOST         },
+    { SCENE_SUMMIT,             23s,            DATA_KALECGOS_WYRMREST_SUMMIT,      SAY_KALECGOS_NOT_NECESSARILY },
+    { SCENE_SUMMIT,             32s + 500ms,    DATA_KALECGOS_WYRMREST_SUMMIT,      SAY_KALECGOS_FOCUSING_IRIS   },
+    { SCENE_SUMMIT,             45s,            DATA_THRALL_WYRMREST_SUMMIT,        SAY_THRALL_I_SEE             },
+    { SCENE_SUMMIT,             52s + 500ms,    DATA_YSERA_WYRMREST_SUMMIT,         SAY_YSERA_TRAP               },
+    { SCENE_SUMMIT,             64s + 500ms,    DATA_THRALL_WYRMREST_SUMMIT,        SAY_THRALL_NO_CHOICE         },
+    { SCENE_SUMMIT,             72s + 500ms,    DATA_KALECGOS_WYRMREST_SUMMIT,      SAY_KALECGOS_OPEN_THE_WAY    },
     { SCENE_RITUAL,             0s,             DATA_YSERA_WYRMREST_SUMMIT,         SAY_YSERA_PRAISE             },
     { SCENE_RITUAL,             4s,             DATA_NOZDORMU_WYRMREST_SUMMIT,      SAY_NOZDORMU_RITUAL          },
     { SCENE_RITUAL,             7s,             DATA_KALECGOS_WYRMREST_SUMMIT,      SAY_KALECGOS_RITUAL          },
@@ -172,9 +181,13 @@ static SceneLine const SceneLines[] =
     { SCENE_RITUAL,             30s,            DATA_THRALL_WYRMREST_SUMMIT,        SAY_THRALL_PROTECT           },
     { SCENE_RITUAL,             39s,            DATA_THRALL_WYRMREST_SUMMIT,        SAY_THRALL_READY             },
     { SCENE_ULTRAXION_DEFEATED, 23s,            DATA_ALEXSTRASZA_WYRMREST_SUMMIT,   SAY_ALEXSTRASZA_VICTORY      },
-    { SCENE_ULTRAXION_DEFEATED, 31s,            DATA_THRALL_WYRMREST_SUMMIT,        SAY_THRALL_VICTORY           },
-    { SCENE_ULTRAXION_DEFEATED, 51s,            DATA_SKY_CAPTAIN_SWAYZE,            SAY_SWAYZE_WELCOME           },
-    { SCENE_ULTRAXION_DEFEATED, 68s,            DATA_KALECGOS_WYRMREST_SUMMIT,      SAY_KALECGOS_MAELSTROM       }
+    { SCENE_ULTRAXION_DEFEATED, 32s,            DATA_THRALL_WYRMREST_SUMMIT,        SAY_THRALL_VICTORY           },
+    { SCENE_ULTRAXION_DEFEATED, 53s,            DATA_SKY_CAPTAIN_SWAYZE_DOCKED,     SAY_SWAYZE_WELCOME           },
+    { SCENE_ULTRAXION_DEFEATED, 67s,            DATA_KALECGOS_WYRMREST_SUMMIT,      SAY_KALECGOS_MAELSTROM       },
+    { SCENE_MAELSTROM,          0s,             DATA_THRALL_MADNESS_OF_DEATHWING,       SAY_THRALL_DESTROYER_FALLEN },
+    { SCENE_MAELSTROM,          10s + 500ms,    DATA_ALEXSTRASZA_MADNESS_OF_DEATHWING,  SAY_ALEXSTRASZA_IMPOSSIBLE  },
+    { SCENE_MAELSTROM,          18s + 500ms,    DATA_ALEXSTRASZA_MADNESS_OF_DEATHWING,  SAY_ALEXSTRASZA_CACHE       },
+    { SCENE_MAELSTROM,          30s,            DATA_NOZDORMU_MADNESS_OF_DEATHWING,     SAY_NOZDORMU_HURRY          }
 };
 
 enum InstanceEvents
@@ -182,31 +195,54 @@ enum InstanceEvents
     // The lines of the scenes use their index as event id
     EVENT_SUMMON_IMAGE_OF_TYRYGOSA  = 100,
     EVENT_DISMISS_IMAGE_OF_TYRYGOSA,
+    EVENT_DESTROY_SIEGE_ENEMIES,
+    EVENT_MIDDLE_COLUMN_ENTERS_TEMPLE,
+    EVENT_OUTER_COLUMNS_ENTER_TEMPLE,
+    EVENT_ATTACK_GATES,
     EVENT_OPEN_EYE_OF_ETERNITY,
-    EVENT_EYE_OF_ETERNITY_OPENED,
     EVENT_RITUAL_EXPLAINED,
-    EVENT_PLAY_DEATHWING_MOVIE,
-    EVENT_DOCK_SKYFIRE
+    EVENT_DOCK_SKYFIRE,
+    EVENT_VICTORY_CELEBRATED
 };
 
 static Position const FirstSiegeGroupPosition   = { -2228.f, -2401.f, 85.4f };
 static Position const LastSiegeGroupPosition    = { -2054.f, -2407.f, 73.3f };
+static Position const SiegeEntrancePosition      = { -2306.f, -2420.f, 83.9f };
 static Position const DeathwingSpawnPosition    = { -1383.7f, -2412.7f, 201.4f };
-static Position const SwayzeSpawnPosition       = { 13463.f, -12140.f, 151.2f };
 static constexpr float const SiegeGroupRadius   = 35.f;
+static constexpr float const SiegeEasternEdge   = -2560.f;
+static constexpr float const SiegeColumnLength  = 40.f;
 static constexpr float const MawRadius          = 120.f;
 static constexpr float const MawEntranceHeight  = 100.f;
 static constexpr float const SummitRadius       = 45.f;
+static constexpr float const SummitShipDistance = 200.f;
+static constexpr float const TempleRadius       = 800.f;
+static constexpr float const MinFallHeight      = 10.f;
+
+// A column of the army advances to the next stage when no enemy is left in front of these lines (x coordinate)
+static constexpr float const SiegeStageLines[SIEGE_COLUMN_COUNT][SIEGE_STAGE_MORCHOK] =
+{
+    { -2170.f, -2090.f, -2030.f },
+    { -2170.f, -2085.f, -2030.f },
+    { -2170.f, -2120.f, -2060.f }
+};
+
+struct SiegeEnemy
+{
+    ObjectGuid Guid;
+    SiegeColumn Column;
+    float PositionX;
+};
 
 class instance_dragon_soul : public InstanceMapScript
 {
 public:
-    instance_dragon_soul() : InstanceMapScript(DSScriptName, 967) { }
+    instance_dragon_soul() : InstanceMapScript(DSScriptName, DragonSoulMapId) { }
 
     struct instance_dragon_soul_InstanceMapScript : public InstanceScript
     {
-        instance_dragon_soul_InstanceMapScript(InstanceMap* map) : InstanceScript(map), _playedScenes(0), _zonozzIntroDone(false), _yorsahjIntroDone(false),
-            _summitSpeech(NOT_STARTED), _eyeOfEternityWaves(0), _ritualSpeech(NOT_STARTED), _twilightAssault(NOT_STARTED), _summitPrepared(false), _skyfireDocked(false), _checkTimer(1 * IN_MILLISECONDS)
+        instance_dragon_soul_InstanceMapScript(InstanceMap* map) : InstanceScript(map), _siegeStages(), _playedScenes(0), _zonozzIntroDone(false), _yorsahjIntroDone(false),
+            _summitSpeech(NOT_STARTED), _eyeOfEternityWaves(0), _ritualSpeech(NOT_STARTED), _twilightAssault(NOT_STARTED), _maelstromSpeech(NOT_STARTED), _summitPrepared(false), _skyfireDocked(false), _checkTimer(1 * IN_MILLISECONDS)
         {
             SetHeaders(DataHeader);
             SetBossNumber(EncounterCount);
@@ -239,7 +275,16 @@ public:
                 case NPC_TRAVEL_TO_WYRMREST_SUMMIT:
                 case NPC_TRAVEL_TO_THE_MAELSTROM:
                 case NPC_TRAVEL_TO_WYRMREST_BASE:
+                case NPC_LORD_AFRASASTRASZ:
+                case NPC_WYRMREST_DEFENDER_1:
+                case NPC_WYRMREST_DEFENDER_2:
+                case NPC_WYRMREST_CAPTAIN:
+                case NPC_WYRMREST_PROTECTOR:
+                case NPC_CRIMSON_LIFEBINDER:
                     _progressObservers.insert(creature->GetGUID());
+                    break;
+                case NPC_SKY_CAPTAIN_SWAYZE:
+                    AddObject(creature, GetSwayzeType(creature), true);
                     break;
                 case NPC_EARTHEN_DESTROYER:
                 case NPC_ANCIENT_WATER_LORD:
@@ -247,6 +292,11 @@ public:
                         _firstSiegeGroup.insert(creature->GetGUID());
                     else if (creature->GetExactDist2d(&LastSiegeGroupPosition) < SiegeGroupRadius)
                         _lastSiegeGroup.insert(creature->GetGUID());
+                    [[fallthrough]];
+                case NPC_EARTHEN_SOLDIER:
+                case NPC_SIEGE_TWILIGHT_PORTAL:
+                case NPC_TWILIGHT_SIEGE_CAPTAIN:
+                    _siegeEnemies.push_back({ creature->GetGUID(), GetSiegeColumn(creature->GetPositionY()), creature->GetPositionX() });
                     break;
                 default:
                     break;
@@ -257,6 +307,8 @@ public:
         {
             InstanceScript::OnCreatureRemove(creature);
             _progressObservers.erase(creature->GetGUID());
+            if (creature->GetEntry() == NPC_SKY_CAPTAIN_SWAYZE)
+                AddObject(creature, GetSwayzeType(creature), false);
         }
 
         void OnUnitDeath(Unit* unit) override
@@ -279,6 +331,8 @@ public:
                     return _twilightAssault;
                 case DATA_SKYFIRE_DOCKED:
                     return _skyfireDocked;
+                case DATA_MAELSTROM_SPEECH:
+                    return GetBossState(DATA_MADNESS_OF_DEATHWING) == DONE ? uint32(DONE) : _maelstromSpeech;
                 default:
                     return 0;
             }
@@ -298,6 +352,9 @@ public:
                     break;
                 case DATA_RITUAL_SPEECH:
                     PlayScene(SCENE_RITUAL);
+                    break;
+                case DATA_MAELSTROM_SPEECH:
+                    PlayScene(SCENE_MAELSTROM);
                     break;
                 case DATA_TWILIGHT_ASSAULT:
                     _twilightAssault = value;
@@ -321,6 +378,20 @@ public:
                     DockSkyfire();
                 else
                     instance->SpawnGroupSpawn(SPAWN_GROUP_SIEGE_OF_THE_SUMMIT);
+
+                // The army would go back to the entrance if one of the two parts of the battlefield was unloaded
+                for (Position const& position : { SiegeEntrancePosition, SummitCenterPosition })
+                {
+                    instance->LoadGrid(position.GetPositionX(), position.GetPositionY());
+                    instance->SetUnloadLock(Trinity::ComputeGridCoord(position.GetPositionX(), position.GetPositionY()), true);
+                }
+
+                if (GetBossState(DATA_MORCHOK) == DONE)
+                {
+                    for (uint8 column = 0; column < SIEGE_COLUMN_COUNT; ++column)
+                        SetSiegeStage(column, SIEGE_STAGE_TEMPLE_ARRIVED);
+                    AttackGates();
+                }
             }
 
             _events.Update(diff);
@@ -347,6 +418,13 @@ public:
                 PlayScene(SCENE_SIEGE_BROKEN);
             else if (type == DATA_ULTRAXION && state == DONE)
                 PlayScene(SCENE_ULTRAXION_DEFEATED);
+            else if ((type == DATA_WARLORD_ZONOZZ || type == DATA_YORSAHJ_THE_UNSLEEPING) && state == DONE)
+            {
+                for (ObjectGuid const& guid : _gateFighters[type])
+                    if (Creature* fighter = instance->GetCreature(guid))
+                        fighter->DespawnOrUnsummon();
+                _gateFighters[type].clear();
+            }
 
             return true;
         }
@@ -378,13 +456,22 @@ public:
 
         void OnPlayerEnter(Player* player) override
         {
-            if (GetBossState(DATA_MADNESS_OF_DEATHWING) == DONE)
+            if (GetBossState(DATA_MADNESS_OF_DEATHWING) == DONE && instance->GetAreaId(player->GetPhaseShift(), *player) == MaelstromAreaId)
                 player->CastSpell(player, SPELL_CALM_MAELSTROM_SKYBOX);
+
+            // Somebody left the game on the back of a drake or while falling into a maw
+            if (player->IsAlive() && player->GetExactDist2d(&SummitCenterPosition) < TempleRadius)
+            {
+                float const ground = instance->GetHeight(player->GetPhaseShift(), *player, true, 400.f);
+                if (ground > INVALID_HEIGHT && player->GetPositionZ() - ground > MinFallHeight)
+                    player->CastSpell(player, SPELL_PARACHUTE, true);
+            }
         }
 
         void WriteSaveDataMore(std::ostringstream& data) override
         {
-            data << uint32(_summitSpeech == DONE) << ' ' << _eyeOfEternityWaves << ' ' << uint32(_ritualSpeech == DONE) << ' ' << uint32(_twilightAssault == DONE) << ' ';
+            data << uint32(_summitSpeech == DONE) << ' ' << _eyeOfEternityWaves << ' ' << uint32(_ritualSpeech == DONE) << ' ' << uint32(_twilightAssault == DONE) << ' '
+                << uint32(_maelstromSpeech == DONE) << ' ';
         }
 
         void ReadSaveDataMore(std::istringstream& data) override
@@ -394,7 +481,8 @@ public:
             uint32 waves = 0;
             uint32 ritualDone = 0;
             uint32 assaultDone = 0;
-            data >> speechDone >> waves >> ritualDone >> assaultDone;
+            uint32 maelstromDone = 0;
+            data >> speechDone >> waves >> ritualDone >> assaultDone >> maelstromDone;
             if (speechDone)
                 _summitSpeech = DONE;
             _eyeOfEternityWaves = waves;
@@ -402,6 +490,8 @@ public:
                 _ritualSpeech = DONE;
             if (assaultDone)
                 _twilightAssault = DONE;
+            if (maelstromDone)
+                _maelstromSpeech = DONE;
         }
 
     private:
@@ -411,6 +501,12 @@ public:
                 if (Creature* observer = instance->GetCreature(guid))
                     if (observer->IsAIEnabled())
                         observer->AI()->SetData(type, value);
+        }
+
+        // She stands on the ship beside the summit and on the ship which is attacked by Warmaster Blackhorn
+        static uint32 GetSwayzeType(Creature const* swayze)
+        {
+            return swayze->GetExactDist2d(&SummitCenterPosition) < SummitShipDistance ? DATA_SKY_CAPTAIN_SWAYZE_DOCKED : DATA_SKY_CAPTAIN_SWAYZE;
         }
 
         void DockSkyfire()
@@ -427,9 +523,20 @@ public:
                 return;
 
             _playedScenes |= 1 << scene;
+            // Nobody talks about the siege any longer when Morchok has been defeated quickly
+            if (scene == SCENE_SIEGE_BROKEN)
+            {
+                _events.CancelEvent(EVENT_SUMMON_IMAGE_OF_TYRYGOSA);
+                _events.RescheduleEvent(EVENT_DISMISS_IMAGE_OF_TYRYGOSA, 1ms);
+            }
+
             for (uint32 i = 0; i < std::size(SceneLines); ++i)
+            {
                 if (SceneLines[i].Scene == scene)
                     _events.ScheduleEvent(i + 1, SceneLines[i].Time + 1ms);
+                else if (scene == SCENE_SIEGE_BROKEN && SceneLines[i].Scene < scene)
+                    _events.CancelEvent(i + 1);
+            }
 
             switch (scene)
             {
@@ -437,10 +544,15 @@ public:
                     _events.ScheduleEvent(EVENT_SUMMON_IMAGE_OF_TYRYGOSA, 19s);
                     _events.ScheduleEvent(EVENT_DISMISS_IMAGE_OF_TYRYGOSA, 41s);
                     break;
+                case SCENE_SIEGE_BROKEN:
+                    _events.ScheduleEvent(EVENT_DESTROY_SIEGE_ENEMIES, 1s + 500ms);
+                    _events.ScheduleEvent(EVENT_MIDDLE_COLUMN_ENTERS_TEMPLE, 2s + 500ms);
+                    _events.ScheduleEvent(EVENT_OUTER_COLUMNS_ENTER_TEMPLE, 3s);
+                    _events.ScheduleEvent(EVENT_ATTACK_GATES, 55s);
+                    break;
                 case SCENE_SUMMIT:
                     _summitSpeech = IN_PROGRESS;
-                    _events.ScheduleEvent(EVENT_OPEN_EYE_OF_ETERNITY, 69s);
-                    _events.ScheduleEvent(EVENT_EYE_OF_ETERNITY_OPENED, 77s);
+                    _events.ScheduleEvent(EVENT_OPEN_EYE_OF_ETERNITY, 74s);
                     break;
                 case SCENE_RITUAL:
                     _ritualSpeech = IN_PROGRESS;
@@ -449,8 +561,11 @@ public:
                     NotifyObservers(DATA_RITUAL_SPEECH, IN_PROGRESS);
                     break;
                 case SCENE_ULTRAXION_DEFEATED:
-                    _events.ScheduleEvent(EVENT_PLAY_DEATHWING_MOVIE, 43s);
-                    _events.ScheduleEvent(EVENT_DOCK_SKYFIRE, 45s);
+                    _events.ScheduleEvent(EVENT_DOCK_SKYFIRE, 48s + 500ms);
+                    break;
+                case SCENE_MAELSTROM:
+                    _maelstromSpeech = IN_PROGRESS;
+                    _events.ScheduleEvent(EVENT_VICTORY_CELEBRATED, 32s);
                     break;
                 default:
                     break;
@@ -469,32 +584,51 @@ public:
                     if (Creature* image = GetCreature(DATA_IMAGE_OF_TYRYGOSA))
                         image->DespawnOrUnsummon();
                     break;
-                case EVENT_OPEN_EYE_OF_ETERNITY:
-                    if (Creature* kalecgos = GetCreature(DATA_KALECGOS_WYRMREST_SUMMIT))
-                        kalecgos->CastSpell(kalecgos, SPELL_OPEN_EYE_OF_ETERNITY_PORTAL);
+                case EVENT_DESTROY_SIEGE_ENEMIES:
+                    for (SiegeEnemy const& enemy : _siegeEnemies)
+                        if (Creature* creature = instance->GetCreature(enemy.Guid))
+                        {
+                            // The portals close, nothing is left of them
+                            if (creature->GetEntry() == NPC_SIEGE_TWILIGHT_PORTAL)
+                                creature->DespawnOrUnsummon();
+                            else if (creature->IsAlive())
+                                creature->KillSelf();
+                        }
+                    _siegeEnemies.clear();
                     break;
-                case EVENT_EYE_OF_ETERNITY_OPENED:
+                case EVENT_MIDDLE_COLUMN_ENTERS_TEMPLE:
+                    SetSiegeStage(SIEGE_COLUMN_MIDDLE, SIEGE_STAGE_TEMPLE);
+                    break;
+                case EVENT_OUTER_COLUMNS_ENTER_TEMPLE:
+                    SetSiegeStage(SIEGE_COLUMN_WEST, SIEGE_STAGE_TEMPLE);
+                    SetSiegeStage(SIEGE_COLUMN_EAST, SIEGE_STAGE_TEMPLE);
+                    break;
+                case EVENT_ATTACK_GATES:
+                    AttackGates();
+                    break;
+                case EVENT_OPEN_EYE_OF_ETERNITY:
                     _summitSpeech = DONE;
                     SaveToDB();
+                    // The portal appears, it is the target of the beam from Kalecgos' hands
                     NotifyObservers(DATA_SUMMIT_SPEECH, DONE);
+                    if (Creature* kalecgos = GetCreature(DATA_KALECGOS_WYRMREST_SUMMIT))
+                        kalecgos->CastSpell(kalecgos, SPELL_OPEN_EYE_OF_ETERNITY_PORTAL);
                     break;
                 case EVENT_RITUAL_EXPLAINED:
                     _ritualSpeech = DONE;
                     SaveToDB();
                     NotifyObservers(DATA_RITUAL_SPEECH, DONE);
                     break;
-                case EVENT_PLAY_DEATHWING_MOVIE:
-                    // Nobody watches a film while Warmaster Blackhorn attacks the ship
-                    if (GetCreature(DATA_WARMASTER_BLACKHORN))
-                        break;
+                case EVENT_DOCK_SKYFIRE:
+                    // The ship arrives while everybody watches the film
                     if (Creature* thrall = GetCreature(DATA_THRALL_WYRMREST_SUMMIT))
                         thrall->CastSpell(thrall, SPELL_PLAY_MOVIE_DEATHWING_1, true);
-                    break;
-                case EVENT_DOCK_SKYFIRE:
                     instance->SpawnGroupDespawn(SPAWN_GROUP_SIEGE_OF_THE_SUMMIT, true);
                     DockSkyfire();
-                    // The captain is heard up here
-                    instance->LoadGrid(SwayzeSpawnPosition.GetPositionX(), SwayzeSpawnPosition.GetPositionY());
+                    break;
+                case EVENT_VICTORY_CELEBRATED:
+                    _maelstromSpeech = DONE;
+                    SaveToDB();
                     break;
                 default:
                 {
@@ -508,6 +642,65 @@ public:
             }
         }
 
+        void SetSiegeStage(uint8 column, SiegeStage stage)
+        {
+            _siegeStages[column] = stage;
+            NotifyObservers(DATA_SIEGE_STAGE + column, stage);
+        }
+
+        // The servants of the Old Gods come out of the maws whose generals are alive
+        void AttackGates()
+        {
+            for (auto const& [general, column] : { std::make_pair(DATA_WARLORD_ZONOZZ, SIEGE_COLUMN_WEST), std::make_pair(DATA_YORSAHJ_THE_UNSLEEPING, SIEGE_COLUMN_EAST) })
+            {
+                if (GetBossState(general) == DONE)
+                    continue;
+
+                std::list<TempSummon*> fighters;
+                instance->SummonCreatureGroup(column, &fighters);
+                for (TempSummon* fighter : fighters)
+                {
+                    _gateFighters[general].push_back(fighter->GetGUID());
+                    // Nobody is near them while the raid fights in the other maw
+                    instance->SetUnloadLock(Trinity::ComputeGridCoord(fighter->GetPositionX(), fighter->GetPositionY()), true);
+                }
+            }
+        }
+
+        // Every column follows the raid as far as its way is free
+        void AdvanceSiegeArmy()
+        {
+            if (std::all_of(_siegeStages.begin(), _siegeStages.end(), [](SiegeStage stage) { return stage >= SIEGE_STAGE_MORCHOK; }))
+                return;
+
+            std::array<uint8, SIEGE_COLUMN_COUNT> freeStages;
+            freeStages.fill(SIEGE_STAGE_MORCHOK);
+            for (SiegeEnemy const& enemy : _siegeEnemies)
+            {
+                Creature* creature = instance->GetCreature(enemy.Guid);
+                if (!creature || !creature->IsAlive() || creature->GetHomePosition().GetPositionY() < SiegeEasternEdge)
+                    continue;
+
+                uint8& freeStage = freeStages[enemy.Column];
+                while (freeStage > SIEGE_STAGE_ENTRANCE && enemy.PositionX < SiegeStageLines[enemy.Column][freeStage - 1])
+                    --freeStage;
+            }
+
+            Creature const* leader = GetCreature(DATA_LORD_AFRASASTRASZ);
+            bool const isMiddleColumnAhead = leader && leader->GetExactDist2d(&SiegeEntrancePosition) > SiegeColumnLength;
+            for (uint8 column = 0; column < SIEGE_COLUMN_COUNT; ++column)
+            {
+                if (_siegeStages[column] >= SIEGE_STAGE_MORCHOK)
+                    continue;
+
+                // The outer columns follow the middle one on the road as long as their own way is blocked
+                if (freeStages[column] < SIEGE_STAGE_MORCHOK && freeStages[SIEGE_COLUMN_MIDDLE] == SIEGE_STAGE_MORCHOK && isMiddleColumnAhead)
+                    SetSiegeStage(column, SIEGE_STAGE_MORCHOK_ROAD);
+                else if (freeStages[column] > _siegeStages[column])
+                    SetSiegeStage(column, SiegeStage(freeStages[column]));
+            }
+        }
+
         void CheckScenes()
         {
             if (GetBossState(DATA_MORCHOK) != DONE)
@@ -518,6 +711,7 @@ public:
                     return creature && creature->IsEngaged();
                 }))
                     PlayScene(SCENE_SIEGE_LAST_GROUP);
+                AdvanceSiegeArmy();
                 return;
             }
 
@@ -543,7 +737,7 @@ public:
         {
             if (Creature* boss = GetCreature(bossId))
                 if (boss->IsAlive() && !boss->IsEngaged() && boss->IsAIEnabled())
-                    TalkWithTranslation(boss, textGroup, textGroup + 1);
+                    TalkWithTranslation(boss, textGroup, textGroup + 1, true);
         }
 
         bool IsPlayerNear(Position const& position, float radius, float minZ, float maxZ) const
@@ -560,6 +754,9 @@ public:
         GuidSet _progressObservers;
         GuidSet _firstSiegeGroup;
         GuidSet _lastSiegeGroup;
+        std::vector<SiegeEnemy> _siegeEnemies;
+        std::array<SiegeStage, SIEGE_COLUMN_COUNT> _siegeStages;
+        std::unordered_map<uint32, GuidVector> _gateFighters; // The key is the general whose servants attack
         uint32 _playedScenes;
         bool _zonozzIntroDone;
         bool _yorsahjIntroDone;
@@ -567,6 +764,7 @@ public:
         uint32 _eyeOfEternityWaves;
         uint32 _ritualSpeech;
         uint32 _twilightAssault;
+        uint32 _maelstromSpeech;
         bool _summitPrepared;
         bool _skyfireDocked;
         uint32 _checkTimer;
@@ -586,7 +784,7 @@ public:
 
     bool OnCheck(Player* source, Unit* /*target*/) override
     {
-        if (!source || source->GetMapId() != 967)
+        if (!source || source->GetMapId() != DragonSoulMapId)
             return false;
 
         InstanceScript* instance = source->GetInstanceScript();

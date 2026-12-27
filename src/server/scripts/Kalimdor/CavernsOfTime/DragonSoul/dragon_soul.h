@@ -65,6 +65,8 @@ enum DSDataTypes
     DATA_LORD_AFRASASTRASZ,
     DATA_IMAGE_OF_TYRYGOSA,
     DATA_TRAVEL_TO_THE_EYE_OF_ETERNITY,
+    DATA_SKY_CAPTAIN_SWAYZE_DOCKED,
+    DATA_THE_DRAGON_SOUL,
 
     // Sent to the creatures which react to the progress of the raid, the value is the boss id
     DATA_BOSS_STATE_CHANGED     = 100,
@@ -82,10 +84,37 @@ enum DSDataTypes
     DATA_TWILIGHT_ASSAULT       = 104,
 
     // The Skyfire lies beside the summit after the film about Ultraxion's defeat
-    DATA_SKYFIRE_DOCKED         = 105
+    DATA_SKYFIRE_DOCKED         = 105,
+
+    // The columns of the Wyrmrest Accord advance, the value is a SiegeStage. The type is increased by the SiegeColumn
+    DATA_SIEGE_STAGE            = 106,
+
+    // The raid and the Aspects have celebrated the fall of Deathwing in the Maelstrom, the value is an EncounterState
+    DATA_MAELSTROM_SPEECH       = 109
 };
 
+enum SiegeColumn : uint8
+{
+    SIEGE_COLUMN_MIDDLE = 0,    // On the road to the temple
+    SIEGE_COLUMN_WEST,
+    SIEGE_COLUMN_EAST,
+    SIEGE_COLUMN_COUNT
+};
+
+enum SiegeStage : uint8
+{
+    SIEGE_STAGE_ENTRANCE = 0,
+    SIEGE_STAGE_FIRST_GROUP,
+    SIEGE_STAGE_SECOND_GROUP,
+    SIEGE_STAGE_MORCHOK,
+    SIEGE_STAGE_MORCHOK_ROAD,   // Place of the outer columns when their own way is not free
+    SIEGE_STAGE_TEMPLE,
+    SIEGE_STAGE_TEMPLE_ARRIVED  // The instance has been loaded after the siege
+};
+
+uint32 const DragonSoulMapId = 967;
 uint32 const EyeOfEternityWaveCount = 5;
+uint32 const MaelstromAreaId = 5893;
 
 enum DSCreatures
 {
@@ -119,7 +148,25 @@ enum DSCreatures
 
     // Siege of Wyrmrest Temple
     NPC_EARTHEN_DESTROYER                       = 57158,
+    NPC_EARTHEN_SOLDIER                         = 57159,
     NPC_ANCIENT_WATER_LORD                      = 57160,
+    NPC_SIEGE_TWILIGHT_PORTAL                   = 57231,
+    NPC_TWILIGHT_SIEGE_CAPTAIN                  = 57280,
+    NPC_WYRMREST_DEFENDER_1                     = 57334,
+    NPC_WYRMREST_DEFENDER_2                     = 57348,
+    NPC_WYRMREST_CAPTAIN                        = 57380,
+    NPC_WYRMREST_PROTECTOR                      = 57398,
+    NPC_CRIMSON_LIFEBINDER                      = 57632,
+    NPC_FACELESS_CORRUPTOR                      = 57749,
+    NPC_RUIN_TENTACLE                           = 57751,
+    NPC_GUNSHIP_CANNON                          = 58287,
+
+    // Vendors in Wyrmrest Temple
+    NPC_DALORMI                                 = 27943,
+    NPC_LETHECUS                                = 27940,
+    NPC_DEMESTRASZ                              = 58036,
+    NPC_FERITHOS                                = 27935,
+    NPC_TRIZORMU                                = 27938,
 
     // Wyrmrest Summit
     NPC_DEATHWING_WYRMREST                      = 55971,
@@ -128,6 +175,7 @@ enum DSCreatures
     NPC_NOZDORMU_WYRMREST_SUMMIT                = 56666,
     NPC_KALECGOS_WYRMREST_SUMMIT                = 56664,
     NPC_THRALL_WYRMREST_SUMMIT                  = 56667,
+    NPC_THE_DRAGON_SOUL                         = 56668,
     NPC_TWILIGHT_ASSAULTER_1                    = 56249,
     NPC_TWILIGHT_ASSAULTER_2                    = 56250,
     NPC_TWILIGHT_ASSAULTER_3                    = 56251,
@@ -154,6 +202,7 @@ enum DSCreatures
     NPC_DARK_GLOBULE                            = 55867,
     NPC_MANA_VOID                               = 56231,
     NPC_FORGOTTEN_ONE                           = 56265,
+    NPC_MAW_OF_SHUMA                            = 55544,
 
     /*Hagara the Stormbinder*/
     NPC_ICE_TOMB                                = 55695,
@@ -256,6 +305,7 @@ enum DSGameObjectIds
 enum DSSpells
 {
     SPELL_CALM_MAELSTROM_SKYBOX         = 109480,
+    SPELL_PARACHUTE                     = 45472,
     SPELL_SUMMON_IMAGE_OF_TYRYGOSA      = 108924,
     SPELL_OPEN_EYE_OF_ETERNITY_PORTAL   = 109527,
     SPELL_PLAY_MOVIE_DEATHWING_1        = 106087
@@ -301,14 +351,17 @@ enum DSWorldStateIds
     WORLD_STATE_ID_DONT_STAND_SO_CLOSE_TO_ME    = 6269  // Players stood too close to each other during the Black Blood of the Earth
 };
 
-// The arenas of the two generals are deep below the maws
-Position const ZonozzCenterPosition     = { -1766.f, -3034.f, -182.4f, 3.5514f };
-Position const YorsahjCenterPosition    = { -1769.f, -1919.f, -226.3f, 1.25664f };
+// The arenas of the two generals are deep below the maws, both stand on the shallow pool in their center
+Position const ZonozzCenterPosition     = { -1769.f, -1919.f, -225.8f, 1.25664f };
+Position const YorsahjCenterPosition    = { -1766.f, -3034.f, -181.9f, 3.5514f };
 Position const HagaraCenterPosition     = { 13587.5f, 13612.f, 122.42f, 0.f };
 Position const SummitCenterPosition     = { -1786.f, -2393.f, 341.44f, 0.f };
 
+// The three ways from the entrance to the temple
+SiegeColumn GetSiegeColumn(float positionY);
+
 // The Old God's minions speak in Shath'Yar, every player gets a whisper with the translation
-void TalkWithTranslation(Creature* speaker, uint8 textGroup, uint8 whisperGroup);
+void TalkWithTranslation(Creature* speaker, uint8 textGroup, uint8 whisperGroup, bool wholeMap = false);
 
 // Returns the area triggers which were created by the given spell
 std::vector<AreaTrigger*> GetAreaTriggersOfSpell(WorldObject const* source, uint32 spellId, float range);

@@ -31,6 +31,7 @@
 #include "PhasingHandler.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "ScriptedGossip.h"
 #include "ScriptMgr.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
@@ -69,7 +70,6 @@ enum Texts
     SAY_CHARGE_DRAGON_SOUL              = 3,
 
     // Thrall
-    SAY_PRE_FIGHT                       = 0,
     SAY_AID_CHAMPIONS                   = 1
 };
 
@@ -328,6 +328,8 @@ enum EncounterFrames
 enum Gossips
 {
     // Thrall
+    GOSSIP_MENU_VICTORY         = 13294,
+    GOSSIP_OPTION_VICTORY       = 0,
     GOSSIP_MENU_START_ENCOUNTER = 13295
 };
 
@@ -1508,10 +1510,30 @@ struct npc_madness_of_deathwing_thrall : public ScriptedAI
         _instance->SetBossState(DATA_MADNESS_OF_DEATHWING, NOT_STARTED);
     }
 
-    bool GossipSelect(Player* /*player*/, uint32 menuId, uint32 /*optionIndex*/) override
+    bool GossipHello(Player* player) override
+    {
+        // Everybody believes that Deathwing is dead when the raid arrives
+        uint32 const speech = _instance->GetData(DATA_MAELSTROM_SPEECH);
+        if (speech == DONE)
+            return false;
+
+        InitGossipMenuFor(player, GOSSIP_MENU_VICTORY);
+        if (speech == NOT_STARTED)
+            AddGossipItemFor(player, GOSSIP_MENU_VICTORY, GOSSIP_OPTION_VICTORY, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
+        SendGossipMenuFor(player, player->GetGossipTextId(GOSSIP_MENU_VICTORY, me), me->GetGUID());
+        return true;
+    }
+
+    bool GossipSelect(Player* player, uint32 menuId, uint32 /*optionIndex*/) override
     {
         if (_instance->GetBossState(DATA_MADNESS_OF_DEATHWING) == IN_PROGRESS)
             return false;
+
+        if (menuId == GOSSIP_MENU_VICTORY)
+        {
+            CloseGossipMenuFor(player);
+            _instance->SetData(DATA_MAELSTROM_SPEECH, IN_PROGRESS);
+        }
 
         if (menuId == GOSSIP_MENU_START_ENCOUNTER)
         {
@@ -1584,7 +1606,12 @@ struct npc_madness_of_deathwing_thrall : public ScriptedAI
                     if (Creature* alexstrasza = _instance->GetCreature(DATA_ALEXSTRASZA_MADNESS_OF_DEATHWING))
                         alexstrasza->DespawnOrUnsummon();
 
-                    _instance->DoCastSpellOnPlayers(SPELL_CALM_MAELSTROM_SKYBOX);
+                    // The creatures of the temple are not visible with this aura
+                    me->GetMap()->DoOnPlayers([](Player* player)
+                    {
+                        if (player->GetAreaId() == MaelstromAreaId)
+                            player->CastSpell(player, SPELL_CALM_MAELSTROM_SKYBOX, true);
+                    });
                     me->DespawnOrUnsummon(100ms);
                     break;
                 default:
