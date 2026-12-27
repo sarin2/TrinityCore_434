@@ -332,7 +332,7 @@ void OpenParachute(Player* player, Position const& landing, Milliseconds fallTim
         // The client reports the position only twice a second, and the parachute needs some time to reach it as well
         float const ground = player->GetMap()->GetHeight(player->GetPhaseShift(), *player, true, 400.f);
         int32 const delay = std::clamp<int32>(GameTime::GetGameTimeMS() - player->m_movementInfo.time + player->GetSession()->GetLatency() / 2, 0, 2 * IN_MILLISECONDS);
-        float const height = player->GetPositionZ() - ground - FreeFallSpeed * delay / IN_MILLISECONDS;
+        float const height = player->GetPositionZ() - ground - FreeFallSpeed * delay / float(IN_MILLISECONDS);
         if (height > ParachuteHeight && fallTime < (player->IsFalling() ? 7s : 4s))
         {
             // Somebody who reaches the ground before the parachute reaches him is not hurt
@@ -648,7 +648,7 @@ struct npc_dragon_soul_siege_army : public NullCreatureAI
 
     void SetData(uint32 type, uint32 value) override
     {
-        if (type != uint32(DATA_SIEGE_STAGE + _column))
+        if (type != DATA_SIEGE_STAGE + uint32(_column))
             return;
 
         if (value == SIEGE_STAGE_TEMPLE_ARRIVED)
