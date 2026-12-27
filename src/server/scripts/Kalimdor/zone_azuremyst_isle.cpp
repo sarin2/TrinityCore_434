@@ -369,6 +369,10 @@ public:
         void Reset() override
         {
             _events.Reset();
+
+            // Back at her place after the way
+            if (!HasEscortState(STATE_ESCORT_ESCORTING))
+                me->setActive(false);
         }
 
         void JustEngagedWith(Unit* who) override
@@ -381,6 +385,9 @@ public:
             if (quest->GetQuestId() == QUEST_A_CRY_FOR_HELP)
             {
                 _player = player->GetGUID();
+
+                // She has to finish her way (or to notice that she was left alone) when nobody is near, otherwise she is missing for the next player
+                me->setActive(true);
                 _events.ScheduleEvent(EVENT_ACCEPT_QUEST, Seconds(2));
             }
         }
@@ -425,6 +432,12 @@ public:
                     case EVENT_START_ESCORT:
                         if (Player* player = ObjectAccessor::GetPlayer(*me, _player))
                             EscortAI::Start(true, false, player->GetGUID());
+                        else
+                        {
+                            // The player is gone already: she stays at her place and can be asked again
+                            me->RestoreFaction();
+                            me->setActive(false);
+                        }
                         _events.ScheduleEvent(EVENT_STAND, Seconds(2));
                         break;
                     case EVENT_STAND: // Remove kneel standstate. Using a separate delayed event because it causes unwanted delay before starting waypoint movement.
@@ -512,6 +525,16 @@ public:
         void Reset() override
         {
             Initialize();
+
+            // The disguise of a second player calls another Geezle: the meeting that is running already gives the credit to everybody who watches it
+            std::list<Creature*> geezles;
+            me->GetCreatureListWithEntryInGrid(geezles, me->GetEntry(), 150.0f);
+            if (std::any_of(geezles.begin(), geezles.end(), [this](Creature* other) { return other != me && other->IsAlive(); }))
+            {
+                me->DespawnOrUnsummon();
+                return;
+            }
+
             StartEvent();
         }
 
@@ -742,6 +765,7 @@ void AddSC_azuremyst_isle()
     new npc_engineer_spark_overgrind();
     new npc_injured_draenei();
     new npc_magwin();
+    new npc_geezle();
     new npc_death_ravager();
     new go_ravager_cage();
 }

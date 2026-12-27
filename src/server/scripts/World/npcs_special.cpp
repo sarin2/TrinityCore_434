@@ -574,6 +574,7 @@ public:
 enum Doctor
 {
     SAY_DOC             = 0,
+    SAY_PAIN            = 1,
 
     DOCTOR_ALLIANCE     = 12939,
     DOCTOR_HORDE        = 12920,
@@ -647,6 +648,7 @@ public:
 
             SummonPatientTimer = 10000;
             SummonPatientCount = 0;
+            LastPatientTimer = 40000;
             PatientDiedCount = 0;
             PatientSavedCount = 0;
 
@@ -660,6 +662,7 @@ public:
 
         uint32 SummonPatientTimer;
         uint32 SummonPatientCount;
+        uint32 LastPatientTimer;
         uint32 PatientDiedCount;
         uint32 PatientSavedCount;
 
@@ -672,6 +675,7 @@ public:
         {
             Initialize();
             me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+            me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
         }
 
         void BeginEvent(Player* player)
@@ -680,6 +684,7 @@ public:
 
             SummonPatientTimer = 10000;
             SummonPatientCount = 0;
+            LastPatientTimer = 40000;
             PatientDiedCount = 0;
             PatientSavedCount = 0;
 
@@ -697,6 +702,9 @@ public:
 
             Event = true;
             me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+
+            // Somebody else who has the text of the quest open could accept it still and would take the patients away from the player
+            me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
         }
 
         void PatientDied(Position const* point)
@@ -794,10 +802,12 @@ public:
         {
             DoctorGUID.Clear();
             Coord = nullptr;
+            BleedTimer = 100;
         }
 
         ObjectGuid DoctorGUID;
         Position const* Coord;
+        uint32 BleedTimer;
 
         void Reset() override
         {
@@ -808,6 +818,7 @@ public:
 
             //no regen health
             me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IN_COMBAT);
+            me->setRegeneratingHealth(false);
 
             //to make them lay with face down
             me->SetUInt32Value(UNIT_FIELD_BYTES_1, UNIT_STAND_STATE_DEAD);
@@ -849,6 +860,7 @@ public:
 
             //regen health
             me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IN_COMBAT);
+            me->setRegeneratingHealth(true);
 
             //stand up
             me->SetUInt32Value(UNIT_FIELD_BYTES_1, UNIT_STAND_STATE_STAND);
@@ -873,11 +885,17 @@ public:
             }
         }
 
-        void UpdateAI(uint32 /*diff*/) override
+        void UpdateAI(uint32 diff) override
         {
-            //lower HP on every world tick makes it a useful counter, not officlone though
-            if (me->IsAlive() && me->GetHealth() > 6)
-                me->ModifyHealth(-5);
+            // The loss of health is the time that is left to save him. It must not depend on the length of a world tick
+            while (BleedTimer <= diff)
+            {
+                BleedTimer += 100;
+                if (me->IsAlive() && me->GetHealth() > 6)
+                    me->ModifyHealth(-5);
+            }
+
+            BleedTimer -= diff;
 
             if (me->IsAlive() && me->GetHealth() <= 6)
             {
@@ -903,7 +921,12 @@ void npc_doctor::npc_doctorAI::UpdateAI(uint32 diff)
 {
     if (Event && SummonPatientCount >= 20)
     {
-        Reset();
+        // Nobody else is brought, but the last patients count as well
+        if (LastPatientTimer <= diff)
+            Reset();
+        else
+            LastPatientTimer -= diff;
+
         return;
     }
 
@@ -940,6 +963,9 @@ void npc_doctor::npc_doctorAI::UpdateAI(uint32 diff)
                 Patients.push_back(Patient->GetGUID());
                 ENSURE_AI(npc_injured_patient::npc_injured_patientAI, Patient->AI())->DoctorGUID = me->GetGUID();
                 ENSURE_AI(npc_injured_patient::npc_injured_patientAI, Patient->AI())->Coord = *point;
+
+                if (roll_chance_i(50))
+                    Patient->AI()->Talk(SAY_PAIN);
 
                 Coordinates.erase(point);
             }

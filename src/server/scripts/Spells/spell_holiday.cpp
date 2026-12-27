@@ -1500,6 +1500,25 @@ class spell_brewfest_barker_bunny : public SpellScriptLoader
 
                 if (BroadcastTextId)
                     target->Talk(BroadcastTextId, CHAT_MSG_SAY, sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_SAY), target);
+
+                // The quests wait for an event on top of the four places
+                for (uint32 questId : { QUEST_BARK_FOR_DROHNS_DISTILLERY, QUEST_BARK_FOR_TCHALIS_VOODOO_BREWERY, QUEST_BARK_BARLEYBREW, QUEST_BARK_FOR_THUNDERBREWS })
+                {
+                    if (target->GetQuestStatus(questId) != QUEST_STATUS_INCOMPLETE)
+                        continue;
+
+                    Quest const* quest = sObjectMgr->GetQuestTemplate(questId);
+                    if (!quest)
+                        continue;
+
+                    bool allPlacesDone = true;
+                    for (uint8 i = 0; i < QUEST_OBJECTIVES_COUNT; ++i)
+                        if (quest->RequiredNpcOrGo[i] && target->GetReqKillOrCastCurrentCount(questId, quest->RequiredNpcOrGo[i]) < quest->RequiredNpcOrGoCount[i])
+                            allPlacesDone = false;
+
+                    if (allPlacesDone)
+                        target->AreaExploredOrEventHappens(questId);
+                }
             }
 
             void Register() override

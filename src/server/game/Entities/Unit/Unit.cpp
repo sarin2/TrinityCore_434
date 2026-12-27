@@ -8004,6 +8004,10 @@ void Unit::UpdateMountCapability()
     AuraEffectList mounts = GetAuraEffectsByType(SPELL_AURA_MOUNTED);
     for (AuraEffect* aurEff : mounts)
     {
+        // Mounts without a mount type (borrowed rams, brooms, gryphons of quests) have no capability at all, they are not bound to one
+        if (!aurEff->GetMiscValueB())
+            continue;
+
         aurEff->RecalculateAmount();
         if (!aurEff->GetAmount())
             aurEff->GetBase()->Remove();
