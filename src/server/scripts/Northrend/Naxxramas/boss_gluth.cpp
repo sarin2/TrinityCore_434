@@ -111,7 +111,7 @@ public:
             events.ScheduleEvent(EVENT_WOUND, Seconds(10));
             events.ScheduleEvent(EVENT_ENRAGE, randtime(Seconds(16), Seconds(22)));
             events.ScheduleEvent(EVENT_DECIMATE, randtime(Minutes(1)+Seconds(50), Minutes(2)));
-            events.ScheduleEvent(EVENT_BERSERK, Minutes(8));
+            events.ScheduleEvent(EVENT_BERSERK, RAID_MODE(Minutes(8), Minutes(7)));
             events.ScheduleEvent(EVENT_SUMMON, Seconds(15));
             events.ScheduleEvent(EVENT_SEARCH_ZOMBIE_SINGLE, Seconds(12));
         }
@@ -148,7 +148,7 @@ public:
                     case EVENT_ENRAGE:
                         if (state == STATE_GLUTH_EATING)
                         {
-                            events.Repeat(Seconds(5));
+                            events.Repeat(Milliseconds(200)); // a raid that lets him eat one zombie after the other must not stop his timers
                             break;
                         }
 
@@ -159,7 +159,7 @@ public:
                     case EVENT_DECIMATE:
                         if (state == STATE_GLUTH_EATING)
                         {
-                            events.Repeat(Seconds(4));
+                            events.Repeat(Milliseconds(200));
                             break;
                         }
 

@@ -51,7 +51,8 @@ enum Talk
     EMOTE_SUMMON            = 4, // ground phase
     EMOTE_SUMMON_WAVE       = 5, // balcony phase
     EMOTE_TELEPORT_1        = 6, // ground to balcony
-    EMOTE_TELEPORT_2        = 7  // balcony to ground
+    EMOTE_TELEPORT_2        = 7, // balcony to ground
+    EMOTE_BLINK             = 8
 };
 
 enum Spells
@@ -82,7 +83,7 @@ public:
 
     struct boss_nothAI : public BossAI
     {
-        boss_nothAI(Creature* creature) : BossAI(creature, BOSS_NOTH), balconyCount(0), justBlinked(false)
+        boss_nothAI(Creature* creature) : BossAI(creature, BOSS_NOTH), balconyCount(0), waveCount(0), justBlinked(false)
         {
             std::copy(SummonWarriorSpells, SummonWarriorSpells + N_WARRIOR_SPELLS, _SummonWarriorSpells);
             std::copy(SummonChampionSpells, SummonChampionSpells + N_CHAMPION_SPELLS, _SummonChampionSpells);
@@ -104,12 +105,9 @@ public:
 
             // in case we reset during balcony phase
             if (events.IsInPhase(PHASE_BALCONY))
-            {
                 DoCastAOE(SPELL_TELEPORT_BACK);
-                me->SetReactState(REACT_AGGRESSIVE);
-                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-                me->SetImmuneToPC(false);
-            }
+
+            SetOnBalcony(false);
 
             balconyCount = 0;
             events.SetPhase(PHASE_NONE);
@@ -125,13 +123,32 @@ public:
             EnterPhaseGround();
         }
 
+        // he stays in combat and keeps his threat list while he stands on the balcony
+        void SetOnBalcony(bool apply)
+        {
+            if (apply)
+            {
+                me->SetReactState(REACT_PASSIVE);
+                me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+                me->SetImmuneToPC(true, true);
+                me->PauseMovement(0, MOTION_SLOT_IDLE); // no patrol
+            }
+            else
+            {
+                me->SetReactState(REACT_AGGRESSIVE);
+                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+                me->SetImmuneToPC(false);
+                me->ResumeMovement(0, MOTION_SLOT_IDLE);
+            }
+        }
+
         void EnterPhaseGround()
         {
             events.SetPhase(PHASE_GROUND);
 
             DoZoneInCombat();
 
-            if (!me->IsThreatened())
+            if (!me->IsInCombat())
                 Reset();
             else
             {
@@ -150,10 +167,10 @@ public:
                 }
                 events.ScheduleEvent(EVENT_GROUND_ATTACKABLE, Seconds(2), 0, PHASE_GROUND);
                 events.ScheduleEvent(EVENT_BALCONY, Seconds(timeGround), 0, PHASE_GROUND);
-                events.ScheduleEvent(EVENT_CURSE, randtime(Seconds(10), Seconds(25)), 0, PHASE_GROUND);
-                events.ScheduleEvent(EVENT_WARRIOR, randtime(Seconds(20), Seconds(30)), 0, PHASE_GROUND);
+                events.ScheduleEvent(EVENT_CURSE, randtime(Seconds(10), Seconds(17)), 0, PHASE_GROUND);
+                events.ScheduleEvent(EVENT_WARRIOR, balconyCount ? RAID_MODE(randtime(Seconds(9), Seconds(12)), randtime(Seconds(14), Seconds(17))) : randtime(Seconds(10), Seconds(13)), 0, PHASE_GROUND);
                 if (GetDifficulty() == RAID_DIFFICULTY_25MAN_NORMAL)
-                    events.ScheduleEvent(EVENT_BLINK, randtime(Seconds(20), Seconds(30)), 0, PHASE_GROUND);
+                    events.ScheduleEvent(EVENT_BLINK, balconyCount ? randtime(Seconds(34), Seconds(37)) : randtime(Seconds(20), Seconds(30)), 0, PHASE_GROUND);
             }
         }
 
@@ -225,7 +242,7 @@ public:
                     case EVENT_CURSE:
                     {
                         DoCastAOE(SPELL_CURSE);
-                        events.Repeat(randtime(Seconds(50), Seconds(70)));
+                        events.Repeat(randtime(Seconds(51), Seconds(55)));
                         break;
                     }
                     case EVENT_WARRIOR:
@@ -234,9 +251,10 @@ public:
 
                         CastSummon(RAID_MODE(2, 3), 0, 0);
 
-                        events.Repeat(Seconds(40));
+                        events.Repeat(randtime(Seconds(30), Seconds(35)));
                         break;
                     case EVENT_BLINK:
+                        Talk(EMOTE_BLINK);
                         DoCastAOE(SPELL_CRIPPLE, true);
                         DoCastAOE(SPELL_BLINK);
                         ResetThreatList();
@@ -246,9 +264,8 @@ public:
                         break;
                     case EVENT_BALCONY:
                         events.SetPhase(PHASE_BALCONY);
-                        me->SetReactState(REACT_PASSIVE);
-                        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-                        me->SetImmuneToPC(true);
+                        waveCount = 0;
+                        SetOnBalcony(true);
                         me->AttackStop();
                         me->StopMoving();
                         me->RemoveAllAuras();
@@ -293,7 +310,8 @@ public:
                                 CastSummon(0, RAID_MODE(5, 10), RAID_MODE(5, 10));
                                 break;
                         }
-                        events.Repeat(randtime(Seconds(30), Seconds(45)));
+                        if (++waveCount < 2)
+                            events.Repeat(Seconds(balconyCount == 0 ? 30 : balconyCount == 1 ? 46 : 60));
                         break;
                     case EVENT_GROUND:
                         ++balconyCount;
@@ -304,9 +322,7 @@ public:
                         EnterPhaseGround();
                         break;
                     case EVENT_GROUND_ATTACKABLE:
-                        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-                        me->SetImmuneToPC(false);
-                        me->SetReactState(REACT_AGGRESSIVE);
+                        SetOnBalcony(false);
                         break;
                 }
 
@@ -331,6 +347,7 @@ public:
 
         private:
             uint32 balconyCount;
+            uint8 waveCount; // in the current balcony phase
 
             bool justBlinked;
 

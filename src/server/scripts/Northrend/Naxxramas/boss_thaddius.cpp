@@ -352,8 +352,19 @@ public:
             {
                 if (events.IsInPhase(PHASE_NOT_ENGAGED))
                     return;
-                if (events.IsInPhase(PHASE_THADDIUS) && !UpdateVictim())
-                    return;
+                if (events.IsInPhase(PHASE_THADDIUS))
+                {
+                    if (IsEngaged())
+                    {
+                        if (!UpdateVictim())
+                            return;
+                    }
+                    else if (!me->IsInCombat()) // the raid died before anybody reached him
+                    {
+                        BeginResetEncounter();
+                        return;
+                    }
+                }
 
                 events.Update(diff);
                 while (uint32 eventId = events.ExecuteEvent())
@@ -408,6 +419,8 @@ public:
                             break;
                         case EVENT_ENABLE_BALL_LIGHTNING:
                             ballLightningUnlocked = true;
+                            if (!IsEngaged()) // nobody came into melee range
+                                ballLightningEnabled = true;
                             break;
                         case EVENT_ENGAGE:
                             me->SetReactState(REACT_AGGRESSIVE);
@@ -614,6 +627,7 @@ public:
                     return;
 
                 Unit* unitCaster = caster->ToUnit();
+                _myCoil = unitCaster->GetGUID(); // the nearest coil can be the wrong one when he was pulled away
                 if (!isFeignDeath && me->IsInCombat() && !me->GetHomePosition().IsInDist(me, OVERLOAD_DISTANCE))
                 {
                     if (!isOverloading)
@@ -673,11 +687,10 @@ public:
                 {
                     coil = me->FindNearestCreature(NPC_TESLA, 1000.0f, true);
                     if (coil)
-                    {
                         _myCoil = coil->GetGUID();
-                        coil->SetReactState(REACT_PASSIVE);
-                    }
                 }
+                if (coil)
+                    coil->SetReactState(REACT_PASSIVE);
                 return coil;
             }
 
@@ -865,6 +878,7 @@ public:
                     return;
 
                 Unit* unitCaster = caster->ToUnit();
+                _myCoil = unitCaster->GetGUID(); // the nearest coil can be the wrong one when he was pulled away
                 if (!isFeignDeath && me->IsInCombat() && !me->GetHomePosition().IsInDist(me, OVERLOAD_DISTANCE))
                 {
                     if (!isOverloading)
@@ -873,7 +887,7 @@ public:
                         unitCaster->SetImmuneToPC(false);
                         if (Creature* creatureCaster = caster->ToCreature())
                             creatureCaster->AI()->Talk(EMOTE_TESLA_LINK_BREAKS);
-                        me->RemoveAura(SPELL_STALAGG_CHAIN_VISUAL);
+                        me->RemoveAura(SPELL_FEUGEN_CHAIN_VISUAL);
                     }
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
                     {
@@ -925,11 +939,10 @@ public:
                 {
                     coil = me->FindNearestCreature(NPC_TESLA, 1000.0f, true);
                     if (coil)
-                    {
                         _myCoil = coil->GetGUID();
-                        coil->SetReactState(REACT_PASSIVE);
-                    }
                 }
+                if (coil)
+                    coil->SetReactState(REACT_PASSIVE);
                 return coil;
             }
 

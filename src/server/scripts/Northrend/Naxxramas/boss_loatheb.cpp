@@ -77,10 +77,10 @@ class boss_loatheb : public CreatureScript
             void JustEngagedWith(Unit* who) override
             {
                 BossAI::JustEngagedWith(who);
-                events.ScheduleEvent(EVENT_NECROTIC_AURA, Seconds(17));
+                events.ScheduleEvent(EVENT_NECROTIC_AURA, Seconds(10));
                 events.ScheduleEvent(EVENT_DEATHBLOOM, Seconds(5));
-                events.ScheduleEvent(EVENT_SPORE, Seconds(18));
-                events.ScheduleEvent(EVENT_INEVITABLE_DOOM, Minutes(2));
+                events.ScheduleEvent(EVENT_SPORE, Seconds(10));
+                events.ScheduleEvent(EVENT_INEVITABLE_DOOM, RAID_MODE(Seconds(120), Seconds(90)));
             }
 
             void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
@@ -119,7 +119,7 @@ class boss_loatheb : public CreatureScript
                         case EVENT_INEVITABLE_DOOM:
                             ++_doomCounter;
                             DoCastAOE(SPELL_INEVITABLE_DOOM);
-                            if (_doomCounter > 6)
+                            if (_doomCounter > RAID_MODE(6, 7)) // five minutes into the fight
                                 events.Repeat((_doomCounter & 1) ? Seconds(14) : Seconds(17));
                             else
                                 events.Repeat(Seconds(30));

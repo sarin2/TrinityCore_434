@@ -41,7 +41,8 @@ enum Emotes
 {
     EMOTE_SPIDERS           = 0,
     EMOTE_WEB_WRAP          = 1,
-    EMOTE_WEB_SPRAY         = 2
+    EMOTE_WEB_SPRAY         = 2,
+    EMOTE_FRENZY            = 3
 };
 
 enum Creatures
@@ -104,7 +105,7 @@ public:
         void JustEngagedWith(Unit* who) override
         {
             BossAI::JustEngagedWith(who);
-            events.ScheduleEvent(EVENT_WRAP, Seconds(20));
+            events.ScheduleEvent(EVENT_WRAP, Milliseconds(15500));
             events.ScheduleEvent(EVENT_SPRAY, Seconds(40));
             events.ScheduleEvent(EVENT_SHOCK, randtime(Seconds(5), Seconds(10)));
             events.ScheduleEvent(EVENT_POISON, randtime(Seconds(10), Seconds(15)));
@@ -124,7 +125,8 @@ public:
 
             if (HealthBelowPct(30) && !me->HasAura(SPELL_FRENZY_HELPER))
             {
-                DoCast(SPELL_FRENZY);
+                if (DoCast(SPELL_FRENZY) == SPELL_CAST_OK)
+                    Talk(EMOTE_FRENZY);
             }
 
             events.Update(diff);
@@ -151,8 +153,8 @@ public:
                                 target->RemoveAura(sSpellMgr->GetSpellIdForDifficulty(SPELL_WEB_SPRAY, me));
                                 if (Creature* wrap = DoSummon(NPC_WEB_WRAP, WrapPositions[wrapPos], 70 * IN_MILLISECONDS, TEMPSUMMON_TIMED_DESPAWN))
                                 {
-                                    wrap->AI()->SetGUID(target->GetGUID()); // handles application of debuff
-                                    target->GetMotionMaster()->MoveJump(WrapPositions[wrapPos], WEB_WRAP_MOVE_SPEED, WEB_WRAP_MOVE_SPEED); // move after stun to avoid stun cancelling move
+                                    wrap->AI()->SetGUID(target->GetGUID()); // handles application of debuff after the flight
+                                    target->GetMotionMaster()->MoveJump(WrapPositions[wrapPos], WEB_WRAP_MOVE_SPEED, WEB_WRAP_MOVE_SPEED);
                                 }
                             }
                         }
@@ -199,10 +201,10 @@ public:
 
     struct npc_webwrapAI : public NullCreatureAI
     {
-        npc_webwrapAI(Creature* creature) : NullCreatureAI(creature), visibleTimer(0) { }
+        npc_webwrapAI(Creature* creature) : NullCreatureAI(creature), wrapTimer(0) { }
 
         ObjectGuid victimGUID;
-        uint32 visibleTimer;
+        uint32 wrapTimer;
 
         void InitializeAI() override
         {
@@ -215,24 +217,29 @@ public:
                 return;
             victimGUID = guid;
             if (Unit* victim = ObjectAccessor::GetUnit(*me, victimGUID))
-            {
-                visibleTimer = (me->GetDistance2d(victim)/WEB_WRAP_MOVE_SPEED + 0.5f) * AsUnderlyingType(IN_MILLISECONDS);
-                victim->CastSpell(victim, SPELL_WEB_WRAP, me->GetGUID());
-            }
+                wrapTimer = 1 + uint32(me->GetExactDist(victim) / WEB_WRAP_MOVE_SPEED * IN_MILLISECONDS); // the web closes when the victim hits the wall
         }
 
         void UpdateAI(uint32 diff) override
         {
-            if (!visibleTimer)
+            if (!wrapTimer)
                 return;
 
-            if (diff >= visibleTimer)
+            if (diff >= wrapTimer)
             {
-                visibleTimer = 0;
+                wrapTimer = 0;
+                Unit* victim = ObjectAccessor::GetUnit(*me, victimGUID);
+                if (!victim || !victim->IsAlive())
+                {
+                    me->DespawnOrUnsummon();
+                    return;
+                }
+
+                victim->CastSpell(victim, SPELL_WEB_WRAP, me->GetGUID());
                 me->SetVisible(true);
             }
             else
-                visibleTimer -= diff;
+                wrapTimer -= diff;
         }
 
         void JustDied(Unit* /*killer*/) override

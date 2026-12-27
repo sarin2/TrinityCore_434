@@ -41,11 +41,13 @@ enum Yells
 {
     SAY_AGGRO               = 0,
     SAY_SLAY                = 1,
-    SAY_TAUNT               = 2,
+    SAY_TAUNT               = 2, // not used: said on the way through the tunnel, moment unknown
     SAY_DEATH               = 3,
 
     EMOTE_DANCE             = 4,
     EMOTE_DANCE_END         = 5,
+    SAY_DANCE               = 6,
+    EMOTE_DEATH             = 7
 };
 
 enum Events
@@ -54,6 +56,7 @@ enum Events
     EVENT_FEVER,
     EVENT_ERUPT,
     EVENT_DANCE,
+    EVENT_DANCE_YELL,
     EVENT_DANCE_END
 };
 
@@ -113,6 +116,7 @@ public:
         {
             _JustDied();
             Talk(SAY_DEATH);
+            Talk(EMOTE_DEATH);
         }
 
         void JustEngagedWith(Unit* who) override
@@ -164,7 +168,6 @@ public:
                         break;
                     case EVENT_DANCE:
                         events.SetPhase(PHASE_DANCE);
-                        Talk(SAY_TAUNT);
                         Talk(EMOTE_DANCE);
                         _safeSection = 0;
                         me->SetReactState(REACT_PASSIVE);
@@ -172,8 +175,12 @@ public:
                         me->StopMoving();
                         DoCast(SPELL_TELEPORT_SELF);
                         DoCastAOE(SPELL_PLAGUE_CLOUD);
+                        events.ScheduleEvent(EVENT_DANCE_YELL, Milliseconds(1500), 0, PHASE_DANCE);
                         events.ScheduleEvent(EVENT_DANCE_END, Seconds(45), 0, PHASE_DANCE);
-                        events.RescheduleEvent(EVENT_ERUPT, Seconds(10));
+                        events.RescheduleEvent(EVENT_ERUPT, Milliseconds(7500));
+                        break;
+                    case EVENT_DANCE_YELL:
+                        Talk(SAY_DANCE);
                         break;
                     case EVENT_DANCE_END:
                         events.SetPhase(PHASE_FIGHT);
@@ -205,7 +212,7 @@ public:
 
                         _danceDirection ? ++_safeSection : --_safeSection;
 
-                        events.Repeat(events.IsInPhase(PHASE_DANCE) ? Seconds(3) : Seconds(10));
+                        events.Repeat(events.IsInPhase(PHASE_DANCE) ? Milliseconds(3500) : Seconds(10));
                         break;
                 }
             }

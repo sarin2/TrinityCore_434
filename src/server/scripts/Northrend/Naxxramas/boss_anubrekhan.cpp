@@ -163,8 +163,8 @@ public:
 
             events.SetPhase(PHASE_NORMAL);
             events.ScheduleEvent(EVENT_IMPALE, randtime(Seconds(10), Seconds(20)), 0, PHASE_NORMAL);
-            events.ScheduleEvent(EVENT_SCARABS, randtime(Seconds(20), Seconds(30)), 0, PHASE_NORMAL);
-            events.ScheduleEvent(EVENT_LOCUST, Minutes(1)+randtime(Seconds(40), Seconds(60)), 0, PHASE_NORMAL);
+            events.ScheduleEvent(EVENT_SCARABS, randtime(Seconds(55), Seconds(80)), 0, PHASE_NORMAL);
+            events.ScheduleEvent(EVENT_LOCUST, Seconds(90), 0, PHASE_NORMAL);
             events.ScheduleEvent(EVENT_BERSERK, Minutes(10));
 
             if (!Is25ManRaid())
@@ -216,7 +216,7 @@ public:
                     case EVENT_LOCUST_ENDS:
                         events.SetPhase(PHASE_NORMAL);
                         events.ScheduleEvent(EVENT_IMPALE, randtime(Seconds(10), Seconds(20)), 0, PHASE_NORMAL);
-                        events.ScheduleEvent(EVENT_SCARABS, randtime(Seconds(20), Seconds(30)), 0, PHASE_NORMAL);
+                        events.RescheduleEvent(EVENT_SCARABS, randtime(Seconds(20), Seconds(30)), 0, PHASE_NORMAL);
                         break;
                     case EVENT_SPAWN_GUARD:
                         me->SummonCreatureGroup(GROUP_SINGLE_SPAWN);

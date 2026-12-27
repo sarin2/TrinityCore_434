@@ -43,6 +43,12 @@ enum Events
     EVENT_SPRAY                 = 4
 };
 
+enum Texts
+{
+    EMOTE_SLIME_SPRAY           = 0,
+    EMOTE_MUTATING_INJECTION    = 1
+};
+
 enum CreatureId
 {
     NPC_FALLOUT_SLIME           = 16290
@@ -55,15 +61,16 @@ class boss_grobbulus : public CreatureScript
 
         struct boss_grobbulusAI : public BossAI
         {
-            boss_grobbulusAI(Creature* creature) : BossAI(creature, BOSS_GROBBULUS) { }
+            boss_grobbulusAI(Creature* creature) : BossAI(creature, BOSS_GROBBULUS), _sprayCount(0) { }
 
             void JustEngagedWith(Unit* who) override
             {
                 BossAI::JustEngagedWith(who);
                 events.ScheduleEvent(EVENT_CLOUD, Seconds(15));
-                events.ScheduleEvent(EVENT_INJECT, Seconds(20));
-                events.ScheduleEvent(EVENT_SPRAY, randtime(Seconds(15), Seconds(30))); // not sure
-                events.ScheduleEvent(EVENT_BERSERK, Minutes(12));
+                events.ScheduleEvent(EVENT_INJECT, Seconds(12));
+                events.ScheduleEvent(EVENT_SPRAY, randtime(Seconds(25), Seconds(30)));
+                events.ScheduleEvent(EVENT_BERSERK, RAID_MODE(Minutes(12), Minutes(9)));
+                _sprayCount = 0;
             }
 
             void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
@@ -91,13 +98,17 @@ class boss_grobbulus : public CreatureScript
                             DoCastAOE(SPELL_BERSERK, true);
                             return;
                         case EVENT_SPRAY:
+                            Talk(EMOTE_SLIME_SPRAY);
                             DoCastAOE(SPELL_SLIME_SPRAY);
-                            events.Repeat(randtime(Seconds(15), Seconds(30)));
+                            events.Repeat((++_sprayCount & 1) ? randtime(Seconds(31), Seconds(38)) : randtime(Seconds(53), Seconds(59))); // a short and a long pause take turns
                             return;
                         case EVENT_INJECT:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 0.0f, true, true, -SPELL_MUTATING_INJECTION))
+                            {
                                 DoCast(target, SPELL_MUTATING_INJECTION);
-                            events.Repeat(Seconds(8) + Milliseconds(uint32(std::round(120 * me->GetHealthPct()))));
+                                Talk(EMOTE_MUTATING_INJECTION, target);
+                            }
+                            events.Repeat(Seconds(6) + Milliseconds(uint32(std::round(60 * me->GetHealthPct()))));
                             return;
                         default:
                             break;
@@ -106,6 +117,9 @@ class boss_grobbulus : public CreatureScript
 
                 DoMeleeAttackIfReady();
             }
+
+        private:
+            uint32 _sprayCount;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

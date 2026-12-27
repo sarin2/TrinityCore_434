@@ -29,7 +29,7 @@ namespace Naxxramas::Faerlina
 enum Yells
 {
     SAY_GREET           = 0,
-    SAY_AGGRO           = 1,
+    SAY_AGGRO           = 1, // also at every frenzy
     SAY_SLAY            = 2,
     SAY_DEATH           = 3,
 
@@ -49,6 +49,7 @@ enum Spells
 };
 
 #define SPELL_WIDOWS_EMBRACE_HELPER RAID_MODE<uint32>(28732, 54097)
+#define SPELL_FRENZY_HELPER RAID_MODE<uint32>(28798, 54100)
 
 enum Events
 {
@@ -174,8 +175,12 @@ class boss_faerlina : public CreatureScript
                                 events.ScheduleEvent(EVENT_FRENZY, Milliseconds(widowsEmbrace->GetDuration()+1));
                             else
                             {
-                                DoCast(SPELL_FRENZY);
-                                Talk(EMOTE_FRENZY);
+                                if (!me->HasAura(SPELL_FRENZY_HELPER)) // lasts until it is dispelled
+                                {
+                                    DoCast(SPELL_FRENZY);
+                                    Talk(SAY_AGGRO);
+                                    Talk(EMOTE_FRENZY);
+                                }
                                 events.Repeat(Minutes(1) + randtime(0s, Seconds(20)));
                             }
                             break;
