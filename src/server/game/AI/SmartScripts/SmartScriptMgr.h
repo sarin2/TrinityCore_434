@@ -21,6 +21,7 @@
 #include "Define.h"
 #include "ObjectGuid.h"
 #include "WaypointDefines.h"
+#include <list>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -1632,7 +1633,7 @@ class TC_GAME_API SmartWaypointMgr
 
 // all events for a single entry
 typedef std::vector<SmartScriptHolder> SmartAIEventList;
-typedef std::vector<SmartScriptHolder> SmartAIEventStoredList;
+typedef std::list<SmartScriptHolder> SmartAIEventStoredList; // a stored event may store another one while it is processed, its address must stay valid
 
 // all events for all entries / guids
 typedef std::unordered_map<int32, SmartAIEventList> SmartAIEventMap;
