@@ -31,7 +31,9 @@ enum Texts
     SAY_AGGRO                                     = 0,
     SAY_SLAY                                      = 1,
     SAY_DEATH                                     = 2,
-    SAY_CORRUPTED_FLESH                           = 3
+    SAY_CORRUPTED_FLESH                           = 3,
+    SAY_SHARED_SUFFERING                          = 5,
+    SAY_WELL_OF_CORRUPTION                        = 6
 };
 
 enum Spells
@@ -109,7 +111,8 @@ class boss_marwyn : public CreatureScript
                         break;
                     case EVENT_WELL_OF_CORRUPTION:
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
-                            DoCast(target, SPELL_WELL_OF_CORRUPTION);
+                            if (DoCast(target, SPELL_WELL_OF_CORRUPTION) == SPELL_CAST_OK)
+                                Talk(SAY_WELL_OF_CORRUPTION);
                         events.ScheduleEvent(EVENT_WELL_OF_CORRUPTION, 13000);
                         break;
                     case EVENT_CORRUPTED_FLESH:
@@ -125,6 +128,8 @@ class boss_marwyn : public CreatureScript
                     {
                         Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true);
                         bool const success = target && DoCast(target, SPELL_SHARED_SUFFERING) == SPELL_CAST_OK;
+                        if (success)
+                            Talk(SAY_SHARED_SUFFERING);
                         events.ScheduleEvent(EVENT_SHARED_SUFFERING, success ? urand(14000, 15000) : 1000);
                         break;
                     }

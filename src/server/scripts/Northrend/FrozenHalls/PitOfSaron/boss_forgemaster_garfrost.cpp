@@ -127,8 +127,11 @@ class boss_garfrost : public CreatureScript
                 Talk(SAY_DEATH);
                 me->RemoveAllGameObjects();
 
-                if (Creature* tyrannus = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_TYRANNUS)))
-                    tyrannus->AI()->Talk(SAY_TYRANNUS_DEATH);
+                me->m_Events.AddEventAtOffset([this]()
+                {
+                    if (Creature* tyrannus = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_TYRANNUS)))
+                        tyrannus->AI()->Talk(SAY_TYRANNUS_DEATH);
+                }, 15s);
             }
 
             void DamageTaken(Unit* /*attacker*/, uint32& /*damage*/) override
@@ -221,7 +224,7 @@ class boss_garfrost : public CreatureScript
                             if (target && DoCast(target, SPELL_DEEP_FREEZE) == SPELL_CAST_OK)
                             {
                                 Talk(SAY_CAST_DEEP_FREEZE, target);
-                                events.ScheduleEvent(EVENT_DEEP_FREEZE, 35000, 0, PHASE_THREE);
+                                events.ScheduleEvent(EVENT_DEEP_FREEZE, 18000, 0, PHASE_THREE);
                             }
                             else
                                 events.ScheduleEvent(EVENT_DEEP_FREEZE, 1000, 0, PHASE_THREE);

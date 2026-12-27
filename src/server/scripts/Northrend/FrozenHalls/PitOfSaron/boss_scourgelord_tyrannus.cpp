@@ -33,12 +33,8 @@ enum Yells
 {
     // Gorkun
     SAY_GORKUN_INTRO_2              = 0,
-    SAY_GORKUN_OUTRO_1              = 1,
-    SAY_GORKUN_OUTRO_2              = 2,
 
     // Tyrannus
-    SAY_AMBUSH_1                    = 3,
-    SAY_AMBUSH_2                    = 4,
     SAY_GAUNTLET_START              = 5,
     SAY_TYRANNUS_INTRO_1            = 6,
     SAY_TYRANNUS_INTRO_3            = 7,
@@ -48,16 +44,7 @@ enum Yells
     SAY_MARK_RIMEFANG_1             = 11,
     SAY_MARK_RIMEFANG_2             = 12,
     SAY_DARK_MIGHT_1                = 13,
-    SAY_DARK_MIGHT_2                = 14,
-
-    // Jaina
-    SAY_JAYNA_OUTRO_3               = 3,
-    SAY_JAYNA_OUTRO_4               = 4,
-    SAY_JAYNA_OUTRO_5               = 5,
-
-    // Sylvanas
-    SAY_SYLVANAS_OUTRO_3            = 3,
-    SAY_SYLVANAS_OUTRO_4            = 4
+    SAY_DARK_MIGHT_2                = 14
 };
 
 enum Spells
@@ -210,6 +197,7 @@ class boss_tyrannus : public CreatureScript
                 if (actionId == ACTION_START_INTRO)
                 {
                     Talk(SAY_TYRANNUS_INTRO_1);
+                    instance->SetData(DATA_FREED_SLAVES, 1);
                     events.SetPhase(PHASE_INTRO);
                     events.ScheduleEvent(EVENT_INTRO_1, 14000, 0, PHASE_INTRO);
                     events.ScheduleEvent(EVENT_INTRO_2, 22000, 0, PHASE_INTRO);
@@ -231,7 +219,8 @@ class boss_tyrannus : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_INTRO_1:
-                            //Talk(SAY_GORKUN_INTRO_2, pGorkunOrVictus);
+                            if (Creature* leader = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_SLAVE_LEADER)))
+                                leader->AI()->Talk(SAY_GORKUN_INTRO_2);
                             break;
                         case EVENT_INTRO_2:
                             Talk(SAY_TYRANNUS_INTRO_3);
@@ -265,17 +254,27 @@ class boss_tyrannus : public CreatureScript
                                 events.ScheduleEvent(EVENT_FORCEFUL_SMASH, 1000);
                             break;
                         case EVENT_UNHOLY_POWER:
+                            me->StopMoving(); // a step towards the knocked back victim would break the cast
+                            if (DoCast(me, SPELL_UNHOLY_POWER) != SPELL_CAST_OK)
+                            {
+                                events.ScheduleEvent(EVENT_UNHOLY_POWER, 500);
+                                break;
+                            }
                             Talk(SAY_DARK_MIGHT_1);
                             Talk(SAY_DARK_MIGHT_2);
-                            DoCast(me, SPELL_UNHOLY_POWER);
                             events.ScheduleEvent(EVENT_FORCEFUL_SMASH, urand(40000, 48000));
                             break;
                         case EVENT_MARK_OF_RIMEFANG:
-                            Talk(SAY_MARK_RIMEFANG_1);
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 0.0f, true))
                             {
+                                // shares its cooldown with Forceful Smash
+                                if (DoCast(target, SPELL_MARK_OF_RIMEFANG) != SPELL_CAST_OK)
+                                {
+                                    events.ScheduleEvent(EVENT_MARK_OF_RIMEFANG, 500);
+                                    break;
+                                }
+                                Talk(SAY_MARK_RIMEFANG_1);
                                 Talk(SAY_MARK_RIMEFANG_2, target);
-                                DoCast(target, SPELL_MARK_OF_RIMEFANG);
                             }
                             events.ScheduleEvent(EVENT_MARK_OF_RIMEFANG, urand(24000, 26000));
                             break;
@@ -370,6 +369,13 @@ class boss_rimefang : public CreatureScript
                             _events.ScheduleEvent(EVENT_MOVE_NEXT, 2000, 0, PHASE_COMBAT);
                             break;
                         case EVENT_ICY_BLAST:
+                            // would break off Hoarfrost
+                            if (me->HasUnitState(UNIT_STATE_CASTING))
+                            {
+                                _events.ScheduleEvent(EVENT_ICY_BLAST, 500, 0, PHASE_COMBAT);
+                                break;
+                            }
+
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
                                 DoCast(target, SPELL_ICY_BLAST);
                             _events.ScheduleEvent(EVENT_ICY_BLAST, 15000, 0, PHASE_COMBAT);

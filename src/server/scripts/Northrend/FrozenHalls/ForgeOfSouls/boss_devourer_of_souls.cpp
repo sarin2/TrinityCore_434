@@ -34,7 +34,6 @@ namespace ForgeOfSouls::DevourerOfSouls
 /*
  * @todo
  * - Fix model id during unleash soul -> seems DB issue 36503 is missing (likewise 36504 is also missing).
- * - Fix outro npc movement
  */
 
 enum Yells
@@ -70,6 +69,8 @@ enum Spells
     H_SPELL_WAILING_SOULS                       = 70324,
 //    68871, 68873, 68875, 68876, 68899, 68912, 70324,
 // 68899 trigger 68871
+
+    SPELL_ARCANE_CHANNELING                     = 70634
 };
 
 enum Events
@@ -90,38 +91,43 @@ enum Models
     DISPLAY_DESIRE              = 30150,
 };
 
-struct outroPosition
+struct OutroPosition
 {
     uint32 entry[2];
+    Seconds departure;
+    Position spawnPosition;
     Position movePosition;
-} outroPositions[] =
-{
-    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, { 5590.47f, 2427.79f, 705.935f, 0.802851f } },
-    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, { 5593.59f, 2428.34f, 705.935f, 0.977384f } },
-    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, { 5600.81f, 2429.31f, 705.935f, 0.890118f } },
-    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, { 5600.81f, 2421.12f, 705.935f, 0.890118f } },
-    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, { 5601.43f, 2426.53f, 705.935f, 0.890118f } },
-    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, { 5601.55f, 2418.36f, 705.935f, 1.15192f } },
-    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, { 5598, 2429.14f, 705.935f, 1.0472f } },
-    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, { 5594.04f, 2424.87f, 705.935f, 1.15192f } },
-    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, { 5597.89f, 2421.54f, 705.935f, 0.610865f } },
-    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_2_HORDE }, { 5598.57f, 2434.62f, 705.935f, 1.13446f } },
-    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_2_HORDE }, { 5585.46f, 2417.99f, 705.935f, 1.06465f } },
-    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_2_HORDE }, { 5605.81f, 2428.42f, 705.935f, 0.820305f } },
-    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_2_HORDE }, { 5591.61f, 2412.66f, 705.935f, 0.925025f } },
-    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_2_HORDE }, { 5593.9f, 2410.64f, 705.935f, 0.872665f } },
-    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_2_HORDE }, { 5586.76f, 2416.73f, 705.935f, 0.942478f } },
-    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_3_HORDE }, { 5592.23f, 2419.14f, 705.935f, 0.855211f } },
-    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_3_HORDE }, { 5594.61f, 2416.87f, 705.935f, 0.907571f } },
-    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_3_HORDE }, { 5589.77f, 2421.03f, 705.935f, 0.855211f } },
-
-    { { NPC_KORELN, NPC_LORALEN }, { 5602.58f, 2435.95f, 705.935f, 0.959931f } },
-    { { NPC_ELANDRA, NPC_KALIRA }, { 5606.13f, 2433.16f, 705.935f, 0.785398f } },
-    { { NPC_JAINA_PART2, NPC_SYLVANAS_PART2 }, { 5606.12f, 2436.6f, 705.935f, 0.890118f } },
-
-    { { 0, 0 }, { 0.0f, 0.0f, 0.0f, 0.0f } }
 };
 
+// The soldiers wait at the far end of the hall and run in one group after the other, the mages hold the portal open
+OutroPosition const outroPositions[] =
+{
+    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, 5s, { 5590.47f, 2427.79f, 705.935f, 0.802851f }, { 5650.0f, 2514.0f, 708.829f } },
+    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, 5s, { 5593.59f, 2428.34f, 705.935f, 0.977384f }, { 5642.0f, 2508.0f, 708.696f } },
+    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, 5s, { 5600.81f, 2429.31f, 705.935f, 0.890118f }, { 5636.0f, 2500.0f, 708.696f } },
+    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, 9s, { 5600.81f, 2421.12f, 705.935f, 0.890118f }, { 5672.0f, 2494.0f, 708.696f } },
+    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, 9s, { 5601.43f, 2426.53f, 705.935f, 0.890118f }, { 5665.0f, 2486.0f, 708.696f } },
+    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, 9s, { 5601.55f, 2418.36f, 705.935f, 1.15192f }, { 5657.0f, 2479.0f, 708.696f } },
+    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, 13s, { 5598, 2429.14f, 705.935f, 1.0472f }, { 5672.0f, 2536.0f, 714.691f } },
+    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, 13s, { 5594.04f, 2424.87f, 705.935f, 1.15192f }, { 5676.0f, 2532.0f, 714.691f } },
+    { { NPC_CHAMPION_1_ALLIANCE, NPC_CHAMPION_1_HORDE }, 13s, { 5597.89f, 2421.54f, 705.935f, 0.610865f }, { 5681.0f, 2526.0f, 714.691f } },
+    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_2_HORDE }, 9s, { 5598.57f, 2434.62f, 705.935f, 1.13446f }, { 5684.0f, 2508.0f, 708.696f } },
+    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_2_HORDE }, 9s, { 5585.46f, 2417.99f, 705.935f, 1.06465f }, { 5690.0f, 2512.0f, 708.696f } },
+    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_2_HORDE }, 13s, { 5605.81f, 2428.42f, 705.935f, 0.820305f }, { 5656.0f, 2520.0f, 708.852f } },
+    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_2_HORDE }, 17s, { 5591.61f, 2412.66f, 705.935f, 0.925025f }, { 5690.0f, 2527.0f, 714.691f } },
+    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_2_HORDE }, 17s, { 5593.9f, 2410.64f, 705.935f, 0.872665f }, { 5692.0f, 2532.0f, 714.691f } },
+    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_2_HORDE }, 17s, { 5586.76f, 2416.73f, 705.935f, 0.942478f }, { 5671.0f, 2540.0f, 714.691f } },
+    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_3_HORDE }, 5s, { 5592.23f, 2419.14f, 705.935f, 0.855211f }, { 5684.4f, 2542.0f, 714.691f } },
+    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_3_HORDE }, 5s, { 5594.61f, 2416.87f, 705.935f, 0.907571f }, { 5689.3f, 2538.0f, 714.691f } },
+    { { NPC_CHAMPION_2_ALLIANCE, NPC_CHAMPION_3_HORDE }, 5s, { 5589.77f, 2421.03f, 705.935f, 0.855211f }, { 5678.0f, 2540.5f, 714.691f } },
+
+    { { NPC_KORELN, NPC_LORALEN }, 8s, { 5602.58f, 2435.95f, 705.935f, 0.959931f }, { 5675.6f, 2534.0f, 714.691f } },
+    { { NPC_ELANDRA, NPC_KALIRA }, 8s, { 5606.13f, 2433.16f, 705.935f, 0.785398f }, { 5683.3f, 2527.6f, 714.691f } },
+    { { NPC_JAINA_PART2, NPC_SYLVANAS_PART2 }, 8s, { 5606.12f, 2436.6f, 705.935f, 0.890118f }, { 5679.3f, 2530.6f, 714.691f } }
+};
+
+Position const PortalPos = { 5684.1f, 2536.37f, 716.859f };
+Position const LeaderSpeechPos = { 5655.0f, 2498.0f, 708.829f };
 Position const CrucibleSummonPos = {5672.294f, 2520.686f, 713.4386f, 0.9599311f};
 
 enum Misc
@@ -203,26 +209,38 @@ class boss_devourer_of_souls : public CreatureScript
             {
                 _JustDied();
 
-                Position spawnPoint = {5618.139f, 2451.873f, 705.854f, 0};
-
                 Talk(SAY_FACE_DEATH);
 
-                int32 entryIndex;
-                if (instance->GetData(DATA_TEAM_IN_INSTANCE) == ALLIANCE)
-                    entryIndex = 0;
-                else
-                    entryIndex = 1;
-
-                for (int8 i = 0; outroPositions[i].entry[entryIndex] != 0; ++i)
+                uint8 const teamIndex = instance->GetData(DATA_TEAM_IN_INSTANCE) == ALLIANCE ? 0 : 1;
+                for (OutroPosition const& outro : outroPositions)
                 {
-                    if (Creature* summon = me->SummonCreature(outroPositions[i].entry[entryIndex], spawnPoint, TEMPSUMMON_DEAD_DESPAWN))
+                    Creature* summon = me->SummonCreature(outro.entry[teamIndex], outro.spawnPosition, TEMPSUMMON_DEAD_DESPAWN);
+                    if (!summon)
+                        continue;
+
+                    bool const isLeader = summon->GetEntry() == NPC_JAINA_PART2 || summon->GetEntry() == NPC_SYLVANAS_PART2;
+                    summon->m_Events.AddEventAtOffset([summon, isLeader, destination = outro.movePosition]()
                     {
-                        summon->GetMotionMaster()->MovePoint(0, outroPositions[i].movePosition);
-                        if (summon->GetEntry() == NPC_JAINA_PART2)
-                            summon->AI()->Talk(SAY_JAINA_OUTRO);
-                        else if (summon->GetEntry() == NPC_SYLVANAS_PART2)
-                            summon->AI()->Talk(SAY_SYLVANAS_OUTRO);
+                        summon->GetMotionMaster()->MovePoint(0, isLeader ? LeaderSpeechPos : destination);
+                    }, outro.departure);
+
+                    if (isLeader)
+                    {
+                        summon->m_Events.AddEventAtOffset([summon]()
+                        {
+                            summon->AI()->Talk(summon->GetEntry() == NPC_JAINA_PART2 ? SAY_JAINA_OUTRO : SAY_SYLVANAS_OUTRO);
+                        }, 20s);
+                        summon->m_Events.AddEventAtOffset([summon, destination = outro.movePosition]()
+                        {
+                            summon->GetMotionMaster()->MovePoint(0, destination);
+                        }, 26s);
                     }
+                    else if (outro.entry[1] == NPC_CHAMPION_3_HORDE)
+                        summon->m_Events.AddEventAtOffset([summon]()
+                        {
+                            summon->SetFacingTo(summon->GetAngle(PortalPos));
+                            summon->CastSpell(summon, SPELL_ARCANE_CHANNELING, true);
+                        }, 28s);
                 }
             }
 
@@ -285,7 +303,7 @@ class boss_devourer_of_souls : public CreatureScript
                             me->SetDisplayId(DISPLAY_SORROW);
                             Talk(SAY_FACE_UNLEASH_SOUL);
                             Talk(EMOTE_UNLEASH_SOUL);
-                            events.ScheduleEvent(EVENT_UNLEASHED_SOULS, 30000);
+                            events.ScheduleEvent(EVENT_UNLEASHED_SOULS, 72000); // Wailing Souls delays it by another 18 seconds
                             events.ScheduleEvent(EVENT_FACE_ANGER, 5000);
                             break;
                         case EVENT_FACE_ANGER:

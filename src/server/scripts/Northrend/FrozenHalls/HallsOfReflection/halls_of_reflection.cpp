@@ -77,7 +77,7 @@ enum Text
     SAY_LK_INTRO_2                      = 1,
     SAY_LK_INTRO_3                      = 2,
     SAY_LK_JAINA_INTRO_END              = 3,
-    SAY_LK_SYLVANAS_INTRO_END           = 4,
+    SAY_LK_SYLVANAS_INTRO_END           = 4, // unused, he says it in the throne room
 
     SAY_JAINA_SYLVANAS_ESCAPE_1         = 0,
     SAY_JAINA_SYLVANAS_ESCAPE_2         = 1,
@@ -99,15 +99,17 @@ enum Text
     SAY_LK_ESCAPE_ICEWALL_SUMMONED_2    = 3,
     SAY_LK_ESCAPE_ICEWALL_SUMMONED_3    = 4,
     SAY_LK_ESCAPE_ICEWALL_SUMMONED_4    = 5,
-    SAY_LK_ESCAPE_GHOULS                = 6,
-    SAY_LK_ESCAPE_ABOMINATION           = 7,
+    SAY_LK_ESCAPE_GHOULS                = 6, // unused
+    SAY_LK_ESCAPE_ABOMINATION           = 7, // unused
     SAY_LK_ESCAPE_WINTER                = 8,
     SAY_LK_ESCAPE_HARVEST_SOUL          = 9,
 
     SAY_FALRIC_INTRO_1                  = 5,
     SAY_FALRIC_INTRO_2                  = 6,
 
-    SAY_MARWYN_INTRO_1                  = 4
+    SAY_MARWYN_INTRO_1                  = 4,
+
+    SAY_GHOST_DEATH                     = 0
 };
 
 enum Events
@@ -151,7 +153,6 @@ enum Events
     EVENT_INTRO_H2_12,
     EVENT_INTRO_H2_13,
     EVENT_INTRO_H2_14,
-    EVENT_INTRO_H2_15,
 
     EVENT_INTRO_LK_1,
     EVENT_INTRO_LK_2,
@@ -206,6 +207,7 @@ enum Misc
     POINT_SHADOW_THRONE_DOOR           = 1,
     POINT_ATTACK_ICEWALL               = 2,
     POINT_TRAP                         = 3,
+    POINT_ESCAPE_ROUTE                 = 4,
 
     SOUND_LK_SLAY_1                    = 17214,
     SOUND_LK_SLAY_2                    = 17215,
@@ -283,6 +285,16 @@ Position const NpcJainaOrSylvanasEscapeRoute[] =
     { 5259.06f,     1669.27f,     784.3008f,   0.0f      }, // trap (sniffed)
     { 5265.53f,     1681.6f,      784.2947f,   4.13643f  }  // final position (sniffed)
 };
+
+// The first point of the route a creature behind the leader has not reached yet, 3 is the first wall
+// A chase over a long distance finds no path and ends in an evade, so everybody who follows from far behind goes from wall to wall
+uint8 GetNextRoutePoint(Creature const* follower)
+{
+    uint8 point = 7;
+    while (point > 3 && follower->GetExactDist2d(NpcJainaOrSylvanasEscapeRoute[point]) > NpcJainaOrSylvanasEscapeRoute[point - 1].GetExactDist2d(NpcJainaOrSylvanasEscapeRoute[point]) + 3.0f)
+        --point;
+    return point;
+}
 
 Position const LichKingMoveAwayPos      = { 5400.069824f, 2102.7131689f, 707.69525f, 0.843803f }; // Lich King walks away
 Position const LichKingFirstSummon      = { 5600.076172f, 2192.270996f, 731.750488f, 4.330935f }; // Lich King First summons
@@ -437,8 +449,6 @@ class npc_jaina_or_sylvanas_intro_hor : public CreatureScript
                     case EVENT_WALK_INTRO2:
                         if (_instance->GetData(DATA_TEAM_IN_INSTANCE) == ALLIANCE)
                             Talk(SAY_JAINA_INTRO_2);
-                        else
-                            Talk(SAY_SYLVANAS_INTRO_2);
                         me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
                         break;
                     case EVENT_START_INTRO:
@@ -453,7 +463,7 @@ class npc_jaina_or_sylvanas_intro_hor : public CreatureScript
                         else
                         {
                             me->GetMotionMaster()->MovePoint(0, SylvanasIntroPosition[2]);
-                            _events.ScheduleEvent(EVENT_INTRO_H2_1, 0);
+                            _events.ScheduleEvent(EVENT_INTRO_H2_1, 7000);
                         }
                         break;
                     // A2 Intro Events
@@ -549,78 +559,74 @@ class npc_jaina_or_sylvanas_intro_hor : public CreatureScript
                         break;
                     // H2 Intro Events
                     case EVENT_INTRO_H2_1:
-                        Talk(SAY_SYLVANAS_INTRO_1);
-                        _events.ScheduleEvent(EVENT_INTRO_H2_2, 8000);
+                        Talk(SAY_SYLVANAS_INTRO_2);
+                        _events.ScheduleEvent(EVENT_INTRO_H2_2, 8500);
                         break;
                     case EVENT_INTRO_H2_2:
-                        Talk(SAY_SYLVANAS_INTRO_2);
-                        _events.ScheduleEvent(EVENT_INTRO_H2_3, 6000);
-                        break;
-                    case EVENT_INTRO_H2_3:
                         Talk(SAY_SYLVANAS_INTRO_3);
                         me->CastSpell(me, SPELL_CAST_VISUAL, false);
                         me->CastSpell(me, SPELL_FROSTMOURNE_SOUNDS, true);
                         _instance->HandleGameObject(_instance->GetGuidData(DATA_FROSTMOURNE), true);
-                        _events.ScheduleEvent(EVENT_INTRO_H2_4, 6000);
+                        _events.ScheduleEvent(EVENT_INTRO_H2_3, 17000);
                         break;
-                    case EVENT_INTRO_H2_4:
+                    case EVENT_INTRO_H2_3:
                         // spawn UTHER during speach 2
                         if (Creature* uther = me->SummonCreature(NPC_UTHER, UtherSpawnPos, TEMPSUMMON_MANUAL_DESPAWN))
                             _utherGUID = uther->GetGUID();
-                        _events.ScheduleEvent(EVENT_INTRO_H2_5, 2000);
+                        _events.ScheduleEvent(EVENT_INTRO_H2_4, 2000);
                         break;
-                    case EVENT_INTRO_H2_5:
+                    case EVENT_INTRO_H2_4:
                         if (Creature* uther = ObjectAccessor::GetCreature(*me, _utherGUID))
                             uther->AI()->Talk(SAY_UTHER_INTRO_H2_1);
-                        _events.ScheduleEvent(EVENT_INTRO_H2_6, 11000);
+                        _events.ScheduleEvent(EVENT_INTRO_H2_5, 12000);
+                        break;
+                    case EVENT_INTRO_H2_5:
+                        Talk(SAY_SYLVANAS_INTRO_4);
+                        _events.ScheduleEvent(EVENT_INTRO_H2_6, 2500);
                         break;
                     case EVENT_INTRO_H2_6:
-                        Talk(SAY_SYLVANAS_INTRO_4);
-                        _events.ScheduleEvent(EVENT_INTRO_H2_7, 3000);
-                        break;
-                    case EVENT_INTRO_H2_7:
                         if (Creature* uther = ObjectAccessor::GetCreature(*me, _utherGUID))
                             uther->AI()->Talk(SAY_UTHER_INTRO_H2_2);
-                        _events.ScheduleEvent(EVENT_INTRO_H2_8, 6000);
+                        _events.ScheduleEvent(EVENT_INTRO_H2_7, 10000);
+                        break;
+                    case EVENT_INTRO_H2_7:
+                        Talk(SAY_SYLVANAS_INTRO_5);
+                        _events.ScheduleEvent(EVENT_INTRO_H2_8, 4000);
                         break;
                     case EVENT_INTRO_H2_8:
-                        Talk(SAY_SYLVANAS_INTRO_5);
-                        _events.ScheduleEvent(EVENT_INTRO_H2_9, 5000);
-                        break;
-                    case EVENT_INTRO_H2_9:
                         if (Creature* uther = ObjectAccessor::GetCreature(*me, _utherGUID))
                             uther->AI()->Talk(SAY_UTHER_INTRO_H2_3);
-                        _events.ScheduleEvent(EVENT_INTRO_H2_10, 19000);
+                        _events.ScheduleEvent(EVENT_INTRO_H2_9, 21500);
+                        break;
+                    case EVENT_INTRO_H2_9:
+                        Talk(SAY_SYLVANAS_INTRO_6);
+                        _events.ScheduleEvent(EVENT_INTRO_H2_10, 2000);
                         break;
                     case EVENT_INTRO_H2_10:
-                        Talk(SAY_SYLVANAS_INTRO_6);
-                        _events.ScheduleEvent(EVENT_INTRO_H2_11, 1500);
-                        break;
-                    case EVENT_INTRO_H2_11:
                         if (Creature* uther = ObjectAccessor::GetCreature(*me, _utherGUID))
                             uther->AI()->Talk(SAY_UTHER_INTRO_H2_4);
-                        _events.ScheduleEvent(EVENT_INTRO_H2_12, 19500);
+                        _events.ScheduleEvent(EVENT_INTRO_H2_11, 22000);
+                        break;
+                    case EVENT_INTRO_H2_11:
+                        Talk(SAY_SYLVANAS_INTRO_7);
+                        _events.ScheduleEvent(EVENT_INTRO_H2_12, 4000);
                         break;
                     case EVENT_INTRO_H2_12:
-                        Talk(SAY_SYLVANAS_INTRO_7);
-                        _events.ScheduleEvent(EVENT_INTRO_H2_13, 2000);
-                        break;
-                    case EVENT_INTRO_H2_13:
                         if (Creature* uther = ObjectAccessor::GetCreature(*me, _utherGUID))
                         {
                             uther->HandleEmoteCommand(EMOTE_ONESHOT_NO);
                             uther->AI()->Talk(SAY_UTHER_INTRO_H2_5);
                         }
-                        _events.ScheduleEvent(EVENT_INTRO_H2_14, 12000);
+                        _events.ScheduleEvent(EVENT_INTRO_H2_13, 14000);
                         break;
-                    case EVENT_INTRO_H2_14:
+                    case EVENT_INTRO_H2_13:
                         if (Creature* uther = ObjectAccessor::GetCreature(*me, _utherGUID))
                             uther->AI()->Talk(SAY_UTHER_INTRO_H2_6);
-                        _events.ScheduleEvent(EVENT_INTRO_H2_15, 8000);
+                        _events.ScheduleEvent(EVENT_INTRO_H2_14, 8000);
                         break;
-                    case EVENT_INTRO_H2_15:
+                    case EVENT_INTRO_H2_14:
                         Talk(SAY_SYLVANAS_INTRO_8);
-                        _events.ScheduleEvent(EVENT_INTRO_LK_1, 2000);
+                        _events.ScheduleEvent(EVENT_INTRO_LK_1, 4500);
                         break;
                     // Remaining Intro Events common for both faction
                     case EVENT_INTRO_LK_1:
@@ -656,7 +662,7 @@ class npc_jaina_or_sylvanas_intro_hor : public CreatureScript
                             uther->DespawnOrUnsummon(5000);
                             _utherGUID.Clear();
                         }
-                        _events.ScheduleEvent(EVENT_INTRO_LK_4, 9000);
+                        _events.ScheduleEvent(EVENT_INTRO_LK_4, 4000);
                         break;
                     case EVENT_INTRO_LK_4:
                         // He steps forward and removes the runeblade from the heap of skulls.
@@ -667,12 +673,12 @@ class npc_jaina_or_sylvanas_intro_hor : public CreatureScript
                             lichking->CastSpell(lichking, SPELL_TAKE_FROSTMOURNE, true);
                             lichking->CastSpell(lichking, SPELL_FROSTMOURNE_VISUAL, true);
                         }
-                        _events.ScheduleEvent(EVENT_INTRO_LK_5, 8000);
+                        _events.ScheduleEvent(EVENT_INTRO_LK_5, 6000);
                         break;
                     case EVENT_INTRO_LK_5:
                         if (Creature* lichking = ObjectAccessor::GetCreature(*me, _lichkingGUID))
                             lichking->AI()->Talk(SAY_LK_INTRO_2);
-                        _events.ScheduleEvent(EVENT_INTRO_LK_6, 10000);
+                        _events.ScheduleEvent(EVENT_INTRO_LK_6, 14000);
                         break;
                     case EVENT_INTRO_LK_6:
                         // summon Falric and Marwyn. then go back to the door
@@ -692,32 +698,32 @@ class npc_jaina_or_sylvanas_intro_hor : public CreatureScript
                             lichking->SetWalk(true);
                             lichking->GetMotionMaster()->MovePoint(0, LichKingMoveAwayPos);
                         }
-                        _events.ScheduleEvent(EVENT_INTRO_LK_7, 10000);
+                        _events.ScheduleEvent(EVENT_INTRO_LK_7, 12000);
                         _events.ScheduleEvent(EVENT_OPEN_IMPENETRABLE_DOOR, 5000);
                         break;
                     case EVENT_INTRO_LK_7:
-                        if (Creature* marwyn = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_MARWYN)))
-                        {
-                            marwyn->AI()->Talk(SAY_MARWYN_INTRO_1);
-                            marwyn->SetWalk(true);
-                            marwyn->GetMotionMaster()->MovePoint(0, MarwynPosition[1]);
-                        }
-                        _events.ScheduleEvent(EVENT_INTRO_LK_8, 1000);
-                        break;
-                    case EVENT_INTRO_LK_8:
                         if (Creature* falric = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_FALRIC)))
                         {
                             falric->AI()->Talk(SAY_FALRIC_INTRO_1);
                             falric->SetWalk(true);
                             falric->GetMotionMaster()->MovePoint(0, FalricPosition[1]);
                         }
+                        _events.ScheduleEvent(EVENT_INTRO_LK_8, 1000);
+                        break;
+                    case EVENT_INTRO_LK_8:
+                        if (Creature* marwyn = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_MARWYN)))
+                        {
+                            marwyn->AI()->Talk(SAY_MARWYN_INTRO_1);
+                            marwyn->SetWalk(true);
+                            marwyn->GetMotionMaster()->MovePoint(0, MarwynPosition[1]);
+                        }
                         _events.ScheduleEvent(EVENT_INTRO_LK_9, 5000);
                         break;
                     case EVENT_INTRO_LK_9:
+                        _instance->ProcessEvent(0, EVENT_SPAWN_WAVES, nullptr);
                         if (Creature* falric = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_FALRIC)))
                             falric->AI()->Talk(SAY_FALRIC_INTRO_2);
-                        _instance->ProcessEvent(0, EVENT_SPAWN_WAVES, nullptr);
-                        _events.ScheduleEvent(EVENT_INTRO_LK_10, 4000);
+                        _events.ScheduleEvent(EVENT_INTRO_LK_10, 5500);
                         break;
                     case EVENT_INTRO_LK_10:
                         if (_instance->GetData(DATA_TEAM_IN_INSTANCE) == ALLIANCE)
@@ -731,13 +737,9 @@ class npc_jaina_or_sylvanas_intro_hor : public CreatureScript
                         _events.ScheduleEvent(EVENT_INTRO_LK_11, 5000);
                         break;
                     case EVENT_INTRO_LK_11:
-                        if (Creature* lichking = ObjectAccessor::GetCreature(*me, _lichkingGUID))
-                        {
-                            if (_instance->GetData(DATA_TEAM_IN_INSTANCE) == ALLIANCE)
+                        if (_instance->GetData(DATA_TEAM_IN_INSTANCE) == ALLIANCE)
+                            if (Creature* lichking = ObjectAccessor::GetCreature(*me, _lichkingGUID))
                                 lichking->AI()->Talk(SAY_LK_JAINA_INTRO_END);
-                            else
-                                lichking->AI()->Talk(SAY_LK_SYLVANAS_INTRO_END);
-                        }
                         _events.ScheduleEvent(EVENT_INTRO_END, 5000);
                         break;
                     case EVENT_INTRO_END:
@@ -769,7 +771,7 @@ class npc_jaina_or_sylvanas_intro_hor : public CreatureScript
                             _events.ScheduleEvent(EVENT_OPEN_IMPENETRABLE_DOOR, 0);
                             _events.ScheduleEvent(EVENT_CLOSE_IMPENETRABLE_DOOR, 4000);
                         }
-                        _events.ScheduleEvent(EVENT_INTRO_LK_4, 15000);
+                        _events.ScheduleEvent(EVENT_INTRO_LK_4, 17000);
                         break;
                     case EVENT_OPEN_IMPENETRABLE_DOOR:
                         _instance->HandleGameObject(_instance->GetGuidData(DATA_IMPENETRABLE_DOOR), true);
@@ -849,7 +851,8 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                         _events.ScheduleEvent(EVENT_ESCAPE_16, 5000);
                         break;
                     case ACTION_GUNSHIP_ARRIVAL_2:
-                        _events.ScheduleEvent(EVENT_ESCAPE_17, 5000);
+                        DoCast(me, SPELL_CREDIT_ESCAPING_ARTHAS);
+                        _events.ScheduleEvent(EVENT_ESCAPE_17, 7000);
                         break;
                     default:
                         break;
@@ -911,10 +914,14 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                         lichking->StopMoving();
                         if (Creature* wallTarget = me->SummonCreature(NPC_ICE_WALL_TARGET, IceWallTargetPosition[_icewall], TEMPSUMMON_MANUAL_DESPAWN, 720000))
                             lichking->CastSpell(wallTarget, SPELL_SUMMON_ICE_WALL);
-
-                        lichking->AI()->SetData(DATA_ICEWALL, _icewall);
                     }
                 }
+            }
+
+            void StartNextWave()
+            {
+                if (Creature* lichking = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_THE_LICH_KING_ESCAPE)))
+                    lichking->AI()->SetData(DATA_ICEWALL, _icewall);
             }
 
             void AttackIceWall()
@@ -1063,6 +1070,7 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                                 }
                             }
                             _invincibility = false;
+                            me->setActive(true);
                             _instance->TriggerGameEvent(ACHIEV_NOT_RETREATING_EVENT);
                             _events.ScheduleEvent(EVENT_ESCAPE_7, 1000);
                             break;
@@ -1089,6 +1097,7 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                             break;
                         case EVENT_ESCAPE_11:
                             SummonIceWall();
+                            StartNextWave();
                             _events.ScheduleEvent(EVENT_ESCAPE_12, 4000);
                             break;
                         case EVENT_ESCAPE_12:
@@ -1099,10 +1108,12 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                             break;
                         case EVENT_ESCAPE_13: // ICEWALL BROKEN
                             DestroyIceWall();
+                            StartNextWave();
 
                             if (_icewall && _icewall < 4)
                                 me->GetMotionMaster()->MovePoint(POINT_ATTACK_ICEWALL, NpcJainaOrSylvanasEscapeRoute[_icewall + 3]);
-                            _events.ScheduleEvent(EVENT_ESCAPE_14, 8000);
+                            // the target of the old wall has to be gone
+                            _events.ScheduleEvent(EVENT_ESCAPE_14, 1000);
                             break;
                         case EVENT_ESCAPE_14:
                             SummonIceWall();
@@ -1113,10 +1124,7 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                             Talk(SAY_JAINA_SYLVANAS_ESCAPE_6);
 
                             if (Creature* lichking = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_THE_LICH_KING_ESCAPE)))
-                            {
-                                lichking->GetMotionMaster()->MovePoint(2, LichKingFinalPos);
-                                lichking->RemoveAurasDueToSpell(SPELL_REMORSELESS_WINTER);
-                            }
+                                lichking->AI()->DoAction(ACTION_LEADER_TRAPPED);
                             me->GetMotionMaster()->MovePoint(POINT_TRAP, NpcJainaOrSylvanasEscapeRoute[7]);
                             break;
                         case EVENT_ESCAPE_16:
@@ -1132,7 +1140,6 @@ class npc_jaina_or_sylvanas_escape_hor : public CreatureScript
                                 Talk(SAY_JAINA_ESCAPE_10);
                             else
                                 Talk(SAY_SYLVANAS_ESCAPE_9);
-                            DoCast(me, SPELL_CREDIT_ESCAPING_ARTHAS);
                             me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
                             break;
                         default:
@@ -1171,6 +1178,9 @@ class npc_the_lich_king_escape_hor : public CreatureScript
                 _summonsCount = 0;
                 _icewall = 0;
                 _despawn = false;
+                _following = false;
+                _leaderTrapped = false;
+                _followTimer = 0;
             }
 
             void DamageTaken(Unit* /*attacker*/, uint32& damage) override
@@ -1185,11 +1195,16 @@ class npc_the_lich_king_escape_hor : public CreatureScript
                 {
                     switch (pointId)
                     {
+                        case POINT_ESCAPE_ROUTE:
+                            _followTimer = 0;
+                            break;
                         case 1:
-                            if (Creature* target = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_ESCAPE_LEADER)))
-                                me->GetMotionMaster()->MoveChase(target);
+                            // he has to go on and to summon when the party is far ahead
+                            me->setActive(true);
+                            _following = true;
                             break;
                         case 2:
+                            _following = false;
                             Talk(SAY_LK_ESCAPE_HARVEST_SOUL);
 
                             if (Creature* target = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_ESCAPE_LEADER)))
@@ -1202,6 +1217,18 @@ class npc_the_lich_king_escape_hor : public CreatureScript
                             break;
                     }
                 }
+            }
+
+            void DoAction(int32 actionId) override
+            {
+                if (actionId != ACTION_LEADER_TRAPPED)
+                    return;
+
+                me->RemoveAurasDueToSpell(SPELL_REMORSELESS_WINTER);
+                me->GetMotionMaster()->Clear();
+                _leaderTrapped = true;
+                _following = true;
+                _followTimer = 0;
             }
 
             void JustSummoned(Creature* /*summon*/) override
@@ -1248,30 +1275,30 @@ class npc_the_lich_king_escape_hor : public CreatureScript
                         Talk(SAY_LK_ESCAPE_ICEWALL_SUMMONED_1);
                         break;
                     case 1: // 6 Ghouls, 2 Witch Doctor, 1 Lumbering Abomination
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_GHOULS, 8000);
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_LUMBERING_ABOMINATION, 13000);
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_WITCH_DOCTOR, 16000);
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_WITCH_DOCTOR, 18000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_GHOULS, 16000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_LUMBERING_ABOMINATION, 21000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_WITCH_DOCTOR, 24000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_WITCH_DOCTOR, 26000);
                         Talk(SAY_LK_ESCAPE_ICEWALL_SUMMONED_2);
                         break;
                     case 2: // 6 Ghouls, 2 Witch Doctor, 2 Lumbering Abomination
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_GHOULS, 9000);
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_LUMBERING_ABOMINATION, 14000);
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_WITCH_DOCTOR, 17000);
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_LUMBERING_ABOMINATION, 19000);
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_WITCH_DOCTOR, 39000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_GHOULS, 17000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_LUMBERING_ABOMINATION, 22000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_WITCH_DOCTOR, 25000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_LUMBERING_ABOMINATION, 27000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_WITCH_DOCTOR, 47000);
                         Talk(SAY_LK_ESCAPE_ICEWALL_SUMMONED_3);
                         break;
                     case 3: // 12 Ghouls, 4 Witch Doctor, 3 Lumbering Abomination
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_GHOULS, 9000);
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_WITCH_DOCTOR, 17000);
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_WITCH_DOCTOR, 19000);
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_LUMBERING_ABOMINATION, 40000);
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_LUMBERING_ABOMINATION, 46000);
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_GHOULS, 55000);
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_WITCH_DOCTOR, 62000);
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_WITCH_DOCTOR, 66000);
-                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_LUMBERING_ABOMINATION, 14000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_GHOULS, 17000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_WITCH_DOCTOR, 25000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_WITCH_DOCTOR, 27000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_LUMBERING_ABOMINATION, 48000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_LUMBERING_ABOMINATION, 54000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_GHOULS, 63000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_WITCH_DOCTOR, 70000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_WITCH_DOCTOR, 74000);
+                        _events.ScheduleEvent(EVENT_ESCAPE_SUMMON_LUMBERING_ABOMINATION, 22000);
                         Talk(SAY_LK_ESCAPE_ICEWALL_SUMMONED_4);
                         break;
                     default:
@@ -1313,14 +1340,12 @@ class npc_the_lich_king_escape_hor : public CreatureScript
                             break;
                         case EVENT_ESCAPE_SUMMON_GHOULS:
                             me->StopMoving();
-                            Talk(SAY_LK_ESCAPE_GHOULS);
                             DoCast(me, SPELL_RAISE_DEAD);
                             break;
                         case EVENT_ESCAPE_SUMMON_WITCH_DOCTOR:
                             DoCast(me, SPELL_SUMMON_RISEN_WITCH_DOCTOR);
                             break;
                         case EVENT_ESCAPE_SUMMON_LUMBERING_ABOMINATION:
-                            Talk(SAY_LK_ESCAPE_ABOMINATION);
                             DoCast(me, SPELL_SUMMON_LUMBERING_ABOMINATION);
                             break;
                         default:
@@ -1328,10 +1353,42 @@ class npc_the_lich_king_escape_hor : public CreatureScript
                     }
                 }
 
+                if (_following && !me->HasUnitState(UNIT_STATE_CASTING))
+                {
+                    if (_followTimer <= diff)
+                    {
+                        FollowLeader();
+                        _followTimer = 1000;
+                    }
+                    else
+                        _followTimer -= diff;
+                }
+
                 DoMeleeAttackIfReady();
             }
 
         private:
+            void FollowLeader()
+            {
+                MovementGeneratorType const current = me->GetMotionMaster()->GetCurrentMovementGeneratorType();
+                Creature* leader = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_ESCAPE_LEADER));
+                if (!_leaderTrapped && leader && me->IsWithinDist(leader, 50.0f))
+                {
+                    if (current != CHASE_MOTION_TYPE)
+                        me->GetMotionMaster()->MoveChase(leader);
+                    return;
+                }
+
+                if (current == POINT_MOTION_TYPE)
+                    return;
+
+                uint8 const point = GetNextRoutePoint(me);
+                if (point < 7)
+                    me->GetMotionMaster()->MovePoint(POINT_ESCAPE_ROUTE, NpcJainaOrSylvanasEscapeRoute[point]);
+                else if (_leaderTrapped)
+                    me->GetMotionMaster()->MovePoint(2, LichKingFinalPos);
+            }
+
             bool SelectVictim()
             {
                 if (!me->IsInCombat())
@@ -1357,7 +1414,10 @@ class npc_the_lich_king_escape_hor : public CreatureScript
             EventMap _events;
             uint8 _icewall;
             uint32 _summonsCount;
+            uint32 _followTimer;
             bool _despawn;
+            bool _following;
+            bool _leaderTrapped;
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -1447,6 +1507,12 @@ struct npc_gauntlet_trash : public ScriptedAI
     {
         me->CastSpell(me, SPELL_WELL_OF_SOULS, true);
         _events.Reset();
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        if (roll_chance_i(25))
+            Talk(SAY_GHOST_DEATH);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
@@ -2068,6 +2134,8 @@ class at_hor_waves_restarter : public AreaTriggerScript
                 {
                     falric->CastSpell(falric, SPELL_BOSS_SPAWN_AURA, true);
                     falric->SetVisible(true);
+                    if (falric->IsAlive())
+                        falric->AI()->Talk(SAY_FALRIC_INTRO_2);
                 }
                 if (Creature* marwyn = ObjectAccessor::GetCreature(*player, _instance->GetGuidData(DATA_MARWYN)))
                 {
@@ -2171,8 +2239,24 @@ struct npc_escape_event_trash : public ScriptedAI
             me->DespawnOrUnsummon();
     }
 
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        if (why == EVADE_REASON_NO_PATH)
+            me->GetMotionMaster()->MovePoint(POINT_ESCAPE_ROUTE, NpcJainaOrSylvanasEscapeRoute[GetNextRoutePoint(me)]);
+        else
+            ScriptedAI::EnterEvadeMode(why);
+    }
+
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (type == POINT_MOTION_TYPE && pointId == POINT_ESCAPE_ROUTE)
+            if (Unit* victim = me->GetVictim())
+                me->GetMotionMaster()->MoveChase(victim);
+    }
+
     void IsSummonedBy(Unit* /*summoner*/) override
     {
+        me->setActive(true);
         DoZoneInCombat(me);
         if (Creature* leader = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_ESCAPE_LEADER)))
         {

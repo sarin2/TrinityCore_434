@@ -44,7 +44,15 @@ enum POSDataTypes
     DATA_TEAM_IN_INSTANCE   = 8,
     DATA_ICE_SHARDS_HIT     = 9,
     DATA_CAVERN_ACTIVE      = 10,
-    DATA_CAVERN_END_REACHED = 11
+    DATA_CAVERN_END_REACHED = 11,
+    DATA_TYRANNUS_OPENING   = 12,   // GUID of the Tyrannus who hovers at the entrance
+    DATA_SLAVE_LEADER       = 13,   // GUID of the leader of the freed slaves at the end of the cavern
+    DATA_FREED_SLAVES       = 14
+};
+
+enum POSActions
+{
+    ACTION_START_OPENING    = 100
 };
 
 enum POSCreatureIds
@@ -90,6 +98,14 @@ enum POSCreatureIds
     NPC_MARTIN_VICTUS_2                         = 37580,
     NPC_GORKUN_IRONSKULL_1                      = 37581,
     NPC_GORKUN_IRONSKULL_2                      = 37592,
+
+    NPC_CORRUPTED_CHAMPION                      = 36796,
+    NPC_FALLEN_WARRIOR                          = 36841,
+    NPC_WRATHBONE_COLDWRAITH                    = 36842,
+    NPC_YMIRJAR_WRATHBRINGER                    = 36840,
+    NPC_YMIRJAR_FLAMEBEARER                     = 36893,
+    NPC_SINDRAGOSA                              = 37755,
+    NPC_ELM_BUNNY                               = 24110,
 
     NPC_FORGEMASTER_STALKER                     = 36495,
     NPC_EXPLODING_ORB                           = 36610,

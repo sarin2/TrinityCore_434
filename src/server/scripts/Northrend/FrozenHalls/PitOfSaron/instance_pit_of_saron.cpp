@@ -22,6 +22,7 @@
 #include "Map.h"
 #include "pit_of_saron.h"
 #include "Player.h"
+#include "TemporarySummon.h"
 
 namespace PitOfSaron
 {
@@ -29,6 +30,30 @@ namespace PitOfSaron
 Position const SlaveLeaderPos  = {689.7158f, -104.8736f, 513.7360f, 0.0f};
 // position for Jaina and Sylvanas
 Position const EventLeaderPos2 = {1054.368f, 107.14620f, 628.4467f, 0.0f};
+// the freed slaves hold the exit of the cavern while the group fights Tyrannus, their leader comes first
+Position const FreedSlavePos[] =
+{
+    { 1056.5f, 121.5f, 628.7f, 4.9f },
+    { 1047.2f, 110.9f, 628.3f, 5.3f },
+    { 1051.0f, 111.2f, 628.3f, 5.2f },
+    { 1054.9f, 110.2f, 628.5f, 5.1f },
+    { 1058.2f, 111.5f, 628.6f, 5.0f },
+    { 1063.1f, 114.2f, 628.7f, 4.8f },
+    { 1067.8f, 117.0f, 628.5f, 4.6f },
+    { 1048.1f, 114.7f, 628.2f, 5.3f },
+    { 1054.2f, 114.2f, 628.2f, 5.1f },
+    { 1058.3f, 114.9f, 628.3f, 5.0f },
+    { 1063.4f, 118.1f, 628.2f, 4.8f },
+    { 1071.4f, 120.3f, 628.7f, 4.6f },
+    { 1052.0f, 118.6f, 628.2f, 5.2f }
+};
+uint32 const FreedSlaveEntries[] = { NPC_FREED_SLAVE_1_HORDE, NPC_FREED_SLAVE_2_HORDE, NPC_FREED_SLAVE_3_HORDE };
+uint32 const FreedSlaveEntriesAlliance[] = { NPC_FREED_SLAVE_1_ALLIANCE, NPC_FREED_SLAVE_2_ALLIANCE, NPC_FREED_SLAVE_3_ALLIANCE };
+
+enum SlaveLeaderYells
+{
+    SAY_FORGEMASTER_DEAD    = 3
+};
 
 DoorData const Doors[] =
 {
@@ -55,6 +80,7 @@ class instance_pit_of_saron : public InstanceMapScript
                 _shardsHit = 0;
                 _cavernEndReached = false;
                 _cavernCleared = false;
+                _freedSlavesArrived = false;
             }
 
             void OnPlayerEnter(Player* player) override
@@ -91,7 +117,15 @@ class instance_pit_of_saron : public InstanceMapScript
                         _rimefangGUID = creature->GetGUID();
                         break;
                     case NPC_TYRANNUS_EVENTS:
-                        _tyrannusEventGUID = creature->GetGUID();
+                        // one of the two spawns hovers at the entrance, the other one patrols above the quarry
+                        if (creature->GetPositionX() < 600.0f)
+                            _tyrannusOpeningGUID = creature->GetGUID();
+                        else
+                            _tyrannusEventGUID = creature->GetGUID();
+                        break;
+                    case NPC_MARTIN_VICTUS_2:
+                    case NPC_GORKUN_IRONSKULL_1:
+                        _slaveLeaderGUID = creature->GetGUID();
                         break;
                     case NPC_CAVERN_EVENT_TRIGGER:
                         _cavernstriggersVector.push_back(creature->GetGUID());
@@ -190,10 +224,8 @@ class instance_pit_of_saron : public InstanceMapScript
                         {
                             if (Creature* summoner = instance->GetCreature(_garfrostGUID))
                             {
-                                if (_teamInInstance == ALLIANCE)
-                                    summoner->SummonCreature(NPC_MARTIN_VICTUS_1, SlaveLeaderPos, TEMPSUMMON_MANUAL_DESPAWN);
-                                else
-                                    summoner->SummonCreature(NPC_GORKUN_IRONSKULL_2, SlaveLeaderPos, TEMPSUMMON_MANUAL_DESPAWN);
+                                if (Creature* leader = summoner->SummonCreature(_teamInInstance == ALLIANCE ? NPC_MARTIN_VICTUS_1 : NPC_GORKUN_IRONSKULL_2, SlaveLeaderPos, TEMPSUMMON_MANUAL_DESPAWN))
+                                    leader->m_Events.AddEventAtOffset([leader]() { leader->AI()->Talk(SAY_FORGEMASTER_DEAD); }, 11s);
                             }
                         }
                         break;
@@ -258,6 +290,9 @@ class instance_pit_of_saron : public InstanceMapScript
                         _cavernEndReached = data != 0;
                         CheckCavernCleared();
                         break;
+                    case DATA_FREED_SLAVES:
+                        SummonFreedSlaves();
+                        break;
                     default:
                         break;
                 }
@@ -279,6 +314,10 @@ class instance_pit_of_saron : public InstanceMapScript
                         return _rimefangGUID;
                     case DATA_TYRANNUS_EVENT:
                         return _tyrannusEventGUID;
+                    case DATA_TYRANNUS_OPENING:
+                        return _tyrannusOpeningGUID;
+                    case DATA_SLAVE_LEADER:
+                        return _slaveLeaderGUID;
                     case DATA_JAINA_SYLVANAS_1:
                         return _jainaOrSylvanas1GUID;
                     case DATA_JAINA_SYLVANAS_2:
@@ -288,6 +327,25 @@ class instance_pit_of_saron : public InstanceMapScript
                 }
 
                 return ObjectGuid::Empty;
+            }
+
+            // They stay when the group has to try it again
+            void SummonFreedSlaves()
+            {
+                if (_freedSlavesArrived)
+                    return;
+
+                _freedSlavesArrived = true;
+                bool const alliance = _teamInInstance == ALLIANCE;
+                // their enemies are only for show, nobody shall draw them into the fight
+                if (Creature* leader = instance->SummonCreature(alliance ? NPC_MARTIN_VICTUS_2 : NPC_GORKUN_IRONSKULL_1, FreedSlavePos[0]))
+                    leader->SetReactState(REACT_PASSIVE);
+                for (std::size_t i = 1; i < std::extent<decltype(FreedSlavePos)>::value; ++i)
+                    if (Creature* slave = instance->SummonCreature(alliance ? FreedSlaveEntriesAlliance[i % 3] : FreedSlaveEntries[i % 3], FreedSlavePos[i]))
+                    {
+                        slave->SetReactState(REACT_PASSIVE);
+                        slave->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_READY1H);
+                    }
             }
 
             void HandleCavernEventTrigger(bool activate)
@@ -344,6 +402,8 @@ class instance_pit_of_saron : public InstanceMapScript
             ObjectGuid _rimefangGUID;
 
             ObjectGuid _tyrannusEventGUID;
+            ObjectGuid _tyrannusOpeningGUID;
+            ObjectGuid _slaveLeaderGUID;
             ObjectGuid _jainaOrSylvanas1GUID;
             ObjectGuid _jainaOrSylvanas2GUID;
             GuidVector _cavernstriggersVector;
@@ -354,6 +414,7 @@ class instance_pit_of_saron : public InstanceMapScript
             uint8 _cavernActive;
             bool _cavernEndReached;
             bool _cavernCleared;
+            bool _freedSlavesArrived;
         };
 
         InstanceScript* GetInstanceScript(InstanceMap* map) const override

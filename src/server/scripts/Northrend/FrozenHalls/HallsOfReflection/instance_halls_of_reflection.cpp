@@ -526,6 +526,17 @@ class instance_halls_of_reflection : public InstanceMapScript
                     case EVENT_QUEL_DELAR_SUMMON_UTHER:
                         instance->SummonCreature(NPC_UTHER, UtherQuelDalarPos);
                         break;
+                    case EVENT_GUNSHIP_STAIRS:
+                        for (ObjectGuid guid : GunshipStairGUIDs)
+                            if (GameObject* stairs = instance->GetGameObject(guid))
+                                stairs->SetRespawnTime(DAY);
+
+                        if (Creature* jainaOrSylvanas = instance->GetCreature(JainaOrSylvanasEscapeGUID))
+                            jainaOrSylvanas->AI()->DoAction(ACTION_GUNSHIP_ARRIVAL_2);
+
+                        if (Creature* captain = instance->GetCreature(CaptainGUID))
+                            captain->AI()->Talk(SAY_CAPTAIN_FINAL);
+                        break;
                 }
             }
 
@@ -575,12 +586,21 @@ class instance_halls_of_reflection : public InstanceMapScript
                                 }
                             }
                         }
-                        events.ScheduleEvent(EVENT_NEXT_WAVE, 5000);
+                        // only when the waves start again, the first time the Lich King calls his captains
+                        if (_introState == DONE)
+                            if (Creature* bunny = instance->GetCreature(FrostmourneAltarBunnyGUID))
+                                bunny->AI()->Talk(EMOTE_SPIRITS_APPEAR);
+                        // the first time the leader still has to speak
+                        events.ScheduleEvent(EVENT_NEXT_WAVE, _introState == DONE ? 5000 : 7500);
                         break;
                     case EVENT_ADD_WAVE:
                         DoUpdateWorldState(WORLD_STATE_HOR_WAVES_ENABLED, 1);
                         DoUpdateWorldState(WORLD_STATE_HOR_WAVE_COUNT, _waveCount);
                         HandleGameObject(EntranceDoorGUID, false);
+
+                        if (_waveCount == 6)
+                            if (Creature* bunny = instance->GetCreature(FrostmourneAltarBunnyGUID))
+                                bunny->AI()->Talk(EMOTE_SPIRITS_RISE_AGAIN);
 
                         if (_waveCount % 5)
                         {
@@ -657,16 +677,7 @@ class instance_halls_of_reflection : public InstanceMapScript
                         if (Transport* gunship = instance->GetTransport(GunshipGUID))
                             gunship->EnableMovement(false);
 
-                        for (ObjectGuid guid : GunshipStairGUIDs)
-                            if (GameObject* stairs = instance->GetGameObject(guid))
-                                stairs->SetRespawnTime(DAY);
-
-                        if (Creature* jainaOrSylvanas = instance->GetCreature(JainaOrSylvanasEscapeGUID))
-                            jainaOrSylvanas->AI()->DoAction(ACTION_GUNSHIP_ARRIVAL_2);
-
-                        if (Creature* captain = instance->GetCreature(CaptainGUID))
-                            captain->AI()->Talk(SAY_CAPTAIN_FINAL);
-
+                        events.ScheduleEvent(EVENT_GUNSHIP_STAIRS, 8000);
                         break;
                     default:
                         break;

@@ -174,7 +174,7 @@ class boss_ick : public CreatureScript
                 events.ScheduleEvent(EVENT_MIGHTY_KICK, 20000);
                 events.ScheduleEvent(EVENT_TOXIC_WASTE, 5000);
                 events.ScheduleEvent(EVENT_SHADOW_BOLT, 10000);
-                events.ScheduleEvent(EVENT_SPECIAL, urand(30000, 35000));
+                events.ScheduleEvent(EVENT_SPECIAL, 19000);
             }
 
             void EnterEvadeMode(EvadeReason why) override
@@ -260,7 +260,7 @@ class boss_ick : public CreatureScript
                         case EVENT_SPECIAL:
                             //select one of these three special events
                             events.ScheduleEvent(RAND(EVENT_EXPLOSIVE_BARRAGE, EVENT_POISON_NOVA, EVENT_PURSUIT), 1000);
-                            events.ScheduleEvent(EVENT_SPECIAL, urand(23000, 28000));
+                            events.ScheduleEvent(EVENT_SPECIAL, urand(20000, 22000));
                             break;
                         case EVENT_EXPLOSIVE_BARRAGE:
                             if (Creature* krick = GetKrick())
@@ -271,6 +271,7 @@ class boss_ick : public CreatureScript
                                 DoCast(me, SPELL_EXPLOSIVE_BARRAGE_ICK);
                             }
                             events.DelayEvents(20000);
+                            events.RescheduleEvent(EVENT_SPECIAL, 21000);
                             break;
                         case EVENT_POISON_NOVA:
                             if (Creature* krick = GetKrick())
@@ -363,7 +364,12 @@ class boss_krick : public CreatureScript
                 {
                     Creature* tyrannusPtr = ObjectAccessor::GetCreature(*me, _instanceScript->GetGuidData(DATA_TYRANNUS_EVENT));
                     if (tyrannusPtr)
+                    {
+                        // he patrols above the quarry
+                        tyrannusPtr->GetMotionMaster()->Clear();
+                        tyrannusPtr->GetMotionMaster()->MoveIdle();
                         tyrannusPtr->NearTeleportTo(outroPos[1].GetPositionX(), outroPos[1].GetPositionY(), outroPos[1].GetPositionZ(), outroPos[1].GetOrientation());
+                    }
                     else
                         tyrannusPtr = me->SummonCreature(NPC_TYRANNUS_EVENTS, outroPos[1], TEMPSUMMON_MANUAL_DESPAWN);
 
@@ -506,7 +512,13 @@ class boss_krick : public CreatureScript
                             break;
                         case EVENT_OUTRO_END:
                             if (Creature* tyrannus = ObjectAccessor::GetCreature(*me, _tyrannusGUID))
-                                tyrannus->DespawnOrUnsummon();
+                            {
+                                // he patrols again, he is needed at the entrance of the cavern
+                                if (tyrannus->IsSummon())
+                                    tyrannus->DespawnOrUnsummon();
+                                else
+                                    tyrannus->GetMotionMaster()->MovePath(tyrannus->GetWaypointPath(), true);
+                            }
 
                             me->DisappearAndDie();
                             break;

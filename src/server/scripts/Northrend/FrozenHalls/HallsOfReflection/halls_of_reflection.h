@@ -134,7 +134,8 @@ enum HORActions
     ACTION_START_PREFIGHT                       = -668002,
     ACTION_WALL_BROKEN                          = -668003,
     ACTION_GUNSHIP_ARRIVAL                      = -668004,
-    ACTION_GUNSHIP_ARRIVAL_2                    = -668005
+    ACTION_GUNSHIP_ARRIVAL_2                    = -668005,
+    ACTION_LEADER_TRAPPED                       = -668006
 };
 
 enum HORInstanceEvents
@@ -144,7 +145,8 @@ enum HORInstanceEvents
     EVENT_DO_WIPE                               = 3,
     EVENT_ADD_WAVE                              = 4,
     EVENT_SPAWN_ESCAPE_EVENT                    = 5,
-    EVENT_QUEL_DELAR_SUMMON_UTHER               = 6
+    EVENT_QUEL_DELAR_SUMMON_UTHER               = 6,
+    EVENT_GUNSHIP_STAIRS                        = 7
 };
 
 enum HORInstanceEventIds
@@ -195,7 +197,11 @@ enum HORInstanceWorldStates
 enum HORInstanceYells
 {
     SAY_CAPTAIN_FIRE                            = 0,
-    SAY_CAPTAIN_FINAL                           = 1
+    SAY_CAPTAIN_FINAL                           = 1,
+
+    // Frostmourne Altar Bunny
+    EMOTE_SPIRITS_APPEAR                        = 1,
+    EMOTE_SPIRITS_RISE_AGAIN                    = 2
 };
 
 class GameObjectDeleteDelayEvent : public BasicEvent

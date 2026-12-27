@@ -56,7 +56,8 @@ enum Events
     EVENT_SHADOW_BOLT   = 2,
     EVENT_CORRUPT_SOUL  = 3,
     EVENT_SOULSTORM     = 4,
-    EVENT_FEAR          = 5
+    EVENT_FEAR          = 5,
+    EVENT_TELEPORT      = 6
 };
 
 enum CombatPhases
@@ -88,7 +89,7 @@ class boss_bronjahm : public CreatureScript
                 events.SetPhase(PHASE_1);
                 events.ScheduleEvent(EVENT_SHADOW_BOLT, 2000);
                 events.ScheduleEvent(EVENT_MAGIC_BANE, urand(8000, 20000));
-                events.ScheduleEvent(EVENT_CORRUPT_SOUL, urand(25000, 35000), 0, PHASE_1);
+                events.ScheduleEvent(EVENT_CORRUPT_SOUL, 20000, 0, PHASE_1);
             }
 
             void JustReachedHome() override
@@ -121,9 +122,9 @@ class boss_bronjahm : public CreatureScript
                 if (events.IsInPhase(PHASE_1) && !HealthAbovePct(30))
                 {
                     events.SetPhase(PHASE_2);
-                    DoCast(me, SPELL_TELEPORT);
+                    // not at once, he may still be channeling Corrupt Soul
+                    events.ScheduleEvent(EVENT_TELEPORT, 0, 0, PHASE_2);
                     events.ScheduleEvent(EVENT_FEAR, urand(12000, 16000), 0, PHASE_2);
-                    events.ScheduleEvent(EVENT_SOULSTORM, 100, 0, PHASE_2);
                 }
             }
 
@@ -194,6 +195,10 @@ class boss_bronjahm : public CreatureScript
                             }
                             events.ScheduleEvent(EVENT_CORRUPT_SOUL, urand(25000, 35000), 0, PHASE_1);
                             break;
+                        case EVENT_TELEPORT:
+                            DoCast(me, SPELL_TELEPORT);
+                            events.ScheduleEvent(EVENT_SOULSTORM, 100, 0, PHASE_2);
+                            break;
                         case EVENT_SOULSTORM:
                             Talk(SAY_SOUL_STORM);
                             me->CastSpell(me, SPELL_SOULSTORM_VISUAL, true);
@@ -234,10 +239,12 @@ class npc_corrupted_soul_fragment : public CreatureScript
                 instance = me->GetInstanceScript();
             }
 
-            void IsSummonedBy(Unit* /*summoner*/) override
+            void IsSummonedBy(Unit* summoner) override
             {
+                // if he summoned the fragment himself he already knows it, it would count twice for the achievement
                 if (Creature* bronjahm = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_BRONJAHM)))
-                    bronjahm->AI()->JustSummoned(me);
+                    if (bronjahm != summoner)
+                        bronjahm->AI()->JustSummoned(me);
             }
 
             void UpdateAI(uint32 diff) override
