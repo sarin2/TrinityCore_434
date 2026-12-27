@@ -94,12 +94,14 @@ public:
             NetherInfusionTimer = 540000;
             VoidZoneTimer = 15000;
             NetherbreathTimer = 3000;
+            FirstPortals = true;
         }
 
         InstanceScript* instance;
 
         bool PortalPhase;
         bool Berserk;
+        bool FirstPortals;
         uint32 PhaseTimer; // timer for phase switching
         uint32 VoidZoneTimer;
         uint32 NetherInfusionTimer; // berserking timer
@@ -141,6 +143,8 @@ public:
 
             HandleDoors(true);
             DestroyPortals();
+
+            instance->SetBossState(DATA_NETHERSPITE, instance->GetBossState(DATA_NETHERSPITE) == IN_PROGRESS ? FAIL : NOT_STARTED);
         }
 
         void SummonPortals()
@@ -150,6 +154,15 @@ public:
             pos[RED_PORTAL] = ((r % 2) ? (r > 1 ? 2 : 1) : 0);
             pos[GREEN_PORTAL] = ((r % 2) ? 0 : (r > 1 ? 2 : 1));
             pos[BLUE_PORTAL] = (r > 1 ? 1 : 2); // Blue Portal not on the left side (0)
+
+            // The places are only drawn from the second phase on
+            if (FirstPortals)
+            {
+                pos[RED_PORTAL] = 1;
+                pos[GREEN_PORTAL] = 0;
+                pos[BLUE_PORTAL] = 2;
+                FirstPortals = false;
+            }
 
             for (int i = 0; i < 3; ++i)
                 if (Creature* portal = me->SummonCreature(PortalID[i], PortalCoord[pos[i]][0], PortalCoord[pos[i]][1], PortalCoord[pos[i]][2], 0, TEMPSUMMON_TIMED_DESPAWN, 60000))
@@ -262,12 +275,14 @@ public:
 
         void JustEngagedWith(Unit* /*who*/) override
         {
+            instance->SetBossState(DATA_NETHERSPITE, IN_PROGRESS);
             HandleDoors(false);
             SwitchToPortalPhase();
         }
 
         void JustDied(Unit* /*killer*/) override
         {
+            instance->SetBossState(DATA_NETHERSPITE, DONE);
             HandleDoors(true);
             DestroyPortals();
         }

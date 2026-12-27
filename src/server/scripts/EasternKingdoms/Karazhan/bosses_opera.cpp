@@ -103,18 +103,31 @@ enum Creatures
     CREATURE_CRONE          = 18168,
 };
 
+Position const CronePosition = { -10891.96f, -1755.95f, 90.5f, 4.64f };
+Position const CyclonePosition = { -10892.0f, -1759.0f, 90.5f, 4.64f };
+
+// The raid is dead or gone, the instance clears the stage
+void StopPerformance(InstanceScript* instance)
+{
+    if (instance->GetBossState(DATA_OPERA_PERFORMANCE) == IN_PROGRESS)
+        instance->SetBossState(DATA_OPERA_PERFORMANCE, FAIL);
+}
+
 void SummonCroneIfReady(InstanceScript* instance, Creature* creature)
 {
     instance->SetData(DATA_OPERA_OZ_DEATHCOUNT, SPECIAL);  // Increment DeathCount
 
-    if (instance->GetData(DATA_OPERA_OZ_DEATHCOUNT) == 4)
+    if (instance->GetData(DATA_OPERA_OZ_DEATHCOUNT) != 4)
+        return;
+
+    // The cyclone stays until the Crone is dead
+    if (Creature* cyclone = creature->SummonCreature(CREATURE_CYCLONE, CyclonePosition, TEMPSUMMON_MANUAL_DESPAWN))
+        cyclone->CastSpell(cyclone, SPELL_CYCLONE_VISUAL, true);
+
+    creature->m_Events.AddEventAtOffset([creature]()
     {
-        if (Creature* pCrone = creature->SummonCreature(CREATURE_CRONE, -10891.96f, -1755.95f, creature->GetPositionZ(), 4.64f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, HOUR*2*IN_MILLISECONDS))
-        {
-            if (creature->GetVictim())
-                pCrone->AI()->AttackStart(creature->GetVictim());
-        }
-    }
+        creature->SummonCreature(CREATURE_CRONE, CronePosition, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, HOUR * 2 * IN_MILLISECONDS);
+    }, 2s);
 }
 
 class boss_dorothee : public CreatureScript
@@ -132,11 +145,11 @@ public:
 
         void Initialize()
         {
-            AggroTimer = 500;
+            AggroTimer = 10000;
 
             WaterBoltTimer = 5000;
             FearTimer = 15000;
-            SummonTitoTimer = 47500;
+            SummonTitoTimer = 37500;
 
             SummonedTito = false;
             TitoDied = false;
@@ -158,14 +171,16 @@ public:
             Initialize();
         }
 
-        void JustEngagedWith(Unit* /*who*/) override
+        void IsSummonedBy(Unit* /*summoner*/) override
         {
             Talk(SAY_DOROTHEE_AGGRO);
         }
 
+        void JustEngagedWith(Unit* /*who*/) override { }
+
         void JustReachedHome() override
         {
-            me->DespawnOrUnsummon();
+            StopPerformance(instance);
         }
 
         void SummonTito();
@@ -202,6 +217,7 @@ public:
                 {
                     me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
                     AggroTimer = 0;
+                    DoZoneInCombat();
                 } else AggroTimer -= diff;
             }
 
@@ -217,7 +233,7 @@ public:
             if (FearTimer <= diff)
             {
                 DoCastVictim(SPELL_SCREAM);
-                FearTimer = 30000;
+                FearTimer = urand(19000, 25000);
             } else FearTimer -= diff;
 
             if (!SummonedTito)
@@ -273,7 +289,7 @@ public:
                 if (Dorothee && Dorothee->IsAlive())
                 {
                     ENSURE_AI(boss_dorothee::boss_dorotheeAI, Dorothee->AI())->TitoDied = true;
-                    Talk(SAY_DOROTHEE_TITO_DEATH, Dorothee);
+                    Dorothee->AI()->Talk(SAY_DOROTHEE_TITO_DEATH);
                 }
             }
         }
@@ -326,7 +342,7 @@ public:
 
         void Initialize()
         {
-            AggroTimer = 13000;
+            AggroTimer = 24500;
             BrainBashTimer = 5000;
             BrainWipeTimer = 7000;
         }
@@ -366,7 +382,7 @@ public:
 
         void JustReachedHome() override
         {
-            me->DespawnOrUnsummon();
+            StopPerformance(instance);
         }
 
         void SpellHit(WorldObject* /*caster*/, SpellInfo const* Spell) override
@@ -402,6 +418,7 @@ public:
                 {
                     me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
                     AggroTimer = 0;
+                    DoZoneInCombat();
                 } else AggroTimer -= diff;
             }
 
@@ -446,7 +463,7 @@ public:
 
         void Initialize()
         {
-            AggroTimer = 15000;
+            AggroTimer = 33000;
             CleaveTimer = 5000;
             RustTimer = 30000;
 
@@ -473,7 +490,7 @@ public:
 
         void JustReachedHome() override
         {
-            me->DespawnOrUnsummon();
+            StopPerformance(instance);
         }
 
         void AttackStart(Unit* who) override
@@ -513,6 +530,7 @@ public:
                 {
                     me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
                     AggroTimer = 0;
+                    DoZoneInCombat();
                 } else AggroTimer -= diff;
             }
 
@@ -561,7 +579,7 @@ public:
 
         void Initialize()
         {
-            AggroTimer = 20000;
+            AggroTimer = 14500;
             MangleTimer = 5000;
             ShredTimer = 10000;
             ScreamTimer = 15000;
@@ -603,7 +621,7 @@ public:
 
         void JustReachedHome() override
         {
-            me->DespawnOrUnsummon();
+            StopPerformance(instance);
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -626,6 +644,7 @@ public:
                 {
                     me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
                     AggroTimer = 0;
+                    DoZoneInCombat();
                 } else AggroTimer -= diff;
             }
 
@@ -675,21 +694,33 @@ public:
 
         void Initialize()
         {
-            // Hello, developer from the future! It's me again!
-            // This time, you're fixing Karazhan scripts. Awesome. These are a mess of hacks. An amalgamation of hacks, so to speak. Maybe even a Patchwerk thereof.
-            // Anyway, I digress.
-            // @todo This line below is obviously a hack. Duh. I'm just coming in here to hackfix the encounter to actually be completable.
-            // It needs a rewrite. Badly. Please, take good care of it.
-            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-            me->SetImmuneToPC(false);
-            CycloneTimer = 30000;
+            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+            YellTimer = 1500;
+            AggroTimer = 7500;
             ChainLightningTimer = 10000;
         }
 
         InstanceScript* instance;
 
-        uint32 CycloneTimer;
+        uint32 YellTimer;
+        uint32 AggroTimer;
         uint32 ChainLightningTimer;
+
+        void AttackStart(Unit* who) override
+        {
+            if (AggroTimer)
+                return;
+
+            ScriptedAI::AttackStart(who);
+        }
+
+        void MoveInLineOfSight(Unit* who) override
+        {
+            if (AggroTimer)
+                return;
+
+            ScriptedAI::MoveInLineOfSight(who);
+        }
 
         void Reset() override
         {
@@ -698,7 +729,7 @@ public:
 
         void JustReachedHome() override
         {
-            me->DespawnOrUnsummon();
+            StopPerformance(instance);
         }
 
         void KilledUnit(Unit* /*victim*/) override
@@ -706,28 +737,40 @@ public:
            Talk(SAY_CRONE_SLAY);
         }
 
-        void JustEngagedWith(Unit* /*who*/) override
-        {
-            Talk(SAY_CRONE_AGGRO);
-        }
+        void JustEngagedWith(Unit* /*who*/) override { }
 
         void JustDied(Unit* /*killer*/) override
         {
             Talk(SAY_CRONE_DEATH);
+            if (Creature* cyclone = me->FindNearestCreature(CREATURE_CYCLONE, 100.0f))
+                cyclone->DespawnOrUnsummon();
             instance->SetBossState(DATA_OPERA_PERFORMANCE, DONE);
         }
 
         void UpdateAI(uint32 diff) override
         {
+            if (YellTimer)
+            {
+                if (YellTimer <= diff)
+                {
+                    Talk(SAY_CRONE_AGGRO);
+                    YellTimer = 0;
+                } else YellTimer -= diff;
+            }
+
+            if (AggroTimer)
+            {
+                if (AggroTimer <= diff)
+                {
+                    AggroTimer = 0;
+                    me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+                    me->SetImmuneToPC(false);
+                    DoZoneInCombat();
+                } else AggroTimer -= diff;
+            }
+
             if (!UpdateVictim())
                 return;
-
-            if (CycloneTimer <= diff)
-            {
-                if (Creature* Cyclone = DoSpawnCreature(CREATURE_CYCLONE, float(urand(0, 9)), float(urand(0, 9)), 0, 0, TEMPSUMMON_TIMED_DESPAWN, 15000))
-                    Cyclone->CastSpell(Cyclone, SPELL_CYCLONE_VISUAL, true);
-                CycloneTimer = 30000;
-            } else CycloneTimer -= diff;
 
             if (ChainLightningTimer <= diff)
             {
@@ -783,7 +826,7 @@ public:
 
             if (MoveTimer <= diff)
             {
-                Position pos = me->GetRandomNearPosition(10);
+                Position pos = me->GetRandomPoint(me->GetHomePosition(), 12.0f);
                 me->GetMotionMaster()->MovePoint(0, pos);
                 MoveTimer = urand(5000, 8000);
             } else MoveTimer -= diff;
@@ -860,8 +903,8 @@ public:
 
         void Initialize()
         {
-            ChaseTimer = 30000;
-            FearTimer = urand(25000, 35000);
+            ChaseTimer = urand(34000, 35000);
+            FearTimer = 12000;
             SwipeTimer = 5000;
 
             HoodGUID.Clear();
@@ -889,6 +932,7 @@ public:
         void JustEngagedWith(Unit* /*who*/) override
         {
             Talk(SAY_WOLF_AGGRO);
+            DoZoneInCombat();
         }
 
         void KilledUnit(Unit* /*victim*/) override
@@ -898,7 +942,7 @@ public:
 
         void JustReachedHome() override
         {
-            me->DespawnOrUnsummon();
+            StopPerformance(instance);
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -944,18 +988,18 @@ public:
                         TempThreat = 0;
                     }
 
-                    ChaseTimer = 40000;
+                    ChaseTimer = 10000;
                 }
             } else ChaseTimer -= diff;
-
-            if (IsChasing)
-                return;
 
             if (FearTimer <= diff)
             {
                 DoCastVictim(SPELL_TERRIFYING_HOWL);
-                FearTimer = urand(25000, 35000);
+                FearTimer = urand(24000, 35000);
             } else FearTimer -= diff;
+
+            if (IsChasing)
+                return;
 
             if (SwipeTimer <= diff)
             {
@@ -1005,11 +1049,10 @@ enum JulianneRomulo
     SPELL_UNDYING_LOVE              = 30951,
     SPELL_RES_VISUAL                = 24171,
 
-    CREATURE_ROMULO                 = 17533,
-    ROMULO_X                        = -10900,
-    ROMULO_Y                        = -1758,
+    CREATURE_ROMULO                 = 17533
 };
 
+Position const RomuloPosition = { -10892.5f, -1758.0f, 90.5f, 4.738f };
 
 enum RAJPhase
 {
@@ -1055,8 +1098,8 @@ public:
         {
             Initialize();
             instance = creature->GetInstanceScript();
-            EntryYellTimer = 1000;
-            AggroYellTimer = 10000;
+            EntryYellTimer = 5000;
+            AggroYellTimer = 7000;
             IsFakingDeath = false;
             ResurrectTimer = 0;
         }
@@ -1131,7 +1174,7 @@ public:
 
         void JustReachedHome() override
         {
-            me->DespawnOrUnsummon();
+            StopPerformance(instance);
         }
 
         void SpellHit(WorldObject* /*caster*/, SpellInfo const* Spell) override
@@ -1218,7 +1261,7 @@ public:
 
         void JustReachedHome() override
         {
-            me->DespawnOrUnsummon();
+            StopPerformance(instance);
         }
 
         void DamageTaken(Unit* /*done_by*/, uint32 &damage) override
@@ -1264,7 +1307,7 @@ public:
                 {
                     PretendToDie(me);
                     IsFakingDeath = true;
-                    ENSURE_AI(boss_julianne::boss_julianneAI, Julianne->AI())->ResurrectTimer = 10000;
+                    ENSURE_AI(boss_julianne::boss_julianneAI, Julianne->AI())->ResurrectTimer = 8500;
                     ENSURE_AI(boss_julianne::boss_julianneAI, Julianne->AI())->RomuloDead = true;
                     damage = 0;
                     return;
@@ -1272,6 +1315,17 @@ public:
             }
 
             TC_LOG_ERROR("scripts", "boss_romuloAI: DamageTaken reach end of code, that should not happen.");
+        }
+
+        void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+        {
+            if (spell->Id != SPELL_UNDYING_LOVE || !IsFakingDeath)
+                return;
+
+            Resurrect(me);
+            IsFakingDeath = false;
+            if (Creature* julianne = ObjectAccessor::GetCreature(*me, JulianneGUID))
+                ENSURE_AI(boss_julianne::boss_julianneAI, julianne->AI())->RomuloDead = false;
         }
 
         void JustEngagedWith(Unit* /*who*/) override
@@ -1387,6 +1441,7 @@ void boss_julianne::boss_julianneAI::UpdateAI(uint32 diff)
             me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
             me->SetFaction(FACTION_MONSTER_2);
             AggroYellTimer = 0;
+            DoZoneInCombat();
         } else AggroYellTimer -= diff;
     }
 
@@ -1406,7 +1461,7 @@ void boss_julianne::boss_julianneAI::UpdateAI(uint32 diff)
     {
         if (SummonRomuloTimer <= diff)
         {
-            if (Creature* pRomulo = me->SummonCreature(CREATURE_ROMULO, ROMULO_X, ROMULO_Y, me->GetPositionZ(), 0, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, HOUR*2*IN_MILLISECONDS))
+            if (Creature* pRomulo = me->SummonCreature(CREATURE_ROMULO, RomuloPosition, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, HOUR*2*IN_MILLISECONDS))
             {
                 RomuloGUID = pRomulo->GetGUID();
                 ENSURE_AI(boss_romulo::boss_romuloAI, pRomulo->AI())->JulianneGUID = me->GetGUID();
@@ -1431,7 +1486,7 @@ void boss_julianne::boss_julianneAI::UpdateAI(uint32 diff)
                 AttackStart(me->GetVictim());
 
             ResurrectSelfTimer = 0;
-            ResurrectTimer = 1000;
+            ResurrectTimer = 500;
         } else ResurrectSelfTimer -= diff;
     }
 
@@ -1442,17 +1497,19 @@ void boss_julianne::boss_julianneAI::UpdateAI(uint32 diff)
     {
         if (ResurrectTimer <= diff)
         {
-            Creature* Romulo = (ObjectAccessor::GetCreature((*me), RomuloGUID));
-            if (Romulo && ENSURE_AI(boss_romulo::boss_romuloAI, Romulo->AI())->IsFakingDeath)
+            // Romulo gets up when he is hit by the spell
+            if (DoCast(me, SPELL_UNDYING_LOVE) == SPELL_CAST_OK)
             {
                 Talk(SAY_JULIANNE_RESURRECT);
-                Resurrect(Romulo);
-                ENSURE_AI(boss_romulo::boss_romuloAI, Romulo->AI())->IsFakingDeath = false;
-                RomuloDead = false;
-                ResurrectTimer = 10000;
+                ResurrectTimer = 2000;
             }
+            else
+                ResurrectTimer = 500;
         } else ResurrectTimer -= diff;
     }
+
+    if (me->FindCurrentSpellBySpellId(SPELL_UNDYING_LOVE))
+        return;
 
     if (BlindingPassionTimer <= diff)
     {

@@ -94,18 +94,31 @@ public:
                 switch (eventId)
                 {
                     case EVENT_REPENTANCE:
-                        DoCastVictim(SPELL_REPENTANCE);
+                        // All her spells share a short cooldown
+                        if (DoCastVictim(SPELL_REPENTANCE) != SPELL_CAST_OK)
+                        {
+                            events.Repeat(Milliseconds(500));
+                            break;
+                        }
                         Talk(SAY_REPENTANCE);
                         events.Repeat(Seconds(35));
                         break;
                     case EVENT_HOLYFIRE:
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 50, true))
-                            DoCast(target, SPELL_HOLYFIRE);
+                            if (DoCast(target, SPELL_HOLYFIRE) == SPELL_FAILED_NOT_READY)
+                            {
+                                events.Repeat(Milliseconds(500));
+                                break;
+                            }
                         events.Repeat(Seconds(8), Seconds(19));
                         break;
                     case EVENT_HOLYWRATH:
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 80, true))
-                            DoCast(target, SPELL_HOLYWRATH);
+                            if (DoCast(target, SPELL_HOLYWRATH) == SPELL_FAILED_NOT_READY)
+                            {
+                                events.Repeat(Milliseconds(500));
+                                break;
+                            }
                         events.Repeat(Seconds(15), Seconds(25));
                         break;
                     case EVENT_ENRAGE:

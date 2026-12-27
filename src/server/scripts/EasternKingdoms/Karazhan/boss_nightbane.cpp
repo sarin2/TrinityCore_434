@@ -108,8 +108,10 @@ enum NightbaneGroups
 
 enum NightbaneMisc
 {
-    ACTION_SUMMON  = 0,
-    PATH_PHASE_TWO = 13547500
+    ACTION_SUMMON         = 0,
+    NPC_RESTLESS_SKELETON = 17261,
+    SKELETON_COUNT        = 5,
+    PATH_PHASE_TWO        = 13547500
 };
 
 Position const FlyPosition = { -11160.13f, -1870.683f, 97.73876f, 0.0f };
@@ -123,7 +125,7 @@ public:
 
     struct boss_nightbaneAI : public BossAI
     {
-        boss_nightbaneAI(Creature* creature) : BossAI(creature, DATA_NIGHTBANE), _flyCount(0) { }
+        boss_nightbaneAI(Creature* creature) : BossAI(creature, DATA_NIGHTBANE), _flyCount(0), _skeletonsKilled(0), _landing(false) { }
 
         void Reset() override
         {
@@ -171,7 +173,7 @@ public:
             events.SetPhase(PHASE_GROUND);
             events.ScheduleEvent(EVENT_CLEAVE, 0s, Seconds(15), GROUP_GROUND);
             events.ScheduleEvent(EVENT_TAIL_SWEEP, Seconds(4), Seconds(23), GROUP_GROUND);
-            events.ScheduleEvent(EVENT_BELLOWING_ROAR, Seconds(48), GROUP_GROUND);
+            events.ScheduleEvent(EVENT_BELLOWING_ROAR, Seconds(50), Seconds(61), GROUP_GROUND);
             events.ScheduleEvent(EVENT_CHARRED_EARTH, Seconds(12), Seconds(18), GROUP_GROUND);
             events.ScheduleEvent(EVENT_SMOLDERING_BREATH, Seconds(26), Seconds(30), GROUP_GROUND);
             events.ScheduleEvent(EVENT_DISTRACTING_ASH, Seconds(82), GROUP_GROUND);
@@ -239,21 +241,36 @@ public:
             }
             else if (type == POINT_MOTION_TYPE)
             {
-                if (pointId == POINT_PHASE_TWO_FLY)
-                {
-                    events.ScheduleEvent(EVENT_PRE_LAND, Seconds(33), GROUP_FLY);
-                    events.ScheduleEvent(EVENT_EMOTE_BREATH, Seconds(2), GROUP_FLY);
-                    events.ScheduleEvent(EVENT_SMOKING_BLAST_T, Seconds(21), GROUP_FLY);
-                    events.ScheduleEvent(EVENT_SMOKING_BLAST, Seconds(17), GROUP_FLY);
-                }
-                else if (pointId == POINT_PHASE_TWO_PRE_FLY)
+                if (pointId == POINT_PHASE_TWO_PRE_FLY)
                     events.ScheduleEvent(EVENT_PRE_FLY_END, Milliseconds(1));
             }
+        }
+
+        void JustSummoned(Creature* summon) override
+        {
+            BossAI::JustSummoned(summon);
+            if (summon->GetEntry() == NPC_RESTLESS_SKELETON)
+                _skeletonGUIDs.insert(summon->GetGUID());
+        }
+
+        void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
+        {
+            // Skeletons of an earlier air phase do not count
+            if (!_skeletonGUIDs.erase(summon->GetGUID()))
+                return;
+
+            // Without skeletons he lands earlier
+            if (++_skeletonsKilled == SKELETON_COUNT && !_landing && events.IsInPhase(PHASE_FLY))
+                if (events.GetTimeUntilEvent(EVENT_PRE_LAND) > 3 * IN_MILLISECONDS)
+                    events.RescheduleEvent(EVENT_PRE_LAND, Seconds(3), GROUP_FLY);
         }
 
         void StartPhaseFly()
         {
             ++_flyCount;
+            _skeletonsKilled = 0;
+            _skeletonGUIDs.clear();
+            _landing = false;
             Talk(YELL_FLY_PHASE);
             events.CancelEventGroup(GROUP_GROUND);
             me->InterruptNonMeleeSpells(false);
@@ -261,6 +278,11 @@ public:
             me->SetDisableGravity(true);
             me->SetReactState(REACT_PASSIVE);
             me->AttackStop();
+
+            events.ScheduleEvent(EVENT_EMOTE_BREATH, Seconds(9), GROUP_FLY);
+            events.ScheduleEvent(EVENT_SMOKING_BLAST, Milliseconds(25500), GROUP_FLY);
+            events.ScheduleEvent(EVENT_SMOKING_BLAST_T, Milliseconds(29500), GROUP_FLY);
+            events.ScheduleEvent(EVENT_PRE_LAND, Seconds(41), GROUP_FLY);
 
             if (me->GetDistance(FlyPositionLeft) < me->GetDistance(FlyPosition))
                 me->GetMotionMaster()->MovePoint(POINT_PHASE_TWO_PRE_FLY, FlyPositionLeft, true);
@@ -276,6 +298,7 @@ public:
             {
                 case EVENT_BELLOWING_ROAR:
                     DoCastAOE(SPELL_BELLOWING_ROAR);
+                    events.Repeat(Seconds(32), Seconds(38));
                     break;
                 case EVENT_CHARRED_EARTH:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
@@ -292,7 +315,7 @@ public:
                     break;
                 case EVENT_EMOTE_BREATH:
                     Talk(EMOTE_BREATH);
-                    events.ScheduleEvent(EVENT_RAIN_OF_BONES, Seconds(3), GROUP_FLY);
+                    events.ScheduleEvent(EVENT_RAIN_OF_BONES, Milliseconds(4500), GROUP_FLY);
                     break;
                 case EVENT_END_INTRO:
                     me->GetMotionMaster()->MoveAlongSplineChain(POINT_INTRO_LANDING, SPLINE_CHAIN_INTRO_LANDING, false);
@@ -317,6 +340,7 @@ public:
                     me->GetMotionMaster()->MovePoint(POINT_PHASE_TWO_FLY, FlyPosition, true);
                     break;
                 case EVENT_PRE_LAND:
+                    _landing = true;
                     events.CancelEventGroup(GROUP_FLY);
                     events.ScheduleEvent(EVENT_LAND, Seconds(2), GROUP_GROUND);
                     break;
@@ -378,6 +402,9 @@ public:
 
         private:
             uint8 _flyCount;
+            uint8 _skeletonsKilled;
+            GuidSet _skeletonGUIDs;
+            bool _landing;
     };
 
     CreatureAI* GetAI(Creature* creature) const override

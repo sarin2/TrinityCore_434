@@ -18,17 +18,19 @@
 /* ScriptData
 SDName: Instance_Karazhan
 SD%Complete: 70
-SDComment: Instance Script for Karazhan to help in various encounters. @todo GameObject visibility for Opera event.
+SDComment: Instance Script for Karazhan to help in various encounters.
 SDCategory: Karazhan
 EndScriptData */
 
 #include "ScriptMgr.h"
 #include "Creature.h"
+#include "CreatureAI.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "karazhan.h"
 #include "Map.h"
 #include "Random.h"
+#include "TemporarySummon.h"
 
 namespace Karazhan
 {
@@ -79,7 +81,7 @@ public:
 
             LoadObjectData(creatureData, nullptr);
 
-            // 1 - OZ, 2 - HOOD, 3 - RAJ, this never gets altered.
+            // 1 - OZ, 2 - HOOD, 3 - RAJ, stays the same until the raid is reset.
             OperaEvent = urand(EVENT_OZ, EVENT_RAJ);
             OzDeathCount = 0;
             OptionalBossCount = 0;
@@ -102,6 +104,19 @@ public:
                     break;
                 case NPC_NIGHTBANE:
                     NightbaneGUID = creature->GetGUID();
+                    break;
+                case NPC_DOROTHEE:
+                case NPC_ROAR:
+                case NPC_TINHEAD:
+                case NPC_STRAWMAN:
+                case NPC_TITO:
+                case NPC_CRONE:
+                case NPC_CYCLONE:
+                case NPC_GRANDMOTHER:
+                case NPC_BIG_BAD_WOLF:
+                case NPC_JULIANNE:
+                case NPC_ROMULO:
+                    OperaActorGUIDs.insert(creature->GetGUID());
                     break;
                 default:
                     break;
@@ -129,18 +144,9 @@ public:
                         ++OptionalBossCount;
                         if (OptionalBossCount == OPTIONAL_BOSS_REQUIRED_DEATH_COUNT)
                         {
-                            switch (urand(NPC_HYAKISS_THE_LURKER, NPC_ROKAD_THE_RAVAGER))
-                            {
-                                case NPC_HYAKISS_THE_LURKER:
-                                    instance->SummonCreature(NPC_HYAKISS_THE_LURKER, OptionalSpawn[0]);
-                                    break;
-                                case NPC_SHADIKITH_THE_GLIDER:
-                                    instance->SummonCreature(NPC_SHADIKITH_THE_GLIDER, OptionalSpawn[1]);
-                                    break;
-                                case NPC_ROKAD_THE_RAVAGER:
-                                    instance->SummonCreature(NPC_ROKAD_THE_RAVAGER, OptionalSpawn[2]);
-                                    break;
-                            }
+                            uint32 entry = urand(NPC_HYAKISS_THE_LURKER, NPC_ROKAD_THE_RAVAGER);
+                            if (Creature* boss = instance->SummonCreature(entry, OptionalSpawn[entry - NPC_HYAKISS_THE_LURKER]))
+                                boss->AI()->Talk(EMOTE_OPTIONAL_BOSS_SPAWN);
                         }
                     }
                     break;
@@ -153,6 +159,13 @@ public:
         {
             switch (type)
             {
+                case DATA_OPERA_PERFORMANCE:
+                    // SPECIAL shows the scenery, everything else chooses the play
+                    if (data == SPECIAL)
+                        instance->SpawnGroupSpawn(GetOperaSpawnGroup(), true);
+                    else
+                        OperaEvent = data;
+                    break;
                 case DATA_OPERA_OZ_DEATHCOUNT:
                     if (data == SPECIAL)
                         ++OzDeathCount;
@@ -178,6 +191,18 @@ public:
                             sideEntrance->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_LOCKED);
                         UpdateEncounterStateForKilledCreature(16812, nullptr);
                     }
+                    else if (state == FAIL)
+                    {
+                        HandleGameObject(CurtainGUID, false);
+                        HandleGameObject(StageDoorLeftGUID, false);
+                        instance->SpawnGroupDespawn(GetOperaSpawnGroup());
+                        for (ObjectGuid const& guid : OperaActorGUIDs)
+                            if (Creature* actor = instance->GetCreature(guid))
+                                actor->DespawnOrUnsummon();
+                    }
+
+                    if (state != IN_PROGRESS)
+                        OperaActorGUIDs.clear();
                     break;
                 case DATA_CHESS:
                     if (state == DONE)
@@ -245,28 +270,15 @@ public:
                 case GO_SIDE_ENTRANCE_DOOR:
                     SideEntranceDoor = go->GetGUID();
                     if (GetBossState(DATA_OPERA_PERFORMANCE) == DONE)
-                        go->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_LOCKED);
-                    else
                         go->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_LOCKED);
+                    else
+                        go->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_LOCKED);
                     break;
                 case GO_DUST_COVERED_CHEST:
                     DustCoveredChest = go->GetGUID();
                     break;
                 case GO_BLACKENED_URN:
                     BlackenedUrnGUID = go->GetGUID();
-                    break;
-            }
-
-            switch (OperaEvent)
-            {
-                /// @todo Set Object visibilities for Opera based on performance
-                case EVENT_OZ:
-                    break;
-
-                case EVENT_HOOD:
-                    break;
-
-                case EVENT_RAJ:
                     break;
             }
         }
@@ -327,7 +339,25 @@ public:
             return ObjectGuid::Empty;
         }
 
+        void WriteSaveDataMore(std::ostringstream& data) override
+        {
+            data << OperaEvent;
+        }
+
+        void ReadSaveDataMore(std::istringstream& data) override
+        {
+            uint32 operaEvent = 0;
+            data >> operaEvent;
+            if (operaEvent >= EVENT_OZ && operaEvent <= EVENT_RAJ)
+                OperaEvent = operaEvent;
+        }
+
     private:
+        uint32 GetOperaSpawnGroup() const
+        {
+            return SPAWN_GROUP_OPERA_OZ + OperaEvent - EVENT_OZ;
+        }
+
         uint32 OperaEvent;
         uint32 OzDeathCount;
         uint32 OptionalBossCount;
@@ -348,6 +378,7 @@ public:
         ObjectGuid ImageGUID;
         ObjectGuid DustCoveredChest;
         ObjectGuid BlackenedUrnGUID;
+        GuidSet OperaActorGUIDs;
     };
 };
 }

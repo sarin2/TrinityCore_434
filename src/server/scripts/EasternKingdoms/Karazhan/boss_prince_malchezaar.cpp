@@ -29,7 +29,9 @@ EndScriptData */
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "SpellInfo.h"
+#include "Spell.h"
 #include "SpellMgr.h"
+#include "SpellScript.h"
 #include "TemporarySummon.h"
 
 namespace Karazhan::PrinceMalchezaar
@@ -71,10 +73,10 @@ enum PrinceMalchezaar
 {
     SAY_AGGRO                   = 0,
     SAY_AXE_TOSS1               = 1,
-    SAY_AXE_TOSS2               = 2,
-//  SAY_SPECIAL1                = 3, Not used, needs to be implemented, but I don't know where it should be used.
-//  SAY_SPECIAL2                = 4, Not used, needs to be implemented, but I don't know where it should be used.
-//  SAY_SPECIAL3                = 5, Not used, needs to be implemented, but I don't know where it should be used.
+//  SAY_SPECIAL1                = 2, Groups 2 to 4 are not used, needs to be implemented, but I don't know where they should be used.
+//  SAY_SPECIAL2                = 3,
+//  SAY_SPECIAL3                = 4,
+    SAY_AXE_TOSS2               = 5,
     SAY_SLAY                    = 6,
     SAY_SUMMON                  = 7,
     SAY_DEATH                   = 8,
@@ -111,8 +113,9 @@ public:
     struct netherspite_infernalAI : public ScriptedAI
     {
         netherspite_infernalAI(Creature* creature) : ScriptedAI(creature),
-            HellfireTimer(0), CleanupTimer(0), point(nullptr) { }
+            RelayTimer(9000), HellfireTimer(0), CleanupTimer(0), point(nullptr) { }
 
+        uint32 RelayTimer;
         uint32 HellfireTimer;
         uint32 CleanupTimer;
         ObjectGuid malchezaar;
@@ -125,6 +128,18 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
+            // It falls from the sky, 12 seconds after his yell it hits the ground
+            if (RelayTimer)
+            {
+                if (RelayTimer <= diff)
+                {
+                    if (Creature* prince = ObjectAccessor::GetCreature(*me, malchezaar))
+                        prince->CastSpell(me, SPELL_INFERNAL_RELAY, CastSpellExtraArgs(true).SetCustomArg(me->GetGUID()));
+                    RelayTimer = 0;
+                }
+                else RelayTimer -= diff;
+            }
+
             if (HellfireTimer)
             {
                 if (HellfireTimer <= diff)
@@ -158,7 +173,7 @@ public:
             {
                 me->SetDisplayId(me->GetUInt32Value(UNIT_FIELD_NATIVEDISPLAYID));
                 me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-                HellfireTimer = 4000;
+                HellfireTimer = 5000;
                 CleanupTimer = 170000;
             }
         }
@@ -200,7 +215,7 @@ public:
             SWPainTimer = 20000;
             AmplifyDamageTimer = 5000;
             Cleave_Timer = 8000;
-            InfernalTimer = 40000;
+            InfernalTimer = urand(20000, 21000);
             InfernalCleanupTimer = 47000;
             AxesTargetSwitchTimer = urand(7500, 20000);
             SunderArmorTimer = urand(5000, 10000);
@@ -247,6 +262,7 @@ public:
                 positions.push_back(&InfernalPoints[i]);
 
             instance->HandleGameObject(instance->GetGuidData(DATA_GO_NETHER_DOOR), true);
+            instance->SetBossState(DATA_MALCHEZZAR, instance->GetBossState(DATA_MALCHEZZAR) == IN_PROGRESS ? FAIL : NOT_STARTED);
         }
 
         void KilledUnit(Unit* /*victim*/) override
@@ -257,6 +273,7 @@ public:
         void JustDied(Unit* /*killer*/) override
         {
             Talk(SAY_DEATH);
+            instance->SetBossState(DATA_MALCHEZZAR, DONE);
 
             AxesCleanup();
             ClearWeapons();
@@ -272,6 +289,7 @@ public:
         void JustEngagedWith(Unit* /*who*/) override
         {
             Talk(SAY_AGGRO);
+            instance->SetBossState(DATA_MALCHEZZAR, IN_PROGRESS);
 
             instance->HandleGameObject(instance->GetGuidData(DATA_GO_NETHER_DOOR), false); // Open the door leading further in
         }
@@ -363,11 +381,14 @@ public:
                 pos = me->GetRandomNearPosition(60);
             else
             {
-                point = Trinity::Containers::SelectRandomContainerElement(positions);
+                // The place is free again when the infernal is gone
+                std::vector<InfernalPoint*>::iterator itr = positions.begin() + urand(0, positions.size() - 1);
+                point = *itr;
+                positions.erase(itr);
                 pos.Relocate(point->x, point->y, INFERNAL_Z, frand(0.0f, float(M_PI * 2)));
             }
 
-            Creature* infernal = me->SummonCreature(NETHERSPITE_INFERNAL, pos, TEMPSUMMON_TIMED_DESPAWN, 180000);
+            Creature* infernal = me->SummonCreature(NETHERSPITE_INFERNAL, pos, TEMPSUMMON_TIMED_DESPAWN, 188000);
             if (infernal)
             {
                 infernal->SetDisplayId(INFERNAL_MODEL_INVISIBLE);
@@ -377,7 +398,6 @@ public:
                 ENSURE_AI(netherspite_infernal::netherspite_infernalAI, infernal->AI())->malchezaar = me->GetGUID();
 
                 infernals.push_back(infernal->GetGUID());
-                DoCast(infernal, SPELL_INFERNAL_RELAY);
             }
 
             Talk(SAY_SUMMON);
@@ -428,7 +448,7 @@ public:
             {
                 if (HealthBelowPct(30))
                 {
-                    InfernalTimer = 15000;
+                    InfernalTimer = urand(30000, 32000);
 
                     phase = 3;
 
@@ -456,8 +476,7 @@ public:
                         }
                     }
 
-                    if (ShadowNovaTimer > 35000)
-                        ShadowNovaTimer = EnfeebleTimer + 5000;
+                    ShadowNovaTimer = urand(17000, 19000);
 
                     return;
                 }
@@ -507,13 +526,13 @@ public:
             if (InfernalTimer <= diff)
             {
                 SummonInfernal(diff);
-                InfernalTimer = phase == 3 ? 14500 : 44500;    // 15 secs in phase 3, 45 otherwise
+                InfernalTimer = phase == 3 ? urand(19000, 21000) : urand(45000, 50000);
             } else InfernalTimer -= diff;
 
             if (ShadowNovaTimer <= diff)
             {
                 DoCastVictim(SPELL_SHADOWNOVA);
-                ShadowNovaTimer = phase == 3 ? 31000 : uint32(-1);
+                ShadowNovaTimer = phase == 3 ? urand(18000, 22000) : uint32(-1);
             } else ShadowNovaTimer -= diff;
 
             if (phase != 2)
@@ -529,7 +548,7 @@ public:
                     if (target)
                         DoCast(target, SPELL_SW_PAIN);
 
-                    SWPainTimer = 20000;
+                    SWPainTimer = phase == 3 ? urand(10000, 20000) : 20000;
                 } else SWPainTimer -= diff;
             }
 
@@ -580,13 +599,30 @@ public:
                 }
             }
 
-            positions.push_back(point);
+            if (point)
+                positions.push_back(point);
         }
     };
 
     CreatureAI* GetAI(Creature* creature) const override
     {
         return GetKarazhanAI<boss_malchezaarAI>(creature);
+    }
+};
+
+// 30834 - Infernal
+class spell_malchezaar_infernal_relay : public SpellScript
+{
+    // The nearest infernal may be an old one
+    void SetTarget(WorldObject*& target)
+    {
+        if (ObjectGuid const* guid = std::any_cast<ObjectGuid>(&GetSpell()->m_customArg))
+            target = ObjectAccessor::GetCreature(*GetCaster(), *guid);
+    }
+
+    void Register() override
+    {
+        OnObjectTargetSelect.Register(&spell_malchezaar_infernal_relay::SetTarget, EFFECT_0, TARGET_UNIT_NEARBY_ENTRY);
     }
 };
 
@@ -605,4 +641,5 @@ void AddSC_boss_malchezaar()
     using namespace Karazhan::PrinceMalchezaar;
     new boss_malchezaar();
     new netherspite_infernal();
+    RegisterSpellScript(spell_malchezaar_infernal_relay);
 }

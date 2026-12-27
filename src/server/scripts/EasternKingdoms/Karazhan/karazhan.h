@@ -92,6 +92,19 @@ enum KZMiscCreatures
     NPC_SHADOWBEAST                 = 16176,
     NPC_KILREK                      = 17229,
 
+    // Opera
+    NPC_DOROTHEE                    = 17535,
+    NPC_ROAR                        = 17546,
+    NPC_TINHEAD                     = 17547,
+    NPC_STRAWMAN                    = 17543,
+    NPC_TITO                        = 17548,
+    NPC_CRONE                       = 18168,
+    NPC_CYCLONE                     = 18412,
+    NPC_GRANDMOTHER                 = 17603,
+    NPC_BIG_BAD_WOLF                = 17521,
+    NPC_JULIANNE                    = 17534,
+    NPC_ROMULO                      = 17533,
+
     // Chess Event
     NPC_ECHO_OF_MEDIVH              = 16816,
     NPC_CHESS_STATUS_BAR            = 22520
@@ -116,7 +129,13 @@ enum KZGameObjectIds
 
 enum KZMisc
 {
-    OPTIONAL_BOSS_REQUIRED_DEATH_COUNT = 50
+    OPTIONAL_BOSS_REQUIRED_DEATH_COUNT = 50,
+    EMOTE_OPTIONAL_BOSS_SPAWN       = 0,
+
+    // Scenery of the stage, one group for each KZOperaEvents
+    SPAWN_GROUP_OPERA_OZ            = 605,
+    SPAWN_GROUP_OPERA_HOOD          = 606,
+    SPAWN_GROUP_OPERA_RAJ           = 607
 };
 
 template <class AI, class T>

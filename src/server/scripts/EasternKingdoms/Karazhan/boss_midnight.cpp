@@ -110,12 +110,12 @@ public:
                 task.Repeat(Seconds(15), Seconds(25));
             });
 
-            scheduler.Schedule(Seconds(25), Seconds(45), [this](TaskContext task)
+            // The curse surrounds him, the target only has to be in range
+            bool const mounted = me->GetEntry() == NPC_ATTUMEN_MOUNTED;
+            scheduler.Schedule(mounted ? Seconds(20) : Seconds(26), [this, mounted](TaskContext task)
             {
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                    DoCast(target,SPELL_INTANGIBLE_PRESENCE);
-
-                task.Repeat(Seconds(25), Seconds(45));
+                DoCastVictim(SPELL_INTANGIBLE_PRESENCE);
+                task.Repeat(mounted ? Milliseconds(30500) : Milliseconds(27000));
             });
 
             scheduler.Schedule(Seconds(30), Seconds(60), [this](TaskContext task)

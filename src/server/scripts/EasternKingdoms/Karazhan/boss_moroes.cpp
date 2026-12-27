@@ -114,7 +114,7 @@ public:
 
         void Initialize()
         {
-            Vanish_Timer = 30000;
+            Vanish_Timer = 35000;
             Blind_Timer = 35000;
             Gouge_Timer = 23000;
             Wait_Timer = 0;
@@ -280,30 +280,34 @@ public:
                 CheckAdds_Timer = 5000;
             } else CheckAdds_Timer -= diff;
 
-            if (!Enrage)
+            //Cast Vanish, then Garrote random victim
+            if (Vanish_Timer <= diff)
             {
-                //Cast Vanish, then Garrote random victim
-                if (Vanish_Timer <= diff)
-                {
-                    DoCast(me, SPELL_VANISH);
-                    InVanish = true;
-                    Vanish_Timer = 30000;
-                    Wait_Timer = 5000;
-                } else Vanish_Timer -= diff;
+                DoCast(me, SPELL_VANISH);
+                InVanish = true;
+                Vanish_Timer = urand(35000, 52000);
+                Wait_Timer = 5000;
+            } else Vanish_Timer -= diff;
 
-                if (Gouge_Timer <= diff)
+            // Gouge and Blind would end the vanish
+            if (Gouge_Timer <= diff)
+            {
+                if (!InVanish)
                 {
                     DoCastVictim(SPELL_GOUGE);
                     Gouge_Timer = 40000;
-                } else Gouge_Timer -= diff;
+                }
+            } else Gouge_Timer -= diff;
 
-                if (Blind_Timer <= diff)
+            if (Blind_Timer <= diff)
+            {
+                if (!InVanish && !Enrage)
                 {
                     if (Unit* target = SelectTarget(SELECT_TARGET_MINDISTANCE, 0, 0.0f, true, false))
                         DoCast(target, SPELL_BLIND);
                     Blind_Timer = 40000;
-                } else Blind_Timer -= diff;
-            }
+                }
+            } else Blind_Timer -= diff;
 
             if (InVanish)
             {

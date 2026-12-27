@@ -45,6 +45,7 @@ enum ShadeOfAran
     SAY_TIMEOVER                = 7,
     SAY_DEATH                   = 8,
 //  SAY_ATIESH                  = 9, Unused
+    EMOTE_EXPLOSION             = 10,
 
     //Spells
     SPELL_FROSTBOLT             = 29954,
@@ -53,7 +54,9 @@ enum ShadeOfAran
     SPELL_CHAINSOFICE           = 29991,
     SPELL_DRAGONSBREATH         = 29964,
     SPELL_MASSSLOW              = 30035,
+    SPELL_FLAME_WREATH_CAST     = 30004,
     SPELL_FLAME_WREATH          = 29946,
+    SPELL_SUMMON_BLIZZARD       = 29969,
     SPELL_AOE_CS                = 29961,
     SPELL_PLAYERPULL            = 32265,
     SPELL_AEXPLOSION            = 29973,
@@ -100,7 +103,7 @@ public:
         {
             SecondarySpellTimer = 5000;
             NormalCastTimer = 0;
-            SuperCastTimer = 35000;
+            SuperCastTimer = urand(5000, 10000);
             BerserkTimer = 720000;
             CloseDoorTimer = 15000;
 
@@ -114,10 +117,11 @@ public:
             FireCooldown = 0;
             FrostCooldown = 0;
 
-            DrinkInterruptTimer = 10000;
+            DrinkInterruptTimer = 14500;
 
             ElementalsSpawned = false;
             Drinking = false;
+            WaterConjured = false;
             DrinkStarted = false;
             DrinkInturrupted = false;
         }
@@ -147,6 +151,7 @@ public:
 
         bool ElementalsSpawned;
         bool Drinking;
+        bool WaterConjured;
         bool DrinkStarted;
         bool DrinkInturrupted;
 
@@ -209,6 +214,34 @@ public:
             }
         }
 
+        void OnSpellCastFinished(SpellInfo const* spell, SpellFinishReason reason) override
+        {
+            if (reason != SPELL_FINISHED_SUCCESSFUL_CAST)
+                return;
+
+            if (spell->Id == SPELL_FLAME_WREATH_CAST)
+            {
+                FlameWreathTimer = 20000;
+                FlameWreathCheckTime = 500;
+
+                FlameWreathTarget[0].Clear();
+                FlameWreathTarget[1].Clear();
+                FlameWreathTarget[2].Clear();
+
+                FlameWreathEffect();
+            }
+            else if (spell->Id == SPELL_SUMMON_BLIZZARD)
+            {
+                if (Creature* pSpawn = me->SummonCreature(CREATURE_ARAN_BLIZZARD, 0.0f, 0.0f, 0.0f, 0.0f, TEMPSUMMON_TIMED_DESPAWN, 25000))
+                {
+                    pSpawn->SetFaction(me->GetFaction());
+                    pSpawn->CastSpell(pSpawn, SPELL_CIRCULAR_BLIZZARD, false);
+                    // The blizzard always falls to the left of the stalker, turning it leads the blizzard around the room
+                    pSpawn->GetMotionMaster()->MoveRotate(25000, ROTATE_DIRECTION_RIGHT);
+                }
+            }
+        }
+
         void UpdateAI(uint32 diff) override
         {
             if (!UpdateVictim())
@@ -254,19 +287,27 @@ public:
 
                 if (!DrinkInturrupted)
                 {
-                    DoCast(me, SPELL_MASS_POLY, true);
-                    DoCast(me, SPELL_CONJURE, false);
+                    DoCast(me, SPELL_MASS_POLY, false);
+                    WaterConjured = false;
                     DrinkStarted = false;
-                    DrinkInterruptTimer = 10000;
+                    DrinkInterruptTimer = 14500;
                 }
             }
 
             //Drink as soon as the water is conjured
             if (Drinking && !DrinkInturrupted && !DrinkStarted && !me->IsNonMeleeSpellCast(false))
             {
-                DrinkStarted = true;
-                DoCast(me, SPELL_DRINK, false);
-                me->SetStandState(UNIT_STAND_STATE_SIT);
+                if (!WaterConjured)
+                {
+                    WaterConjured = true;
+                    DoCast(me, SPELL_CONJURE, false);
+                }
+                else
+                {
+                    DrinkStarted = true;
+                    DoCast(me, SPELL_DRINK, false);
+                    me->SetStandState(UNIT_STAND_STATE_SIT);
+                }
             }
 
             //Drink Interrupt
@@ -278,6 +319,13 @@ public:
                 me->SetStandState(UNIT_STAND_STATE_STAND);
                 me->SetPower(POWER_MANA, me->GetMaxPower(POWER_MANA)-32000);
                 DoCast(me, SPELL_POTION, true);
+
+                // Only the first time, later he has nothing but the potion
+                if (DrinkStarted)
+                {
+                    DrinkStarted = false;
+                    DoCast(me, SPELL_AOE_PYROBLAST, false);
+                }
             }
 
             //Drink Interrupt Timer
@@ -291,6 +339,7 @@ public:
                     DoCast(me, SPELL_POTION, true);
                     DoCast(me, SPELL_AOE_PYROBLAST, false);
                     DrinkInturrupted = true;
+                    DrinkStarted = false;
                     Drinking = false;
                 }
             }
@@ -393,35 +442,25 @@ public:
                         DoCast(me, SPELL_PLAYERPULL, true);
                         DoCast(me, SPELL_MASSSLOW, true);
                         DoCast(me, SPELL_AEXPLOSION, false);
+                        Talk(EMOTE_EXPLOSION);
                         break;
 
                     case SUPER_FLAME:
                         Talk(SAY_FLAMEWREATH);
 
-                        FlameWreathTimer = 20000;
-                        FlameWreathCheckTime = 500;
-
-                        FlameWreathTarget[0].Clear();
-                        FlameWreathTarget[1].Clear();
-                        FlameWreathTarget[2].Clear();
-
-                        FlameWreathEffect();
+                        me->InterruptNonMeleeSpells(false);
+                        DoCast(me, SPELL_FLAME_WREATH_CAST, false);
                         break;
 
                     case SUPER_BLIZZARD:
                         Talk(SAY_BLIZZARD);
 
-                        if (Creature* pSpawn = me->SummonCreature(CREATURE_ARAN_BLIZZARD, 0.0f, 0.0f, 0.0f, 0.0f, TEMPSUMMON_TIMED_DESPAWN, 25000))
-                        {
-                            pSpawn->SetFaction(me->GetFaction());
-                            pSpawn->CastSpell(pSpawn, SPELL_CIRCULAR_BLIZZARD, false);
-                            // The blizzard always falls to the left of the stalker, turning it leads the blizzard around the room
-                            pSpawn->GetMotionMaster()->MoveRotate(25000, ROTATE_DIRECTION_RIGHT);
-                        }
+                        me->InterruptNonMeleeSpells(false);
+                        DoCast(me, SPELL_SUMMON_BLIZZARD, false);
                         break;
                 }
 
-                SuperCastTimer = urand(35000, 40000);
+                SuperCastTimer = urand(28000, 36000);
             } else SuperCastTimer -= diff;
 
             if (!ElementalsSpawned && HealthBelowPct(40))
@@ -488,7 +527,7 @@ public:
 
         void DamageTaken(Unit* /*pAttacker*/, uint32 &damage) override
         {
-            if (!DrinkInturrupted && Drinking && damage)
+            if (!DrinkInturrupted && DrinkStarted && damage)
                 DrinkInturrupted = true;
         }
 
@@ -498,6 +537,10 @@ public:
             if ((Spell->Effects[0].Effect != SPELL_EFFECT_INTERRUPT_CAST &&
                 Spell->Effects[1].Effect != SPELL_EFFECT_INTERRUPT_CAST &&
                 Spell->Effects[2].Effect != SPELL_EFFECT_INTERRUPT_CAST) || !me->IsNonMeleeSpellCast(false))
+                return;
+
+            //Only his normal spells can be interrupted
+            if (!me->FindCurrentSpellBySpellId(CurrentNormalSpell))
                 return;
 
             //Interrupt effect

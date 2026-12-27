@@ -76,16 +76,25 @@ enum Creatures
 # npc_barnesAI
 ######*/
 
-#define GOSSIP_READY        "I'm not an actor."
+enum BarnesMisc
+{
+    SAY_BARNES_START            = 12,
 
-#define SAY_READY           "Splendid, I'm going to get the audience ready. Break a leg!"
-#define SAY_OZ_INTRO1       "Finally, everything is in place. Are you ready for your big stage debut?"
-#define OZ_GOSSIP1          "I'm not an actor."
-#define SAY_OZ_INTRO2       "Don't worry, you'll be fine. You look like a natural!"
-#define OZ_GOSSIP2          "Ok, I'll give it a try, then."
+    GOSSIP_MENU_BARNES          = 7421,
+    GOSSIP_OPTION_NOT_AN_ACTOR  = 0,
+    GOSSIP_OPTION_RETRY_HOOD    = 1,
+    GOSSIP_OPTION_RETRY_OZ      = 2,
+    GOSSIP_OPTION_RETRY_RAJ     = 3,
+    GOSSIP_MENU_BARNES_2        = 7422,
+    GOSSIP_OPTION_TRY           = 0,
 
-#define SAY_RAJ_INTRO1      "The romantic plays are really tough, but you'll do better this time. You have TALENT. Ready?"
-#define RAJ_GOSSIP1         "I've never been more ready."
+    NPC_TEXT_BARNES_READY       = 8970,
+    NPC_TEXT_BARNES_NATURAL     = 8971,
+    NPC_TEXT_BARNES_RETRY_HOOD  = 8975,
+    NPC_TEXT_BARNES_BUSY        = 8978,
+    NPC_TEXT_BARNES_RETRY_OZ    = 8981,
+    NPC_TEXT_BARNES_RETRY_RAJ   = 8982
+};
 
 #define OZ_GM_GOSSIP1       "[GM] Change event to EVENT_OZ"
 #define OZ_GM_GOSSIP2       "[GM] Change event to EVENT_HOOD"
@@ -93,7 +102,7 @@ enum Creatures
 
 struct Dialogue
 {
-    int32 textid;
+    uint8 textid;
     uint32 timer;
 };
 
@@ -107,18 +116,18 @@ static Dialogue OzDialogue[]=
 
 static Dialogue HoodDialogue[]=
 {
-    {4, 6000},
-    {5, 10000},
-    {6, 14000},
+    {4, 8000},
+    {5, 11000},
+    {6, 15000},
     {7, 15000}
 };
 
 static Dialogue RAJDialogue[]=
 {
-    {8, 5000},
-    {9, 7000},
-    {10, 14000},
-    {11, 14000}
+    {8, 7000},
+    {9, 8000},
+    {10, 14300},
+    {11, 11000}
 };
 
 // Entries and spawn locations for creatures in Oz event
@@ -129,7 +138,7 @@ float Spawns[6][2]=
     {17547, -10884},                                        // Tinhead
     {17543, -10902},                                        // Strawman
     {17603, -10892},                                        // Grandmother
-    {17534, -10900},                                        // Julianne
+    {17534, -10892.5f},                                     // Julianne
 };
 
 #define SPAWN_Z             90.5f
@@ -145,49 +154,47 @@ public:
     {
         npc_barnesAI(Creature* creature) : EscortAI(creature)
         {
-            Initialize();
-            RaidWiped = false;
-            m_uiEventId = 0;
             instance = creature->GetInstanceScript();
+            Performing = false;
+            Initialize();
+            SetDespawnAtEnd(false);
         }
 
         void Initialize()
         {
-            m_uiSpotlightGUID.Clear();
+            SpotlightGUID.Clear();
 
             TalkCount = 0;
-            TalkTimer = 2000;
-            WipeTimer = 5000;
-
-            PerformanceReady = false;
+            TalkTimer = 500;
+            WipeTimer = 1000;
         }
 
         InstanceScript* instance;
 
-        ObjectGuid m_uiSpotlightGUID;
+        ObjectGuid SpotlightGUID;
 
         uint32 TalkCount;
         uint32 TalkTimer;
         uint32 WipeTimer;
-        uint32 m_uiEventId;
 
-        bool PerformanceReady;
-        bool RaidWiped;
+        bool Performing;
 
         void Reset() override
         {
             Initialize();
-
-            m_uiEventId = instance->GetData(DATA_OPERA_PERFORMANCE);
         }
 
         void StartEvent()
         {
+            CreatureAI::Talk(SAY_BARNES_START);
             instance->SetBossState(DATA_OPERA_PERFORMANCE, IN_PROGRESS);
 
             //resets count for this event, in case earlier failed
-            if (m_uiEventId == EVENT_OZ)
-                instance->SetData(DATA_OPERA_OZ_DEATHCOUNT, IN_PROGRESS);
+            instance->SetData(DATA_OPERA_OZ_DEATHCOUNT, IN_PROGRESS);
+
+            // the wipe has to be noticed even if nobody stays in the instance
+            me->setActive(true);
+            Performing = true;
 
             Start(false, false);
         }
@@ -200,7 +207,7 @@ public:
             {
                 case 0:
                     DoCast(me, SPELL_TUXEDO, false);
-                    instance->DoUseDoorOrButton(instance->GetGuidData(DATA_GO_STAGEDOORLEFT));
+                    instance->HandleGameObject(instance->GetGuidData(DATA_GO_STAGEDOORLEFT), true);
                     break;
                 case 4:
                     TalkCount = 0;
@@ -212,59 +219,45 @@ public:
                     {
                         spotlight->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                         spotlight->CastSpell(spotlight, SPELL_SPOTLIGHT, false);
-                        m_uiSpotlightGUID = spotlight->GetGUID();
+                        SpotlightGUID = spotlight->GetGUID();
                     }
                     break;
                 case 8:
-                    instance->DoUseDoorOrButton(instance->GetGuidData(DATA_GO_STAGEDOORLEFT));
-                    PerformanceReady = true;
+                    instance->HandleGameObject(instance->GetGuidData(DATA_GO_STAGEDOORLEFT), false);
                     break;
                 case 9:
                     PrepareEncounter();
-                    instance->DoUseDoorOrButton(instance->GetGuidData(DATA_GO_CURTAINS));
+                    instance->HandleGameObject(instance->GetGuidData(DATA_GO_CURTAINS), true);
                     break;
             }
         }
 
         void Talk(uint32 count)
         {
-            int32 text = 0;
+            Dialogue const* dialogue = OzDialogue;
 
-            switch (m_uiEventId)
+            switch (instance->GetData(DATA_OPERA_PERFORMANCE))
             {
-                case EVENT_OZ:
-                    if (OzDialogue[count].textid)
-                         text = OzDialogue[count].textid;
-                    if (OzDialogue[count].timer)
-                        TalkTimer = OzDialogue[count].timer;
-                    break;
-
                 case EVENT_HOOD:
-                    if (HoodDialogue[count].textid)
-                        text = HoodDialogue[count].textid;
-                    if (HoodDialogue[count].timer)
-                        TalkTimer = HoodDialogue[count].timer;
+                    dialogue = HoodDialogue;
                     break;
-
                 case EVENT_RAJ:
-                     if (RAJDialogue[count].textid)
-                         text = RAJDialogue[count].textid;
-                    if (RAJDialogue[count].timer)
-                        TalkTimer = RAJDialogue[count].timer;
+                    dialogue = RAJDialogue;
+                    break;
+                default:
                     break;
             }
 
-            if (text)
-                 CreatureAI::Talk(text);
+            CreatureAI::Talk(dialogue[count].textid);
+            TalkTimer = dialogue[count].timer;
         }
 
         void PrepareEncounter()
         {
-            TC_LOG_DEBUG("scripts", "Barnes Opera Event - Introduction complete - preparing encounter %d", m_uiEventId);
             uint8 index = 0;
             uint8 count = 0;
 
-            switch (m_uiEventId)
+            switch (instance->GetData(DATA_OPERA_PERFORMANCE))
             {
                 case EVENT_OZ:
                     index = 0;
@@ -280,6 +273,8 @@ public:
                     break;
             }
 
+            instance->SetData(DATA_OPERA_PERFORMANCE, SPECIAL);
+
             for (; index < count; ++index)
             {
                 uint32 entry = ((uint32)Spawns[index][0]);
@@ -292,13 +287,33 @@ public:
                     creature->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
                 }
             }
+        }
 
-            RaidWiped = false;
+        bool IsRaidWiped() const
+        {
+            bool raid = false;
+            bool gameMaster = false;
+            Map::PlayerList const& players = me->GetMap()->GetPlayers();
+            for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
+            {
+                if (itr->GetSource()->IsGameMaster())
+                    gameMaster = true;
+                else if (itr->GetSource()->IsAlive())
+                    return false;
+                else
+                    raid = true;
+            }
+
+            // Without a raid a game master may watch the play alone
+            return raid || !gameMaster;
         }
 
         void UpdateAI(uint32 diff) override
         {
             EscortAI::UpdateAI(diff);
+
+            if (!Performing)
+                return;
 
             if (HasEscortState(STATE_ESCORT_PAUSED))
             {
@@ -306,8 +321,8 @@ public:
                 {
                     if (TalkCount > 3)
                     {
-                        if (Creature* pSpotlight = ObjectAccessor::GetCreature(*me, m_uiSpotlightGUID))
-                            pSpotlight->DespawnOrUnsummon();
+                        if (Creature* spotlight = ObjectAccessor::GetCreature(*me, SpotlightGUID))
+                            spotlight->DespawnOrUnsummon();
 
                         SetEscortPaused(false);
                         return;
@@ -318,37 +333,32 @@ public:
                 } else TalkTimer -= diff;
             }
 
-            if (PerformanceReady)
+            if (WipeTimer <= diff)
             {
-                if (!RaidWiped)
+                WipeTimer = 1000;
+
+                if (instance->GetBossState(DATA_OPERA_PERFORMANCE) == IN_PROGRESS && IsRaidWiped())
+                    instance->SetBossState(DATA_OPERA_PERFORMANCE, FAIL);
+
+                switch (instance->GetBossState(DATA_OPERA_PERFORMANCE))
                 {
-                    if (WipeTimer <= diff)
-                    {
-                        Map::PlayerList const& PlayerList = me->GetMap()->GetPlayers();
-                        if (PlayerList.isEmpty())
-                            return;
-
-                        RaidWiped = true;
-                        for (Map::PlayerList::const_iterator i = PlayerList.begin(); i != PlayerList.end(); ++i)
-                        {
-                            if (i->GetSource()->IsAlive() && !i->GetSource()->IsGameMaster())
-                            {
-                                RaidWiped = false;
-                                break;
-                            }
-                        }
-
-                        if (RaidWiped)
-                        {
-                            RaidWiped = true;
-                            EnterEvadeMode();
-                            return;
-                        }
-
-                        WipeTimer = 15000;
-                    } else WipeTimer -= diff;
+                    case FAIL:
+                        // comes back as in the beginning
+                        Performing = false;
+                        me->setActive(false);
+                        if (Creature* spotlight = ObjectAccessor::GetCreature(*me, SpotlightGUID))
+                            spotlight->DespawnOrUnsummon();
+                        me->DespawnOrUnsummon(0s, 2s);
+                        break;
+                    case DONE:
+                        Performing = false;
+                        me->setActive(false);
+                        me->SetUInt32Value(UNIT_NPC_FLAGS, me->GetCreatureTemplate()->npcflag);
+                        break;
+                    default:
+                        break;
                 }
-            }
+            } else WipeTimer -= diff;
         }
 
         bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 gossipListId) override
@@ -359,60 +369,77 @@ public:
             switch (action)
             {
                 case GOSSIP_ACTION_INFO_DEF + 1:
-                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, OZ_GOSSIP2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
-                    SendGossipMenuFor(player, 8971, me->GetGUID());
+                    AddGossipItemFor(player, GOSSIP_MENU_BARNES_2, GOSSIP_OPTION_TRY, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
+                    SendGossipMenuFor(player, NPC_TEXT_BARNES_NATURAL, me->GetGUID());
                     break;
                 case GOSSIP_ACTION_INFO_DEF + 2:
                     CloseGossipMenuFor(player);
-                    m_uiEventId = urand(EVENT_OZ, EVENT_RAJ);
-                    StartEvent();
+                    if (CanPerform())
+                        StartEvent();
                     break;
                 case GOSSIP_ACTION_INFO_DEF + 3:
                     CloseGossipMenuFor(player);
-                    m_uiEventId = EVENT_OZ;
-                    TC_LOG_DEBUG("scripts", "player (%s) manually set Opera event to EVENT_OZ", player->GetGUID().ToString().c_str());
+                    instance->SetData(DATA_OPERA_PERFORMANCE, EVENT_OZ);
                     break;
                 case GOSSIP_ACTION_INFO_DEF + 4:
                     CloseGossipMenuFor(player);
-                    m_uiEventId = EVENT_HOOD;
-                    TC_LOG_DEBUG("scripts", "player (%s) manually set Opera event to EVENT_HOOD", player->GetGUID().ToString().c_str());
+                    instance->SetData(DATA_OPERA_PERFORMANCE, EVENT_HOOD);
                     break;
                 case GOSSIP_ACTION_INFO_DEF + 5:
                     CloseGossipMenuFor(player);
-                    m_uiEventId = EVENT_RAJ;
-                    TC_LOG_DEBUG("scripts", "player (%s) manually set Opera event to EVENT_RAJ", player->GetGUID().ToString().c_str());
+                    instance->SetData(DATA_OPERA_PERFORMANCE, EVENT_RAJ);
                     break;
             }
 
             return true;
         }
 
+        // Check for death of Moroes and if opera event is not running or done already
+        bool CanPerform() const
+        {
+            return !Performing && instance->GetBossState(DATA_MOROES) == DONE && instance->GetBossState(DATA_OPERA_PERFORMANCE) != DONE;
+        }
+
         bool GossipHello(Player* player) override
         {
-            if (InstanceScript* instance = me->GetInstanceScript())
+            if (!CanPerform())
             {
-                // Check for death of Moroes and if opera event is not done already
-                if (instance->GetBossState(DATA_MOROES) == DONE && instance->GetBossState(DATA_OPERA_PERFORMANCE) != DONE)
-                {
-                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, OZ_GOSSIP1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-
-                    if (player->IsGameMaster())
-                    {
-                        AddGossipItemFor(player, GOSSIP_ICON_DOT, OZ_GM_GOSSIP1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
-                        AddGossipItemFor(player, GOSSIP_ICON_DOT, OZ_GM_GOSSIP2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4);
-                        AddGossipItemFor(player, GOSSIP_ICON_DOT, OZ_GM_GOSSIP3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 5);
-                    }
-
-                    if (!RaidWiped)
-                        SendGossipMenuFor(player, 8970, me->GetGUID());
-                    else
-                        SendGossipMenuFor(player, 8975, me->GetGUID());
-
-                    return true;
-                }
+                SendGossipMenuFor(player, NPC_TEXT_BARNES_BUSY, me->GetGUID());
+                return true;
             }
 
-            SendGossipMenuFor(player, 8978, me->GetGUID());
+            uint32 textId = NPC_TEXT_BARNES_READY;
+            if (instance->GetBossState(DATA_OPERA_PERFORMANCE) == FAIL)
+            {
+                uint32 option = GOSSIP_OPTION_RETRY_OZ;
+                switch (instance->GetData(DATA_OPERA_PERFORMANCE))
+                {
+                    case EVENT_HOOD:
+                        textId = NPC_TEXT_BARNES_RETRY_HOOD;
+                        option = GOSSIP_OPTION_RETRY_HOOD;
+                        break;
+                    case EVENT_RAJ:
+                        textId = NPC_TEXT_BARNES_RETRY_RAJ;
+                        option = GOSSIP_OPTION_RETRY_RAJ;
+                        break;
+                    default:
+                        textId = NPC_TEXT_BARNES_RETRY_OZ;
+                        break;
+                }
+
+                AddGossipItemFor(player, GOSSIP_MENU_BARNES, option, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
+            }
+            else
+                AddGossipItemFor(player, GOSSIP_MENU_BARNES, GOSSIP_OPTION_NOT_AN_ACTOR, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+
+            if (player->IsGameMaster())
+            {
+                AddGossipItemFor(player, GOSSIP_ICON_DOT, OZ_GM_GOSSIP1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
+                AddGossipItemFor(player, GOSSIP_ICON_DOT, OZ_GM_GOSSIP2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 4);
+                AddGossipItemFor(player, GOSSIP_ICON_DOT, OZ_GM_GOSSIP3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 5);
+            }
+
+            SendGossipMenuFor(player, textId, me->GetGUID());
             return true;
         }
     };
@@ -427,15 +454,21 @@ public:
 # npc_image_of_medivh
 ####*/
 
-#define SAY_DIALOG_MEDIVH_1         "You've got my attention, dragon. You'll find I'm not as easily scared as the villagers below."
-#define SAY_DIALOG_ARCANAGOS_2      "Your dabbling in the arcane has gone too far, Medivh. You've attracted the attention of powers beyond your understanding. You must leave Karazhan at once!"
-#define SAY_DIALOG_MEDIVH_3         "You dare challenge me at my own dwelling? Your arrogance is astounding, even for a dragon!"
-#define SAY_DIALOG_ARCANAGOS_4      "A dark power seeks to use you, Medivh! If you stay, dire days will follow. You must hurry, we don't have much time!"
-#define SAY_DIALOG_MEDIVH_5         "I do not know what you speak of, dragon... but I will not be bullied by this display of insolence. I'll leave Karazhan when it suits me!"
-#define SAY_DIALOG_ARCANAGOS_6      "You leave me no alternative. I will stop you by force if you won't listen to reason!"
-#define EMOTE_DIALOG_MEDIVH_7       "begins to cast a spell of great power, weaving his own essence into the magic."
-#define SAY_DIALOG_ARCANAGOS_8      "What have you done, wizard? This cannot be! I'm burning from... within!"
-#define SAY_DIALOG_MEDIVH_9         "He should not have angered me. I must go... recover my strength now..."
+enum MedivhTexts
+{
+    // Image of Medivh
+    SAY_DIALOG_MEDIVH_1         = 0,
+    SAY_DIALOG_MEDIVH_3         = 1,
+    SAY_DIALOG_MEDIVH_5         = 2,
+    EMOTE_DIALOG_MEDIVH_7       = 3,
+    SAY_DIALOG_MEDIVH_9         = 4,
+
+    // Image of Arcanagos
+    SAY_DIALOG_ARCANAGOS_2      = 0,
+    SAY_DIALOG_ARCANAGOS_4      = 1,
+    SAY_DIALOG_ARCANAGOS_6      = 2,
+    SAY_DIALOG_ARCANAGOS_8      = 3
+};
 
 
 static float MedivPos[4] = {-11161.49f, -1902.24f, 91.48f, 1.94f};
@@ -519,51 +552,50 @@ public:
             YellTimer = 10000;
         }
 
+        void ArcanagosTalk(uint8 id)
+        {
+            if (Creature* arca = ObjectAccessor::GetCreature(*me, ArcanagosGUID))
+                arca->AI()->Talk(id);
+        }
+
         uint32 NextStep(uint32 step)
         {
             switch (step)
             {
             case 0: return 9999999;
             case 1:
-                me->Yell(SAY_DIALOG_MEDIVH_1, LANG_UNIVERSAL);
-                return 10000;
+                Talk(SAY_DIALOG_MEDIVH_1);
+                return 6500;
             case 2:
-                if (Creature* arca = ObjectAccessor::GetCreature(*me, ArcanagosGUID))
-                    arca->Yell(SAY_DIALOG_ARCANAGOS_2, LANG_UNIVERSAL);
-                return 20000;
+                ArcanagosTalk(SAY_DIALOG_ARCANAGOS_2);
+                return 7800;
             case 3:
-                me->Yell(SAY_DIALOG_MEDIVH_3, LANG_UNIVERSAL);
-                return 10000;
+                Talk(SAY_DIALOG_MEDIVH_3);
+                return 6000;
             case 4:
-                if (Creature* arca = ObjectAccessor::GetCreature(*me, ArcanagosGUID))
-                    arca->Yell(SAY_DIALOG_ARCANAGOS_4, LANG_UNIVERSAL);
-                return 20000;
+                ArcanagosTalk(SAY_DIALOG_ARCANAGOS_4);
+                return 8700;
             case 5:
-                me->Yell(SAY_DIALOG_MEDIVH_5, LANG_UNIVERSAL);
-                return 20000;
+                Talk(SAY_DIALOG_MEDIVH_5);
+                return 6500;
             case 6:
-                if (Creature* arca = ObjectAccessor::GetCreature(*me, ArcanagosGUID))
-                    arca->Yell(SAY_DIALOG_ARCANAGOS_6, LANG_UNIVERSAL);
-                return 10000;
+                ArcanagosTalk(SAY_DIALOG_ARCANAGOS_6);
+                return 2500;
             case 7:
-                FireArcanagosTimer = 500;
-                return 5000;
-            case 8:
-                FireMedivhTimer = 500;
                 DoCast(me, SPELL_MANA_SHIELD);
-                return 10000;
+                FireArcanagosTimer = 500;
+                FireMedivhTimer = 1500;
+                return 7500;
+            case 8:
+                Talk(EMOTE_DIALOG_MEDIVH_7);
+                return 10800;
             case 9:
-                me->TextEmote(EMOTE_DIALOG_MEDIVH_7);
-                return 10000;
-            case 10:
+                me->InterruptNonMeleeSpells(false);
                 if (Creature* arca = ObjectAccessor::GetCreature(*me, ArcanagosGUID))
                     DoCast(arca, SPELL_CONFLAGRATION_BLAST, false);
                 return 1000;
-            case 11:
-                if (Creature* arca = ObjectAccessor::GetCreature(*me, ArcanagosGUID))
-                    arca->Yell(SAY_DIALOG_ARCANAGOS_8, LANG_UNIVERSAL);
-                return 5000;
-            case 12:
+            case 10:
+                ArcanagosTalk(SAY_DIALOG_ARCANAGOS_8);
                 if (Creature* arca = ObjectAccessor::GetCreature(*me, ArcanagosGUID))
                 {
                     arca->GetMotionMaster()->MovePoint(0, -11010.82f, -1761.18f, 156.47f);
@@ -572,15 +604,12 @@ public:
                     arca->InterruptNonMeleeSpells(true);
                     arca->SetSpeedRate(MOVE_FLIGHT, 2.0f);
                 }
+                return 9000;
+            case 11:
+                Talk(SAY_DIALOG_MEDIVH_9);
                 return 10000;
-            case 13:
-                me->Yell(SAY_DIALOG_MEDIVH_9, LANG_UNIVERSAL);
-                return 10000;
-            case 14:
+            case 12:
             {
-                me->SetVisible(false);
-                me->ClearInCombat();
-
                 InstanceMap::PlayerList const& PlayerList = me->GetMap()->GetPlayers();
                 for (InstanceMap::PlayerList::const_iterator i = PlayerList.begin(); i != PlayerList.end(); ++i)
                 {
@@ -590,9 +619,13 @@ public:
                             i->GetSource()->CompleteQuest(9645);
                     }
                 }
-                return 50000;
+                return 6000;
             }
-            case 15:
+            case 13:
+                me->SetVisible(false);
+                me->ClearInCombat();
+                return 44000;
+            case 14:
                 if (Creature* arca = ObjectAccessor::GetCreature(*me, ArcanagosGUID))
                     arca->KillSelf();
                 return 5000;
@@ -609,7 +642,8 @@ public:
                     YellTimer = NextStep(Step++);
             } else YellTimer -= diff;
 
-            if (Step >= 7 && Step <= 12)
+            // both throw fireballs until Medivh casts his last spell
+            if (Step >= 8 && Step <= 9)
             {
                 Unit* arca = ObjectAccessor::GetUnit(*me, ArcanagosGUID);
 
