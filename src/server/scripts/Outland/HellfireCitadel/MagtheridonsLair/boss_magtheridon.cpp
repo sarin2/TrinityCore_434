@@ -197,12 +197,14 @@ class boss_magtheridon : public CreatureScript
                 if (me->HealthBelowPctDamaged(30, damage) && !events.IsInPhase(PHASE_3))
                 {
                     events.SetPhase(PHASE_3);
-                    me->SetReactState(REACT_PASSIVE);
-                    me->AttackStop();
                     Talk(SAY_COLLAPSE);
                     instance->SetData(DATA_COLLAPSE, ACTION_ENABLE);
-                    DoCastAOE(SPELL_CAMERA_SHAKE);
-                    events.ScheduleEvent(EVENT_COLLAPSE, Seconds(6));
+                    DoCastAOE(SPELL_CAMERA_SHAKE, true);
+                    events.ScheduleEvent(EVENT_COLLAPSE, Seconds(13));
+
+                    // the next Blast Nova has to wait until the ceiling has fallen
+                    if (events.GetTimeUntilEvent(EVENT_BLAST_NOVA) < 21000)
+                        events.RescheduleEvent(EVENT_BLAST_NOVA, Seconds(21));
                 }
             }
 
@@ -258,20 +260,19 @@ class boss_magtheridon : public CreatureScript
                             DoZoneInCombat();
                             instance->SetData(DATA_MANTICRON_CUBE, ACTION_ENABLE);
                             events.ScheduleEvent(EVENT_CLEAVE, Seconds(10));
-                            events.ScheduleEvent(EVENT_BLAST_NOVA, Seconds(60));
+                            events.ScheduleEvent(EVENT_BLAST_NOVA, Seconds(52));
                             events.ScheduleEvent(EVENT_BLAZE, Seconds(20));
-                            events.ScheduleEvent(EVENT_QUAKE, Seconds(35));
+                            events.ScheduleEvent(EVENT_QUAKE, Seconds(22), Seconds(24));
                             events.ScheduleEvent(EVENT_BERSERK, Minutes(20));
                             break;
                         case EVENT_COLLAPSE:
                             instance->SetData(DATA_COLLAPSE_2, ACTION_ENABLE);
-                            events.ScheduleEvent(EVENT_DEBRIS_KNOCKDOWN, Seconds(4));
+                            events.ScheduleEvent(EVENT_DEBRIS_KNOCKDOWN, Seconds(7));
                             break;
                         case EVENT_DEBRIS_KNOCKDOWN:
                             if (Creature* trigger = instance->GetCreature(DATA_WORLD_TRIGGER))
                             {
                                 trigger->CastSpell(trigger, SPELL_DEBRIS_KNOCKDOWN, true);
-                                me->SetReactState(REACT_AGGRESSIVE);
                                 events.ScheduleEvent(EVENT_DEBRIS, Seconds(20));
                             }
                             break;
@@ -342,7 +343,7 @@ class npc_hellfire_channeler : public CreatureScript
 
                 _events.ScheduleEvent(EVENT_SHADOWBOLT, Seconds(20));
                 _events.ScheduleEvent(EVENT_CHECK_FRIEND, Seconds(1));
-                _events.ScheduleEvent(EVENT_ABYSSAL, Seconds(30));
+                _events.ScheduleEvent(EVENT_ABYSSAL, Seconds(14), Seconds(40));
                 _events.ScheduleEvent(EVENT_FEAR, Seconds(15), Seconds(20));
 
             }
@@ -411,7 +412,7 @@ class npc_hellfire_channeler : public CreatureScript
                             break;
                         case EVENT_ABYSSAL:
                             DoCastVictim(SPELL_BURNING_ABYSSAL);
-                            _events.Repeat(Seconds(60));
+                            _events.Repeat(Seconds(60), Seconds(72));
                             break;
                         default:
                             break;

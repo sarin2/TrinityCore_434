@@ -30,7 +30,8 @@ enum Texts
     SAY_KILL        = 3,
     SAY_DEATH       = 4,
     EMOTE_FRENZY    = 5,
-    SAY_RAND        = 6
+    SAY_RAND        = 6,
+    SAY_CAPTURE     = 7
 };
 
 enum Spells
@@ -80,7 +81,7 @@ class boss_doomlord_kazzak : public CreatureScript
                 _events.ScheduleEvent(EVENT_VOID_BOLT, 30000);
                 _events.ScheduleEvent(EVENT_MARK_OF_KAZZAK, 25000);
                 _events.ScheduleEvent(EVENT_ENRAGE, 60000);
-                _events.ScheduleEvent(EVENT_TWISTED_REFLECTION, 33000);
+                _events.ScheduleEvent(EVENT_TWISTED_REFLECTION, urand(18000, 20000));
                 _events.ScheduleEvent(EVENT_BERSERK, 180000);
             }
 
@@ -102,7 +103,9 @@ class boss_doomlord_kazzak : public CreatureScript
 
                 DoCast(me, SPELL_CAPTURE_SOUL);
 
-                Talk(SAY_KILL);
+                Talk(SAY_CAPTURE, victim);
+                if (roll_chance_i(25))
+                    Talk(SAY_KILL);
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -148,8 +151,9 @@ class boss_doomlord_kazzak : public CreatureScript
                             break;
                         case EVENT_ENRAGE:
                             Talk(EMOTE_FRENZY);
+                            Talk(SAY_SURPREME);
                             DoCast(me, SPELL_ENRAGE);
-                            _events.ScheduleEvent(EVENT_ENRAGE, 30000);
+                            _events.ScheduleEvent(EVENT_ENRAGE, 60000);
                             break;
                         case EVENT_TWISTED_REFLECTION:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))

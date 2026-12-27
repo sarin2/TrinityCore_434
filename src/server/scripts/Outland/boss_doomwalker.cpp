@@ -16,6 +16,7 @@
  */
 
 #include "ScriptMgr.h"
+#include "PathGenerator.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
@@ -51,6 +52,11 @@ enum Events
     EVENT_OVERRUN   = 5
 };
 
+enum Points
+{
+    POINT_VICTIM    = 1
+};
+
 class boss_doomwalker : public CreatureScript
 {
     public:
@@ -58,15 +64,7 @@ class boss_doomwalker : public CreatureScript
 
         struct boss_doomwalkerAI : public ScriptedAI
         {
-            boss_doomwalkerAI(Creature* creature) : ScriptedAI(creature)
-            {
-                Initialize();
-            }
-
-            void Initialize()
-            {
-                _inEnrage = false;
-            }
+            boss_doomwalkerAI(Creature* creature) : ScriptedAI(creature) { }
 
             void Reset() override
             {
@@ -74,9 +72,8 @@ class boss_doomwalker : public CreatureScript
                 _events.ScheduleEvent(EVENT_ENRAGE, 0);
                 _events.ScheduleEvent(EVENT_ARMOR, urand(5000, 13000));
                 _events.ScheduleEvent(EVENT_CHAIN, urand(10000, 30000));
-                _events.ScheduleEvent(EVENT_QUAKE, urand(25000, 35000));
-                _events.ScheduleEvent(EVENT_OVERRUN, urand(30000, 45000));
-                Initialize();
+                _events.ScheduleEvent(EVENT_QUAKE, urand(30000, 35000));
+                _events.ScheduleEvent(EVENT_OVERRUN, urand(24000, 30000));
             }
 
             void KilledUnit(Unit* victim) override
@@ -97,6 +94,32 @@ class boss_doomwalker : public CreatureScript
             void JustEngagedWith(Unit* /*who*/) override
             {
                 Talk(SAY_AGGRO);
+            }
+
+            void EnterEvadeMode(EvadeReason why) override
+            {
+                // On single spots he finds no way to the point in front of his victim, but to the victim itself: leave the spot instead of giving up
+                if (why == EVADE_REASON_NO_PATH)
+                {
+                    if (Unit* victim = me->GetVictim())
+                    {
+                        PathGenerator path(me);
+                        if (path.CalculatePath(victim->GetPosition()) && path.GetPathType() == PATHFIND_NORMAL)
+                        {
+                            me->GetMotionMaster()->MovePoint(POINT_VICTIM, victim->GetPosition());
+                            return;
+                        }
+                    }
+                }
+
+                ScriptedAI::EnterEvadeMode(why);
+            }
+
+            void MovementInform(uint32 type, uint32 id) override
+            {
+                if (type == POINT_MOTION_TYPE && id == POINT_VICTIM)
+                    if (Unit* victim = me->GetVictim())
+                        me->GetMotionMaster()->MoveChase(victim);
             }
 
             void MoveInLineOfSight(Unit* who) override
@@ -126,28 +149,19 @@ class boss_doomwalker : public CreatureScript
                     {
                         case EVENT_ENRAGE:
                             if (!HealthAbovePct(20))
-                            {
                                 DoCast(me, SPELL_ENRAGE);
-                                _events.ScheduleEvent(EVENT_ENRAGE, 6000);
-                                _inEnrage = true;
-                            }
                             else
                                 _events.ScheduleEvent(EVENT_ENRAGE, 1000);
                             break;
                         case EVENT_OVERRUN:
                             Talk(SAY_OVERRUN);
                             DoCastVictim(SPELL_OVERRUN);
-                            _events.ScheduleEvent(EVENT_OVERRUN, urand(25000, 40000));
+                            _events.ScheduleEvent(EVENT_OVERRUN, urand(42000, 47000));
                             break;
                         case EVENT_QUAKE:
                             Talk(SAY_EARTHQUAKE);
-
-                            //remove enrage before casting earthquake because enrage + earthquake = 16000dmg over 8sec and all dead
-                            if (_inEnrage)
-                                me->RemoveAurasDueToSpell(SPELL_ENRAGE);
-
                             DoCast(me, SPELL_EARTHQUAKE);
-                            _events.ScheduleEvent(EVENT_QUAKE, urand(30000, 55000));
+                            _events.ScheduleEvent(EVENT_QUAKE, urand(60000, 70000));
                             break;
                         case EVENT_CHAIN:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 0.0f, true))
@@ -155,19 +169,24 @@ class boss_doomwalker : public CreatureScript
                             _events.ScheduleEvent(EVENT_CHAIN, urand(7000, 27000));
                             break;
                         case EVENT_ARMOR:
-                            DoCastVictim(SPELL_SUNDER_ARMOR);
-                            _events.ScheduleEvent(EVENT_ARMOR, urand(10000, 25000));
+                            // out of reach while he runs to a new victim
+                            if (DoCastVictim(SPELL_SUNDER_ARMOR) == SPELL_CAST_OK)
+                                _events.ScheduleEvent(EVENT_ARMOR, urand(10000, 25000));
+                            else
+                                _events.ScheduleEvent(EVENT_ARMOR, 1000);
                             break;
                         default:
                             break;
                     }
+
+                    if (me->HasUnitState(UNIT_STATE_CASTING))
+                        return;
                 }
                 DoMeleeAttackIfReady();
             }
 
             private:
                 EventMap _events;
-                bool _inEnrage;
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -175,10 +194,47 @@ class boss_doomwalker : public CreatureScript
             return new boss_doomwalkerAI(creature);
         }
 };
+
+// 32637 - Overrun
+class spell_doomwalker_overrun : public SpellScript
+{
+    // The chase ends in front of the target, he would evade when there is no path to that point
+    static bool CanReach(Creature* caster, Unit* target)
+    {
+        Position destination = target->GetPosition();
+        target->MovePositionToFirstCollision(destination, caster->GetCombatReach() + target->GetCombatReach(), target->GetRelativeAngle(caster));
+        PathGenerator path(caster);
+        return path.CalculatePath(destination) && !(path.GetPathType() & PATHFIND_NOPATH);
+    }
+
+    // forgets everybody and turns against a random player
+    void HandleThreat(SpellEffIndex /*effIndex*/)
+    {
+        Creature* caster = GetHitCreature();
+        if (!caster || !caster->IsAIEnabled())
+            return;
+
+        caster->GetThreatManager().ResetAllThreat();
+        if (Unit* target = caster->AI()->SelectTarget(SELECT_TARGET_RANDOM, 0, [caster](Unit* unit)
+        {
+            return unit->IsPlayer() && unit != caster->GetVictim() && CanReach(caster, unit);
+        }))
+        {
+            caster->GetThreatManager().AddThreat(target, 1.0f);
+            caster->AI()->AttackStart(target);
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_doomwalker_overrun::HandleThreat, EFFECT_2, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
 }
 
 void AddSC_boss_doomwalker()
 {
     using namespace Doomwalker;
     new boss_doomwalker();
+    RegisterSpellScript(spell_doomwalker_overrun);
 }

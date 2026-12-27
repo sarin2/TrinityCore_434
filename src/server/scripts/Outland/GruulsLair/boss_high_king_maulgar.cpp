@@ -89,7 +89,7 @@ public:
         {
             ArcingSmash_Timer = 10000;
             MightyBlow_Timer = 40000;
-            Whirlwind_Timer = 30000;
+            Whirlwind_Timer = urand(50000, 60000);
             Charging_Timer = 0;
             Roar_Timer = 0;
 
@@ -223,7 +223,7 @@ public:
         void Initialize()
         {
             DarkDecay_Timer = 10000;
-            Summon_Timer = 15000;
+            Summon_Timer = urand(48500, 50000);
             DeathCoil_Timer = 20000;
         }
 
@@ -277,23 +277,24 @@ public:
             //DarkDecay_Timer
             if (DarkDecay_Timer <= diff)
             {
-                DoCastVictim(SPELL_DARK_DECAY);
-                DarkDecay_Timer = 20000;
+                // can fall into the cast of the summoning
+                DarkDecay_Timer = DoCastVictim(SPELL_DARK_DECAY) == SPELL_CAST_OK ? 20000 : 1000;
             } else DarkDecay_Timer -= diff;
 
             //Summon_Timer
             if (Summon_Timer <= diff)
             {
                 DoCast(me, SPELL_SUMMON_WFH);
-                Summon_Timer = 30000;
+                Summon_Timer = urand(48500, 50000);
             } else Summon_Timer -= diff;
 
             //DeathCoil Timer /need correct timer
             if (DeathCoil_Timer <= diff)
             {
+                DeathCoil_Timer = 1000;
                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                    DoCast(target, SPELL_DEATH_COIL);
-                DeathCoil_Timer = 20000;
+                    if (DoCast(target, SPELL_DEATH_COIL) == SPELL_CAST_OK)
+                        DeathCoil_Timer = 20000;
             } else DeathCoil_Timer -= diff;
 
             DoMeleeAttackIfReady();
@@ -417,8 +418,8 @@ public:
         void Initialize()
         {
             GreaterPowerWordShield_Timer = 5000;
-            Heal_Timer = urand(25000, 40000);
-            PrayerofHealing_Timer = urand(45000, 55000);
+            Heal_Timer = urand(15000, 17000);
+            PrayerofHealing_Timer = urand(18000, 33000);
         }
 
         uint32 GreaterPowerWordShield_Timer;
@@ -463,15 +464,16 @@ public:
             //Heal_Timer
             if (Heal_Timer <= diff)
             {
-                DoCast(me, SPELL_HEAL);
-                Heal_Timer = urand(15000, 40000);
+                Heal_Timer = DoCast(me, SPELL_HEAL) == SPELL_CAST_OK ? urand(7000, 18000) : 1000;
             } else Heal_Timer -= diff;
 
             //PrayerofHealing_Timer
             if (PrayerofHealing_Timer <= diff)
             {
-                DoCast(me, SPELL_PRAYER_OH);
-                PrayerofHealing_Timer = urand(35000, 50000);
+                // the shield protects the prayer from being interrupted
+                DoCast(me, SPELL_GREATER_PW_SHIELD);
+                GreaterPowerWordShield_Timer = 40000;
+                PrayerofHealing_Timer = DoCast(me, SPELL_PRAYER_OH) == SPELL_CAST_OK ? urand(35000, 50000) : 1000;
             } else PrayerofHealing_Timer -= diff;
 
             DoMeleeAttackIfReady();
@@ -501,7 +503,7 @@ public:
         {
             GreaterFireball_Timer = 1000;
             SpellShield_Timer = 5000;
-            BlastWave_Timer = 20000;
+            BlastWave_Timer = 5000;
         }
 
         uint32 GreaterFireball_Timer;
@@ -554,20 +556,15 @@ public:
             //BlastWave_Timer
             if (BlastWave_Timer <= diff)
             {
-                std::vector<Unit*> target_list;
-                for (auto* ref : me->GetThreatManager().GetUnsortedThreatList())
+                // only when somebody stands within its radius of 15 yards
+                if (SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit* target) { return me->GetExactDist(target) < 15.0f; }))
                 {
-                    Unit* target = ref->GetVictim();
-                    if (target && target->IsWithinDist(me, 15, false)) // 15 yard radius minimum
-                        target_list.push_back(target);
+                    me->InterruptNonMeleeSpells(false);
+                    DoCastAOE(SPELL_BLAST_WAVE);
+                    BlastWave_Timer = 30000;
                 }
-                Unit* target = nullptr;
-                if (!target_list.empty())
-                    target = *(target_list.begin() + rand32() % target_list.size());
-
-                me->InterruptNonMeleeSpells(false);
-                DoCast(target, SPELL_BLAST_WAVE);
-                BlastWave_Timer = 60000;
+                else
+                    BlastWave_Timer = 1000;
             }
             else BlastWave_Timer -= diff;
         }

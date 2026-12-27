@@ -39,7 +39,8 @@ enum Yells
     SAY_SLAY                    = 3,
     SAY_DEATH                   = 4,
 
-    EMOTE_GROW                  = 5
+    EMOTE_GROW                  = 5,
+    EMOTE_ROAR                  = 6
 };
 
 enum Spells
@@ -88,7 +89,7 @@ class boss_gruul : public CreatureScript
                 m_uiGroundSlamTimer = 35000;
                 m_bPerformingGroundSlam = false;
                 m_uiHurtfulStrike_Timer = 8000;
-                m_uiReverberation_Timer = 60000 + 45000;
+                m_uiReverberation_Timer = urand(90000, 98000); // stands still for 12 seconds during the first Ground Slam
             }
 
             uint32 m_uiGrowth_Timer;
@@ -178,26 +179,28 @@ class boss_gruul : public CreatureScript
 
                 // Growth
                 // Gruul can cast this spell up to 30 times
-                if (m_uiGrowth_Timer <= diff)
+                if (m_uiGrowth_Timer > diff)
+                    m_uiGrowth_Timer -= diff;
+                else if (!m_bPerformingGroundSlam) // never between Ground Slam and Shatter
                 {
                     Talk(EMOTE_GROW);
                     DoCast(me, SPELL_GROWTH);
                     m_uiGrowth_Timer = 30000;
                 }
-                else
-                    m_uiGrowth_Timer -= diff;
 
                 if (m_bPerformingGroundSlam)
                 {
                     if (m_uiGroundSlamTimer <= diff)
                     {
-                        m_uiGroundSlamTimer =120000;
+                        m_uiGroundSlamTimer = urand(61000, 69000);
                         m_uiHurtfulStrike_Timer= 8000;
 
                         if (m_uiReverberation_Timer < 10000)     //Give a little time to the players to undo the damage from shatter
                             m_uiReverberation_Timer += 10000;
 
                         DoCast(me, SPELL_SHATTER);
+                        Talk(EMOTE_ROAR);
+                        Talk(SAY_SHATTER);
                     }
                     else
                         m_uiGroundSlamTimer -= diff;
@@ -207,9 +210,8 @@ class boss_gruul : public CreatureScript
                     // Hurtful Strike
                     if (m_uiHurtfulStrike_Timer <= diff)
                     {
-                        Unit* target = SelectTarget(SELECT_TARGET_MAXTHREAT, 1);
-
-                        if (target && me->IsWithinMeleeRange(me->GetVictim()))
+                        // the second highest threat in melee range, his victim only when nobody else is there
+                        if (Unit* target = SelectTarget(SELECT_TARGET_MAXTHREAT, 0, [this](Unit* unit) { return unit != me->GetVictim() && me->IsWithinMeleeRange(unit); }))
                             DoCast(target, SPELL_HURTFUL_STRIKE);
                         else
                             DoCastVictim(SPELL_HURTFUL_STRIKE);
@@ -223,7 +225,7 @@ class boss_gruul : public CreatureScript
                     if (m_uiReverberation_Timer <= diff)
                     {
                         DoCastVictim(SPELL_REVERBERATION, true);
-                        m_uiReverberation_Timer = urand(15000, 25000);
+                        m_uiReverberation_Timer = urand(35000, 55000);
                     }
                     else
                         m_uiReverberation_Timer -= diff;
@@ -252,6 +254,7 @@ class boss_gruul : public CreatureScript
                         m_uiGroundSlamTimer = 10000;
 
                         DoCast(me, SPELL_GROUND_SLAM);
+                        Talk(SAY_SLAM);
                     }
                     else
                         m_uiGroundSlamTimer -= diff;
