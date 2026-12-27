@@ -180,7 +180,8 @@ enum Spells
     SPELL_HALF_HEAL                             = 64188,
     SPELL_CLEAR_ALL_DEBUFFS                     = 34098, /// @todo: make use of this spell...
     SPELL_FREEZE_ANIM_STUN                      = 63354, // used to prevent mkii from doing stuff?..
-    SPELL_FREEZE_ANIM                           = 16245  // Idle aura. Freezes animation.
+    SPELL_FREEZE_ANIM                           = 16245, // Idle aura. Freezes animation.
+    SPELL_BERSERK                               = 26662
 };
 
 enum Data
@@ -255,6 +256,7 @@ enum Events
     EVENT_OUTTRO_1,
     EVENT_OUTTRO_2,
     EVENT_OUTTRO_3,
+    EVENT_BERSERK,
 
     // Computer
     EVENT_SELF_DESTRUCT_10,
@@ -354,6 +356,7 @@ Position const VehicleRelocation[] =
 
 Position const VX001SummonPos = { 2744.431f, 2569.385f, 364.3968f, 3.141593f };
 Position const ACUSummonPos   = { 2744.650f, 2569.460f, 380.0000f, 3.141593f };
+Position const CachePos       = { 2744.040f, 2569.352f, 364.3135f, 3.124123f };
 
 static bool IsEncounterFinished(Unit* who)
 {
@@ -393,6 +396,7 @@ class boss_mimiron : public CreatureScript
             {
                 me->SetReactState(REACT_PASSIVE);
                 _fireFighter = false;
+                _berserk = false;
             }
 
             void DoAction(int32 action) override
@@ -437,6 +441,8 @@ class boss_mimiron : public CreatureScript
 
                 if (_fireFighter)
                     events.ScheduleEvent(EVENT_SUMMON_FLAMES, 3000);
+                else // the hard mode ends with the self-destruction
+                    events.ScheduleEvent(EVENT_BERSERK, 900000);
                 events.ScheduleEvent(EVENT_INTRO_1, 1500);
             }
 
@@ -448,6 +454,9 @@ class boss_mimiron : public CreatureScript
                 me->SetDisableGravity(false);
                 DoCast(me, SPELL_SLEEP_VISUAL_1);
                 DoCastAOE(SPELL_DESPAWN_ASSAULT_BOTS);
+                if (_fireFighter)
+                    if (Creature* computer = instance->GetCreature(DATA_COMPUTER))
+                        computer->AI()->DoAction(DO_DEACTIVATE_COMPUTER);
                 me->ExitVehicle();
                 // ExitVehicle() offset position is not implemented, so we make up for that with MoveJump()...
                 me->GetMotionMaster()->MoveJump(me->GetPositionX() + (10.f * std::cos(me->GetOrientation())), me->GetPositionY() + (10.f * std::sin(me->GetOrientation())), me->GetPositionZ(), me->GetOrientation(), 10.f, 5.f);
@@ -476,6 +485,7 @@ class boss_mimiron : public CreatureScript
                 }
 
                 _fireFighter = false;
+                _berserk = false;
                 DoCast(me, SPELL_WELD);
 
                 if (Unit* mkii = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_LEVIATHAN_MK_II)))
@@ -571,20 +581,20 @@ class boss_mimiron : public CreatureScript
                             break;
                         case EVENT_AERIAL_ACTIVATION_2:
                             Talk(SAY_VX001_DEATH);
-                            events.ScheduleEvent(EVENT_AERIAL_ACTIVATION_3, 5000);
+                            events.ScheduleEvent(EVENT_AERIAL_ACTIVATION_3, 10000);
                             break;
                         case EVENT_AERIAL_ACTIVATION_3:
                             me->SummonCreature(NPC_AERIAL_COMMAND_UNIT, ACUSummonPos, TEMPSUMMON_MANUAL_DESPAWN);
-                            events.ScheduleEvent(EVENT_AERIAL_ACTIVATION_4, 5000);
+                            events.ScheduleEvent(EVENT_AERIAL_ACTIVATION_4, 8000);
                             break;
                         case EVENT_AERIAL_ACTIVATION_4:
                             if (Unit* aerial = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_AERIAL_COMMAND_UNIT)))
                                 me->CastSpell(aerial, SPELL_SEAT_1);
-                            events.ScheduleEvent(EVENT_AERIAL_ACTIVATION_5, 2000);
+                            events.ScheduleEvent(EVENT_AERIAL_ACTIVATION_5, 4500);
                             break;
                         case EVENT_AERIAL_ACTIVATION_5:
                             Talk(SAY_AERIAL_ACTIVATE);
-                            events.ScheduleEvent(EVENT_AERIAL_ACTIVATION_6, 8000);
+                            events.ScheduleEvent(EVENT_AERIAL_ACTIVATION_6, 7000);
                             break;
                         case EVENT_AERIAL_ACTIVATION_6:
                             if (Creature* acu = me->GetVehicleCreatureBase())
@@ -638,6 +648,17 @@ class boss_mimiron : public CreatureScript
                                 if (Creature* mimironVehicle = ObjectAccessor::GetCreature(*me, instance->GetGuidData(data)))
                                     mimironVehicle->AI()->DoAction(DO_ASSEMBLED_COMBAT);
                             break;
+                        case EVENT_BERSERK:
+                            if (!_berserk)
+                                Talk(SAY_BERSERK);
+                            _berserk = true;
+                            // A part that joins the fight later goes berserk as well
+                            for (uint8 data = DATA_LEVIATHAN_MK_II; data <= DATA_AERIAL_COMMAND_UNIT; ++data)
+                                if (Creature* mimironVehicle = ObjectAccessor::GetCreature(*me, instance->GetGuidData(data)))
+                                    if (mimironVehicle->IsInCombat() && !mimironVehicle->HasAura(SPELL_BERSERK))
+                                        mimironVehicle->CastSpell(mimironVehicle, SPELL_BERSERK, true);
+                            events.ScheduleEvent(EVENT_BERSERK, 5000);
+                            break;
                         case EVENT_OUTTRO_1:
                             me->RemoveAurasDueToSpell(SPELL_SLEEP_VISUAL_1);
                             DoCast(me, SPELL_SLEEP_VISUAL_2);
@@ -646,14 +667,9 @@ class boss_mimiron : public CreatureScript
                             break;
                         case EVENT_OUTTRO_2:
                             Talk(SAY_V07TRON_DEATH);
-                            if (_fireFighter)
-                            {
-                                if (Creature* computer = instance->GetCreature(DATA_COMPUTER))
-                                    computer->AI()->DoAction(DO_DEACTIVATE_COMPUTER);
-                                me->SummonGameObject(RAID_MODE(GO_CACHE_OF_INNOVATION_FIREFIGHTER, GO_CACHE_OF_INNOVATION_FIREFIGHTER_HERO), 2744.040f, 2569.352f, 364.3135f, 3.124123f, QuaternionData(0.f, 0.f, 0.9999619f, 0.008734641f), 604800);
-                            }
-                            else
-                                me->SummonGameObject(RAID_MODE(GO_CACHE_OF_INNOVATION, GO_CACHE_OF_INNOVATION_HERO), 2744.040f, 2569.352f, 364.3135f, 3.124123f, QuaternionData(0.f, 0.f, 0.9999619f, 0.008734641f), 604800);
+                            // The chest must not vanish together with Mimiron
+                            me->SummonGameObject(_fireFighter ? RAID_MODE(GO_CACHE_OF_INNOVATION_FIREFIGHTER, GO_CACHE_OF_INNOVATION_FIREFIGHTER_HERO) : RAID_MODE(GO_CACHE_OF_INNOVATION, GO_CACHE_OF_INNOVATION_HERO),
+                                CachePos, QuaternionData(0.f, 0.f, 0.9999619f, 0.008734641f), 604800, GO_SUMMON_TIMED_DESPAWN);
                             events.ScheduleEvent(EVENT_OUTTRO_3, 11000);
                             break;
                         case EVENT_OUTTRO_3:
@@ -672,6 +688,7 @@ class boss_mimiron : public CreatureScript
 
         private:
             bool _fireFighter;
+            bool _berserk;
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -747,7 +764,7 @@ class boss_leviathan_mk_ii : public CreatureScript
                         events.ScheduleEvent(EVENT_NAPALM_SHELL, 3000, 0, PHASE_LEVIATHAN_MK_II);
                         events.ScheduleEvent(EVENT_PLASMA_BLAST, 15000, 0, PHASE_LEVIATHAN_MK_II);
                         events.ScheduleEvent(EVENT_PROXIMITY_MINE, 5000);
-                        events.ScheduleEvent(EVENT_SHOCK_BLAST, 18000);
+                        events.ScheduleEvent(EVENT_SHOCK_BLAST, _fireFighter ? 30000 : 21000);
                         break;
                     case DO_ASSEMBLED_COMBAT:
                         me->SetStandState(UNIT_STAND_STATE_STAND);
@@ -871,7 +888,7 @@ class boss_leviathan_mk_ii : public CreatureScript
                         case EVENT_PROXIMITY_MINE:
                             // Mines, Plasma Blast, Napalm Shell and Flame Suppressant share a category cooldown, none of them must get lost because of it.
                             DoCastAOE(SPELL_PROXIMITY_MINES, TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD);
-                            events.RescheduleEvent(EVENT_PROXIMITY_MINE, 35000);
+                            events.RescheduleEvent(EVENT_PROXIMITY_MINE, urand(30000, 33000));
                             break;
                         case EVENT_PLASMA_BLAST:
                             DoCastVictim(SPELL_SCRIPT_EFFECT_PLASMA_BLAST, TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD);
@@ -881,8 +898,11 @@ class boss_leviathan_mk_ii : public CreatureScript
                                 events.RescheduleEvent(EVENT_NAPALM_SHELL, 10500, 0, PHASE_LEVIATHAN_MK_II); // The actual spell is cast by the turret, we should not let it interrupt itself (3s cast + 7s category cooldown).
                             break;
                         case EVENT_SHOCK_BLAST:
-                            DoCastAOE(SPELL_SHOCK_BLAST);
-                            events.RescheduleEvent(EVENT_SHOCK_BLAST, urand(34000, 36000));
+                            // The laser barrage silences him, the blast follows as soon as it is over
+                            if (DoCastAOE(SPELL_SHOCK_BLAST) == SPELL_CAST_OK)
+                                events.RescheduleEvent(EVENT_SHOCK_BLAST, urand(34000, 36000));
+                            else
+                                events.RescheduleEvent(EVENT_SHOCK_BLAST, 500);
                             break;
                         case EVENT_FLAME_SUPPRESSANT_MK:
                             DoCastAOE(SPELL_FLAME_SUPPRESSANT_MK, TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD);
@@ -983,7 +1003,7 @@ class boss_vx_001 : public CreatureScript
                     case DO_HARDMODE_VX001:
                         _fireFighter = true;
                         DoCast(me, SPELL_EMERGENCY_MODE);
-                        events.ScheduleEvent(EVENT_FROST_BOMB, 1000);
+                        events.ScheduleEvent(EVENT_FROST_BOMB, 45000);
                         events.ScheduleEvent(EVENT_FLAME_SUPPRESSANT_VX, 6000);
                         [[fallthrough]];
                     case DO_START_VX001:
@@ -1081,12 +1101,12 @@ class boss_vx_001 : public CreatureScript
                             break;
                         case EVENT_FROST_BOMB:
                             DoCastAOE(SPELL_SCRIPT_EFFECT_FROST_BOMB);
-                            events.RescheduleEvent(EVENT_FROST_BOMB, 45000);
+                            events.RescheduleEvent(EVENT_FROST_BOMB, events.IsInPhase(PHASE_VX_001) ? 45000 : urand(32000, 45000));
                             break;
                         case EVENT_SPINNING_UP:
+                            // Everything that becomes due during the barrage follows directly after it
                             DoCastAOE(SPELL_SPINNING_UP);
-                            events.DelayEvents(14000);
-                            events.RescheduleEvent(EVENT_SPINNING_UP, urand(55000, 65000));
+                            events.RescheduleEvent(EVENT_SPINNING_UP, urand(59000, 63000));
                             break;
                         case EVENT_FLAME_SUPPRESSANT_VX:
                             DoCastAOE(SPELL_FLAME_SUPPRESSANT_VX);
@@ -1174,14 +1194,13 @@ class boss_aerial_command_unit : public CreatureScript
                         events.SetPhase(PHASE_AERIAL_COMMAND_UNIT);
                         events.ScheduleEvent(EVENT_SUMMON_JUNK_BOT, 5000, 0, PHASE_AERIAL_COMMAND_UNIT);
                         events.ScheduleEvent(EVENT_SUMMON_ASSAULT_BOT, 9000, 0, PHASE_AERIAL_COMMAND_UNIT);
-                        events.ScheduleEvent(EVENT_SUMMON_BOMB_BOT, 9000, 0, PHASE_AERIAL_COMMAND_UNIT);
+                        events.ScheduleEvent(EVENT_SUMMON_BOMB_BOT, 7000, 0, PHASE_AERIAL_COMMAND_UNIT);
                         break;
                     case DO_DISABLE_AERIAL:
                         me->CastStop();
                         me->AttackStop();
                         me->SetReactState(REACT_PASSIVE);
                         me->GetMotionMaster()->MoveFall();
-                        events.DelayEvents(23000);
                         break;
                     case DO_ENABLE_AERIAL:
                         me->SetReactState(REACT_AGGRESSIVE);
@@ -1255,7 +1274,7 @@ class boss_aerial_command_unit : public CreatureScript
                             break;
                         case EVENT_SUMMON_BOMB_BOT:
                             DoCast(me, SPELL_SUMMON_BOMB_BOT);
-                            events.RescheduleEvent(EVENT_SUMMON_BOMB_BOT, urand(15000, 20000), 0, PHASE_AERIAL_COMMAND_UNIT);
+                            events.RescheduleEvent(EVENT_SUMMON_BOMB_BOT, urand(13000, 15000), 0, PHASE_AERIAL_COMMAND_UNIT);
                             break;
                         default:
                             break;

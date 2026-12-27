@@ -22,6 +22,7 @@
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellAuras.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "ulduar.h"
@@ -43,11 +44,18 @@ enum FreyaYells
     EMOTE_ALLIES_OF_NATURE                       = 9,
     EMOTE_GROUND_TREMOR                          = 10,
     EMOTE_IRON_ROOTS                             = 11,
+    EMOTE_DRAIN_EONARS_GIFT                      = 12,
 
     // Elder Brightleaf / Elder Ironbranch / Elder Stonebark
     SAY_ELDER_AGGRO                              = 0,
     SAY_ELDER_SLAY                               = 1,
-    SAY_ELDER_DEATH                              = 2
+    SAY_ELDER_DEATH                              = 2,
+    EMOTE_ELDER_IRON_ROOTS                       = 3,
+    EMOTE_ELDER_GROUND_TREMOR                    = 3,
+    EMOTE_ELDER_FISTS_OF_STONE                   = 4,
+
+    // Snaplasher / Storm Lasher / Ancient Water Spirit
+    EMOTE_WITHERS                                = 0
 };
 
 enum FreyaSpells
@@ -58,7 +66,7 @@ enum FreyaSpells
     SPELL_SUNBEAM                                = 62623,
     SPELL_ENRAGE                                 = 47008,
     SPELL_FREYA_GROUND_TREMOR                    = 62437,
-    SPELL_ROOTS_FREYA                            = 62283,
+    SPELL_ROOTS_FREYA                            = 62438, // Strengthened Iron Roots
     SPELL_STONEBARK_ESSENCE                      = 62483,
     SPELL_IRONBRANCH_ESSENCE                     = 62484,
     SPELL_BRIGHTLEAF_ESSENCE                     = 62485,
@@ -73,7 +81,7 @@ enum FreyaSpells
 
     // Ironbranch
     SPELL_IMPALE                                 = 62310,
-    SPELL_ROOTS_IRONBRANCH                       = 62438,
+    SPELL_ROOTS_IRONBRANCH                       = 62283,
     SPELL_THORN_SWARM                            = 62285,
 
     // Brightleaf
@@ -112,7 +120,6 @@ enum FreyaSpells
 
     // Snaplasher
     SPELL_HARDENED_BARK                          = 62664,
-    SPELL_BARK_AURA                              = 62663,
 
     // Ancient Conservator
     SPELL_CONSERVATOR_GRIP                       = 62532,
@@ -207,11 +214,18 @@ enum FreyaEvents
 
 enum Misc
 {
-    WAVE_TIME                                   = 60000, // Normal wave is one minute
-    TIME_DIFFERENCE                             = 10000, // If difference between waveTime and WAVE_TIME is bigger then TIME_DIFFERENCE, schedule EVENT_WAVE in 10 seconds
+    WAVE_TIME                                   = 60000, // Normal wave is one minute, or less if all adds are dead before
+    WAVE_COUNT                                  = 6,
+    REGENERATION_TIME                           = 12000,
     DATA_GETTING_BACK_TO_NATURE                 = 1,
     DATA_KNOCK_ON_WOOD                          = 2
 };
+
+// Auras of spells with an own version for 25 players
+static uint32 GetRaidSpell(Creature const* creature, uint32 spellId)
+{
+    return sSpellMgr->GetSpellIdForDifficulty(spellId, creature);
+}
 
 class npc_iron_roots : public CreatureScript
 {
@@ -243,8 +257,8 @@ class npc_iron_roots : public CreatureScript
             {
                 if (Player* target = ObjectAccessor::GetPlayer(*me, summonerGUID))
                 {
-                    target->RemoveAurasDueToSpell(SPELL_ROOTS_IRONBRANCH);
-                    target->RemoveAurasDueToSpell(SPELL_ROOTS_FREYA);
+                    target->RemoveAurasDueToSpell(GetRaidSpell(me, SPELL_ROOTS_IRONBRANCH));
+                    target->RemoveAurasDueToSpell(GetRaidSpell(me, SPELL_ROOTS_FREYA));
                 }
 
                 me->DespawnOrUnsummon();
@@ -292,10 +306,13 @@ class boss_freya : public CreatureScript
                 for (uint8 n = 0; n < 3; ++n)
                 {
                     checkElementalAlive[n] = true;
+                    trioWithered[n] = false;
                     trioDefeated[n] = false;
                 }
                 for (uint8 n = 0; n < 3; ++n)
                     random[n] = false;
+
+                waveArrived = false;
             }
 
             // the trio may come up to three times, the second index is the number of the wave
@@ -311,7 +328,9 @@ class boss_freya : public CreatureScript
             uint8 attunedToNature;
 
             bool checkElementalAlive[3];
+            bool trioWithered[3];
             bool trioDefeated[3];
+            bool waveArrived;
             bool random[3];
             bool _encounterFinished;
 
@@ -367,13 +386,13 @@ class boss_freya : public CreatureScript
                 if (Elder[1] && Elder[1]->IsAlive())
                 {
                     Elder[1]->CastSpell(me, SPELL_STONEBARK_ESSENCE, true);
-                    events.ScheduleEvent(EVENT_GROUND_TREMOR, urand(10000, 20000));
+                    events.ScheduleEvent(EVENT_GROUND_TREMOR, urand(30000, 34000));
                 }
 
                 if (Elder[2] && Elder[2]->IsAlive())
                 {
                     Elder[2]->CastSpell(me, SPELL_IRONBRANCH_ESSENCE, true);
-                    events.ScheduleEvent(EVENT_STRENGTHENED_IRON_ROOTS, urand(10000, 20000));
+                    events.ScheduleEvent(EVENT_STRENGTHENED_IRON_ROOTS, urand(37000, 55000));
                 }
 
                 if (elderCount == 0)
@@ -421,10 +440,14 @@ class boss_freya : public CreatureScript
                             DoCast(me, SPELL_ENRAGE);
                             break;
                         case EVENT_SUNBEAM:
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
-                                DoCast(target, SPELL_SUNBEAM);
-                            events.ScheduleEvent(EVENT_SUNBEAM, urand(10000, 15000));
+                        {
+                            Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true);
+                            if (target && DoCast(target, SPELL_SUNBEAM) == SPELL_CAST_OK)
+                                events.ScheduleEvent(EVENT_SUNBEAM, urand(10000, 15000));
+                            else
+                                events.ScheduleEvent(EVENT_SUNBEAM, 500);
                             break;
+                        }
                         case EVENT_NATURE_BOMB:
                             DoCastAOE(SPELL_SUMMON_NATURE_BOMB, true);
                             events.ScheduleEvent(EVENT_NATURE_BOMB, urand(10000, 12000));
@@ -435,9 +458,12 @@ class boss_freya : public CreatureScript
                             events.ScheduleEvent(EVENT_UNSTABLE_ENERGY, urand(15000, 20000));
                             break;
                         case EVENT_WAVE:
-                            SpawnWave();
-                            if (waveCount <= 6) // If set to 6 The Bombs appear during the Final Add wave
+                            waveArrived = false;
+                            if (waveCount < WAVE_COUNT)
+                            {
+                                SpawnWave();
                                 events.ScheduleEvent(EVENT_WAVE, WAVE_TIME);
+                            }
                             else
                                 events.ScheduleEvent(EVENT_NATURE_BOMB, urand(10000, 20000));
                             break;
@@ -447,15 +473,24 @@ class boss_freya : public CreatureScript
                             events.ScheduleEvent(EVENT_EONAR_GIFT, urand(40000, 50000));
                             break;
                         case EVENT_STRENGTHENED_IRON_ROOTS:
-                            Talk(EMOTE_IRON_ROOTS);
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true, true, -SPELL_ROOTS_FREYA))
+                        {
+                            std::list<Unit*> targets;
+                            SelectTargetList(targets, RAID_MODE<uint32>(1, 3), SELECT_TARGET_RANDOM, 0, 100.0f, true, true, -int32(GetRaidSpell(me, SPELL_ROOTS_FREYA)));
+                            if (!targets.empty())
+                                Talk(EMOTE_IRON_ROOTS);
+                            for (Unit* target : targets)
                                 target->CastSpell(target, SPELL_ROOTS_FREYA, true); // This must be cast by Target self
-                            events.ScheduleEvent(EVENT_STRENGTHENED_IRON_ROOTS, urand(12000, 20000));
+                            events.ScheduleEvent(EVENT_STRENGTHENED_IRON_ROOTS, me->HasAura(SPELL_ATTUNED_TO_NATURE) ? urand(30000, 55000) : urand(23000, 36000));
                             break;
+                        }
                         case EVENT_GROUND_TREMOR:
-                            Talk(EMOTE_GROUND_TREMOR);
-                            DoCastAOE(SPELL_FREYA_GROUND_TREMOR);
-                            events.ScheduleEvent(EVENT_GROUND_TREMOR, urand(25000, 28000));
+                            if (DoCastAOE(SPELL_FREYA_GROUND_TREMOR) == SPELL_CAST_OK)
+                            {
+                                Talk(EMOTE_GROUND_TREMOR);
+                                events.ScheduleEvent(EVENT_GROUND_TREMOR, urand(28000, 36000));
+                            }
+                            else
+                                events.ScheduleEvent(EVENT_GROUND_TREMOR, 500);
                             break;
                     }
 
@@ -463,7 +498,7 @@ class boss_freya : public CreatureScript
                         return;
                 }
 
-                if (!me->HasAura(SPELL_TOUCH_OF_EONAR))
+                if (!me->HasAura(GetRaidSpell(me, SPELL_TOUCH_OF_EONAR)))
                     me->CastSpell(me, SPELL_TOUCH_OF_EONAR, true);
 
                 // For achievement check
@@ -479,47 +514,59 @@ class boss_freya : public CreatureScript
                 for (uint8 i = 0; i < 3; ++i)
                 {
                     if (checkElementalAlive[i])
+                    {
                         elementalTimer[i] = 0;
+                        trioWithered[i] = false;
+                    }
                     else
                     {
                         elementalTimer[i] += diff;
+                        bool allFound = true;
+                        bool allDead = true;
                         for (uint8 k = 0; k < 3; ++k)
-                            Elemental[k][i] = ObjectAccessor::GetCreature(*me, ElementalGUID[k][i]);
-                        if (elementalTimer[i] > 12000)
                         {
-                            if (!trioDefeated[i]) // Do *NOT* merge this bool with bool few lines below!
+                            Elemental[k][i] = ObjectAccessor::GetCreature(*me, ElementalGUID[k][i]);
+                            if (!Elemental[k][i])
+                                allFound = false;
+                            else if (Elemental[k][i]->IsAlive())
+                                allDead = false;
+                        }
+
+                        // They count as defeated when the regeneration of the last one is over as well
+                        if (allDead && !trioWithered[i])
+                        {
+                            trioWithered[i] = true;
+                            elementalTimer[i] = 0;
+                        }
+
+                        if (elementalTimer[i] > REGENERATION_TIME)
+                        {
+                            if (!trioDefeated[i] && allFound)
                             {
-                                if (Elemental[0][i] && Elemental[1][i] && Elemental[2][i])
+                                for (uint8 n = 0; n < 3; ++n)
                                 {
-                                    for (uint8 n = 0; n < 3; ++n)
+                                    if (allDead)
                                     {
-                                        if (Elemental[n][i]->IsAlive())
-                                            Elemental[n][i]->SetHealth(Elemental[n][i]->GetMaxHealth());
-                                        else
-                                            Elemental[n][i]->Respawn();
+                                        summons.Despawn(Elemental[n][i]);
+                                        Elemental[n][i]->DespawnOrUnsummon(5000);
+                                        Elemental[n][i]->CastSpell(me, SPELL_REMOVE_10STACK, true);
                                     }
+                                    else if (Elemental[n][i]->IsAlive())
+                                        Elemental[n][i]->SetHealth(Elemental[n][i]->GetMaxHealth());
+                                    else
+                                    {
+                                        Elemental[n][i]->Respawn();
+                                        DoZoneInCombat(Elemental[n][i]);
+                                    }
+                                }
+
+                                if (allDead)
+                                {
+                                    trioDefeated[i] = true;
+                                    CheckWaveDefeated();
                                 }
                             }
                             checkElementalAlive[i] = true;
-                        }
-                        else
-                        {
-                            if (!trioDefeated[i])
-                            {
-                                if (Elemental[0][i] && Elemental[1][i] && Elemental[2][i])
-                                {
-                                    if (Elemental[0][i]->isDead() && Elemental[1][i]->isDead() && Elemental[2][i]->isDead())
-                                    {
-                                        for (uint8 n = 0; n < 3; ++n)
-                                        {
-                                            summons.Despawn(Elemental[n][i]);
-                                            Elemental[n][i]->DespawnOrUnsummon(5000);
-                                            trioDefeated[i] = true;
-                                            Elemental[n][i]->CastSpell(me, SPELL_REMOVE_10STACK, true);
-                                        }
-                                    }
-                                }
-                            }
                         }
                     }
                 }
@@ -572,6 +619,30 @@ class boss_freya : public CreatureScript
 
                 random[randomId] = true;
                 return randomId;
+            }
+
+            // The next wave does not wait for its time when all adds are dead
+            void CheckWaveDefeated()
+            {
+                if (!waveArrived)
+                    return;
+
+                for (ObjectGuid const& guid : summons)
+                {
+                    switch (guid.GetEntry())
+                    {
+                        case NPC_SNAPLASHER:
+                        case NPC_STORM_LASHER:
+                        case NPC_ANCIENT_WATER_SPIRIT:
+                        case NPC_DETONATING_LASHER:
+                        case NPC_ANCIENT_CONSERVATOR:
+                            return;
+                        default:
+                            break;
+                    }
+                }
+
+                events.RescheduleEvent(EVENT_WAVE, 1000);
             }
 
             void SpawnWave()
@@ -648,12 +719,16 @@ class boss_freya : public CreatureScript
                     case NPC_STORM_LASHER:
                         ElementalGUID[trioWaveController][trioWaveCount] = summoned->GetGUID();
                         summons.Summon(summoned);
+                        waveArrived = true;
                         ++trioWaveController;
                         if (trioWaveController > 2)
                             trioWaveController = 0;
                         break;
                     case NPC_DETONATING_LASHER:
                     case NPC_ANCIENT_CONSERVATOR:
+                        waveArrived = true;
+                        summons.Summon(summoned);
+                        break;
                     default:
                         summons.Summon(summoned);
                         break;
@@ -677,11 +752,13 @@ class boss_freya : public CreatureScript
                         summoned->CastSpell(who, SPELL_DETONATE, true);
                         summoned->DespawnOrUnsummon(5000);
                         summons.Despawn(summoned);
+                        CheckWaveDefeated();
                         break;
                     case NPC_ANCIENT_CONSERVATOR:
                         summoned->CastSpell(me, SPELL_REMOVE_25STACK, true);
                         summoned->DespawnOrUnsummon(5000);
                         summons.Despawn(summoned);
+                        CheckWaveDefeated();
                         break;
                 }
             }
@@ -811,7 +888,7 @@ class boss_elder_stonebark : public CreatureScript
                 if (me->HasAura(SPELL_DRAINED_OF_POWER))
                     me->RemoveAurasDueToSpell(SPELL_DRAINED_OF_POWER);
                 events.ScheduleEvent(EVENT_TREMOR, urand(10000, 12000));
-                events.ScheduleEvent(EVENT_FISTS, urand(25000, 35000));
+                events.ScheduleEvent(EVENT_FISTS, 25000);
                 events.ScheduleEvent(EVENT_BARK, urand(37500, 40000));
             }
 
@@ -840,7 +917,7 @@ class boss_elder_stonebark : public CreatureScript
                     return;
 
                 ///HACK: should be handled by proc
-                if (me->HasAura(SPELL_PETRIFIED_BARK))
+                if (me->HasAura(GetRaidSpell(me, SPELL_PETRIFIED_BARK)))
                 {
                     int32 reflect = damage;
                     who->CastSpell(who, SPELL_PETRIFIED_BARK_DMG, CastSpellExtraArgs(true).AddSpellBP0(reflect));
@@ -867,13 +944,22 @@ class boss_elder_stonebark : public CreatureScript
                             events.ScheduleEvent(EVENT_BARK, urand(30000, 50000));
                             break;
                         case EVENT_FISTS:
-                            DoCastVictim(SPELL_FISTS_OF_STONE);
-                            events.ScheduleEvent(EVENT_FISTS, urand(20000, 30000));
+                            if (DoCastVictim(SPELL_FISTS_OF_STONE) == SPELL_CAST_OK)
+                            {
+                                Talk(EMOTE_ELDER_FISTS_OF_STONE);
+                                events.ScheduleEvent(EVENT_FISTS, urand(20000, 30000));
+                            }
+                            else
+                                events.ScheduleEvent(EVENT_FISTS, 500);
                             break;
                         case EVENT_TREMOR:
-                            if (!me->HasAura(SPELL_FISTS_OF_STONE))
-                                DoCastVictim(SPELL_GROUND_TREMOR);
-                            events.ScheduleEvent(EVENT_TREMOR, urand(10000, 20000));
+                            if (!me->HasAura(SPELL_FISTS_OF_STONE) && DoCastVictim(SPELL_GROUND_TREMOR) == SPELL_CAST_OK)
+                            {
+                                Talk(EMOTE_ELDER_GROUND_TREMOR);
+                                events.ScheduleEvent(EVENT_TREMOR, urand(28000, 32000));
+                            }
+                            else
+                                events.ScheduleEvent(EVENT_TREMOR, 500);
                             break;
                     }
 
@@ -919,7 +1005,7 @@ class boss_elder_ironbranch : public CreatureScript
                 if (me->HasAura(SPELL_DRAINED_OF_POWER))
                     me->RemoveAurasDueToSpell(SPELL_DRAINED_OF_POWER);
                 events.ScheduleEvent(EVENT_IMPALE, urand(18000, 22000));
-                events.ScheduleEvent(EVENT_IRON_ROOTS, urand(12000, 17000));
+                events.ScheduleEvent(EVENT_IRON_ROOTS, 9000);
                 events.ScheduleEvent(EVENT_THORN_SWARM, urand(7500, 12500));
             }
 
@@ -961,9 +1047,12 @@ class boss_elder_ironbranch : public CreatureScript
                             events.ScheduleEvent(EVENT_IMPALE, urand(15000, 25000));
                             break;
                         case EVENT_IRON_ROOTS:
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true, true, -SPELL_ROOTS_IRONBRANCH))
+                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true, true, -int32(GetRaidSpell(me, SPELL_ROOTS_IRONBRANCH))))
+                            {
+                                Talk(EMOTE_ELDER_IRON_ROOTS);
                                 target->CastSpell(target, SPELL_ROOTS_IRONBRANCH, true);
-                            events.ScheduleEvent(EVENT_IRON_ROOTS, urand(10000, 20000));
+                            }
+                            events.ScheduleEvent(EVENT_IRON_ROOTS, urand(23000, 27000));
                             break;
                         case EVENT_THORN_SWARM:
                             DoCastVictim(SPELL_THORN_SWARM);
@@ -1109,6 +1198,7 @@ class npc_ancient_water_spirit : public CreatureScript
 
             void JustDied(Unit* /*killer*/) override
             {
+                Talk(EMOTE_WITHERS);
                 if (Creature* freya = instance->GetCreature(DATA_FREYA))
                 {
                     ENSURE_AI(boss_freya::boss_freyaAI, freya->AI())->checkElementalAlive[waveCount] = false;
@@ -1183,6 +1273,7 @@ class npc_storm_lasher : public CreatureScript
 
             void JustDied(Unit* /*killer*/) override
             {
+                Talk(EMOTE_WITHERS);
                 if (Creature* freya = instance->GetCreature(DATA_FREYA))
                 {
                     ENSURE_AI(boss_freya::boss_freyaAI, freya->AI())->checkElementalAlive[waveCount] = false;
@@ -1224,7 +1315,7 @@ class npc_snaplasher : public CreatureScript
                 if (!UpdateVictim())
                     return;
 
-                if (!me->HasAura(SPELL_BARK_AURA))
+                if (!me->HasAura(GetRaidSpell(me, SPELL_HARDENED_BARK)))
                     DoCast(SPELL_HARDENED_BARK);
 
                 DoMeleeAttackIfReady();
@@ -1232,6 +1323,7 @@ class npc_snaplasher : public CreatureScript
 
             void JustDied(Unit* /*killer*/) override
             {
+                Talk(EMOTE_WITHERS);
                 if (Creature* freya = instance->GetCreature(DATA_FREYA))
                 {
                     ENSURE_AI(boss_freya::boss_freyaAI, freya->AI())->checkElementalAlive[waveCount] = false;
@@ -1305,7 +1397,7 @@ class npc_ancient_conservator : public CreatureScript
 
                 if (natureFuryTimer <= diff)
                 {
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true, true, -SPELL_NATURE_FURY))
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true, true, -int32(GetRaidSpell(me, SPELL_NATURE_FURY))))
                         DoCast(target, SPELL_NATURE_FURY);
                     me->AddAura(SPELL_CONSERVATOR_GRIP, me);
                     natureFuryTimer = 5000;
@@ -1401,7 +1493,7 @@ class npc_eonars_gift : public CreatureScript
             {
                 SetCombatMovement(false);
 
-                lifeBindersGiftTimer = 12000;
+                lifeBindersGiftTimer = 24000;
                 DoCast(me, SPELL_GROW);
                 DoCast(me, SPELL_PHEROMONES, true);
                 DoCast(me, SPELL_EONAR_VISUAL, true);
@@ -1413,8 +1505,11 @@ class npc_eonars_gift : public CreatureScript
                 {
                     me->RemoveAurasDueToSpell(SPELL_GROW);
                     DoCast(SPELL_LIFEBINDERS_GIFT);
+                    if (InstanceScript* instance = me->GetInstanceScript())
+                        if (Creature* freya = instance->GetCreature(DATA_FREYA))
+                            freya->AI()->Talk(EMOTE_DRAIN_EONARS_GIFT);
                     me->DespawnOrUnsummon(2500);
-                    lifeBindersGiftTimer = 12000;
+                    lifeBindersGiftTimer = 24000;
                 }
                 else
                     lifeBindersGiftTimer -= diff;
@@ -1503,7 +1598,7 @@ class npc_unstable_sun_beam : public CreatureScript
 
             void SpellHitTarget(WorldObject* target, SpellInfo const* spell) override
             {
-                if (target->IsUnit() && spell->Id == SPELL_UNSTABLE_ENERGY)
+                if (target->IsUnit() && spell->Id == GetRaidSpell(me, SPELL_UNSTABLE_ENERGY))
                 {
                     target->ToUnit()->RemoveAurasDueToSpell(SPELL_UNSTABLE_SUN_BEAM);
                     target->ToUnit()->RemoveAurasDueToSpell(SPELL_UNSTABLE_SUN_BEAM_TRIGGERED);

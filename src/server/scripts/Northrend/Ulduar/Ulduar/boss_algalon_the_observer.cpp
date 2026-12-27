@@ -59,9 +59,6 @@ enum Texts
     SAY_ALGALON_OUTRO_3             = 14,
     SAY_ALGALON_OUTRO_4             = 15,
     SAY_ALGALON_OUTRO_5             = 16,
-    SAY_ALGALON_DESPAWN_1           = 17,
-    SAY_ALGALON_DESPAWN_2           = 18,
-    SAY_ALGALON_DESPAWN_3           = 19,
     SAY_ALGALON_KILL                = 20,
 };
 
@@ -153,9 +150,6 @@ enum Events
     EVENT_OUTRO_12                  = 33,
     EVENT_OUTRO_13                  = 34,
     EVENT_OUTRO_14                  = 35,
-    EVENT_DESPAWN_ALGALON_1         = 36,
-    EVENT_DESPAWN_ALGALON_2         = 37,
-    EVENT_DESPAWN_ALGALON_3         = 38,
 
     // Living Constellation
     EVENT_ARCANE_BARRAGE            = 39,
@@ -321,6 +315,7 @@ class boss_algalon_the_observer : public CreatureScript
                 _phaseTwo = false;
                 _fightWon = false;
                 _hasYelled = false;
+                _starsAnnounced = false;
             }
 
             void Reset() override
@@ -329,6 +324,9 @@ class boss_algalon_the_observer : public CreatureScript
                 me->SetReactState(REACT_PASSIVE);
                 Initialize();
             }
+
+            // Not back to inactive like other bosses: nothing summons him a second time when his grid is unloaded
+            void JustReachedHome() override { }
 
             void KilledUnit(Unit* victim) override
             {
@@ -365,25 +363,13 @@ class boss_algalon_the_observer : public CreatureScript
                         events.ScheduleEvent(EVENT_INTRO_1, 5000, 0, PHASE_ROLE_PLAY);
                         events.ScheduleEvent(EVENT_INTRO_2, 15000, 0, PHASE_ROLE_PLAY);
                         events.ScheduleEvent(EVENT_INTRO_3, 23000, 0, PHASE_ROLE_PLAY);
-                        events.ScheduleEvent(EVENT_INTRO_FINISH, 36000, 0, PHASE_ROLE_PLAY);
+                        events.ScheduleEvent(EVENT_INTRO_FINISH, 34000, 0, PHASE_ROLE_PLAY);
                         break;
                     }
                     case ACTION_ASCEND:
                         events.SetPhase(PHASE_BIG_BANG);
                         events.CancelEvent(EVENT_RESUME_UPDATING);
                         events.ScheduleEvent(EVENT_ASCEND_TO_THE_HEAVENS, 1500);
-                        break;
-                    case EVENT_DESPAWN_ALGALON:
-                        events.Reset();
-                        events.SetPhase(PHASE_ROLE_PLAY);
-                        if (me->IsInCombat())
-                            events.ScheduleEvent(EVENT_ASCEND_TO_THE_HEAVENS, 1);
-                        events.ScheduleEvent(EVENT_DESPAWN_ALGALON_1, 5000);
-                        events.ScheduleEvent(EVENT_DESPAWN_ALGALON_2, 17000);
-                        events.ScheduleEvent(EVENT_DESPAWN_ALGALON_3, 26000);
-                        me->DespawnOrUnsummon(34000);
-                        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-                        me->SetImmuneToNPC(true);
                         break;
                     case ACTION_INIT_ALGALON:
                         _firstPull = false;
@@ -404,33 +390,29 @@ class boss_algalon_the_observer : public CreatureScript
                 me->SetImmuneToNPC(true);
                 events.Reset();
                 events.SetPhase(PHASE_ROLE_PLAY);
+                Talk(SAY_ALGALON_START_TIMER);
 
                 if (!_firstPull)
                 {
-                    Talk(SAY_ALGALON_AGGRO);
                     _JustEngagedWith(who);
                     introDelay = 8000;
                 }
                 else
                 {
                     _firstPull = false;
-                    Talk(SAY_ALGALON_START_TIMER);
-                    if (Creature* brann = instance->GetCreature(DATA_BRANN_BRONZEBEARD_ALG))
-                        brann->AI()->DoAction(ACTION_FINISH_INTRO);
-
                     me->setActive(true);
                     me->SetFarVisible(true);
                     DoZoneInCombat();
                     introDelay = 26000;
                     summons.DespawnEntry(NPC_AZEROTH);
-                    instance->SetData(EVENT_DESPAWN_ALGALON, 0);
-                    events.ScheduleEvent(EVENT_START_COMBAT, 18000);
+                    instance->SetData(DATA_ALGALON_FIRST_PULL, 1);
+                    events.ScheduleEvent(EVENT_START_COMBAT, 17000);
                 }
 
                 events.ScheduleEvent(EVENT_INTRO_TIMER_DONE, introDelay);
                 events.ScheduleEvent(EVENT_QUANTUM_STRIKE, 3500 + introDelay);
                 events.ScheduleEvent(EVENT_PHASE_PUNCH, 15500 + introDelay);
-                events.ScheduleEvent(EVENT_SUMMON_COLLAPSING_STAR, 18000 + introDelay);
+                events.ScheduleEvent(EVENT_SUMMON_COLLAPSING_STAR, 15000 + introDelay);
                 events.ScheduleEvent(EVENT_BIG_BANG, 90000 + introDelay);
                 events.ScheduleEvent(EVENT_ASCEND_TO_THE_HEAVENS, 360000 + introDelay);
                 events.ScheduleEvent(EVENT_COSMIC_SMASH, 25000 + introDelay);
@@ -585,8 +567,11 @@ class boss_algalon_the_observer : public CreatureScript
                         case EVENT_INTRO_FINISH:
                             events.Reset();
                             me->SetImmuneToPC(false);
+                            if (Creature* brann = instance->GetCreature(DATA_BRANN_BRONZEBEARD_ALG))
+                                brann->AI()->DoAction(ACTION_FINISH_INTRO);
                             break;
                         case EVENT_START_COMBAT:
+                            Talk(SAY_ALGALON_AGGRO);
                             instance->SetBossState(DATA_ALGALON, IN_PROGRESS);
                             break;
                         case EVENT_INTRO_TIMER_DONE:
@@ -624,8 +609,12 @@ class boss_algalon_the_observer : public CreatureScript
                             events.ScheduleEvent(EVENT_PHASE_PUNCH, 15500);
                             break;
                         case EVENT_SUMMON_COLLAPSING_STAR:
-                            Talk(SAY_ALGALON_COLLAPSING_STAR);
-                            Talk(EMOTE_ALGALON_COLLAPSING_STAR);
+                            if (!_starsAnnounced)
+                            {
+                                _starsAnnounced = true;
+                                Talk(SAY_ALGALON_COLLAPSING_STAR);
+                                Talk(EMOTE_ALGALON_COLLAPSING_STAR);
+                            }
                             for (uint32 i = 0; i < COLLAPSING_STAR_COUNT; ++i)
                                 me->SummonCreature(NPC_COLLAPSING_STAR, CollapsingStarPos[i], TEMPSUMMON_CORPSE_DESPAWN);
                             events.ScheduleEvent(EVENT_SUMMON_COLLAPSING_STAR, 60000);
@@ -721,6 +710,7 @@ class boss_algalon_the_observer : public CreatureScript
             bool _phaseTwo;
             bool _fightWon;
             bool _hasYelled;
+            bool _starsAnnounced;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

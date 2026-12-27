@@ -38,8 +38,8 @@ namespace Ulduar::YoggSaron
 enum Yells
 {
     // Sara
-    SAY_SARA_ULDUAR_SCREAM_1                = 0,  // screams randomly in a whole instance, unused on retail
-    SAY_SARA_ULDUAR_SCREAM_2                = 1,  // screams randomly in a whole instance, unused on retail
+    SAY_SARA_ULDUAR_SCREAM_1                = 0,  // now and then in the whole instance, spoken by the instance script
+    SAY_SARA_ULDUAR_SCREAM_2                = 1,
     SAY_SARA_AGGRO                          = 2,
     SAY_SARA_FERVOR_HIT                     = 3,
     SAY_SARA_BLESSING_HIT                   = 4,
@@ -357,6 +357,9 @@ enum Events
     EVENT_STORMWIND_ROLEPLAY_5              = 45,
     EVENT_STORMWIND_ROLEPLAY_6              = 46,
     EVENT_STORMWIND_ROLEPLAY_7              = 47,
+
+    // Voice of Yogg-Saron
+    EVENT_INDUCE_MADNESS                    = 48,
 };
 
 enum EventGroups
@@ -375,6 +378,8 @@ enum Actions
     ACTION_TENTACLE_KILLED              = 6,
     ACTION_START_ROLEPLAY               = 8,
     ACTION_TOGGLE_SHATTERED_ILLUSION    = 9,
+    ACTION_PREPARE_ILLUSION             = 10,
+    ACTION_ILLUSION_ENTERED             = 11,
 };
 
 enum CreatureGroups
@@ -566,17 +571,17 @@ class boss_voice_of_yogg_saron : public CreatureScript
                         case EVENT_SUMMON_GUARDIAN_OF_YOGG_SARON:
                             DoCastAOE(SPELL_SUMMON_GUARDIAN_2, { SPELLVALUE_MAX_TARGETS, 1 });
                             ++_guardiansCount;
-                            if (_guardiansCount <= 6 && _guardiansCount % 3 == 0)
+                            if (_guardiansCount == 3 || _guardiansCount == 9)
                                 _guardianTimer -= 5000;
                             events.ScheduleEvent(EVENT_SUMMON_GUARDIAN_OF_YOGG_SARON, _guardianTimer, 0, PHASE_ONE);
                             break;
                         case EVENT_SUMMON_CORRUPTOR_TENTACLE:
                             DoCastAOE(SPELL_CORRUPTOR_TENTACLE_SUMMON);
-                            events.ScheduleEvent(EVENT_SUMMON_CORRUPTOR_TENTACLE, 30000, EVENT_GROUP_SUMMON_TENTACLES, PHASE_TWO);
+                            events.ScheduleEvent(EVENT_SUMMON_CORRUPTOR_TENTACLE, 26000, EVENT_GROUP_SUMMON_TENTACLES, PHASE_TWO);
                             break;
                         case EVENT_SUMMON_CONSTRICTOR_TENTACLE:
                             DoCastAOE(SPELL_CONSTRICTOR_TENTACLE, { SPELLVALUE_MAX_TARGETS, 1 });
-                            events.ScheduleEvent(EVENT_SUMMON_CONSTRICTOR_TENTACLE, 25000, EVENT_GROUP_SUMMON_TENTACLES, PHASE_TWO);
+                            events.ScheduleEvent(EVENT_SUMMON_CONSTRICTOR_TENTACLE, RAID_MODE(26000, 21000), EVENT_GROUP_SUMMON_TENTACLES, PHASE_TWO);
                             break;
                         case EVENT_SUMMON_CRUSHER_TENTACLE:
                             DoCastAOE(SPELL_CRUSHER_TENTACLE_SUMMON);
@@ -598,10 +603,16 @@ class boss_voice_of_yogg_saron : public CreatureScript
                             instance->SetData(DATA_ILLUSION, illusion);
 
                             if (Creature* brain = instance->GetCreature(DATA_BRAIN_OF_YOGG_SARON))
-                                brain->AI()->DoAction(ACTION_INDUCE_MADNESS);
-                            events.ScheduleEvent(EVENT_ILLUSION, 80000, 0, PHASE_TWO);  // wowwiki says 80 secs, wowhead says something about 90 secs
+                                brain->AI()->DoAction(ACTION_PREPARE_ILLUSION);
+                            // The brain waits for the first player in the vision, but not for long
+                            events.ScheduleEvent(EVENT_INDUCE_MADNESS, 10000, 0, PHASE_TWO);
+                            events.ScheduleEvent(EVENT_ILLUSION, 90000, 0, PHASE_TWO);
                             break;
                         }
+                        case EVENT_INDUCE_MADNESS:
+                            if (Creature* brain = instance->GetCreature(DATA_BRAIN_OF_YOGG_SARON))
+                                brain->AI()->DoAction(ACTION_INDUCE_MADNESS);
+                            break;
                         case EVENT_SUMMON_IMMORTAL_GUARDIAN:
                             DoCastAOE(SPELL_IMMORTAL_GUARDIAN);
                             events.ScheduleEvent(EVENT_SUMMON_IMMORTAL_GUARDIAN, 15000, 0, PHASE_THREE);
@@ -625,13 +636,17 @@ class boss_voice_of_yogg_saron : public CreatureScript
                         me->SummonCreature(NPC_YOGG_SARON, YoggSaronSpawnPos);
                         if (Creature* brain = instance->GetCreature(DATA_BRAIN_OF_YOGG_SARON))
                             DoZoneInCombat(brain);
-                        events.ScheduleEvent(EVENT_SUMMON_CORRUPTOR_TENTACLE, 5s, EVENT_GROUP_SUMMON_TENTACLES, PHASE_TWO);
-                        events.ScheduleEvent(EVENT_SUMMON_CONSTRICTOR_TENTACLE, 7s, EVENT_GROUP_SUMMON_TENTACLES, PHASE_TWO);
-                        events.ScheduleEvent(EVENT_SUMMON_CRUSHER_TENTACLE, 5s, EVENT_GROUP_SUMMON_TENTACLES, PHASE_TWO);
+                        events.ScheduleEvent(EVENT_SUMMON_CORRUPTOR_TENTACLE, 1s, EVENT_GROUP_SUMMON_TENTACLES, PHASE_TWO);
+                        events.ScheduleEvent(EVENT_SUMMON_CONSTRICTOR_TENTACLE, 500ms, EVENT_GROUP_SUMMON_TENTACLES, PHASE_TWO);
+                        events.ScheduleEvent(EVENT_SUMMON_CRUSHER_TENTACLE, 1s, EVENT_GROUP_SUMMON_TENTACLES, PHASE_TWO);
                         events.ScheduleEvent(EVENT_ILLUSION, 60000, 0, PHASE_TWO);
                         break;
                     case ACTION_TOGGLE_SHATTERED_ILLUSION:
                         _illusionShattered = !_illusionShattered;
+                        break;
+                    case ACTION_ILLUSION_ENTERED:
+                        if (events.GetTimeUntilEvent(EVENT_INDUCE_MADNESS) <= 10000)
+                            events.RescheduleEvent(EVENT_INDUCE_MADNESS, 1, 0, PHASE_TWO);
                         break;
                     case ACTION_PHASE_THREE:
                         events.SetPhase(PHASE_THREE);
@@ -837,14 +852,14 @@ class boss_sara : public CreatureScript
                                 DoCast(yogg, SPELL_RIDE_YOGG_SARON_VEHICLE);
                             DoCast(me, SPELL_SHADOWY_BARRIER_SARA);
                             _events.SetPhase(PHASE_TWO);
-                            _events.ScheduleEvent(EVENT_DEATH_RAY, 20000, 0, PHASE_TWO);    // almost never cast at scheduled time, why?
+                            _events.ScheduleEvent(EVENT_DEATH_RAY, 20000, 0, PHASE_TWO);
                             _events.ScheduleEvent(EVENT_MALADY_OF_THE_MIND, 18000, 0, PHASE_TWO);
                             _events.ScheduleEvent(EVENT_PSYCHOSIS, 1, 0, PHASE_TWO);
                             _events.ScheduleEvent(EVENT_BRAIN_LINK, 23000, 0, PHASE_TWO);
                             break;
                         case EVENT_DEATH_RAY:
                             DoCast(me, SPELL_DEATH_RAY);
-                            _events.ScheduleEvent(EVENT_DEATH_RAY, 21000, 0, PHASE_TWO);
+                            _events.ScheduleEvent(EVENT_DEATH_RAY, 45000, 0, PHASE_TWO);
                             break;
                         case EVENT_MALADY_OF_THE_MIND:
                             DoCastAOE(SPELL_MALADY_OF_THE_MIND, { SPELLVALUE_MAX_TARGETS, 1 });
@@ -1005,7 +1020,7 @@ class boss_yogg_saron : public CreatureScript
                             DoCastAOE(SPELL_DEAFENING_ROAR);
                             Talk(SAY_YOGG_SARON_DEAFENING_ROAR);
                             Talk(EMOTE_YOGG_SARON_DEAFENING_ROAR);
-                            _events.ScheduleEvent(EVENT_DEAFENING_ROAR, urand(20000, 25000), 0, PHASE_THREE);    // timer guessed
+                            _events.ScheduleEvent(EVENT_DEAFENING_ROAR, 60000, 0, PHASE_THREE);
                             break;
                         default:
                             break;
@@ -1022,7 +1037,7 @@ class boss_yogg_saron : public CreatureScript
                         _events.ScheduleEvent(EVENT_SHADOW_BEACON, 45000, 0, PHASE_THREE);
                         _events.ScheduleEvent(EVENT_LUNATIC_GAZE, 12000, 0, PHASE_THREE);
                         if (me->GetMap()->Is25ManRaid() && _instance->GetData(DATA_KEEPERS_COUNT) < 4)
-                            _events.ScheduleEvent(EVENT_DEAFENING_ROAR, urand(20000, 25000), 0, PHASE_THREE);    // timer guessed
+                            _events.ScheduleEvent(EVENT_DEAFENING_ROAR, 30000, 0, PHASE_THREE);
                         Talk(SAY_YOGG_SARON_PHASE_3);
                         DoCast(me, SPELL_PHASE_3_TRANSFORM);
                         me->RemoveAurasDueToSpell(SPELL_SHADOWY_BARRIER_YOGG);
@@ -1095,7 +1110,7 @@ class boss_brain_of_yogg_saron : public CreatureScript
             {
                 switch (action)
                 {
-                    case ACTION_INDUCE_MADNESS:
+                    case ACTION_PREPARE_ILLUSION:
                     {
                         _tentaclesKilled = 0;
 
@@ -1104,10 +1119,11 @@ class boss_brain_of_yogg_saron : public CreatureScript
                         // make sure doors won't be opened
                         for (uint32 i = GO_BRAIN_ROOM_DOOR_1; i <= GO_BRAIN_ROOM_DOOR_3; ++i)
                             _instance->HandleGameObject(_instance->GetGuidData(i), false);
-
-                        DoCastAOE(SPELL_INDUCE_MADNESS);
                         break;
                     }
+                    case ACTION_INDUCE_MADNESS:
+                        DoCastAOE(SPELL_INDUCE_MADNESS);
+                        break;
                     case ACTION_TENTACLE_KILLED:
                     {
                         uint8 illusion = _instance->GetData(DATA_ILLUSION);
@@ -1458,6 +1474,8 @@ class npc_descend_into_madness : public CreatureScript
                 uint32 illusion = _instance->GetData(DATA_ILLUSION);
                 if (illusion < MAX_ILLUSION_ROOMS)
                     DoCast(clicker, IllusionSpells[illusion], true);
+                if (Creature* voice = _instance->GetCreature(DATA_VOICE_OF_YOGG_SARON))
+                    voice->AI()->DoAction(ACTION_ILLUSION_ENTERED);
                 me->DespawnOrUnsummon();
             }
 

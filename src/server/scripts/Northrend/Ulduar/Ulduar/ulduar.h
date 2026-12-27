@@ -290,6 +290,9 @@ enum UlduarGameObjects
 
     // Mimiron
     GO_MIMIRON_TRAM                         = 194675,
+    GO_ACTIVATE_TRAM                        = 194437, // rides with it
+    GO_CALL_TRAM_RING                       = 194914,
+    GO_CALL_TRAM_MIMIRON                    = 194912,
     GO_MIMIRON_ELEVATOR                     = 194749,
     GO_MIMIRON_BUTTON                       = 194739,
     GO_MIMIRON_DOOR_1                       = 194774,
@@ -331,6 +334,8 @@ enum UUEventIds
     EVENT_TOWER_OF_LIFE_DESTROYED       = 21030,
     EVENT_ACTIVATE_SANITY_WELL          = 21432,
     EVENT_HODIRS_PROTECTIVE_GAZE_PROC   = 21437,
+    EVENT_TRAM_REACHED_RING             = 21393,
+    EVENT_TRAM_REACHED_MIMIRON          = 21394,
 };
 
 enum LeviathanActions
@@ -491,7 +496,12 @@ enum UlduarData
     DATA_BRONZEBEARD_RADIO,
 
     // Flame Leviathan: active towers of the hard mode, see UlduarLeviathanTowers
-    DATA_LEVIATHAN_TOWERS
+    DATA_LEVIATHAN_TOWERS,
+
+    DATA_ALGALON_FIRST_PULL,
+
+    // Tram to Mimiron: entry of the button that was used
+    DATA_TRAM_BUTTON
 };
 
 enum UlduarLeviathanTowers
@@ -507,8 +517,6 @@ enum UlduarWorldStates
 {
     WORLD_STATE_FLAME_LEVIATHAN_DESTROYED_TOWERS    = 4129,
     WORLD_STATE_YOGG_SARON_KEEPERS                  = 4116,
-    WORLD_STATE_ALGALON_DESPAWN_TIMER               = 4131,
-    WORLD_STATE_ALGALON_TIMER_ENABLED               = 5636,
     WORLD_STATE_XT002_NERF_GRAVITY_BOMBS            = 4170 // required by the criteria of Nerf Gravity Bombs
 };
 
@@ -529,12 +537,13 @@ enum UlduarSharedSpells
 
 enum UlduarEvents
 {
-    EVENT_DESPAWN_ALGALON               = 1,
-    EVENT_UPDATE_ALGALON_TIMER          = 2,
     ACTION_INIT_ALGALON                 = 6,
     EVENT_DESPAWN_LEVIATHAN_VEHICLES    = 7,
     EVENT_LEVIATHAN_BREAK_DOOR          = 8,
-    EVENT_RESPAWN_ASSEMBLY_OF_IRON      = 9
+    EVENT_RESPAWN_ASSEMBLY_OF_IRON      = 9,
+    EVENT_SARA_SCREAM                   = 10,
+    EVENT_CREATE_TRAM_BUTTON            = 11,
+    EVENT_OPEN_KEEPERS_GATE             = 12
 };
 
 enum UlduarSpawnGroups

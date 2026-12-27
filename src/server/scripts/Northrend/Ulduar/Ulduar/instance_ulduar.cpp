@@ -17,11 +17,15 @@
 
 #include "ScriptMgr.h"
 #include "AreaBoundary.h"
+#include "ChatTextBuilder.h"
 #include "CreatureAI.h"
 #include "GameObject.h"
+#include "GameObjectAI.h"
+#include "GridNotifiersImpl.h"
 #include "InstanceScript.h"
 #include "Item.h"
 #include "Map.h"
+#include "PhasingHandler.h"
 #include "Player.h"
 #include "Spell.h"
 #include "SpellScript.h"
@@ -34,6 +38,16 @@ namespace Ulduar
 {
 // The voice of the radio before Flame Leviathan breaks through the gate
 Position const LeviathanRadioPos = { 354.8771f, -12.9024f, 409.8037f, 0.0f };
+
+Position const TramPos          = { 2307.0f, 284.632f, 424.288f, 0.0f };
+Position const TramButtonOffset = { 0.0f, -10.3064f, 0.0f, 1.5708f };
+
+Position const KeepersGatePos   = { 1903.96f, 252.687f, 418.044f, 0.0f };
+
+enum UlduarBroadcastTexts
+{
+    BROADCAST_TEXT_KEEPERS_GATE_UNLOCKS = 34401
+};
 
 static BossBoundaryData const boundaries =
 {
@@ -64,10 +78,6 @@ static DoorData const doorData[] =
     { GO_MIMIRON_DOOR_2,                DATA_MIMIRON,           DOOR_TYPE_ROOM },
     { GO_MIMIRON_DOOR_3,                DATA_MIMIRON,           DOOR_TYPE_ROOM },
     { GO_THORIM_ENCOUNTER_DOOR,         DATA_THORIM,            DOOR_TYPE_ROOM },
-    { GO_ANCIENT_GATE_OF_THE_KEEPERS,   DATA_HODIR,             DOOR_TYPE_PASSAGE },
-    { GO_ANCIENT_GATE_OF_THE_KEEPERS,   DATA_MIMIRON,           DOOR_TYPE_PASSAGE },
-    { GO_ANCIENT_GATE_OF_THE_KEEPERS,   DATA_THORIM,            DOOR_TYPE_PASSAGE },
-    { GO_ANCIENT_GATE_OF_THE_KEEPERS,   DATA_FREYA,             DOOR_TYPE_PASSAGE },
     { GO_VEZAX_DOOR,                    DATA_VEZAX,             DOOR_TYPE_PASSAGE },
     { GO_YOGG_SARON_DOOR,               DATA_YOGG_SARON,        DOOR_TYPE_ROOM },
     { GO_DOODAD_UL_SIGILDOOR_03,        DATA_ALGALON,           DOOR_TYPE_ROOM },
@@ -167,9 +177,13 @@ class instance_ulduar : public InstanceMapScript
                 _algalonSummoned = false;
                 _summonAlgalon = false;
                 _CoUAchivePlayerDeathMask = 0;
+                _tramRiding = false;
+                _keepersGateClosed = false;
 
                 memset(_summonObservationRingKeeper, 0, sizeof(_summonObservationRingKeeper));
                 memset(_summonYSKeeper, 0, sizeof(_summonYSKeeper));
+
+                _events.ScheduleEvent(EVENT_SARA_SCREAM, urand(10, 20) * MINUTE * IN_MILLISECONDS);
             }
 
             // Creatures
@@ -191,6 +205,10 @@ class instance_ulduar : public InstanceMapScript
             ObjectGuid HodirRareCacheGUID;
             ObjectGuid HodirChestGUID;
             ObjectGuid MimironTramGUID;
+            ObjectGuid TramButtonGUID;
+            ObjectGuid CallTramRingGUID;
+            ObjectGuid CallTramMimironGUID;
+            ObjectGuid KeepersGateGUID;
 
             ObjectGuid BrainRoomDoorGUIDs[3];
             ObjectGuid AlgalonSigilDoorGUID[3];
@@ -379,8 +397,19 @@ class instance_ulduar : public InstanceMapScript
                         MimironVehicleGUIDs[2] = creature->GetGUID();
                         break;
 
+                    // Summoned once, when their part of the raid is done or the raid returns on another day.
+                    // They have to stay when the grid would be unloaded, nothing summons them again
+                    case NPC_FREYA_OBSERVATION_RING:
+                    case NPC_HODIR_OBSERVATION_RING:
+                    case NPC_THORIM_OBSERVATION_RING:
+                    case NPC_MIMIRON_OBSERVATION_RING:
+                    case NPC_ALGALON:
+                        creature->setActive(true);
+                        break;
+
                     // Yogg-Saron
                     case NPC_FREYA_YS:
+                        creature->setActive(true);
                         KeeperGUIDs[0] = creature->GetGUID();
                         _summonYSKeeper[0] = false;
                         SaveToDB();
@@ -388,6 +417,7 @@ class instance_ulduar : public InstanceMapScript
                         DoUpdateWorldState(WORLD_STATE_YOGG_SARON_KEEPERS, keepersCount);
                         break;
                     case NPC_HODIR_YS:
+                        creature->setActive(true);
                         KeeperGUIDs[1] = creature->GetGUID();
                         _summonYSKeeper[1] = false;
                         SaveToDB();
@@ -395,6 +425,7 @@ class instance_ulduar : public InstanceMapScript
                         DoUpdateWorldState(WORLD_STATE_YOGG_SARON_KEEPERS, keepersCount);
                         break;
                     case NPC_THORIM_YS:
+                        creature->setActive(true);
                         KeeperGUIDs[2] = creature->GetGUID();
                         _summonYSKeeper[2] = false;
                         SaveToDB();
@@ -402,6 +433,7 @@ class instance_ulduar : public InstanceMapScript
                         DoUpdateWorldState(WORLD_STATE_YOGG_SARON_KEEPERS, keepersCount);
                         break;
                     case NPC_MIMIRON_YS:
+                        creature->setActive(true);
                         KeeperGUIDs[3] = creature->GetGUID();
                         _summonYSKeeper[3] = false;
                         SaveToDB();
@@ -487,6 +519,21 @@ class instance_ulduar : public InstanceMapScript
                         break;
                     case GO_MIMIRON_TRAM:
                         MimironTramGUID = gameObject->GetGUID();
+                        // It has to be in the world before it can take a passenger
+                        _events.RescheduleEvent(EVENT_CREATE_TRAM_BUTTON, 1s);
+                        break;
+                    case GO_CALL_TRAM_RING:
+                        CallTramRingGUID = gameObject->GetGUID();
+                        UpdateTramButton(gameObject);
+                        break;
+                    case GO_CALL_TRAM_MIMIRON:
+                        CallTramMimironGUID = gameObject->GetGUID();
+                        UpdateTramButton(gameObject);
+                        break;
+                    case GO_ANCIENT_GATE_OF_THE_KEEPERS:
+                        KeepersGateGUID = gameObject->GetGUID();
+                        if (AreKeepersFree() && !_keepersGateClosed)
+                            gameObject->SetGoState(GO_STATE_ACTIVE);
                         break;
                     case GO_LEVIATHAN_GATE:
                         LeviathanGateGUID = gameObject->GetGUID();
@@ -588,6 +635,97 @@ class instance_ulduar : public InstanceMapScript
                 }
             }
 
+            bool AreKeepersFree() const
+            {
+                return GetBossState(DATA_FREYA) == DONE && GetBossState(DATA_HODIR) == DONE && GetBossState(DATA_THORIM) == DONE && GetBossState(DATA_MIMIRON) == DONE;
+            }
+
+            void OpenKeepersGate()
+            {
+                _keepersGateClosed = false;
+                instance->LoadGrid(KeepersGatePos.GetPositionX(), KeepersGatePos.GetPositionY());
+                GameObject* gate = instance->GetGameObject(KeepersGateGUID);
+                if (!gate)
+                    return;
+
+                gate->SetGoState(GO_STATE_ACTIVE);
+
+                // The whole raid reads it, none of the keepers stands near enough to everybody
+                Trinity::BroadcastTextBuilder builder(gate, CHAT_MSG_RAID_BOSS_EMOTE, BROADCAST_TEXT_KEEPERS_GATE_UNLOCKS, GENDER_MALE);
+                Trinity::LocalizedPacketDo<Trinity::BroadcastTextBuilder> localizer(builder);
+                for (MapReference const& ref : instance->GetPlayers())
+                    if (Player* player = ref.GetSource())
+                        localizer(player);
+            }
+
+            // Nothing can be used during the ride, at a stop only the button on the tram and the one at the other end
+            void UpdateTramButton(GameObject* button) const
+            {
+                GameObject* tram = instance->GetGameObject(MimironTramGUID);
+                bool const atMimiron = tram && tram->GetGoState() != GO_STATE_TRANSPORT_ACTIVE;
+                bool const usable = !_tramRiding && (button->GetEntry() == GO_ACTIVATE_TRAM || (button->GetEntry() == GO_CALL_TRAM_RING) == atMimiron);
+                button->ApplyModFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE, !usable);
+            }
+
+            void SetTramRiding(bool riding)
+            {
+                _tramRiding = riding;
+                for (ObjectGuid const& guid : { TramButtonGUID, CallTramRingGUID, CallTramMimironGUID })
+                    if (GameObject* button = instance->GetGameObject(guid))
+                        UpdateTramButton(button);
+            }
+
+            void UseTramButton(uint32 entry)
+            {
+                if (_tramRiding)
+                    return;
+
+                // Whoever comes by the teleporter calls it from the other end
+                instance->LoadGrid(TramPos.GetPositionX(), TramPos.GetPositionY());
+                GameObject* tram = instance->GetGameObject(MimironTramGUID);
+                if (!tram)
+                    return;
+
+                bool const atMimiron = tram->GetGoState() != GO_STATE_TRANSPORT_ACTIVE;
+                if ((entry == GO_CALL_TRAM_RING && !atMimiron) || (entry == GO_CALL_TRAM_MIMIRON && atMimiron))
+                    return;
+
+                tram->SetGoState(atMimiron ? GO_STATE_TRANSPORT_ACTIVE : GO_STATE_TRANSPORT_STOPPED);
+                SetTramRiding(true);
+            }
+
+            void CreateTramButton()
+            {
+                GameObject* tram = instance->GetGameObject(MimironTramGUID);
+                if (!tram || !tram->IsInWorld() || instance->GetGameObject(TramButtonGUID))
+                    return;
+
+                TransportBase* transport = tram->ToTransportBase();
+                float x, y, z, o;
+                TramButtonOffset.GetPosition(x, y, z, o);
+                transport->CalculatePassengerPosition(x, y, z, &o);
+
+                GameObject* button = new GameObject();
+                if (!button->Create(instance->GenerateLowGuid<HighGuid::GameObject>(), GO_ACTIVATE_TRAM, instance, { x, y, z, o }, QuaternionData::fromEulerAnglesZYX(o, 0.0f, 0.0f), 255, GO_STATE_READY))
+                {
+                    delete button;
+                    return;
+                }
+
+                PhasingHandler::InheritPhaseShift(button, tram);
+                button->setActive(true); // the ride leads through grids without players
+                transport->AddPassenger(button);
+                button->m_movementInfo.transport.pos.Relocate(TramButtonOffset);
+                if (!instance->AddToMap(button))
+                {
+                    delete button;
+                    return;
+                }
+
+                TramButtonGUID = button->GetGUID();
+                UpdateTramButton(button);
+            }
+
             void TowerDestroyed(int32 action)
             {
                 instance->LoadGrid(364.0f, -16.0f); // make sure leviathan is loaded, some of the towers are far away from him
@@ -622,6 +760,12 @@ class instance_ulduar : public InstanceMapScript
                         if (Creature* hodir = instance->GetCreature(KeeperGUIDs[1]))
                             hodir->AI()->DoAction(5/*ACTION_FLASH_FREEZE*/);
                         break;
+
+                    // Tram to Mimiron
+                    case EVENT_TRAM_REACHED_RING:
+                    case EVENT_TRAM_REACHED_MIMIRON:
+                        SetTramRiding(false);
+                        break;
                 }
             }
 
@@ -629,6 +773,12 @@ class instance_ulduar : public InstanceMapScript
             {
                 if (!InstanceScript::SetBossState(type, state))
                     return false;
+
+                if (state == DONE && (type == DATA_FREYA || type == DATA_HODIR || type == DATA_THORIM || type == DATA_MIMIRON) && AreKeepersFree())
+                {
+                    _keepersGateClosed = true;
+                    _events.ScheduleEvent(EVENT_OPEN_KEEPERS_GATE, 30s);
+                }
 
                 switch (type)
                 {
@@ -727,9 +877,6 @@ class instance_ulduar : public InstanceMapScript
                     case DATA_ALGALON:
                         if (state == DONE)
                         {
-                            _events.CancelEvent(EVENT_UPDATE_ALGALON_TIMER);
-                            _events.CancelEvent(EVENT_DESPAWN_ALGALON);
-                            DoUpdateWorldState(WORLD_STATE_ALGALON_TIMER_ENABLED, 0);
                             _algalonTimer = 61;
                             if (GameObject* gameObject = instance->GetGameObject(GiftOfTheObserverGUID))
                                 gameObject->SetRespawnTime(gameObject->GetRespawnDelay());
@@ -824,12 +971,13 @@ class instance_ulduar : public InstanceMapScript
                     case DATA_DRIVE_ME_CRAZY:
                         IsDriveMeCrazyEligible = data ? true : false;
                         break;
-                    case EVENT_DESPAWN_ALGALON:
-                        DoUpdateWorldState(WORLD_STATE_ALGALON_TIMER_ENABLED, 1);
-                        DoUpdateWorldState(WORLD_STATE_ALGALON_DESPAWN_TIMER, 60);
+                    case DATA_TRAM_BUTTON:
+                        UseTramButton(data);
+                        break;
+                    case DATA_ALGALON_FIRST_PULL:
+                        // He leaves no more after one hour since patch 4.0.3, the saved value only tells that he was fought already
                         _algalonTimer = 60;
-                        _events.ScheduleEvent(EVENT_DESPAWN_ALGALON, 3600000);
-                        _events.ScheduleEvent(EVENT_UPDATE_ALGALON_TIMER, 60000);
+                        SaveToDB();
                         break;
                     case DATA_ALGALON_SUMMON_STATE:
                         _algalonSummoned = true;
@@ -1053,15 +1201,7 @@ class instance_ulduar : public InstanceMapScript
                 data >> tempState;
                 _algalonSummoned = tempState != 0;
                 if (_algalonSummoned && GetBossState(DATA_ALGALON) != DONE)
-                {
                     _summonAlgalon = true;
-                    if (_algalonTimer && _algalonTimer <= 60)
-                    {
-                        _events.ScheduleEvent(EVENT_UPDATE_ALGALON_TIMER, 60000);
-                        DoUpdateWorldState(WORLD_STATE_ALGALON_TIMER_ENABLED, 1);
-                        DoUpdateWorldState(WORLD_STATE_ALGALON_DESPAWN_TIMER, _algalonTimer);
-                    }
-                }
 
                 for (uint8 i = 0; i < 4; ++i)
                 {
@@ -1115,19 +1255,6 @@ class instance_ulduar : public InstanceMapScript
                 {
                     switch (eventId)
                     {
-                        case EVENT_UPDATE_ALGALON_TIMER:
-                            SaveToDB();
-                            DoUpdateWorldState(WORLD_STATE_ALGALON_DESPAWN_TIMER, --_algalonTimer);
-                            if (_algalonTimer)
-                                _events.ScheduleEvent(EVENT_UPDATE_ALGALON_TIMER, 60000);
-                            else
-                            {
-                                DoUpdateWorldState(WORLD_STATE_ALGALON_TIMER_ENABLED, 0);
-                                _events.CancelEvent(EVENT_UPDATE_ALGALON_TIMER);
-                                if (Creature* algalon = GetCreature(DATA_ALGALON))
-                                    algalon->AI()->DoAction(EVENT_DESPAWN_ALGALON);
-                            }
-                            break;
                         case EVENT_DESPAWN_LEVIATHAN_VEHICLES:
                             // Eject all players from vehicles and make them untargetable.
                             // They will be despawned after a while
@@ -1144,6 +1271,22 @@ class instance_ulduar : public InstanceMapScript
                         case EVENT_RESPAWN_ASSEMBLY_OF_IRON:
                             SetBossState(DATA_ASSEMBLY_OF_IRON, NOT_STARTED);
                             instance->SpawnGroupSpawn(SPAWN_GROUP_ASSEMBLY_OF_IRON, true);
+                            break;
+                        case EVENT_CREATE_TRAM_BUTTON:
+                            CreateTramButton();
+                            break;
+                        case EVENT_OPEN_KEEPERS_GATE:
+                            OpenKeepersGate();
+                            break;
+                        case EVENT_SARA_SCREAM:
+                            // She cries for help until the raid stands before the prison, silent while nobody is near enough to load her grid
+                            if (GetBossState(DATA_VEZAX) == DONE)
+                                break;
+
+                            if (Creature* sara = GetCreature(DATA_SARA))
+                                if (sara->IsAIEnabled() && !sara->IsInCombat())
+                                    sara->AI()->Talk(urand(0, 1)); // SAY_SARA_ULDUAR_SCREAM_1, SAY_SARA_ULDUAR_SCREAM_2
+                            _events.ScheduleEvent(EVENT_SARA_SCREAM, urand(10, 20) * MINUTE * IN_MILLISECONDS);
                             break;
                         default:
                             break;
@@ -1199,11 +1342,40 @@ class instance_ulduar : public InstanceMapScript
             uint32 _maxArmorItemLevel;
             uint32 _maxWeaponItemLevel;
             uint32 _CoUAchivePlayerDeathMask;
+            bool _tramRiding;
+            bool _keepersGateClosed; // all keepers are free, but the gate follows later
         };
 
         InstanceScript* GetInstanceScript(InstanceMap* map) const override
         {
             return new instance_ulduar_InstanceMapScript(map);
+        }
+};
+
+class go_ulduar_tram_button : public GameObjectScript
+{
+    public:
+        go_ulduar_tram_button() : GameObjectScript("go_ulduar_tram_button") { }
+
+        struct go_ulduar_tram_buttonAI : public GameObjectAI
+        {
+            go_ulduar_tram_buttonAI(GameObject* go) : GameObjectAI(go) { }
+
+            bool GossipHello(Player* /*player*/) override
+            {
+                if (me->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE))
+                    return true;
+
+                me->UseDoorOrButton(3 * IN_MILLISECONDS);
+                if (InstanceScript* instance = me->GetInstanceScript())
+                    instance->SetData(DATA_TRAM_BUTTON, me->GetEntry());
+                return true;
+            }
+        };
+
+        GameObjectAI* GetAI(GameObject* go) const override
+        {
+            return GetUlduarAI<go_ulduar_tram_buttonAI>(go);
         }
 };
 
@@ -1245,5 +1417,6 @@ void AddSC_instance_ulduar()
 {
     using namespace Ulduar;
     new instance_ulduar();
+    new go_ulduar_tram_button();
     new spell_ulduar_teleporter();
 }

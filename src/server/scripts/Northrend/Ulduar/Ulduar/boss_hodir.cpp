@@ -40,12 +40,12 @@ enum HodirYells
     SAY_AGGRO                                    = 0,
     SAY_SLAY                                     = 1,
     SAY_FLASH_FREEZE                             = 2,
-    SAY_STALACTITE                               = 3,
     SAY_DEATH                                    = 4,
     SAY_BERSERK                                  = 5,
     SAY_HARD_MODE_FAILED                         = 6,
     EMOTE_FREEZE                                 = 7,
-    EMOTE_BLOWS                                  = 8
+    EMOTE_BLOWS                                  = 8,
+    EMOTE_BERSERK                                = 9
 };
 
 enum HodirSpells
@@ -345,10 +345,20 @@ class boss_hodir : public CreatureScript
 
             void Reset() override
             {
+                // Beaten, no new helpers have to be frozen
+                if (instance->GetBossState(DATA_HODIR) == DONE)
+                    return;
+
                 Initialize();
 
                 _Reset();
                 me->SetReactState(REACT_PASSIVE);
+
+                // The ice blocks belong to the helpers and stay behind when these vanish
+                std::list<Creature*> iceBlocks;
+                GetCreatureListWithEntryInGrid(iceBlocks, me, NPC_ICE_BLOCK, 100.0f);
+                for (Creature* iceBlock : iceBlocks)
+                    iceBlock->DespawnOrUnsummon();
 
                 for (uint8 n = 0; n < FRIENDS_COUNT; ++n)
                     if (Creature* FrozenHelper = me->SummonCreature(Entry[n], SummonPositions[n], TEMPSUMMON_MANUAL_DESPAWN))
@@ -371,8 +381,8 @@ class boss_hodir : public CreatureScript
 
                 events.ScheduleEvent(EVENT_ICICLE, 2000);
                 events.ScheduleEvent(EVENT_FREEZE, 25000);
-                events.ScheduleEvent(EVENT_BLOWS, urand(60000, 65000));
-                events.ScheduleEvent(EVENT_FLASH_FREEZE, 45000);
+                events.ScheduleEvent(EVENT_BLOWS, urand(42000, 62000));
+                events.ScheduleEvent(EVENT_FLASH_FREEZE, urand(47000, 65000));
                 events.ScheduleEvent(EVENT_RARE_CACHE, 180000);
                 events.ScheduleEvent(EVENT_BERSERK, 480000);
             }
@@ -388,7 +398,6 @@ class boss_hodir : public CreatureScript
                 if (damage >= me->GetHealth())
                 {
                     damage = 0;
-                    Talk(SAY_DEATH);
                     if (iCouldSayThatThisCacheWasRare)
                         instance->SetData(DATA_HODIR_RARE_CACHE, 1);
 
@@ -410,6 +419,7 @@ class boss_hodir : public CreatureScript
                     // The credit spell applies no aura, the criteria of type "gain aura" have to be updated here
                     instance->DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET2, SPELL_KILL_CREDIT, 0, me);
                     me->SetFaction(FACTION_FRIENDLY);
+                    me->m_Events.AddEventAtOffset([this]() { Talk(SAY_DEATH); }, 5s);
                     me->DespawnOrUnsummon(10000);
 
                     _JustDied();
@@ -462,14 +472,18 @@ class boss_hodir : public CreatureScript
                                 (*itr)->CastSpell(me, SPELL_FLASH_FREEZE_VISUAL, true);
                             FlashFreeze();
                             events.CancelEvent(EVENT_FLASH_FREEZE_EFFECT);
-                            events.ScheduleEvent(EVENT_FLASH_FREEZE, urand(25000, 35000));
+                            events.ScheduleEvent(EVENT_FLASH_FREEZE, urand(40000, 50000));
                             break;
                         }
                         case EVENT_BLOWS:
-                            Talk(SAY_STALACTITE);
-                            Talk(EMOTE_BLOWS);
-                            DoCast(me, SPELL_FROZEN_BLOWS);
-                            events.ScheduleEvent(EVENT_BLOWS, urand(60000, 65000));
+                            // Refused for some seconds after Flash Freeze, both share a cooldown
+                            if (DoCast(me, SPELL_FROZEN_BLOWS) == SPELL_CAST_OK)
+                            {
+                                Talk(EMOTE_BLOWS);
+                                events.ScheduleEvent(EVENT_BLOWS, urand(50000, 60000));
+                            }
+                            else
+                                events.ScheduleEvent(EVENT_BLOWS, urand(5000, 10000));
                             break;
                         case EVENT_RARE_CACHE:
                             Talk(SAY_HARD_MODE_FAILED);
@@ -478,6 +492,7 @@ class boss_hodir : public CreatureScript
                             events.CancelEvent(EVENT_RARE_CACHE);
                             break;
                         case EVENT_BERSERK:
+                            Talk(EMOTE_BERSERK);
                             Talk(SAY_BERSERK);
                             DoCast(me, SPELL_BERSERK, true);
                             events.CancelEvent(EVENT_BERSERK);
@@ -788,7 +803,7 @@ class npc_hodir_shaman : public CreatureScript
                             if (Creature* hodir = instance->GetCreature(DATA_HODIR))
                                 if (Unit* target = hodir->AI()->SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
                                     DoCast(target, SPELL_STORM_CLOUD, true);
-                            events.ScheduleEvent(EVENT_STORM_CLOUD, urand(15000, 20000));
+                            events.ScheduleEvent(EVENT_STORM_CLOUD, urand(27000, 32000));
                             break;
                         default:
                             break;
@@ -1089,6 +1104,22 @@ public:
         return new spell_biting_cold_dot_AuraScript();
     }
 };
+
+// 64639, 64652 - Stomp (Champion of Hodir)
+class spell_champion_of_hodir_stomp : public SpellScript
+{
+    // One yard in front of him; at his combat reach the slow jump would last 4 seconds and go 35 yards high
+    void SetDest(SpellDestination& dest)
+    {
+        dest.Relocate(GetCaster()->GetPosition());
+        dest.RelocateOffset({ 1.0f, 0.0f, 0.0f, 0.0f });
+    }
+
+    void Register() override
+    {
+        OnDestinationTargetSelect.Register(&spell_champion_of_hodir_stomp::SetDest, EFFECT_0, TARGET_DEST_CASTER_FRONT);
+    }
+};
 }
 
 void AddSC_boss_hodir()
@@ -1107,4 +1138,5 @@ void AddSC_boss_hodir()
     new npc_flash_freeze();
     new spell_biting_cold();
     new spell_biting_cold_dot();
+    RegisterSpellScript(spell_champion_of_hodir_stomp);
 }

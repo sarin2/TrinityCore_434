@@ -43,9 +43,18 @@ enum VezaxEmotes
     EMOTE_ANIMUS                                 = 6,
     EMOTE_BARRIER                                = 7,
     EMOTE_SURGE_OF_DARKNESS                      = 8,
+    EMOTE_BARRIER_FADES                          = 9,
 
     // Saronite Vapor
-    EMOTE_VAPORS                                 = 0
+    EMOTE_VAPORS                                 = 0,
+
+    // Faceless Horror
+    EMOTE_VOID_BARRIER                           = 0
+};
+
+enum VezaxNPCs
+{
+    NPC_SARONITE_VAPORS                          = 33488
 };
 
 enum VezaxSpells
@@ -70,12 +79,21 @@ enum VezaxSpells
 
     SPELL_CORRUPTED_RAGE                         = 68415,
     SPELL_SHAMANTIC_RAGE                         = 30823,
+
+    // Faceless Horror
+    SPELL_VOID_WAVE                              = 63703,
+    SPELL_DEATH_GRIP                             = 64429,
+    SPELL_DOMINATE_MIND                          = 63713,
+    SPELL_SHADOW_CRASH_HORROR                    = 63722,
+    SPELL_VOID_BARRIER                           = 63710,
+    SPELL_SUMMON_VOID_BEAST                      = 63708,
 };
 
 enum VezaxActions
 {
     ACTION_VAPORS_SPAWN,
     ACTION_VAPORS_DIE,
+    ACTION_VAPORS_MERGE,
     ACTION_ANIMUS_DIE,
 };
 
@@ -94,6 +112,15 @@ enum VezaxEvents
 
     // Saronite Vapor
     EVENT_RANDOM_MOVE                            = 8,
+
+    // Vezax, hard mode
+    EVENT_VAPORS_MERGE                           = 9,
+    EVENT_SUMMON_ANIMUS                          = 10,
+
+    // Faceless Horror
+    EVENT_DEATH_GRIP                             = 11,
+    EVENT_DOMINATE_MIND                          = 12,
+    EVENT_SHADOW_CRASH_HORROR                    = 13,
 };
 
 enum Misc
@@ -143,8 +170,8 @@ class boss_general_vezax : public CreatureScript
                 CheckShamanisticRage();
 
                 events.ScheduleEvent(EVENT_SHADOW_CRASH, urand(8000, 10000));
-                events.ScheduleEvent(EVENT_SEARING_FLAMES, 12000);
-                events.ScheduleEvent(EVENT_MARK_OF_THE_FACELESS, urand(35000, 40000));
+                events.ScheduleEvent(EVENT_SEARING_FLAMES, urand(5000, 7000));
+                events.ScheduleEvent(EVENT_MARK_OF_THE_FACELESS, urand(15000, 20000));
                 events.ScheduleEvent(EVENT_SARONITE_VAPORS, 30000);
                 events.ScheduleEvent(EVENT_SURGE_OF_DARKNESS, 60000);
                 events.ScheduleEvent(EVENT_BERSERK, 600000);
@@ -176,7 +203,7 @@ class boss_general_vezax : public CreatureScript
                         }
                         case EVENT_SEARING_FLAMES:
                             DoCastAOE(SPELL_SEARING_FLAMES);
-                            events.ScheduleEvent(EVENT_SEARING_FLAMES, urand(14000, 17500));
+                            events.ScheduleEvent(EVENT_SEARING_FLAMES, urand(4000, 7000));
                             break;
                         case EVENT_MARK_OF_THE_FACELESS:
                         {
@@ -185,29 +212,37 @@ class boss_general_vezax : public CreatureScript
                                 target = SelectTarget(SELECT_TARGET_RANDOM, 0, 150.0f, true);
                             if (target)
                                 DoCast(target, SPELL_MARK_OF_THE_FACELESS);
-                            events.ScheduleEvent(EVENT_MARK_OF_THE_FACELESS, urand(35000, 45000));
+                            events.ScheduleEvent(EVENT_MARK_OF_THE_FACELESS, urand(21000, 34000));
                             break;
                         }
                         case EVENT_SURGE_OF_DARKNESS:
                             Talk(EMOTE_SURGE_OF_DARKNESS);
                             Talk(SAY_SURGE_OF_DARKNESS);
                             DoCast(me, SPELL_SURGE_OF_DARKNESS);
-                            events.ScheduleEvent(EVENT_SURGE_OF_DARKNESS, urand(50000, 70000));
+                            events.ScheduleEvent(EVENT_SURGE_OF_DARKNESS, urand(61500, 64500));
                             break;
                         case EVENT_SARONITE_VAPORS:
                             DoCast(SPELL_SUMMON_SARONITE_VAPORS);
-                            events.ScheduleEvent(EVENT_SARONITE_VAPORS, urand(30000, 35000));
-                            if (++vaporCount == 6 && smellSaronite)
-                            {
-                                Talk(SAY_HARDMODE);
-                                Talk(EMOTE_BARRIER);
-                                summons.DespawnAll();
-                                DoCast(me, SPELL_SARONITE_BARRIER);
-                                DoCast(SPELL_SUMMON_SARONITE_ANIMUS);
-                                me->AddLootMode(LOOT_MODE_HARD_MODE_1);
-                                events.CancelEvent(EVENT_SARONITE_VAPORS);
-                                events.CancelEvent(EVENT_SEARING_FLAMES);
-                            }
+                            if (++vaporCount < 8)
+                                events.ScheduleEvent(EVENT_SARONITE_VAPORS, urand(30000, 31000));
+                            if (vaporCount == 6 && smellSaronite)
+                                events.ScheduleEvent(EVENT_VAPORS_MERGE, urand(5000, 7000));
+                            break;
+                        case EVENT_VAPORS_MERGE:
+                            if (!smellSaronite)
+                                break;
+                            Talk(EMOTE_ANIMUS);
+                            summons.DoAction(ACTION_VAPORS_MERGE, EntryCheckPredicate(NPC_SARONITE_VAPORS));
+                            events.CancelEvent(EVENT_SARONITE_VAPORS);
+                            events.ScheduleEvent(EVENT_SUMMON_ANIMUS, urand(3500, 4000));
+                            break;
+                        case EVENT_SUMMON_ANIMUS:
+                            Talk(EMOTE_BARRIER);
+                            Talk(SAY_HARDMODE);
+                            summons.DespawnAll();
+                            DoCast(me, SPELL_SARONITE_BARRIER);
+                            DoCast(SPELL_SUMMON_SARONITE_ANIMUS);
+                            me->AddLootMode(LOOT_MODE_HARD_MODE_1);
                             break;
                         case EVENT_BERSERK:
                             Talk(SAY_BERSERK);
@@ -272,8 +307,8 @@ class boss_general_vezax : public CreatureScript
                         smellSaronite = false;
                         break;
                     case ACTION_ANIMUS_DIE:
+                        Talk(EMOTE_BARRIER_FADES);
                         me->RemoveAurasDueToSpell(SPELL_SARONITE_BARRIER);
-                        events.ScheduleEvent(EVENT_SEARING_FLAMES, urand(7000, 12000));
                         animusDead = true;
                         break;
                 }
@@ -400,6 +435,17 @@ class npc_saronite_vapors : public CreatureScript
             {
                 events.Reset();
                 events.ScheduleEvent(EVENT_RANDOM_MOVE, urand(5000, 7500));
+            }
+
+            void DoAction(int32 action) override
+            {
+                if (action != ACTION_VAPORS_MERGE)
+                    return;
+
+                events.Reset();
+                me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+                if (Creature* vezax = instance->GetCreature(DATA_VEZAX))
+                    me->GetMotionMaster()->MovePoint(0, vezax->GetPosition());
             }
 
             void UpdateAI(uint32 diff) override
@@ -582,6 +628,108 @@ class achievement_smell_saronite : public AchievementCriteriaScript
             return false;
         }
 };
+
+// 33772 - Faceless Horror
+struct npc_faceless_horror : public ScriptedAI
+{
+    npc_faceless_horror(Creature* creature) : ScriptedAI(creature), _summons(creature), _barrierDone(false) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _summons.DespawnAll();
+        _barrierDone = false;
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        // Not before the fight: the waves reach 100 yards and would pull him
+        DoCastSelf(SPELL_VOID_WAVE, true);
+
+        _events.ScheduleEvent(EVENT_DEATH_GRIP, 6s, 10s);
+        _events.ScheduleEvent(EVENT_SHADOW_CRASH_HORROR, 4s, 8s);
+        _events.ScheduleEvent(EVENT_DOMINATE_MIND, 14s, 20s);
+    }
+
+    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+    {
+        if (_barrierDone || damage >= me->GetHealth() || !me->HealthBelowPctDamaged(50, damage))
+            return;
+
+        _barrierDone = true;
+        Talk(EMOTE_VOID_BARRIER);
+        DoCastSelf(SPELL_VOID_BARRIER, true);
+        DoCastSelf(SPELL_SUMMON_VOID_BEAST, true);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+        if (Unit* victim = me->GetVictim())
+            summon->AI()->AttackStart(victim);
+    }
+
+    void SummonedCreatureDies(Creature* /*summon*/, Unit* /*killer*/) override
+    {
+        me->RemoveAurasDueToSpell(SPELL_VOID_BARRIER);
+    }
+
+    // The barrier must not stay when the beast vanished in another way
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        _summons.Despawn(summon);
+        me->RemoveAurasDueToSpell(SPELL_VOID_BARRIER);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_DEATH_GRIP:
+                    if (Unit* target = SelectTarget(SELECT_TARGET_MAXDISTANCE, 0, 100.0f, true))
+                        DoCast(target, SPELL_DEATH_GRIP);
+                    _events.Repeat(18s, 24s);
+                    break;
+                case EVENT_SHADOW_CRASH_HORROR:
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit* unit)
+                        {
+                            return unit->GetTypeId() == TYPEID_PLAYER && me->IsInRange(unit, 10.0f, 70.0f);
+                        }))
+                        DoCast(target, SPELL_SHADOW_CRASH_HORROR);
+                    _events.Repeat(8s, 12s);
+                    break;
+                case EVENT_DOMINATE_MIND:
+                    // One player; a charmed lone player would end the fight
+                    if (SelectTarget(SELECT_TARGET_RANDOM, 1, 60.0f, true))
+                        me->CastSpell(me, SPELL_DOMINATE_MIND, { SPELLVALUE_MAX_TARGETS, 1 });
+                    _events.Repeat(28s, 35s);
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    EventMap _events;
+    SummonList _summons;
+    bool _barrierDone;
+};
 }
 
 void AddSC_boss_general_vezax()
@@ -591,6 +739,7 @@ void AddSC_boss_general_vezax()
     new boss_general_vezax();
     new boss_saronite_animus();
     new npc_saronite_vapors();
+    RegisterUlduarCreatureAI(npc_faceless_horror);
     new spell_general_vezax_mark_of_the_faceless();
     new spell_general_vezax_mark_of_the_faceless_leech();
     new spell_general_vezax_saronite_vapors();

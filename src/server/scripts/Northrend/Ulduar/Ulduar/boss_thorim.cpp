@@ -591,7 +591,7 @@ class boss_thorim : public CreatureScript
                     if (Creature* sif = instance->GetCreature(DATA_SIF))
                     {
                         summons.Despawn(sif);
-                        sif->DespawnOrUnsummon(10000);
+                        sif->DespawnOrUnsummon(12000);
                     }
                 }
 
@@ -599,8 +599,8 @@ class boss_thorim : public CreatureScript
 
                 Talk(SAY_DEATH);
                 events.ScheduleEvent(EVENT_OUTRO_1, 4000);
-                events.ScheduleEvent(EVENT_OUTRO_2, _hardMode ? 8000 : 11000);
-                events.ScheduleEvent(EVENT_OUTRO_3, _hardMode ? 19000 : 21000);
+                events.ScheduleEvent(EVENT_OUTRO_2, _hardMode ? 10000 : 11000);
+                events.ScheduleEvent(EVENT_OUTRO_3, 21000);
 
                 me->m_Events.AddEvent(new KeeperDespawnEvent(me), me->m_Events.CalculateTime(35000));
             }
@@ -714,7 +714,7 @@ class boss_thorim : public CreatureScript
                             break;
                         case EVENT_CHARGE_ORB:
                             DoCastAOE(SPELL_CHARGE_ORB);
-                            events.Repeat(15000, 20000);
+                            events.Repeat(15000, 16000);
                             break;
                         case EVENT_SUMMON_ADDS:
                             SummonWave();
@@ -730,12 +730,11 @@ class boss_thorim : public CreatureScript
                             me->SetControlled(false, UNIT_STATE_ROOT);
                             me->GetMotionMaster()->MoveJump(2134.8f, -263.056f, 419.983f, me->GetOrientation(), 30.0f, 20.0f);
                             events.ScheduleEvent(EVENT_START_PERIODIC_CHARGE, 2000, 0, PHASE_2);
-                            events.ScheduleEvent(EVENT_UNBALANCING_STRIKE, 15000, 0, PHASE_2);
+                            events.ScheduleEvent(EVENT_UNBALANCING_STRIKE, 19000, 0, PHASE_2);
                             events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 20000, 0, PHASE_2);
                             break;
                         case EVENT_UNBALANCING_STRIKE:
-                            DoCastVictim(SPELL_UNBALANCING_STRIKE);
-                            events.Repeat(15000, 20000);
+                            events.Repeat(DoCastVictim(SPELL_UNBALANCING_STRIKE) == SPELL_CAST_OK ? 26000 : 500);
                             break;
                         case EVENT_CHAIN_LIGHTNING:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
