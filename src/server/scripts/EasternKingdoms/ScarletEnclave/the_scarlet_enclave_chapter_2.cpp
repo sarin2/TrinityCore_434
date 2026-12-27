@@ -16,6 +16,7 @@
  */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "CreatureTextMgr.h"
 #include "GameObject.h"
 #include "MotionMaster.h"
@@ -23,25 +24,33 @@
 #include "Player.h"
 #include "ScriptedEscortAI.h"
 #include "SpellInfo.h"
+#include "TemporarySummon.h"
 
 namespace TheScarletEnclave::Chapter2
 {
 /*######
 ## npc_koltira_deathweaver
+## Quest 12727 "Bloody Breakout"
 ######*/
 
 enum Koltira
 {
-    SAY_BREAKOUT1                   = 0,
-    SAY_BREAKOUT2                   = 1,
-    SAY_BREAKOUT3                   = 2,
-    SAY_BREAKOUT4                   = 3,
-    SAY_BREAKOUT5                   = 4,
-    SAY_BREAKOUT6                   = 5,
-    SAY_BREAKOUT7                   = 6,
-    SAY_BREAKOUT8                   = 7,
-    SAY_BREAKOUT9                   = 8,
-    SAY_BREAKOUT10                  = 9,
+    SAY_BREAKOUT_WEAPONS            = 0,
+    SAY_BREAKOUT_BARRIER            = 1,
+    SAY_BREAKOUT_WAVE_1             = 2,
+    SAY_BREAKOUT_WAVE_2             = 3,
+    SAY_BREAKOUT_WAVE_3             = 4,
+    SAY_BREAKOUT_VALROTH            = 5,
+    SAY_BREAKOUT_STAY_INSIDE        = 6,
+    SAY_BREAKOUT_VALROTH_DEAD       = 7,
+    SAY_BREAKOUT_LEAVE              = 8,
+    YELL_BREAKOUT_TAUNT             = 9,
+    SAY_BREAKOUT_START              = 10,
+
+    // High Inquisitor Valroth upstairs
+    YELL_UPSTAIRS_CHAIN_THEM        = 0,
+    YELL_UPSTAIRS_BE_CLEANSED       = 1,
+    YELL_UPSTAIRS_PURGE             = 2,
 
     SPELL_KOLTIRA_TRANSFORM         = 52899,
     SPELL_ANTI_MAGIC_ZONE           = 52894,
@@ -50,372 +59,442 @@ enum Koltira
 
     NPC_CRIMSON_ACOLYTE             = 29007,
     NPC_HIGH_INQUISITOR_VALROTH     = 29001,
+    NPC_VALROTH_UPSTAIRS            = 29011,
 
-    //not sure about this id
-    //NPC_DEATH_KNIGHT_MOUNT        = 29201,
-    MODEL_DEATH_KNIGHT_MOUNT        = 25278
+    MODEL_DEATH_KNIGHT_MOUNT        = 25278,
+
+    EVENT_WAVE_1                    = 1,
+    EVENT_WAVE_2,
+    EVENT_UPSTAIRS_BE_CLEANSED,
+    EVENT_WAVE_3,
+    EVENT_UPSTAIRS_PURGE,
+    EVENT_VALROTH,
+    EVENT_STAY_INSIDE,
+    EVENT_CHECK_FIGHTERS,
+    EVENT_LEAVE,
+    EVENT_TAUNT
 };
 
-class npc_koltira_deathweaver : public CreatureScript
+Position const BreakoutAttackersPos = { 1642.329f, -6045.818f, 127.583f, 0.0f };
+
+struct npc_koltira_deathweaver : public EscortAI
 {
-public:
-    npc_koltira_deathweaver() : CreatureScript("npc_koltira_deathweaver") { }
+    npc_koltira_deathweaver(Creature* creature) : EscortAI(creature), _summons(creature), _valrothDead(false), _emptyChecks(0) { }
 
-    struct npc_koltira_deathweaverAI : public EscortAI
+    void Reset() override
     {
-        npc_koltira_deathweaverAI(Creature* creature) : EscortAI(creature)
+        if (HasEscortState(STATE_ESCORT_ESCORTING))
+            return;
+
+        _events.Reset();
+        _summons.DespawnAll();
+        _players.clear();
+        _valrothGUID.Clear();
+        _valrothDead = false;
+        _emptyChecks = 0;
+        me->setActive(false);
+        me->SetReactState(REACT_PASSIVE);
+        me->LoadEquipment(0, true);
+        me->RemoveAurasDueToSpell(SPELL_ANTI_MAGIC_ZONE);
+        me->RemoveAurasDueToSpell(SPELL_KOLTIRA_TRANSFORM);
+        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+    }
+
+    void QuestAccept(Player* player, Quest const* quest) override
+    {
+        if (quest->GetQuestId() != QUEST_BREAKOUT)
+            return;
+
+        _players.insert(player->GetGUID());
+
+        // others may join the fight as long as he holds the barrier
+        if (HasEscortState(STATE_ESCORT_ESCORTING))
+            return;
+
+        me->SetStandState(UNIT_STAND_STATE_STAND);
+        Talk(SAY_BREAKOUT_START, player);
+        SetDespawnAtFar(false);
+        Start(false, false, player->GetGUID(), nullptr, true);
+        me->SetImmuneToNPC(true); // the crusaders of the house do not hinder him
+        me->setActive(true);      // the attempt also ends when all players are far away
+        _events.ScheduleEvent(EVENT_CHECK_FIGHTERS, 5s);
+    }
+
+    void WaypointReached(uint32 waypointId, uint32 /*pathId*/) override
+    {
+        switch (waypointId)
         {
-            Initialize();
-            me->SetReactState(REACT_DEFENSIVE);
-        }
-
-        void Initialize()
-        {
-            wave = 0;
-            waveTimer = 3000;
-            valrothGUID.Clear();
-        }
-
-        void Reset() override
-        {
-            if (!HasEscortState(STATE_ESCORT_ESCORTING))
-            {
-                Initialize();
-                me->LoadEquipment(0, true);
-                me->RemoveAurasDueToSpell(SPELL_ANTI_MAGIC_ZONE);
-                me->RemoveAurasDueToSpell(SPELL_KOLTIRA_TRANSFORM);
-                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-            }
-        }
-
-        void WaypointReached(uint32 waypointId, uint32 /*pathId*/) override
-        {
-            switch (waypointId)
-            {
-                case 0:
-                    Talk(SAY_BREAKOUT1);
-                    break;
-                case 1:
-                    me->SetStandState(UNIT_STAND_STATE_KNEEL);
-                    break;
-                case 2:
-                    me->SetStandState(UNIT_STAND_STATE_STAND);
-                    DoCast(me, SPELL_KOLTIRA_TRANSFORM);
-                    me->LoadEquipment();
-                    break;
-                case 3:
-                    SetEscortPaused(true);
-                    me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-                    me->SetStandState(UNIT_STAND_STATE_KNEEL);
-                    Talk(SAY_BREAKOUT2);
-                    DoCast(me, SPELL_ANTI_MAGIC_ZONE);
-                    break;
-                case 4:
-                    SetRun(true);
-                    break;
-                case 9:
-                    me->Mount(MODEL_DEATH_KNIGHT_MOUNT);
-                    break;
-                case 10:
-                    me->Dismount();
-                    break;
-            }
-        }
-
-        void JustSummoned(Creature* summoned) override
-        {
-            if (Player* player = GetPlayerForEscort())
-                summoned->AI()->AttackStart(player);
-
-            if (summoned->GetEntry() == NPC_HIGH_INQUISITOR_VALROTH)
-                valrothGUID = summoned->GetGUID();
-
-            summoned->SetImmuneToPC(false);
-        }
-
-        void SummonAcolyte(uint32 uiAmount)
-        {
-            for (uint32 i = 0; i < uiAmount; ++i)
-                me->SummonCreature(NPC_CRIMSON_ACOLYTE, 1642.329f, -6045.818f, 127.583f, 0.0f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-        }
-
-        void UpdateAI(uint32 uiDiff) override
-        {
-            EscortAI::UpdateAI(uiDiff);
-
-            if (HasEscortState(STATE_ESCORT_PAUSED))
-            {
-                if (waveTimer <= uiDiff)
-                {
-                    switch (wave)
-                    {
-                        case 0:
-                            Talk(SAY_BREAKOUT3);
-                            SummonAcolyte(3);
-                            waveTimer = 20000;
-                            break;
-                        case 1:
-                            Talk(SAY_BREAKOUT4);
-                            SummonAcolyte(3);
-                            waveTimer = 20000;
-                            break;
-                        case 2:
-                            Talk(SAY_BREAKOUT5);
-                            SummonAcolyte(4);
-                            waveTimer = 20000;
-                            break;
-                        case 3:
-                            Talk(SAY_BREAKOUT6);
-                            me->SummonCreature(NPC_HIGH_INQUISITOR_VALROTH, 1642.329f, -6045.818f, 127.583f, 0.0f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 1000);
-                            waveTimer = 1000;
-                            break;
-                        case 4:
-                        {
-                            Creature* temp = ObjectAccessor::GetCreature(*me, valrothGUID);
-
-                            if (!temp || !temp->IsAlive())
-                            {
-                                Talk(SAY_BREAKOUT8);
-                                waveTimer = 5000;
-                            }
-                            else
-                            {
-                                waveTimer = 2500;
-                                return;
-                            }
-                            break;
-                        }
-                        case 5:
-                            Talk(SAY_BREAKOUT9);
-                            me->RemoveAurasDueToSpell(SPELL_ANTI_MAGIC_ZONE);
-                            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-                            waveTimer = 2500;
-                            break;
-                        case 6:
-                            Talk(SAY_BREAKOUT10);
-                            SetEscortPaused(false);
-                            break;
-                    }
-
-                    ++wave;
-                }
-                else
-                    waveTimer -= uiDiff;
-            }
-        }
-
-        void QuestAccept(Player* player, const Quest* quest) override
-        {
-            if (quest->GetQuestId() == QUEST_BREAKOUT)
-            {
+            case 0:
+                Talk(SAY_BREAKOUT_WEAPONS);
+                break;
+            case 1:
+                me->SetStandState(UNIT_STAND_STATE_KNEEL);
+                TalkUpstairs(YELL_UPSTAIRS_CHAIN_THEM);
+                break;
+            case 2:
                 me->SetStandState(UNIT_STAND_STATE_STAND);
-
-                Start(false, false, player->GetGUID());
-            }
+                DoCastSelf(SPELL_KOLTIRA_TRANSFORM);
+                me->LoadEquipment();
+                break;
+            case 3:
+                SetEscortPaused(true);
+                me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+                me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+                me->SetStandState(UNIT_STAND_STATE_KNEEL);
+                Talk(SAY_BREAKOUT_BARRIER);
+                DoCastSelf(SPELL_ANTI_MAGIC_ZONE);
+                _events.ScheduleEvent(EVENT_WAVE_1, 6s);
+                break;
+            case 9:
+                me->Mount(MODEL_DEATH_KNIGHT_MOUNT);
+                break;
+            case 10:
+                // the base class would let him fall down dead here before the next one appears
+                me->DespawnOrUnsummon(500ms, 1s);
+                break;
+            default:
+                break;
         }
-
-    private:
-        uint8 wave;
-        uint32 waveTimer;
-        ObjectGuid valrothGUID;
-
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return new npc_koltira_deathweaverAI(creature);
-    }
-};
-
-//Scarlet courier
-enum ScarletCourierEnum
-{
-    SAY_TREE1                          = 0,
-    SAY_TREE2                          = 1,
-    SPELL_SHOOT                        = 52818,
-    GO_INCONSPICUOUS_TREE              = 191144,
-    NPC_SCARLET_COURIER                = 29076
-};
-
-class npc_scarlet_courier : public CreatureScript
-{
-public:
-    npc_scarlet_courier() : CreatureScript("npc_scarlet_courier") { }
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return new npc_scarlet_courierAI(creature);
     }
 
-    struct npc_scarlet_courierAI : public ScriptedAI
+    void JustSummoned(Creature* summon) override
     {
-        npc_scarlet_courierAI(Creature* creature) : ScriptedAI(creature)
+        _summons.Summon(summon);
+        summon->SetImmuneToPC(false);
+        if (Player* target = SelectFighter())
+            summon->AI()->AttackStart(target);
+    }
+
+    void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
+    {
+        if (summon->GetGUID() != _valrothGUID || _valrothDead)
+            return;
+
+        _valrothDead = true;
+        _events.Reset();
+        me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+        _events.ScheduleEvent(EVENT_LEAVE, 4s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        EscortAI::UpdateAI(diff);
+
+        if (!HasEscortState(STATE_ESCORT_ESCORTING))
+            return;
+
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
         {
-            Initialize();
-        }
-
-        void Initialize()
-        {
-            uiStage = 1;
-            uiStage_timer = 3000;
-        }
-
-        uint32 uiStage;
-        uint32 uiStage_timer;
-
-        void Reset() override
-        {
-            me->Mount(14338); // not sure about this id
-            Initialize();
-        }
-
-        void JustEngagedWith(Unit* /*who*/) override
-        {
-            Talk(SAY_TREE2);
-            me->Dismount();
-            uiStage = 0;
-        }
-
-        void MovementInform(uint32 type, uint32 id) override
-        {
-            if (type != POINT_MOTION_TYPE)
-                return;
-
-            if (id == 1)
-                uiStage = 2;
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            if (uiStage && !me->IsInCombat())
+            switch (eventId)
             {
-                if (uiStage_timer <= diff)
-                {
-                    switch (uiStage)
+                case EVENT_WAVE_1:
+                    Talk(SAY_BREAKOUT_WAVE_1);
+                    SummonAcolytes(3);
+                    _events.ScheduleEvent(EVENT_WAVE_2, 20s);
+                    break;
+                case EVENT_WAVE_2:
+                    Talk(SAY_BREAKOUT_WAVE_2);
+                    SummonAcolytes(3);
+                    _events.ScheduleEvent(EVENT_UPSTAIRS_BE_CLEANSED, 10s);
+                    break;
+                case EVENT_UPSTAIRS_BE_CLEANSED:
+                    TalkUpstairs(YELL_UPSTAIRS_BE_CLEANSED);
+                    _events.ScheduleEvent(EVENT_WAVE_3, 10s);
+                    break;
+                case EVENT_WAVE_3:
+                    Talk(SAY_BREAKOUT_WAVE_3);
+                    SummonAcolytes(4);
+                    _events.ScheduleEvent(EVENT_UPSTAIRS_PURGE, 10s);
+                    break;
+                case EVENT_UPSTAIRS_PURGE:
+                    TalkUpstairs(YELL_UPSTAIRS_PURGE);
+                    _events.ScheduleEvent(EVENT_VALROTH, 10s);
+                    break;
+                case EVENT_VALROTH:
+                    Talk(SAY_BREAKOUT_VALROTH);
+                    if (Creature* valroth = me->SummonCreature(NPC_HIGH_INQUISITOR_VALROTH, BreakoutAttackersPos, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 90 * IN_MILLISECONDS))
+                        _valrothGUID = valroth->GetGUID();
+                    // he comes down the stairs himself
+                    if (Creature* upstairs = me->FindNearestCreature(NPC_VALROTH_UPSTAIRS, 100.0f))
+                        upstairs->DespawnOrUnsummon(0s, 60s);
+                    _events.ScheduleEvent(EVENT_STAY_INSIDE, 12s);
+                    break;
+                case EVENT_STAY_INSIDE:
+                    Talk(SAY_BREAKOUT_STAY_INSIDE);
+                    _events.ScheduleEvent(EVENT_STAY_INSIDE, 30s);
+                    break;
+                case EVENT_CHECK_FIGHTERS:
+                    CheckFighters();
+                    _events.ScheduleEvent(EVENT_CHECK_FIGHTERS, 2s);
+                    break;
+                case EVENT_LEAVE:
+                    Talk(SAY_BREAKOUT_VALROTH_DEAD);
+                    _events.ScheduleEvent(EVENT_TAUNT, 7s);
+                    break;
+                case EVENT_TAUNT:
+                    if (me->HasAura(SPELL_ANTI_MAGIC_ZONE))
                     {
-                    case 1:
-                        me->SetWalk(true);
-                        if (GameObject* tree = me->FindNearestGameObject(GO_INCONSPICUOUS_TREE, 40.0f))
-                        {
-                            Talk(SAY_TREE1);
-                            float x, y, z;
-                            tree->GetContactPoint(me, x, y, z);
-                            me->GetMotionMaster()->MovePoint(1, x, y, z);
-                        }
-                        break;
-                    case 2:
-                        if (GameObject* tree = me->FindNearestGameObject(GO_INCONSPICUOUS_TREE, 40.0f))
-                            if (Unit* unit = tree->GetOwner())
-                                AttackStart(unit);
-                        break;
+                        Talk(SAY_BREAKOUT_LEAVE);
+                        me->RemoveAurasDueToSpell(SPELL_ANTI_MAGIC_ZONE);
+                        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+                        me->SetStandState(UNIT_STAND_STATE_STAND);
+                        _events.ScheduleEvent(EVENT_TAUNT, 4s);
                     }
-                    uiStage_timer = 3000;
-                    uiStage = 0;
-                } else uiStage_timer -= diff;
+                    else
+                    {
+                        Talk(YELL_BREAKOUT_TAUNT);
+                        SetRun(true);
+                        SetEscortPaused(false);
+                    }
+                    break;
+                default:
+                    break;
             }
-
-            if (!UpdateVictim())
-                return;
-
-            DoMeleeAttackIfReady();
         }
-    };
-
-};
-
-//Koltira & Valroth- Breakout
-
-enum valroth
-{
-  //SAY_VALROTH1                      = 0, Unused
-    SAY_VALROTH_AGGRO                 = 1,
-    SAY_VALROTH_RAND                  = 2,
-    SAY_VALROTH_DEATH                 = 3,
-    SPELL_RENEW                       = 38210,
-    SPELL_INQUISITOR_PENANCE          = 52922,
-    SPELL_VALROTH_SMITE               = 52926,
-    SPELL_SUMMON_VALROTH_REMAINS      = 52929
-};
-
-class npc_high_inquisitor_valroth : public CreatureScript
-{
-public:
-    npc_high_inquisitor_valroth() : CreatureScript("npc_high_inquisitor_valroth") { }
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return new npc_high_inquisitor_valrothAI(creature);
     }
 
-    struct npc_high_inquisitor_valrothAI : public ScriptedAI
+private:
+    void TalkUpstairs(uint8 group)
     {
-        npc_high_inquisitor_valrothAI(Creature* creature) : ScriptedAI(creature)
+        if (Creature* upstairs = me->FindNearestCreature(NPC_VALROTH_UPSTAIRS, 100.0f))
+            upstairs->AI()->Talk(group);
+    }
+
+    void SummonAcolytes(uint32 amount)
+    {
+        for (uint32 i = 0; i < amount; ++i)
+            me->SummonCreature(NPC_CRIMSON_ACOLYTE, me->GetRandomPoint(BreakoutAttackersPos, 2.0f), TEMPSUMMON_CORPSE_TIMED_DESPAWN, 30 * IN_MILLISECONDS);
+    }
+
+    // a living player who took the quest from him and is still close
+    Player* SelectFighter() const
+    {
+        std::vector<Player*> fighters;
+        for (ObjectGuid const& guid : _players)
+            if (Player* player = ObjectAccessor::GetPlayer(*me, guid))
+                if (player->IsAlive() && me->IsWithinDistInMap(player, 50.0f))
+                    fighters.push_back(player);
+
+        return fighters.empty() ? nullptr : Trinity::Containers::SelectRandomContainerElement(fighters);
+    }
+
+    void CheckFighters()
+    {
+        if (!SelectFighter())
         {
-            Initialize();
+            // nobody is left: the attempt has failed, the next one can start at once
+            if (++_emptyChecks < 5)
+                return;
+
+            for (ObjectGuid const& guid : _players)
+                if (Player* player = ObjectAccessor::GetPlayer(*me, guid))
+                    if (player->GetQuestStatus(QUEST_BREAKOUT) == QUEST_STATUS_INCOMPLETE)
+                        player->FailQuest(QUEST_BREAKOUT);
+
+            _summons.DespawnAll();
+            me->DespawnOrUnsummon(0s, 1s);
+            return;
         }
 
-        void Initialize()
-        {
-            uiRenew_timer = 1000;
-            uiInquisitor_Penance_timer = 2000;
-            uiValroth_Smite_timer = 1000;
-        }
+        _emptyChecks = 0;
 
-        uint32 uiRenew_timer;
-        uint32 uiInquisitor_Penance_timer;
-        uint32 uiValroth_Smite_timer;
+        // attackers who lost their enemy look for the next one
+        for (ObjectGuid const& guid : _summons)
+            if (Creature* summon = ObjectAccessor::GetCreature(*me, guid))
+                if (summon->IsAlive() && !summon->IsInEvadeMode() && !summon->GetVictim())
+                    if (Player* target = SelectFighter())
+                        summon->AI()->AttackStart(target);
+    }
 
-        void Reset() override
-        {
-            Initialize();
-        }
+    EventMap _events;
+    SummonList _summons;
+    GuidSet _players;
+    ObjectGuid _valrothGUID;
+    bool _valrothDead;
+    uint8 _emptyChecks;
+};
 
-        void JustEngagedWith(Unit* who) override
-        {
-            Talk(SAY_VALROTH_AGGRO);
-            DoCast(who, SPELL_VALROTH_SMITE);
-        }
+/*######
+## npc_scarlet_courier
+## Quest 12754 "Ambush At The Overlook"
+######*/
 
-        void UpdateAI(uint32 diff) override
+enum ScarletCourier
+{
+    SAY_COURIER_TREE                = 0,
+    SAY_COURIER_NO_TREE             = 1,
+
+    SPELL_MAKESHIFT_COVER           = 53061,
+
+    MODEL_COURIER_MOUNT             = 14338,
+
+    EVENT_COURIER_NOTICE            = 1,
+    EVENT_COURIER_APPROACH
+};
+
+struct npc_scarlet_courier : public ScriptedAI
+{
+    npc_scarlet_courier(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        _summonerGUID = summoner->GetGUID();
+        me->SetWalk(true);
+        me->Mount(MODEL_COURIER_MOUNT);
+        _events.ScheduleEvent(EVENT_COURIER_NOTICE, 3s);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.Reset();
+        me->Dismount();
+        me->SetWalk(false);
+        Talk(SAY_COURIER_NO_TREE);
+    }
+
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        // the next tree calls the next courier
+        ScriptedAI::EnterEvadeMode(why);
+        me->DespawnOrUnsummon(3s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
         {
-            if (uiRenew_timer <= diff)
+            Unit* summoner = ObjectAccessor::GetUnit(*me, _summonerGUID);
+            if (!summoner || !summoner->IsAlive() || !me->IsWithinDistInMap(summoner, 100.0f))
             {
-                Shout();
-                DoCast(me, SPELL_RENEW);
-                uiRenew_timer = urand(1000, 6000);
-            } else uiRenew_timer -= diff;
+                me->DespawnOrUnsummon();
+                return;
+            }
 
-            if (uiInquisitor_Penance_timer <= diff)
+            switch (eventId)
             {
-                Shout();
-                DoCastVictim(SPELL_INQUISITOR_PENANCE);
-                uiInquisitor_Penance_timer = urand(2000, 7000);
-            } else uiInquisitor_Penance_timer -= diff;
-
-            if (uiValroth_Smite_timer <= diff)
-            {
-                Shout();
-                DoCastVictim(SPELL_VALROTH_SMITE);
-                uiValroth_Smite_timer = urand(1000, 6000);
-            } else uiValroth_Smite_timer -= diff;
-
-            DoMeleeAttackIfReady();
+                case EVENT_COURIER_NOTICE:
+                    Talk(SAY_COURIER_TREE);
+                    me->GetMotionMaster()->MoveFollow(summoner, 1.0f, 0.0f);
+                    _events.ScheduleEvent(EVENT_COURIER_APPROACH, 1s);
+                    break;
+                case EVENT_COURIER_APPROACH:
+                    // he comes to the player, also when that one has left the tree
+                    if (me->IsWithinDistInMap(summoner, 5.0f))
+                    {
+                        summoner->RemoveAurasDueToSpell(SPELL_MAKESHIFT_COVER);
+                        me->GetMotionMaster()->Clear();
+                        AttackStart(summoner);
+                    }
+                    else
+                        _events.ScheduleEvent(EVENT_COURIER_APPROACH, 500ms);
+                    break;
+                default:
+                    break;
+            }
         }
 
-        void Shout()
+        if (!UpdateVictim())
+            return;
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    EventMap _events;
+    ObjectGuid _summonerGUID;
+};
+
+/*######
+## npc_high_inquisitor_valroth
+######*/
+
+enum Valroth
+{
+    SAY_VALROTH_AGGRO               = 1,
+    SAY_VALROTH_RAND                = 2,
+    SAY_VALROTH_DEATH               = 3,
+
+    SPELL_RENEW                     = 38210,
+    SPELL_INQUISITOR_PENANCE        = 52922,
+    SPELL_VALROTH_SMITE             = 52926,
+    SPELL_SUMMON_VALROTH_REMAINS    = 52929,
+
+    EVENT_RENEW                     = 1,
+    EVENT_PENANCE,
+    EVENT_SMITE
+};
+
+struct npc_high_inquisitor_valroth : public ScriptedAI
+{
+    npc_high_inquisitor_valroth(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        Talk(SAY_VALROTH_AGGRO);
+        _events.ScheduleEvent(EVENT_SMITE, 1s);
+        _events.ScheduleEvent(EVENT_PENANCE, 4s, 7s);
+        _events.ScheduleEvent(EVENT_RENEW, 5s, 9s);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        Talk(SAY_VALROTH_DEATH);
+        // the remains lie where he fell and may be searched by everybody with the quest
+        DoCastSelf(SPELL_SUMMON_VALROTH_REMAINS, true);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
         {
-            if (rand32() % 100 < 15)
+            if (roll_chance_i(15))
                 Talk(SAY_VALROTH_RAND);
+
+            switch (eventId)
+            {
+                case EVENT_RENEW:
+                    if (HealthBelowPct(90))
+                        DoCastSelf(SPELL_RENEW);
+                    _events.ScheduleEvent(EVENT_RENEW, 15s, 20s);
+                    break;
+                case EVENT_PENANCE:
+                    DoCastVictim(SPELL_INQUISITOR_PENANCE);
+                    _events.ScheduleEvent(EVENT_PENANCE, 5s, 9s);
+                    break;
+                case EVENT_SMITE:
+                    DoCastVictim(SPELL_VALROTH_SMITE);
+                    _events.ScheduleEvent(EVENT_SMITE, 3s, 6s);
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
 
-        void JustDied(Unit* killer) override
-        {
-            Talk(SAY_VALROTH_DEATH);
-            if (killer)
-                killer->CastSpell(me, SPELL_SUMMON_VALROTH_REMAINS, true);
-        }
-    };
+        DoMeleeAttackIfReady();
+    }
 
+private:
+    EventMap _events;
 };
 
 /*######
@@ -610,8 +689,8 @@ public:
 void AddSC_the_scarlet_enclave_chapter_2()
 {
     using namespace TheScarletEnclave::Chapter2;
-    new npc_scarlet_courier();
-    new npc_koltira_deathweaver();
-    new npc_high_inquisitor_valroth();
+    RegisterCreatureAI(npc_scarlet_courier);
+    RegisterCreatureAI(npc_koltira_deathweaver);
+    RegisterCreatureAI(npc_high_inquisitor_valroth);
     new npc_a_special_surprise();
 }

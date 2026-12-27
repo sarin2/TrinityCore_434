@@ -21,6 +21,7 @@
 #include "CreatureAIImpl.h"
 #include "GameObject.h"
 #include "GameObjectAI.h"
+#include "GameTime.h"
 #include "Log.h"
 #include "MotionMaster.h"
 #include "MoveSplineInit.h"
@@ -31,6 +32,7 @@
 #include "ScriptedGossip.h"
 #include "SpellScript.h"
 #include "SpellInfo.h"
+#include "TemporarySummon.h"
 #include "Vehicle.h"
 #include <G3D/Vector3.h>
 
@@ -166,6 +168,10 @@ public:
 
         void EventStart(Creature* anchor, Player* target)
         {
+            // already set free by somebody else, or still on the way back to the prison
+            if (phase != PHASE_CHAINED || me->IsInEvadeMode())
+                return;
+
             wait_timer = 5000;
             phase = PHASE_TO_EQUIP;
 
@@ -184,7 +190,8 @@ public:
             switch (phase)
             {
             case PHASE_CHAINED:
-                if (!anchorGUID)
+                // anchor and prison are looked for at home: during the way back another prison would be the nearest one
+                if (!anchorGUID && !me->IsInEvadeMode())
                 {
                     if (Creature* anchor = me->FindNearestCreature(29521, 30))
                     {
@@ -242,9 +249,14 @@ public:
                         me->SetReactState(REACT_AGGRESSIVE);
                         phase = PHASE_ATTACKING;
 
-                        if (Player* target = ObjectAccessor::GetPlayer(*me, playerGUID))
-                            AttackStart(target);
                         wait_timer = 0;
+
+                        // back into the chains when the one who set him free went away in the meantime
+                        Player* target = ObjectAccessor::GetPlayer(*me, playerGUID);
+                        if (target && target->IsAlive() && me->IsWithinDistInMap(target, 100.0f))
+                            AttackStart(target);
+                        else
+                            EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
                     }
                 }
                 break;
@@ -673,7 +685,7 @@ public:
 enum DarkRiderOfAcherus
 {
     SAY_DARK_RIDER              = 0,
-    SPELL_DESPAWN_HORSE         = 51918
+    SPELL_DESPAWN_HORSE         = 52267
 };
 
 class npc_dark_rider_of_acherus : public CreatureScript
@@ -716,8 +728,11 @@ class npc_dark_rider_of_acherus : public CreatureScript
                             Phase = 1;
                             break;
                         case 1:
-                            if (Unit* target = ObjectAccessor::GetUnit(*me, TargetGUID))
+                            if (Creature* target = ObjectAccessor::GetCreature(*me, TargetGUID))
+                            {
                                 DoCast(target, SPELL_DESPAWN_HORSE, true);
+                                target->DespawnOrUnsummon(500ms);
+                            }
                             PhaseTimer = 3000;
                             Phase = 2;
                             break;
@@ -745,7 +760,7 @@ class npc_dark_rider_of_acherus : public CreatureScript
                 TargetGUID = who->GetGUID();
                 me->SetWalk(true);
                 me->SetSpeedRate(MOVE_RUN, 0.4f);
-                me->GetMotionMaster()->MoveChase(who);
+                me->GetMotionMaster()->MoveCloserAndStop(0, who, 3.0f);
                 me->SetTarget(TargetGUID);
                 Intro = true;
             }
@@ -779,6 +794,7 @@ enum SalanarTheHorseman
     SPELL_DELIVER_STOLEN_HORSE        = 52264,
     SPELL_CALL_DARK_RIDER             = 52266,
     SPELL_EFFECT_OVERTAKE             = 52349,
+    SPELL_DEATH_RACE_COMPLETE         = 52361,
     SPELL_REALM_OF_SHADOWS            = 52693
 };
 
@@ -814,6 +830,7 @@ public:
                         if (charmer->HasAura(SPELL_EFFECT_STOLEN_HORSE))
                         {
                             charmer->RemoveAurasDueToSpell(SPELL_EFFECT_STOLEN_HORSE);
+                            charmer->ExitVehicle();
                             creatureCaster->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
                             creatureCaster->SetFaction(FACTION_FRIENDLY);
                             DoCast(creatureCaster, SPELL_CALL_DARK_RIDER, true);
@@ -825,34 +842,88 @@ public:
             }
         }
 
+        // "The Horseman's Call" brings him into the realm of shadows, he comes for the one who called
+        void IsSummonedBy(Unit* summoner) override
+        {
+            if (me->GetEntry() != NPC_SALANAR_IN_REALM_OF_SHADOWS)
+                return;
+
+            _callerGUID = summoner->GetGUID();
+            me->SetFacingToObject(summoner);
+            _callTimer = 1000;
+        }
+
         void MoveInLineOfSight(Unit* who) override
         {
             ScriptedAI::MoveInLineOfSight(who);
 
             if (who->GetTypeId() == TYPEID_UNIT && who->IsVehicle() && me->IsWithinDistInMap(who, 5.0f))
-            {
                 if (Unit* charmer = who->GetCharmer())
-                {
                     if (Player* player = charmer->ToPlayer())
-                    {
-                        // for quest Into the Realm of Shadows(QUEST_INTO_REALM_OF_SHADOWS)
-                        if (me->GetEntry() == NPC_SALANAR_IN_REALM_OF_SHADOWS && player->GetQuestStatus(QUEST_INTO_REALM_OF_SHADOWS) == QUEST_STATUS_INCOMPLETE)
-                        {
-                            player->GroupEventHappens(QUEST_INTO_REALM_OF_SHADOWS, me);
-                            Talk(SALANAR_SAY);
-                            charmer->RemoveAurasDueToSpell(SPELL_EFFECT_OVERTAKE);
-                            if (Creature* creature = who->ToCreature())
-                            {
-                                creature->DespawnOrUnsummon();
-                                //creature->Respawn(true);
-                            }
-                        }
+                        if (!_callerGUID || _callerGUID == player->GetGUID()) // the horses of the others belong to their own call
+                            TakeDeathcharger(player, who->ToCreature());
+        }
 
+        void UpdateAI(uint32 diff) override
+        {
+            if (_callTimer)
+            {
+                if (_callTimer <= diff)
+                {
+                    _callTimer = 0;
+                    if (Player* player = ObjectAccessor::GetPlayer(*me, _callerGUID))
+                        if (Creature* horse = player->GetVehicleCreatureBase())
+                            TakeDeathcharger(player, horse);
+                }
+                else
+                    _callTimer -= diff;
+            }
+
+            if (_creditTimer)
+            {
+                if (_creditTimer <= diff)
+                {
+                    _creditTimer = 0;
+                    if (Creature* horse = ObjectAccessor::GetCreature(*me, _horseGUID))
+                        horse->DespawnOrUnsummon();
+                    if (Player* player = ObjectAccessor::GetPlayer(*me, _callerGUID))
+                    {
+                        player->RemoveAurasDueToSpell(SPELL_EFFECT_OVERTAKE);
+                        me->CastSpell(player, SPELL_DEATH_RACE_COMPLETE, true); // only for the rider himself
                         player->RemoveAurasDueToSpell(SPELL_REALM_OF_SHADOWS);
                     }
                 }
+                else
+                    _creditTimer -= diff;
             }
+
+            ScriptedAI::UpdateAI(diff);
         }
+
+    private:
+        void TakeDeathcharger(Player* player, Creature* horse)
+        {
+            if (_creditTimer)
+                return;
+
+            // for quest Into the Realm of Shadows(QUEST_INTO_REALM_OF_SHADOWS)
+            if (me->GetEntry() == NPC_SALANAR_IN_REALM_OF_SHADOWS && player->GetQuestStatus(QUEST_INTO_REALM_OF_SHADOWS) == QUEST_STATUS_INCOMPLETE)
+            {
+                // with the completed quest the player leaves the realm at once, so the words come first
+                _callerGUID = player->GetGUID();
+                _horseGUID = horse->GetGUID();
+                _creditTimer = 3000;
+                Talk(SALANAR_SAY);
+                me->HandleEmoteCommand(EMOTE_ONESHOT_BOW);
+            }
+            else
+                player->RemoveAurasDueToSpell(SPELL_REALM_OF_SHADOWS);
+        }
+
+        ObjectGuid _callerGUID;
+        ObjectGuid _horseGUID;
+        uint32 _callTimer = 0;
+        uint32 _creditTimer = 0;
     };
 
     CreatureAI* GetAI(Creature* creature) const override
@@ -864,6 +935,11 @@ public:
 /*######
 ## npc_ros_dark_rider
 ######*/
+
+enum RealmOfShadowsDarkRider
+{
+    EMOTE_DEATHCHARGER_REARS_UP = 0
+};
 
 class npc_ros_dark_rider : public CreatureScript
 {
@@ -903,11 +979,14 @@ public:
             if (!deathcharger || !killer)
                 return;
 
-            if (killer->GetTypeId() == TYPEID_PLAYER && deathcharger->GetTypeId() == TYPEID_UNIT && deathcharger->IsVehicle())
+            // the ghoul of the death knight may land the last blow, too
+            if (killer->GetCharmerOrOwnerPlayerOrPlayerItself() && deathcharger->GetTypeId() == TYPEID_UNIT && deathcharger->IsVehicle())
             {
                 deathcharger->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
                 deathcharger->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                 deathcharger->SetFaction(2096);
+                deathcharger->HandleEmoteCommand(EMOTE_ONESHOT_MOUNT_SPECIAL);
+                deathcharger->AI()->Talk(EMOTE_DEATHCHARGER_REARS_UP);
             }
         }
     };
@@ -917,11 +996,22 @@ public:
 // correct way: 52312 52314 52555 ...
 enum TheGiftThatKeepsOnGiving
 {
-    SAY_LINE_0 = 0,
+    SAY_LINE_0          = 0,
+    SAY_GOTHIK_PIT      = 0,
 
-    NPC_GHOULS = 28845,
-    NPC_GHOSTS = 28846,
+    NPC_GHOULS          = 28845,
+    NPC_GHOSTS          = 28846,
+
+    SPELL_GHOUL_CREDIT  = 52517,
+
+    QUEST_THE_GIFT      = 12698,
+
+    POINT_PIT           = 1,
+    ACTION_ENTER_PIT    = 1
 };
+
+// the diggings in the middle of the camp
+Position const ScarletGhoulPitPos = { 2369.0f, -5771.5f, 151.37f };
 
 class npc_dkc1_gothik : public CreatureScript
 {
@@ -938,33 +1028,40 @@ public:
         npc_dkc1_gothikAI(Creature* creature) : ScriptedAI(creature) { }
 
         void MoveInLineOfSight(Unit* who) override
-
         {
             ScriptedAI::MoveInLineOfSight(who);
 
-            if (who->GetEntry() == NPC_GHOULS && me->IsWithinDistInMap(who, 10.0f))
+            if (who->GetEntry() != NPC_GHOULS || !me->IsWithinDistInMap(who, 10.0f))
+                return;
+
+            Unit* owner = who->GetOwner();
+            Player* player = owner ? owner->ToPlayer() : nullptr;
+            if (!player)
+                return;
+
+            Creature* ghoul = who->ToCreature();
+            if (player->GetQuestStatus(QUEST_THE_GIFT) == QUEST_STATUS_INCOMPLETE)
+                ghoul->CastSpell(player, SPELL_GHOUL_CREDIT, true);
+
+            // from now on the ghoul serves Gothik, who sends it to work in the pit
+            Position pos = ghoul->GetPosition();
+            ghoul->DespawnOrUnsummon();
+            if (Creature* worker = me->SummonCreature(NPC_GHOULS, pos, TEMPSUMMON_TIMED_DESPAWN, 30s))
+                worker->AI()->DoAction(ACTION_ENTER_PIT);
+
+            if (GameTime::GetGameTimeMS() >= _nextTalk)
             {
-                if (Unit* owner = who->GetOwner())
-                {
-                    if (Player* player = owner->ToPlayer())
-                    {
-                        Creature* creature = who->ToCreature();
-                        if (player->GetQuestStatus(12698) == QUEST_STATUS_INCOMPLETE)
-                            creature->CastSpell(owner, 52517, true);
-
-                        /// @todo Creatures must not be removed, but, must instead
-                        //      stand next to Gothik and be commanded into the pit
-                        //      and dig into the ground.
-                        creature->DespawnOrUnsummon();
-
-                        if (player->GetQuestStatus(12698) == QUEST_STATUS_COMPLETE)
-                            owner->RemoveAllMinionsByEntry(NPC_GHOSTS);
-                    }
-                }
+                _nextTalk = GameTime::GetGameTimeMS() + 4000;
+                Talk(SAY_GOTHIK_PIT);
             }
-        }
-    };
 
+            if (player->GetQuestStatus(QUEST_THE_GIFT) == QUEST_STATUS_COMPLETE)
+                player->RemoveAllMinionsByEntry(NPC_GHOSTS);
+        }
+
+    private:
+        uint32 _nextTalk = 0;
+    };
 };
 
 struct npc_scarlet_ghoul : public ScriptedAI
@@ -981,6 +1078,26 @@ struct npc_scarlet_ghoul : public ScriptedAI
         if (urand(0, 1))
             if (Unit* owner = me->GetOwner())
                 Talk(SAY_LINE_0, owner);
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action != ACTION_ENTER_PIT)
+            return;
+
+        me->SetReactState(REACT_PASSIVE);
+        me->SetImmuneToAll(true);
+        me->GetMotionMaster()->MovePoint(POINT_PIT, me->GetRandomPoint(ScarletGhoulPitPos, 3.0f));
+    }
+
+    void MovementInform(uint32 type, uint32 pointId) override
+    {
+        if (type != POINT_MOTION_TYPE || pointId != POINT_PIT)
+            return;
+
+        // digs itself into the ground
+        me->HandleEmoteCommand(EMOTE_ONESHOT_SUBMERGE);
+        me->DespawnOrUnsummon(3s);
     }
 
     void FindMinions(Unit* owner)
