@@ -91,7 +91,9 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <queue>
 
 float baseMoveSpeed[MAX_MOVE_TYPE] =
@@ -9226,8 +9228,8 @@ void Unit::SetHealth(uint32 val)
 
 void Unit::SetMaxHealth(uint32 val)
 {
-    if (!val)
-        val = 1;
+    // The client reads the health as a signed value and shows a unit above this limit as dead
+    val = std::clamp<uint32>(val, 1, std::numeric_limits<int32>::max());
 
     uint32 health = GetHealth();
     SetUInt32Value(UNIT_FIELD_MAXHEALTH, val);

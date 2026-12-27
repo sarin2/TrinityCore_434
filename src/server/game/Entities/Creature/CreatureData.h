@@ -25,6 +25,8 @@
 #include "SpawnData.h"
 #include "UnitDefines.h"
 #include "WorldPacket.h"
+#include <algorithm>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -477,7 +479,7 @@ struct TC_GAME_API CreatureBaseStats
     // Helpers
     uint32 GenerateHealth(CreatureTemplate const* info) const
     {
-        return uint32(ceil(BaseHealth[info->GetHealthScalingExpansion()] * info->ModHealth * info->ModHealthExtra));
+        return uint32(std::min<double>(ceil(BaseHealth[info->GetHealthScalingExpansion()] * info->ModHealth * info->ModHealthExtra), std::numeric_limits<int32>::max()));
     }
 
     uint32 GenerateArmor(CreatureTemplate const* info) const

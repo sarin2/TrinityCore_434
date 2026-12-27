@@ -317,7 +317,7 @@ void CreatureTextMgr::SendSound(Creature* source, uint32 sound, CreatureTextSoun
     switch (soundType)
     {
         case CreatureTextSoundType::DirectSound:
-            SendNonChatPacket(source, WorldPackets::Misc::PlaySound(source->GetGUID(), sound).Write(), msgType, whisperTarget, range, team, gmOnly);
+            SendNonChatPacket(source, WorldPackets::Misc::PlaySound(source->GetGUID(), sound).Write(), msgType, whisperTarget, range, team, gmOnly, sound);
             break;
         case CreatureTextSoundType::ObjectSound:
             SendNonChatPacket(source, WorldPackets::Misc::PlayObjectSound(source->GetGUID(), whisperTarget ? whisperTarget->GetGUID() : source->GetGUID(), sound).Write(), msgType, whisperTarget, range, team, gmOnly);
@@ -330,8 +330,17 @@ void CreatureTextMgr::SendSound(Creature* source, uint32 sound, CreatureTextSoun
     }
 }
 
-void CreatureTextMgr::SendNonChatPacket(WorldObject* source, WorldPacket const* data, ChatMsg msgType, WorldObject const* whisperTarget, CreatureTextRange range, Team team, bool gmOnly) const
+void CreatureTextMgr::SendNonChatPacket(WorldObject* source, WorldPacket const* data, ChatMsg msgType, WorldObject const* whisperTarget, CreatureTextRange range, Team team, bool gmOnly, uint32 voice /*= 0*/) const
 {
+    // The client stays silent when it does not know the speaker, so players of a dungeon hear a distant voice from their own character
+    auto sendToPlayer = [source, data, voice](Player* player)
+    {
+        if (voice && source->GetMap()->IsDungeon() && !player->HaveAtClient(source))
+            player->SendDirectMessage(WorldPackets::Misc::PlaySound(player->GetGUID(), voice).Write());
+        else
+            player->SendDirectMessage(data);
+    };
+
     switch (msgType)
     {
         case CHAT_MSG_MONSTER_PARTY:
@@ -371,7 +380,7 @@ void CreatureTextMgr::SendNonChatPacket(WorldObject* source, WorldPacket const* 
             Map::PlayerList const& players = source->GetMap()->GetPlayers();
             for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
                 if (itr->GetSource()->GetAreaId() == areaId && (!team || Team(itr->GetSource()->GetTeam()) == team) && (!gmOnly || itr->GetSource()->IsGameMaster()))
-                    itr->GetSource()->SendDirectMessage(data);
+                    sendToPlayer(itr->GetSource());
             return;
         }
         case TEXT_RANGE_ZONE:
@@ -380,7 +389,7 @@ void CreatureTextMgr::SendNonChatPacket(WorldObject* source, WorldPacket const* 
             Map::PlayerList const& players = source->GetMap()->GetPlayers();
             for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
                 if (itr->GetSource()->GetZoneId() == zoneId && (!team || Team(itr->GetSource()->GetTeam()) == team) && (!gmOnly || itr->GetSource()->IsGameMaster()))
-                    itr->GetSource()->SendDirectMessage(data);
+                    sendToPlayer(itr->GetSource());
             return;
         }
         case TEXT_RANGE_MAP:
@@ -388,7 +397,7 @@ void CreatureTextMgr::SendNonChatPacket(WorldObject* source, WorldPacket const* 
             Map::PlayerList const& players = source->GetMap()->GetPlayers();
             for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
                 if ((!team || Team(itr->GetSource()->GetTeam()) == team) && (!gmOnly || itr->GetSource()->IsGameMaster()))
-                    itr->GetSource()->SendDirectMessage(data);
+                    sendToPlayer(itr->GetSource());
             return;
         }
         case TEXT_RANGE_WORLD:
