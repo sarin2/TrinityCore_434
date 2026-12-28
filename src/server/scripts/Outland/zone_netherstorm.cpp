@@ -183,6 +183,11 @@ public:
             return false;
         }
 
+        void JustDied(Unit* /*killer*/) override
+        {
+            Initialize(); // The AI of a corpse is still updated while the creature is engaged
+        }
+
         void UpdateAI(uint32 diff) override
         {
             //Is event even running?

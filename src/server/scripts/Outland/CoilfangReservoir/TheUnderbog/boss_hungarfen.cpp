@@ -196,6 +196,11 @@ public:
         void AttackStart(Unit* /*who*/) override { }
         void EnterEvadeMode(EvadeReason /*why*/) override { }
 
+        void JustDied(Unit* /*killer*/) override
+        {
+            _explosionTimer = 0; // The AI of a corpse is still updated while the creature is engaged
+        }
+
         // Grows for 20 seconds, then it bursts into a cloud which stays for another 20 seconds
         void UpdateAI(uint32 diff) override
         {

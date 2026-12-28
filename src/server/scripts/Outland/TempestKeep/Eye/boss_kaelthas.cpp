@@ -1503,6 +1503,11 @@ class npc_phoenix_egg_tk : public CreatureScript
                 }
             }
 
+            void JustDied(Unit* /*killer*/) override
+            {
+                Rebirth_Timer = 0; // The AI of a corpse is still updated while the creature is engaged
+            }
+
             void UpdateAI(uint32 diff) override
             {
                 if (!Rebirth_Timer)

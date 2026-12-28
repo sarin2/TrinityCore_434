@@ -652,7 +652,7 @@ protected:
 
     void TriggerBurningPitch()
     {
-        if (Instance->GetBossState(DATA_ICECROWN_GUNSHIP_BATTLE) == IN_PROGRESS &&
+        if (me->IsAlive() && Instance->GetBossState(DATA_ICECROWN_GUNSHIP_BATTLE) == IN_PROGRESS &&
             !me->HasUnitState(UNIT_STATE_CASTING) && !me->HasReactState(REACT_PASSIVE) &&
             !me->GetSpellHistory()->HasCooldown(BurningPitchId))
         {

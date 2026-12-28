@@ -995,6 +995,11 @@ struct npc_rhyolith_liquid_obsidian : public PassiveAI
         _events.ScheduleEvent(EVENT_FUSE_WITH_LORD_RHYOLITH, 1s);
     }
 
+    void JustDied(Unit* /*killer*/) override
+    {
+        _events.Reset(); // The AI of a corpse is still updated while the creature is engaged
+    }
+
     void UpdateAI(uint32 diff) override
     {
         _events.Update(diff);

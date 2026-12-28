@@ -1233,6 +1233,11 @@ struct npc_vashjir_sambinos_modified_totem : public ScriptedAI
         _events.ScheduleEvent(EVENT_TOTEM_SAMPLE_TAKEN, 20s);
     }
 
+    void JustDied(Unit* /*killer*/) override
+    {
+        _events.Reset(); // The AI of a corpse is still updated while the creature is engaged
+    }
+
     void UpdateAI(uint32 diff) override
     {
         _events.Update(diff);

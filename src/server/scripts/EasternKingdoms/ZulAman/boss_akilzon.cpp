@@ -458,6 +458,11 @@ struct npc_akilzon_soaring_eagle : public PassiveAI
         }
     }
 
+    void JustDied(Unit* /*killer*/) override
+    {
+        _events.Reset(); // The AI of a corpse is still updated while the creature is engaged
+    }
+
     void UpdateAI(uint32 diff) override
     {
         _events.Update(diff);

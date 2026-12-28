@@ -977,6 +977,7 @@ class boss_yogg_saron : public CreatureScript
 
             void JustDied(Unit* /*killer*/) override
             {
+                _events.Reset(); // The AI of a corpse is still updated while the creature is engaged
                 Talk(SAY_YOGG_SARON_DEATH);
 
                 if (Creature* creature = _instance->GetCreature(DATA_VOICE_OF_YOGG_SARON))

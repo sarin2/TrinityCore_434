@@ -127,6 +127,7 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
+            events.Reset(); // The AI of a corpse is still updated while the creature is engaged
             instance->SetBossState(DATA_EXTINGUISHING_THE_IDOL, DONE);
             me->DespawnOrUnsummon(5000);
         }

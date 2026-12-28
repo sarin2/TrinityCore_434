@@ -1610,6 +1610,11 @@ struct npc_shadow_demon : public PassiveAI
             me->GetMotionMaster()->MoveChase(target);
     }
 
+    void JustDied(Unit* /*killer*/) override
+    {
+        _scheduler.CancelAll(); // The AI of a corpse is still updated while the creature is engaged
+    }
+
     void UpdateAI(uint32 diff) override
     {
         _scheduler.Update(diff);

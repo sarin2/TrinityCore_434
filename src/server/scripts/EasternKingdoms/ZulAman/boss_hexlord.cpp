@@ -545,6 +545,11 @@ struct npc_hexlord_malacrass_blood_worm : public ScriptedAI
         me->DespawnOrUnsummon(1min);
     }
 
+    void JustDied(Unit* /*killer*/) override
+    {
+        _consumed = true; // The AI of a corpse is still updated while the creature is engaged
+    }
+
     void UpdateAI(uint32 diff) override
     {
         if (_consumed)

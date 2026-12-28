@@ -1501,6 +1501,9 @@ class npc_eonars_gift : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
+                if (!me->IsAlive())
+                    return;
+
                 if (lifeBindersGiftTimer <= diff)
                 {
                     me->RemoveAurasDueToSpell(SPELL_GROW);

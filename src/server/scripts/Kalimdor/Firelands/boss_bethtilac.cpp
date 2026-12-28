@@ -728,6 +728,11 @@ struct npc_bethtilac_cinderweb_spiderling : public ScriptedAI
 
     void EnterEvadeMode(EvadeReason /*why*/) override { }
 
+    void JustDied(Unit* /*killer*/) override
+    {
+        _events.Reset(); // The AI of a corpse is still updated while the creature is engaged
+    }
+
     void UpdateAI(uint32 diff) override
     {
         _events.Update(diff);

@@ -249,6 +249,9 @@ class npc_corrupted_soul_fragment : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
+                if (!me->IsAlive())
+                    return;
+
                 if (checkTimer > diff)
                 {
                     checkTimer -= diff;

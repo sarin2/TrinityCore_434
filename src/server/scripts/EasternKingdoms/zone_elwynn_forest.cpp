@@ -75,6 +75,11 @@ struct npc_stormwind_infantry : public ScriptedAI
         _events.ScheduleEvent(EVENT_ASK_FOR_HELP, Seconds(urand(1, 10) * 10));
     }
 
+    void JustDied(Unit* /*killer*/) override
+    {
+        _events.Reset(); // The AI of a corpse is still updated while the creature is engaged
+    }
+
     void UpdateAI(uint32 diff) override
     {
         // No UpdateVictim() here on purpose

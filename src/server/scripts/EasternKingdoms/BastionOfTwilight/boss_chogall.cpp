@@ -890,6 +890,11 @@ struct npc_chogall_darkened_creation final : public ScriptedAI
         me->SetCorpseDelay(4);
     }
 
+    void JustDied(Unit* /*killer*/) override
+    {
+        _events.Reset(); // The AI of a corpse is still updated while the creature is engaged
+    }
+
     void UpdateAI(uint32 diff) override
     {
         _events.Update(diff);

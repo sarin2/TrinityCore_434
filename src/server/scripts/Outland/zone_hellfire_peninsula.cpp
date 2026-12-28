@@ -744,6 +744,7 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
+            events.Reset(); // The AI of a corpse is still updated while the creature is engaged
             if (Creature* jules = ObjectAccessor::GetCreature(*me, julesGUID))
             {
                 jules->AI()->DoAction(ACTION_JULES_MOVE_HOME);

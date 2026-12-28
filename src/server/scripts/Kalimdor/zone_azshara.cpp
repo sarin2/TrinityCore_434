@@ -302,6 +302,11 @@ struct npc_azshara_weeping_soul : public ScriptedAI
         me->GetMotionMaster()->MoveFollow(summoner, 0.0f, 0.0f);
     }
 
+    void JustDied(Unit* /*killer*/) override
+    {
+        _finished = true; // The AI of a corpse is still updated while the creature is engaged
+    }
+
     void UpdateAI(uint32 diff) override
     {
         if (_finished)

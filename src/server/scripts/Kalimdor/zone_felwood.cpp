@@ -78,6 +78,11 @@ public:
                 player->KilledMonsterCredit(NPC_WHISPERWIND_LASHER);
         }
 
+        void JustDied(Unit* /*killer*/) override
+        {
+            events.Reset(); // The AI of a corpse is still updated while the creature is engaged
+        }
+
         void UpdateAI(uint32 diff) override
         {
             if (!lasher_clicked)

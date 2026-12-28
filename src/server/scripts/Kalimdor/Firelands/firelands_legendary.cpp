@@ -568,6 +568,11 @@ struct npc_firelands_burning_treant : public ScriptedAI
     void AttackStart(Unit* /*target*/) override { }
     void EnterEvadeMode(EvadeReason /*why*/) override { }
 
+    void JustDied(Unit* /*killer*/) override
+    {
+        _scheduler.CancelAll(); // The AI of a corpse is still updated while the creature is engaged
+    }
+
     void UpdateAI(uint32 diff) override
     {
         _scheduler.Update(diff);

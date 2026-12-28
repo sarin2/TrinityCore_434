@@ -673,7 +673,7 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
-            if (!VashjGUID)
+            if (!me->IsAlive() || !VashjGUID)
                 return;
 
             if (Move <= diff)
@@ -758,6 +758,9 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
+            if (!me->IsAlive())
+                return;
+
             // PoisonBoltTimer
             if (PoisonBoltTimer <= diff)
             {

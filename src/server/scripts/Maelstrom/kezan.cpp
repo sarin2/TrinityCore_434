@@ -485,6 +485,11 @@ struct npc_kezan_steamwheedle_shark : public PassiveAI
         me->DespawnOrUnsummon(Seconds(3));
     }
 
+    void JustDied(Unit* /*killer*/) override
+    {
+        _events.Reset(); // The AI of a corpse is still updated while the creature is engaged
+    }
+
     // The team runs around in front of the shredder
     void UpdateAI(uint32 diff) override
     {
