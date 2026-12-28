@@ -948,9 +948,39 @@ void PoolMgr::UpdatePool(SpawnedPoolData& spawnedPoolData, uint32 pool_id, Spawn
 std::unique_ptr<SpawnedPoolData> PoolMgr::InitPoolsForMap(Map* map)
 {
     std::unique_ptr<SpawnedPoolData> spawnedPoolData = std::make_unique<SpawnedPoolData>(map);
+
+    // Objects that still wait for their respawn time keep their place in the pool, UpdatePool chooses again when the time is over
+    std::vector<uint32> waitingChildPools;
+    std::vector<RespawnInfo const*> respawnInfos;
+    map->GetRespawnInfo(respawnInfos, SPAWN_TYPEMASK_ALL);
+    for (RespawnInfo const* info : respawnInfos)
+    {
+        uint32 poolId = IsPartOfAPool(info->type, info->spawnId);
+        if (!poolId)
+            continue;
+
+        if (uint32 motherPoolId = IsPartOfAPool<Pool>(poolId))
+        {
+            if (!spawnedPoolData->IsSpawnedObject<Pool>(poolId))
+            {
+                spawnedPoolData->AddSpawn<Pool>(poolId, motherPoolId);
+                waitingChildPools.push_back(poolId);
+            }
+        }
+
+        if (info->type == SPAWN_TYPE_CREATURE)
+            spawnedPoolData->AddSpawn<Creature>(info->spawnId, poolId);
+        else
+            spawnedPoolData->AddSpawn<GameObject>(info->spawnId, poolId);
+    }
+
     if (std::vector<uint32> const* poolIds = Trinity::Containers::MapGetValuePtr(mAutoSpawnPoolsPerMap, spawnedPoolData->GetMap()->GetId()))
         for (uint32 poolId : *poolIds)
             SpawnPool(*spawnedPoolData, poolId);
+
+    // The mother pools have counted these child pools as spawned, but only the waiting objects were added to them
+    for (uint32 poolId : waitingChildPools)
+        SpawnPool(*spawnedPoolData, poolId);
 
     return spawnedPoolData;
 }

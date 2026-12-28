@@ -3313,6 +3313,9 @@ void Map::LoadRespawnTimes()
             }
 
         } while (result->NextRow());
+
+        // The pools were filled when the map was created, the respawn times were not known then
+        _poolData = sPoolMgr->InitPoolsForMap(this);
     }
 }
 
