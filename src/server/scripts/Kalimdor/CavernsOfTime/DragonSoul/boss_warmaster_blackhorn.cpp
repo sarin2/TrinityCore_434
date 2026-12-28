@@ -20,11 +20,14 @@
 #include "InstanceScript.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "MoveSplineInit.h"
+#include "ObjectAccessor.h"
 #include "PassiveAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "ScriptMgr.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
@@ -86,12 +89,19 @@ enum Spells
     // Goriona
     SPELL_TWILIGHT_ONSLAUGHT        = 107588,
     SPELL_TWILIGHT_ONSLAUGHT_SHIP   = 107589,
+    SPELL_TWILIGHT_EXPLOSION        = 107583,
     SPELL_BROADSIDE                 = 110153,
     SPELL_BROADSIDE_DAMAGE          = 110157,
     SPELL_TWILIGHT_FLAMES           = 108050,
     SPELL_TWILIGHT_BREATH           = 110212,
     SPELL_CONSUMING_SHROUD          = 110214,
     SPELL_CONSUMING_SHROUD_DAMAGE   = 110215,
+
+    // Onslaught Target
+    SPELL_TWILIGHT_ONSLAUGHT_MARKER = 107927,
+
+    // Engine Stalker
+    SPELL_ENGINE_FIRE               = 107799,
 
     // Twilight Assault Drake
     SPELL_TWILIGHT_BARRAGE          = 107286,
@@ -141,7 +151,8 @@ enum Events
     EVENT_TWILIGHT_SAPPER,
     EVENT_BROADSIDE,
     EVENT_MASSIVE_EXPLOSION,
-    EVENT_JUMP_TO_DECK,
+    EVENT_FLY_OVER_DECK,
+    EVENT_LAND_ON_DECK,
     EVENT_ATTACK,
     EVENT_DEVASTATE,
     EVENT_DISRUPTING_ROAR,
@@ -149,6 +160,9 @@ enum Events
     EVENT_BERSERK,
 
     // Goriona
+    EVENT_BOMB_STARBOARD_ENGINES,
+    EVENT_BOMB_PORT_ENGINES,
+    EVENT_PATROL,
     EVENT_TWILIGHT_FLAMES,
     EVENT_TWILIGHT_BREATH,
     EVENT_CONSUMING_SHROUD,
@@ -180,12 +194,15 @@ enum Actions
     ACTION_SKYFIRE_DESTROYED = 1,
 
     // Goriona
+    ACTION_TWILIGHT_ONSLAUGHT,
+    ACTION_BROADSIDE,
+    ACTION_FLY_OVER_DECK,
     ACTION_PHASE_TWO,
 
     // Skyfire Harpoon Gun
     ACTION_FIRE_HARPOON,
 
-    // Twilight Elite Slayer, Twilight Elite Dreadblade and Twilight Sapper
+    // Warmaster Blackhorn, Twilight Elite Slayer, Twilight Elite Dreadblade and Twilight Sapper
     ACTION_JUMP_TO_DECK,
 
     // The Skyfire
@@ -215,25 +232,61 @@ enum Seats
     SEAT_RIDER = 0
 };
 
-// The deck of the ship is a rectangle, the bow points to the west and the bridge is in the east
+// The deck of the ship is a rectangle, the bow points to the south and the bridge is in the north
 Position const DeckCenterPosition           = { 13437.f, -12133.f, 151.2f, 3.141593f };
 Position const BridgePosition               = { 13469.f, -12133.f, 150.9f };
 static constexpr float const DeckHalfLength = 26.f;
 static constexpr float const DeckHalfWidth  = 15.f;
 
-Position const GorionaSummonPosition        = { 13437.f, -12200.f, 172.f, 1.570796f };
-Position const GorionaPhaseTwoPosition      = { 13437.f, -12172.f, 165.f, 1.570796f };
+// Goriona dives from the clouds ahead of the ship, passes the bow and stays beside its port side
+Position const GorionaSummonPosition        = { 12996.f, -12084.f, 368.f, 0.f };
+Position const GorionaPatrolPosition        = { 13390.f, -12203.f, 180.f };
+Position const GorionaDropPosition          = { 13420.f, -12133.f, 165.f };
 Position const GorionaLandingPosition       = { 13422.f, -12142.f, 151.2f, 0.f };
 Position const GorionaRetreatPosition       = { 13330.f, -12300.f, 260.f };
 Position const InfiltratorSummonPosition    = { 13310.f, -12133.f, 195.f, 0.f };
 Position const InfiltratorDropPosition      = { 13408.f, -12133.f, 163.f, 0.f };
 Position const InfiltratorRetreatPosition   = { 13460.f, -12020.f, 230.f };
 Position const SapperDropPosition           = { 13408.f, -12133.f, 151.f, 0.f };
+Position const BlackhornLandingPosition     = { 13420.f, -12133.f, 151.f, 0.f };
+
+// She reaches the bow when Blackhorn starts the battle
+static std::array<Position const, 6> const GorionaAttackPath =
+{{
+    { 13130.f, -12088.f, 304.f },
+    { 13250.f, -12092.f, 250.f },
+    { 13330.f, -12096.f, 212.f },
+    { 13372.f, -12110.f, 194.f },
+    { 13376.f, -12150.f, 191.f },
+    { 13400.f, -12188.f, 178.f }
+}};
+
+// The way of Goriona after Blackhorn left her back, once around the bow
+static std::array<Position const, 5> const GorionaPhaseTwoPath =
+{{
+    { 13432.f, -12102.f, 172.f },
+    { 13408.f, -12080.f, 180.f },
+    { 13378.f, -12098.f, 182.f },
+    { 13384.f, -12142.f, 180.f },
+    { 13437.f, -12172.f, 165.f }
+}};
+
+// The engines are a part of the model of the ship
+static std::array<Position const, 4> const EnginePositions =
+{{
+    { 13396.4f, -12099.8f, 143.7f },
+    { 13484.8f, -12094.6f, 141.f },
+    { 13393.7f, -12162.2f, 143.7f },
+    { 13481.3f, -12175.1f, 141.f }
+}};
 
 static constexpr uint8 const DragonriderWaves   = 3;
 static constexpr uint8 const MaxDeckFires       = 10;
 static constexpr float const DeckFireRadius     = 6.f;
 static constexpr float const DrakeSpeed         = 28.f;
+static constexpr float const GorionaDiveSpeed   = 40.f;
+static constexpr float const GorionaPatrolSpeed = 10.f;
+static constexpr float const PatrolRadius       = 18.f;
 
 static Position GetRandomDeckPosition()
 {
@@ -257,8 +310,14 @@ struct boss_warmaster_blackhorn : public BossAI
         me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
         me->SetUnkillable(false);
         me->setActive(true);
+        for (Position const& position : EnginePositions)
+            DoSummon(NPC_ENGINE_STALKER, position, 0, TEMPSUMMON_MANUAL_DESPAWN);
         if (Creature* goriona = DoSummon(NPC_GORIONA, GorionaSummonPosition, 0, TEMPSUMMON_MANUAL_DESPAWN))
+        {
+            // She starts far away from all players
+            goriona->setActive(true);
             me->EnterVehicle(goriona, SEAT_RIDER);
+        }
         _introEvents.ScheduleEvent(EVENT_ENGAGE, 11s + 500ms);
     }
 
@@ -372,6 +431,18 @@ struct boss_warmaster_blackhorn : public BossAI
                 if (me->IsEngaged())
                     StartDeckFire(GetRandomDeckPosition());
                 break;
+            case ACTION_JUMP_TO_DECK:
+                if (_skyfireDestroyed || !me->IsEngaged())
+                    break;
+
+                // He drops from the back of Goriona while she is above the deck
+                me->ExitVehicle(&BlackhornLandingPosition);
+                me->SetHomePosition(DeckCenterPosition);
+                if (Creature* goriona = instance->GetCreature(DATA_GORIONA))
+                    goriona->AI()->DoAction(ACTION_PHASE_TWO);
+                events.ScheduleEvent(EVENT_LAND_ON_DECK, 1s + 200ms);
+                events.ScheduleEvent(EVENT_ATTACK, 3s);
+                break;
             default:
                 break;
         }
@@ -412,8 +483,8 @@ struct boss_warmaster_blackhorn : public BossAI
                 if (!_waves)
                     Talk(SAY_DRAGONRIDERS);
 
-                CallDragonrider(NPC_TWILIGHT_ASSAULT_DRAKE_1, NPC_TWILIGHT_ELITE_SLAYER, false);
-                CallDragonrider(NPC_TWILIGHT_ASSAULT_DRAKE_2, NPC_TWILIGHT_ELITE_DREADBLADE, true);
+                CallDragonrider(NPC_TWILIGHT_ASSAULT_DRAKE_1, NPC_TWILIGHT_ELITE_SLAYER, true);
+                CallDragonrider(NPC_TWILIGHT_ASSAULT_DRAKE_2, NPC_TWILIGHT_ELITE_DREADBLADE, false);
                 // The guns are not ready yet when the first drakes arrive
                 events.ScheduleEvent(EVENT_FIRE_HARPOONS, _waves ? 12s : 21s);
                 if (++_waves < DragonriderWaves)
@@ -432,8 +503,10 @@ struct boss_warmaster_blackhorn : public BossAI
                 {
                     Talk(SAY_TWILIGHT_ONSLAUGHT);
                     goriona->AI()->Talk(SAY_ANNOUNCE_TWILIGHT_ONSLAUGHT);
-                    DoSummon(NPC_ONSLAUGHT_TARGET, GetRandomDeckPosition(), 15000, TEMPSUMMON_TIMED_DESPAWN);
-                    goriona->CastSpell(goriona, SPELL_TWILIGHT_ONSLAUGHT);
+                    // The impact is visible on the deck from the beginning of the cast
+                    if (Creature* target = DoSummon(NPC_ONSLAUGHT_TARGET, GetRandomDeckPosition(), 15000, TEMPSUMMON_TIMED_DESPAWN))
+                        target->CastSpell(target, SPELL_TWILIGHT_ONSLAUGHT_MARKER, true);
+                    goriona->AI()->DoAction(ACTION_TWILIGHT_ONSLAUGHT);
                 }
                 events.Repeat(35s);
                 break;
@@ -453,7 +526,7 @@ struct boss_warmaster_blackhorn : public BossAI
                         break;
                     }
                     goriona->AI()->Talk(SAY_ANNOUNCE_BROADSIDE);
-                    goriona->CastSpell(goriona, SPELL_BROADSIDE);
+                    goriona->AI()->DoAction(ACTION_BROADSIDE);
                 }
                 events.Repeat(70s);
                 break;
@@ -461,20 +534,13 @@ struct boss_warmaster_blackhorn : public BossAI
                 DoCastSelf(SPELL_MASSIVE_EXPLOSION, true);
                 events.Repeat(3s);
                 break;
-            case EVENT_JUMP_TO_DECK:
+            case EVENT_FLY_OVER_DECK:
                 events.CancelEvent(EVENT_TWILIGHT_SAPPER);
-                Talk(SAY_PHASE_2);
-                me->ExitVehicle();
-                me->SetHomePosition(DeckCenterPosition);
-                // The jump replaces the fall which begins when a passenger leaves the vehicle
-                me->m_Events.AddEventAtOffset([this]()
-                {
-                    me->GetMotionMaster()->Clear();
-                    me->GetMotionMaster()->MoveJump(DeckCenterPosition, 40.f, 15.f);
-                }, 100ms);
                 if (Creature* goriona = instance->GetCreature(DATA_GORIONA))
-                    goriona->AI()->DoAction(ACTION_PHASE_TWO);
-                events.ScheduleEvent(EVENT_ATTACK, 3s);
+                    goriona->AI()->DoAction(ACTION_FLY_OVER_DECK);
+                break;
+            case EVENT_LAND_ON_DECK:
+                Talk(SAY_PHASE_2);
                 break;
             case EVENT_ATTACK:
                 _onDeck = true;
@@ -527,10 +593,10 @@ struct boss_warmaster_blackhorn : public BossAI
     }
 
 private:
+    // The drakes come side by side from behind the ship
     void CallDragonrider(uint32 drakeEntry, uint32 riderEntry, bool starboard)
     {
-        float const side = starboard ? 1.f : -1.f;
-        Position const position(DeckCenterPosition.GetPositionX() - 12.f * side, DeckCenterPosition.GetPositionY() + 140.f * side, 190.f, starboard ? 4.712389f : 1.570796f);
+        Position const position(DeckCenterPosition.GetPositionX() + 140.f, DeckCenterPosition.GetPositionY() + (starboard ? 22.f : -22.f), 205.f, 3.141593f);
         if (Creature* drake = DoSummon(drakeEntry, position, 0, TEMPSUMMON_CORPSE_TIMED_DESPAWN))
             if (Creature* rider = DoSummon(riderEntry, position, 0, TEMPSUMMON_MANUAL_DESPAWN))
                 rider->EnterVehicle(drake, SEAT_RIDER);
@@ -540,7 +606,7 @@ private:
     {
         events.CancelEvent(EVENT_TWILIGHT_ONSLAUGHT);
         events.CancelEvent(EVENT_BROADSIDE);
-        events.ScheduleEvent(EVENT_JUMP_TO_DECK, 10s);
+        events.ScheduleEvent(EVENT_FLY_OVER_DECK, 6s + 500ms);
 
         if (Creature* swayze = instance->GetCreature(DATA_SKY_CAPTAIN_SWAYZE))
             swayze->AI()->Talk(SAY_SWAYZE_ARMORED_DRAKE);
@@ -567,6 +633,24 @@ private:
     bool _skyfireDestroyed;
 };
 
+// Flies along a smooth path and turns to the given orientation at the end
+static void FlyAlongPath(Creature* creature, uint32 pointId, std::vector<Position> const& path, float speed, float orientation)
+{
+    Movement::PointsArray points;
+    points.reserve(path.size());
+    for (Position const& position : path)
+        points.emplace_back(position.GetPositionX(), position.GetPositionY(), position.GetPositionZ());
+
+    Movement::MoveSplineInit init(creature);
+    init.MovebyPath(points);
+    init.SetFly();
+    init.SetSmooth();
+    init.SetUncompressed();
+    init.SetVelocity(speed);
+    init.SetFacing(orientation);
+    creature->GetMotionMaster()->LaunchMoveSpline(std::move(init), pointId);
+}
+
 // 56781 - Goriona
 struct npc_blackhorn_goriona : public ScriptedAI
 {
@@ -579,6 +663,14 @@ struct npc_blackhorn_goriona : public ScriptedAI
         me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
         me->SetUnkillable(false);
         me->setActive(true);
+
+        // The first bombs hit the ship right after the battle cry of Blackhorn
+        std::vector<Position> path = { me->GetPosition() };
+        path.insert(path.end(), GorionaAttackPath.begin(), GorionaAttackPath.end());
+        FlyAlongPath(me, POINT_HOVER, path, GorionaDiveSpeed, path.back().GetAngle(DeckCenterPosition));
+        _events.ScheduleEvent(EVENT_BOMB_STARBOARD_ENGINES, 10s + 500ms);
+        _events.ScheduleEvent(EVENT_BOMB_PORT_ENGINES, 16s);
+        _events.ScheduleEvent(EVENT_PATROL, 20s);
     }
 
     // She is a part of Blackhorn's encounter
@@ -586,17 +678,39 @@ struct npc_blackhorn_goriona : public ScriptedAI
 
     void DoAction(int32 action) override
     {
-        if (action != ACTION_PHASE_TWO)
-            return;
+        switch (action)
+        {
+            case ACTION_TWILIGHT_ONSLAUGHT:
+                AttackShip(SPELL_TWILIGHT_ONSLAUGHT);
+                break;
+            case ACTION_BROADSIDE:
+                AttackShip(SPELL_BROADSIDE);
+                break;
+            case ACTION_FLY_OVER_DECK:
+                _events.Reset();
+                me->GetMotionMaster()->Clear();
+                me->GetMotionMaster()->MovePoint(POINT_DROP_PASSENGER, GorionaDropPosition, false, DrakeSpeed);
+                break;
+            case ACTION_PHASE_TWO:
+            {
+                _phaseTwo = true;
+                _events.Reset();
+                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
 
-        _phaseTwo = true;
-        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
-        me->GetMotionMaster()->MovePoint(POINT_HOVER, GorionaPhaseTwoPosition, false, DrakeSpeed);
-        DoZoneInCombat();
-        _instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 3);
-        _events.ScheduleEvent(EVENT_TWILIGHT_FLAMES, 12s);
-        if (IsHeroic())
-            _events.ScheduleEvent(EVENT_CONSUMING_SHROUD, 45s);
+                std::vector<Position> path = { me->GetPosition() };
+                path.insert(path.end(), GorionaPhaseTwoPath.begin(), GorionaPhaseTwoPath.end());
+                FlyAlongPath(me, POINT_HOVER, path, DrakeSpeed, 1.570796f);
+
+                DoZoneInCombat();
+                _instance->SendEncounterUnit(ENCOUNTER_FRAME_ENGAGE, me, 3);
+                _events.ScheduleEvent(EVENT_TWILIGHT_FLAMES, 12s);
+                if (IsHeroic())
+                    _events.ScheduleEvent(EVENT_CONSUMING_SHROUD, 45s);
+                break;
+            }
+            default:
+                break;
+        }
     }
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage) override
@@ -631,8 +745,9 @@ struct npc_blackhorn_goriona : public ScriptedAI
 
         switch (id)
         {
-            case POINT_HOVER:
-                me->SetFacingTo(GorionaPhaseTwoPosition.GetOrientation());
+            case POINT_DROP_PASSENGER:
+                if (Creature* blackhorn = _instance->GetCreature(DATA_WARMASTER_BLACKHORN))
+                    blackhorn->AI()->DoAction(ACTION_JUMP_TO_DECK);
                 break;
             case POINT_DECK:
                 me->SetDisableGravity(false);
@@ -662,7 +777,7 @@ struct npc_blackhorn_goriona : public ScriptedAI
 
     void UpdateAI(uint32 diff) override
     {
-        if (!_phaseTwo || _retreating)
+        if (_retreating)
             return;
 
         if (_landed && !me->HasReactState(REACT_PASSIVE))
@@ -677,6 +792,15 @@ struct npc_blackhorn_goriona : public ScriptedAI
         {
             switch (eventId)
             {
+                case EVENT_BOMB_STARBOARD_ENGINES:
+                    BombEngines(true);
+                    break;
+                case EVENT_BOMB_PORT_ENGINES:
+                    BombEngines(false);
+                    break;
+                case EVENT_PATROL:
+                    me->GetMotionMaster()->MoveCirclePath(GorionaPatrolPosition.GetPositionX(), GorionaPatrolPosition.GetPositionY(), GorionaPatrolPosition.GetPositionZ(), PatrolRadius, true, 12, GorionaPatrolSpeed);
+                    break;
                 case EVENT_TWILIGHT_FLAMES:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 200.f, true))
                         DoCast(target, SPELL_TWILIGHT_FLAMES);
@@ -703,6 +827,25 @@ struct npc_blackhorn_goriona : public ScriptedAI
     }
 
 private:
+    void BombEngines(bool starboard)
+    {
+        std::list<Creature*> engines;
+        me->GetCreatureListWithEntryInGrid(engines, NPC_ENGINE_STALKER, 300.f);
+        for (Creature* engine : engines)
+            if ((engine->GetPositionY() > DeckCenterPosition.GetPositionY()) == starboard)
+                DoCast(me, SPELL_TWILIGHT_EXPLOSION, CastSpellExtraArgs(true).SetCustomArg(engine->GetGUID()));
+    }
+
+    // She stops and turns to the ship for every attack
+    void AttackShip(uint32 spellId)
+    {
+        me->GetMotionMaster()->Clear();
+        me->StopMoving();
+        me->SetFacingTo(me->GetAngle(DeckCenterPosition));
+        DoCast(me, spellId);
+        _events.RescheduleEvent(EVENT_PATROL, 5s);
+    }
+
     void Retreat()
     {
         _retreating = true;
@@ -740,15 +883,21 @@ struct npc_blackhorn_twilight_assault_drake : public ScriptedAI
         me->SetReactState(REACT_PASSIVE);
         me->SetDisableGravity(true);
         me->setActive(true);
-        me->GetMotionMaster()->MovePoint(POINT_DROP_PASSENGER, GetPosition(0.f, 164.f), false, DrakeSpeed);
+        me->GetMotionMaster()->MovePoint(POINT_DROP_PASSENGER, GetPosition(5.f, 164.f), false, DrakeSpeed);
     }
 
     // The drakes are part of Blackhorn's encounter
     void EnterEvadeMode(EvadeReason /*why*/) override { }
 
+    void JustDied(Unit* /*killer*/) override
+    {
+        _events.Reset();
+        _harpooned = false;
+    }
+
     void MovementInform(uint32 type, uint32 id) override
     {
-        if (type != POINT_MOTION_TYPE)
+        if (type != POINT_MOTION_TYPE && type != EFFECT_MOTION_TYPE)
             return;
 
         switch (id)
@@ -758,12 +907,19 @@ struct npc_blackhorn_twilight_assault_drake : public ScriptedAI
                     if (Unit* rider = vehicle->GetPassenger(SEAT_RIDER))
                         if (Creature* creature = rider->ToCreature())
                             creature->AI()->DoAction(ACTION_JUMP_TO_DECK);
-                // The drake crosses the deck and stays on the other side of the ship
-                _side = -_side;
-                me->m_Events.AddEventAtOffset([this]() { MoveToHoverPosition(); }, 500ms);
+                // The drake flies on over the bow and turns around beside the ship
+                me->m_Events.AddEventAtOffset([this]()
+                {
+                    if (!me->IsAlive())
+                        return;
+
+                    float const x = DeckCenterPosition.GetPositionX();
+                    float const y = DeckCenterPosition.GetPositionY();
+                    FlyAlongPath(me, POINT_HOVER, { me->GetPosition(), Position(x - 32.f, y + 16.f * _side, 169.f), Position(x - 38.f, y + 52.f * _side, 167.f), GetPosition(75.f, 158.f) }, DrakeSpeed, GetHoverOrientation());
+                }, 200ms);
                 break;
             case POINT_HOVER:
-                me->SetFacingTo(_side > 0.f ? 4.712389f : 1.570796f);
+                me->SetFacingTo(GetHoverOrientation());
                 _events.RescheduleEvent(EVENT_TWILIGHT_BARRAGE, 2s, 5s);
                 break;
             default:
@@ -812,6 +968,9 @@ struct npc_blackhorn_twilight_assault_drake : public ScriptedAI
     }
 
 private:
+    // The drakes look at the ship
+    float GetHoverOrientation() const { return _side > 0.f ? 4.712389f : 1.570796f; }
+
     Position GetPosition(float distance, float height) const
     {
         return Position(DeckCenterPosition.GetPositionX() + 12.f * _side, DeckCenterPosition.GetPositionY() + distance * _side, height);
@@ -824,7 +983,7 @@ private:
     }
 
     EventMap _events;
-    float _side;
+    float const _side;
     bool _announced;
     bool _harpooned;
 };
@@ -986,6 +1145,14 @@ struct npc_blackhorn_twilight_sapper : public ScriptedAI
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override { }
+
+    // The AI of a creature which died in combat is still updated
+    void JustDied(Unit* /*killer*/) override
+    {
+        _events.Reset();
+        me->GetMotionMaster()->Clear();
+        me->StopMoving();
+    }
 
     void UpdateAI(uint32 diff) override
     {
@@ -1165,6 +1332,23 @@ private:
     bool _heavilyDamaged;
 };
 
+// 57190 - Engine Stalker
+struct npc_blackhorn_engine_stalker : public NullCreatureAI
+{
+    npc_blackhorn_engine_stalker(Creature* creature) : NullCreatureAI(creature) { }
+
+    void JustAppeared() override
+    {
+        me->SetDisableGravity(true);
+    }
+
+    void SpellHit(WorldObject* /*caster*/, SpellInfo const* spellInfo) override
+    {
+        if (spellInfo->Id == SPELL_TWILIGHT_EXPLOSION)
+            DoCastSelf(SPELL_ENGINE_FIRE, true);
+    }
+};
+
 // 57268 - Twilight Flames
 struct npc_blackhorn_twilight_flames : public NullCreatureAI
 {
@@ -1251,7 +1435,8 @@ struct npc_dragon_soul_sky_captain_swayze : public ScriptedAI
         if (CanStartEvent())
         {
             Talk(SAY_SWAYZE_START_EVENT);
-            me->GetMap()->SummonCreature(BOSS_WARMASTER_BLACKHORN, GorionaSummonPosition);
+            if (Creature* blackhorn = me->GetMap()->SummonCreature(BOSS_WARMASTER_BLACKHORN, GorionaSummonPosition))
+                blackhorn->setActive(true); // He starts far away from all players
         }
         else if (CanLeaveShip() && _instance->GetBossState(DATA_SPINE_OF_DEATHWING) == DONE)
         {
@@ -1367,6 +1552,22 @@ private:
     uint32 const _shipSpellId;
     bool const _shipIsAlwaysHit;
     size_t _targetCount = 0;
+};
+
+// 107583 - Twilight Explosion
+class spell_blackhorn_twilight_explosion : public SpellScript
+{
+    // Every engine has its own missile
+    void SelectEngine(WorldObject*& target)
+    {
+        if (ObjectGuid const* guid = std::any_cast<ObjectGuid>(&GetSpell()->m_customArg))
+            target = ObjectAccessor::GetCreature(*GetCaster(), *guid);
+    }
+
+    void Register() override
+    {
+        OnObjectTargetSelect.Register(&spell_blackhorn_twilight_explosion::SelectEngine, EFFECT_0, TARGET_UNIT_NEARBY_ENTRY);
+    }
 };
 
 // 107595, 109013, 109014, 109015 - Blade Rush
@@ -1508,12 +1709,14 @@ void AddSC_boss_warmaster_blackhorn()
     RegisterDragonSoulCreatureAI(npc_blackhorn_twilight_sapper);
     RegisterDragonSoulCreatureAI(npc_blackhorn_skyfire_harpoon_gun);
     RegisterDragonSoulCreatureAI(npc_blackhorn_the_skyfire);
+    RegisterDragonSoulCreatureAI(npc_blackhorn_engine_stalker);
     RegisterDragonSoulCreatureAI(npc_blackhorn_twilight_flames);
     RegisterDragonSoulCreatureAI(npc_blackhorn_deck_fire);
     RegisterDragonSoulCreatureAI(npc_dragon_soul_sky_captain_swayze);
     RegisterDragonSoulCreatureAI(npc_dragon_soul_sky_captain_swayze_docked);
     RegisterSpellScriptWithArgs(spell_blackhorn_split_damage, "spell_blackhorn_twilight_onslaught", uint32(SPELL_TWILIGHT_ONSLAUGHT_SHIP), true);
     RegisterSpellScriptWithArgs(spell_blackhorn_split_damage, "spell_blackhorn_twilight_barrage", uint32(SPELL_TWILIGHT_BARRAGE_SHIP), false);
+    RegisterSpellScript(spell_blackhorn_twilight_explosion);
     RegisterSpellScript(spell_blackhorn_blade_rush);
     RegisterSpellScript(spell_blackhorn_vengeance);
     RegisterSpellAndAuraScriptPair(spell_blackhorn_consuming_shroud, spell_blackhorn_consuming_shroud_AuraScript);

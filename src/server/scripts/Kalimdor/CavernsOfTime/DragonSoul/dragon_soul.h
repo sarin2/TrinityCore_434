@@ -230,6 +230,7 @@ enum DSCreatures
     NPC_TWILIGHT_INFILTRATOR                    = 56922,
     NPC_TWILIGHT_SAPPER                         = 56923,
     NPC_SKYFIRE_HARPOON_GUN                     = 56681,
+    NPC_ENGINE_STALKER                          = 57190,
     NPC_ONSLAUGHT_TARGET                        = 57238,
     NPC_TWILIGHT_FLAMES                         = 57268,
     NPC_DECK_FIRE_CONTROLLER                    = 57920,

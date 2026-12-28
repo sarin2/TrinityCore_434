@@ -433,9 +433,11 @@ void WorldSession::HandleMovementOpcode(uint16 opcode, MovementInfo& movementInf
                 // NOTE: this is actually called many times while falling
                 // even after the player has been teleported away
                 /// @todo discard movement packets after the player is rooted
+                if (!plrMover->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_GHOST))
+                    plrMover->SetFlag(PLAYER_FLAGS, PLAYER_FLAGS_IS_OUT_OF_BOUNDS);
+
                 if (plrMover->IsAlive())
                 {
-                    plrMover->SetFlag(PLAYER_FLAGS, PLAYER_FLAGS_IS_OUT_OF_BOUNDS);
                     plrMover->EnvironmentalDamage(DAMAGE_FALL_TO_VOID, GetPlayer()->GetMaxHealth());
                     // player can be alive if GM/etc
                     // change the death state to CORPSE to prevent the death timer from
@@ -445,7 +447,8 @@ void WorldSession::HandleMovementOpcode(uint16 opcode, MovementInfo& movementInf
                 }
             }
         }
-        else
+        // The body of a player who died during a fall continues to fall, the flag allows to release the spirit until then
+        else if (plrMover->IsAlive())
             plrMover->RemoveFlag(PLAYER_FLAGS, PLAYER_FLAGS_IS_OUT_OF_BOUNDS);
 
         if (opcode == MSG_MOVE_JUMP)

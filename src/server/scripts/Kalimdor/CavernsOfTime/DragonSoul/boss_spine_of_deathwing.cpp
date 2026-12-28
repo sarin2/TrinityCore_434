@@ -176,16 +176,17 @@ struct Hole
     uint8 RequiredPlates;   // Number of torn plates which expose the hole
 };
 
+// The holes are a part of the model of the back. Four of them are open, each plate covers two more
 static std::array<Hole const, 8> const Holes =
 {{
-    { { -13862.f, -13668.f, 264.5f, 0.f },          NPC_CORRUPTION_1, 0 },
-    { { -13846.f, -13668.f, 263.9f, 3.141593f },    NPC_CORRUPTION_1, 0 },
-    { { -13862.f, -13656.f, 264.2f, 0.f },          NPC_CORRUPTION_2, 0 },
-    { { -13846.f, -13656.f, 264.3f, 3.141593f },    NPC_CORRUPTION_3, 0 },
-    { { -13867.f, -13638.f, 264.7f, 0.f },          NPC_CORRUPTION_2, 1 },
-    { { -13849.f, -13631.f, 266.8f, 3.141593f },    NPC_CORRUPTION_3, 1 },
-    { { -13862.f, -13623.f, 267.1f, 0.f },          NPC_CORRUPTION_2, 2 },
-    { { -13842.f, -13615.f, 266.8f, 3.141593f },    NPC_CORRUPTION_3, 2 }
+    { { -13868.75f, -13666.5f, 261.8f, 0.f },           NPC_CORRUPTION_1, 0 },
+    { { -13841.75f, -13666.25f, 262.2f, 3.141593f },    NPC_CORRUPTION_1, 0 },
+    { { -13867.75f, -13654.f, 263.3f, 0.f },            NPC_CORRUPTION_2, 0 },
+    { { -13842.5f, -13654.5f, 263.3f, 3.141593f },      NPC_CORRUPTION_3, 0 },
+    { { -13868.f, -13638.f, 264.6f, 0.f },              NPC_CORRUPTION_2, 1 },
+    { { -13841.f, -13634.f, 265.3f, 3.141593f },        NPC_CORRUPTION_3, 1 },
+    { { -13870.25f, -13613.75f, 267.2f, 0.f },          NPC_CORRUPTION_2, 2 },
+    { { -13839.5f, -13613.75f, 266.5f, 3.141593f },     NPC_CORRUPTION_3, 2 }
 }};
 
 // Deathwing speaks with the head which is a part of the map model
@@ -642,7 +643,11 @@ private:
                 return;
 
             if (player->GetPositionZ() < FallHeight)
+            {
+                // The body never lands, the client only allows to release the spirit when the player is out of bounds
+                player->SetFlag(PLAYER_FLAGS, PLAYER_FLAGS_IS_OUT_OF_BOUNDS);
                 player->KillSelf();
+            }
             else
                 isAnybodyAlive = true;
         });
@@ -1103,6 +1108,8 @@ struct npc_spine_burning_tendons : public ScriptedAI
 
     void JustDied(Unit* /*killer*/) override
     {
+        // The AI of a creature which died in combat is still updated
+        _events.Reset();
         DoCastSelf(_isLeft ? SPELL_ARMOR_BREACH_LEFT : SPELL_ARMOR_BREACH_RIGHT, true);
     }
 
