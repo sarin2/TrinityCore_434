@@ -495,7 +495,7 @@ void InstanceScript::ReadSaveDataBossStates(std::istringstream& data)
     uint32 bossId = 0;
     for (std::vector<BossInfo>::iterator i = bosses.begin(); i != bosses.end(); ++i, ++bossId)
     {
-        uint32 buff;
+        uint32 buff = NOT_STARTED; // the saved state can be shorter than the list of bosses
         data >> buff;
         if (buff == IN_PROGRESS || buff == FAIL || buff == SPECIAL)
             buff = NOT_STARTED;
