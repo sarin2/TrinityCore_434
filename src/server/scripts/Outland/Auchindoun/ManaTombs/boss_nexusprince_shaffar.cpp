@@ -334,7 +334,10 @@ class npc_ethereal_apprentice : public CreatureScript
 enum Yor
 {
     SPELL_DOUBLE_BREATH          = 38361,
-    EVENT_DOUBLE_BREATH          = 1
+    SPELL_STOMP                  = 36405,
+
+    EVENT_DOUBLE_BREATH          = 1,
+    EVENT_STOMP                  = 2
 };
 
 class npc_yor : public CreatureScript
@@ -346,11 +349,15 @@ public:
     {
         npc_yorAI(Creature* creature) : ScriptedAI(creature) { }
 
-        void Reset() override { }
+        void Reset() override
+        {
+            _events.Reset();
+        }
 
         void JustEngagedWith(Unit* /*who*/) override
         {
             _events.ScheduleEvent(EVENT_DOUBLE_BREATH, urand(6000,9000));
+            _events.ScheduleEvent(EVENT_STOMP, urand(10000,14000)); // ESTIMATE
         }
 
         void UpdateAI(uint32 diff) override
@@ -368,6 +375,11 @@ public:
                         if (me->IsWithinDist(me->GetVictim(), ATTACK_DISTANCE))
                             DoCastVictim(SPELL_DOUBLE_BREATH);
                         _events.ScheduleEvent(EVENT_DOUBLE_BREATH, urand(6000,9000));
+                        break;
+                    case EVENT_STOMP:
+                        if (me->IsWithinDist(me->GetVictim(), ATTACK_DISTANCE))
+                            DoCastAOE(SPELL_STOMP);
+                        _events.ScheduleEvent(EVENT_STOMP, urand(15000,20000)); // ESTIMATE
                         break;
                     default:
                         break;

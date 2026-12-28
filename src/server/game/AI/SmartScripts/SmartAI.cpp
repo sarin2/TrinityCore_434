@@ -90,6 +90,11 @@ void SmartAI::StartPath(bool run/* = false*/, uint32 pathId/* = 0*/, bool repeat
         me->SetUInt32Value(UNIT_NPC_FLAGS, 0); // nobody else can talk to the leader until the path ends
     }
 
+    // the way of a player's companion, not an endless patrol. A few start after a line of their own, without anybody as invoker
+    Unit const* companion = invoker ? invoker : GetScript()->GetLastInvoker();
+    if (!_repeatWaypointPath && ((companion && companion->GetTypeId() == TYPEID_PLAYER) || GetScript()->GetStoredTargetVector(SMART_ESCORT_TARGETS, *me)))
+        me->KeepUpdatedAsCompanion();
+
     GetScript()->ProcessEventsFor(SMART_EVENT_WAYPOINT_START, nullptr, _currentWaypointNode, GetScript()->GetPathId());
 
     me->GetMotionMaster()->MovePath(_path, _repeatWaypointPath);
@@ -915,6 +920,10 @@ void SmartAI::SetFollow(Unit* target, float dist, float angle, uint32 credit, ui
     _followArrivedEntry = end;
     _followCreditType = creditType;
     SetRun(_run);
+
+    // a follower of a player finds his way back as well when the player is gone
+    if (target->GetTypeId() == TYPEID_PLAYER && me->GetSpawnId())
+        me->KeepUpdatedAsCompanion();
 
     if (dist > 0.f && angle > 0.f)
         me->GetMotionMaster()->MoveFollow(target, dist, angle);

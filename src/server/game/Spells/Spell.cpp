@@ -1183,6 +1183,10 @@ void Spell::SelectImplicitNearbyTargets(SpellEffIndex effIndex, SpellImplicitTar
     if (range <= 0.0f)
         range = m_spellInfo->Effects[effIndex].CalcRadius(m_caster, targetIndex, this);
 
+    // without a radius the target belongs to the place of the spell focus object
+    if (range <= 0.0f && focusObject)
+        range = m_caster->GetDistance(focusObject) + focusObject->GetGOInfo()->spellFocus.radius;
+
     ConditionContainer* condList = m_spellInfo->Effects[effIndex].ImplicitTargetConditions;
 
     // handle emergency case - try to use other provided targets if no conditions provided
@@ -7106,10 +7110,11 @@ SpellCastResult Spell::CheckRange(bool strict) const
 
     // Spells without a range of their own ("self only") do not limit the distance to a target that was chosen by the triggering spell, aura or script.
     // The implicit destination of such a spell (i.e. a cone towards the victim) is no range restriction for creatures either.
+    // An object that casts such a spell got its target from the player who clicked it from some yards away.
     bool const hasNoRange = m_spellInfo->RangeEntry && !(m_spellInfo->RangeEntry->Flags & (SPELL_RANGE_MELEE | SPELL_RANGE_RANGED))
         && m_spellInfo->GetMaxRange(false) <= 0.0f && m_spellInfo->GetMaxRange(true) <= 0.0f;
-    bool const ignoreMaxUnitRange = hasNoRange && IsTriggered();
-    bool const ignoreMaxDestRange = hasNoRange && (IsTriggered() || m_caster->IsCreature());
+    bool const ignoreMaxUnitRange = hasNoRange && (IsTriggered() || m_caster->IsGameObject());
+    bool const ignoreMaxDestRange = hasNoRange && (IsTriggered() || !m_caster->IsPlayer());
 
     Unit* target = m_targets.GetUnitTarget();
     if (target && target != m_caster)
@@ -7408,6 +7413,9 @@ SpellCastResult Spell::CheckItems(uint32* param1 /*= nullptr*/, uint32* param2 /
                 // the explicit target can also be a creature while the caster receives the item (i.e. filling a phial at a corpse)
                 if (!playerTarget && (m_spellInfo->Effects[i].TargetA.GetTarget() == TARGET_UNIT_CASTER || m_spellInfo->Effects[i].TargetB.GetTarget() == TARGET_UNIT_CASTER))
                     playerTarget = player;
+                // a creature gives the item to its master or to somebody else whom the spell chooses itself, there is nobody to check yet
+                if (!playerTarget && !player && !m_targets.GetUnitTarget())
+                    break;
                 if (!playerTarget)
                     return SPELL_FAILED_BAD_TARGETS;
 

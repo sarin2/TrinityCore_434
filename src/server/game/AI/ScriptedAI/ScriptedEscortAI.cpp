@@ -423,6 +423,9 @@ void EscortAI::Start(bool isActiveAttacker /* = true*/, bool run /* = false */, 
     _started = false;
 
     AddEscortState(STATE_ESCORT_ESCORTING);
+
+    if (_playerGUID)
+        me->KeepUpdatedAsCompanion();
 }
 
 void EscortAI::SetEscortPaused(bool on)

@@ -75,6 +75,11 @@ enum Spells
     SPELL_SOAR                      = 98027,
     SPELL_SOAR_ACHIEVEMENT          = 100957,
 
+    // Wounded Hyjal Defender
+    SPELL_BURNS                     = 97664,
+    SPELL_HEALING_TRACKER           = 97868,
+    SPELL_HEALED_DEFENDER_CREDIT    = 97867,
+
     // Cinderweb Spinner
     SPELL_ENTANGLING_WEB            = 97959,
     SPELL_ENTANGLING_WEB_JUMP       = 97961,
@@ -794,6 +799,68 @@ private:
         return false;
     }
 };
+// 52834 - Wounded Hyjal Defender (quest 29138): any healing by a player gets him on his feet, he runs back to Malfurion's Breach
+Position const MalfurionsBreachPos = { 1018.28f, 390.47f, 42.24f };
+
+struct npc_wounded_hyjal_defender : public SchedulerAI
+{
+    npc_wounded_hyjal_defender(Creature* creature) : SchedulerAI(creature), _healed(false) { }
+
+    void Reset() override
+    {
+        scheduler.CancelAll();
+        _healed = false;
+        me->SetReactState(REACT_PASSIVE);
+        me->setRegeneratingHealth(false);
+        me->SetHealth(me->CountPctFromMaxHealth(urand(25, 45)));
+        me->SetStandState(UNIT_STAND_STATE_DEAD);
+        me->CastSpell(me, SPELL_BURNS, true);
+        me->CastSpell(me, SPELL_HEALING_TRACKER, true);
+    }
+
+    void HealReceived(Unit* healer, uint32& /*heal*/) override
+    {
+        Player* player = healer ? healer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (_healed || !player)
+            return;
+
+        _healed = true;
+        me->CastSpell(player, SPELL_HEALED_DEFENDER_CREDIT, true);
+        me->RemoveAurasDueToSpell(SPELL_BURNS);
+        me->RemoveAurasDueToSpell(SPELL_HEALING_TRACKER);
+
+        ObjectGuid guid = player->GetGUID();
+        scheduler.Schedule(1s, [this, guid](TaskContext context)
+        {
+            switch (context.GetRepeatCounter())
+            {
+                case 0:
+                    me->SetStandState(UNIT_STAND_STATE_STAND);
+                    context.Repeat(1500ms);
+                    break;
+                case 1:
+                    if (Player* helper = ObjectAccessor::GetPlayer(*me, guid))
+                        me->SetFacingToObject(helper);
+                    me->HandleEmoteCommand(EMOTE_ONESHOT_SALUTE);
+                    context.Repeat(2500ms);
+                    break;
+                case 2:
+                    me->SetWalk(false);
+                    me->GetMotionMaster()->MovePoint(0, MalfurionsBreachPos);
+                    me->DespawnOrUnsummon(8 * IN_MILLISECONDS);
+                    break;
+            }
+        });
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        scheduler.Update(diff);
+    }
+
+private:
+    bool _healed;
+};
 }
 
 void AddSC_molten_front()
@@ -816,4 +883,5 @@ void AddSC_molten_front()
     RegisterCreatureAI(npc_avianas_guardian_joust);
     RegisterCreatureAI(npc_firelands_egg_joust);
     RegisterCreatureAI(npc_twilight_firebird_joust);
+    RegisterCreatureAI(npc_wounded_hyjal_defender);
 }

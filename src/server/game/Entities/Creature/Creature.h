@@ -289,6 +289,9 @@ class TC_GAME_API Creature : public Unit, public GridObject<Creature>, public Ma
         void DespawnOrUnsummon(uint32 msTimeToDespawn = 0, Seconds forceRespawnTime = 0s);
         void DespawnOrUnsummon(Milliseconds time, Seconds forceRespawnTime = 0s) { DespawnOrUnsummon(uint32(time.count()), forceRespawnTime); }
 
+        // The companion of a player is updated until he is back at his place or gone, also when the player is far away or not there any more
+        void KeepUpdatedAsCompanion();
+
         time_t const& GetRespawnTime() const { return m_respawnTime; }
         time_t GetRespawnTimeEx() const;
         void SetRespawnTime(uint32 respawn);

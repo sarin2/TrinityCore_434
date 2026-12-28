@@ -267,6 +267,97 @@ CreatureBaseStats const* CreatureBaseStats::GetBaseStats(uint8 level, uint8 unit
     return sObjectMgr->GetCreatureBaseStats(level, unitClass);
 }
 
+class CompanionUpdateEvent : public BasicEvent
+{
+    public:
+        explicit CompanionUpdateEvent(Creature& owner) : _owner(owner), _timeAlone(0), _timeAtPlace(0), _hasLeft(false) { }
+
+        bool Execute(uint64 /*time*/, uint32 /*diff*/) override
+        {
+            // Somebody else took the updates away (his death, a script). When he respawns he is at his place already
+            if (!_owner.isActiveObject())
+                return true;
+
+            if (_owner.IsAlive())
+            {
+                Position place;
+                _owner.GetRespawnPosition(place.m_positionX, place.m_positionY, place.m_positionZ);
+                bool const isAtPlace = _owner.GetSpawnId() && _owner.IsWithinDist3d(&place, 5.0f + _owner.GetWanderDistance());
+                if (!isAtPlace)
+                {
+                    _hasLeft = true;
+                    _timeAtPlace = 0;
+                }
+                else if (_hasLeft && CanBeSpokenTo() && !_owner.isMoving() && !_owner.IsInCombat())
+                {
+                    // The way itself may lead past his place, a stop there is not the end of it
+                    _timeAtPlace += CHECK_INTERVAL;
+                    if (_timeAtPlace >= MIN_TIME_AT_PLACE)
+                    {
+                        Release();
+                        return true;
+                    }
+                }
+
+                if (_owner.SelectNearestPlayer(_owner.GetVisibilityRange()))
+                    _timeAlone = 0;
+                else
+                {
+                    _timeAlone += CHECK_INTERVAL;
+                    if (_timeAlone >= MAX_TIME_ALONE)
+                    {
+                        // Nobody will come for him any more. A summoned creature waits as it always did
+                        bool const isBack = !_owner.GetSpawnId() || (isAtPlace && CanBeSpokenTo());
+                        Release();
+                        if (!isBack)
+                            _owner.DespawnOrUnsummon();
+                        return true;
+                    }
+                }
+            }
+
+            _owner.m_Events.AddEvent(this, _owner.m_Events.CalculateTime(CHECK_INTERVAL));
+            return false;
+        }
+
+        void Abort(uint64 /*time*/) override
+        {
+            Release();
+        }
+
+    private:
+        static constexpr uint32 CHECK_INTERVAL = 1 * IN_MILLISECONDS;
+        static constexpr uint32 MIN_TIME_AT_PLACE = 30 * IN_MILLISECONDS;
+        static constexpr uint32 MAX_TIME_ALONE = 10 * MINUTE * IN_MILLISECONDS;
+
+        void Release()
+        {
+            if (_owner.IsInWorld())
+                _owner.setActive(false);
+        }
+
+        // Most scripts take the quest giver flag away as long as the escort lasts
+        bool CanBeSpokenTo() const
+        {
+            return !(_owner.GetCreatureTemplate()->npcflag & UNIT_NPC_FLAG_QUESTGIVER) || _owner.HasFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_QUESTGIVER);
+        }
+
+        Creature& _owner;
+        uint32 _timeAlone;
+        uint32 _timeAtPlace;
+        bool _hasLeft;
+};
+
+void Creature::KeepUpdatedAsCompanion()
+{
+    // Who is active already (addon, script, action) stays active for his own reasons. In an instance everything waits for the players
+    if (isActiveObject() || !IsInWorld() || GetMap()->Instanceable())
+        return;
+
+    setActive(true);
+    m_Events.AddEvent(new CompanionUpdateEvent(*this), m_Events.CalculateTime(1 * IN_MILLISECONDS));
+}
+
 bool ForcedDespawnDelayEvent::Execute(uint64 /*e_time*/, uint32 /*p_time*/)
 {
     m_owner.DespawnOrUnsummon(0, m_respawnTimer);    // since we are here, we are not TempSummon as object type cannot change during runtime

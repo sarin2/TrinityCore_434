@@ -149,6 +149,10 @@ enum BatteredRedDrake
     SPELL_BOMBING_RUN_PROTECTION_TRIGGER    = 80364,
     SPELL_GEAR_SCALING_TRIGGER              = 73917,
     SPELL_EJECT_ALL_PASSENGERS              = 68576,
+    SPELL_TROGG_KILL_CREDIT                 = 94359, // quest Soften Them Up
+    SPELL_TWILIGHT_MINION_KILL_CREDIT       = 94360,
+
+    NPC_TROGG_DWELLER_ENTRANCE              = 39450,
 
     ANIM_KIT_ID_LIFTOFF                     = 1009,
 
@@ -208,6 +212,12 @@ struct npc_grim_batol_battered_red_drake: public VehicleAI
             default:
                 break;
         }
+    }
+
+    void KilledUnit(Unit* victim) override
+    {
+        if (Creature* creature = victim->ToCreature())
+            DoCastSelf(creature->GetEntry() == NPC_TROGG_DWELLER || creature->GetEntry() == NPC_TROGG_DWELLER_ENTRANCE ? SPELL_TROGG_KILL_CREDIT : SPELL_TWILIGHT_MINION_KILL_CREDIT, true);
     }
 
     void PassengerBoarded(Unit* passenger, int8 /*seat*/, bool apply) override

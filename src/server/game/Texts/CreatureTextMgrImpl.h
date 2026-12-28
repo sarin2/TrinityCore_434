@@ -154,8 +154,15 @@ void CreatureTextMgr::SendChatPacket(WorldObject* source, Builder const& builder
             break;
     }
 
+    // Somebody who is only there for one player or his group is not heard by the others either
+    auto audienceWorker = [source, &localizer](Player* player)
+    {
+        if (source->CheckPrivateObjectOwnerVisibility(player))
+            localizer(player);
+    };
+
     float dist = GetRangeForChatType(msgType);
-    Trinity::PlayerDistWorker<CreatureTextLocalizer<Builder>> worker(source, dist, localizer);
+    Trinity::PlayerDistWorker<decltype(audienceWorker)> worker(source, dist, audienceWorker);
     Cell::VisitWorldObjects(source, worker, dist);
 }
 

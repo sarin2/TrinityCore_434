@@ -1063,7 +1063,8 @@ void GameObject::Update(uint32 diff)
                 }
                 else if (_charges)
                 {
-                    if (m_usetimes >= _charges)
+                    // an object with a spell of its own stays until the spell is cast
+                    if (m_usetimes >= _charges && (GetGoType() != GAMEOBJECT_TYPE_SPELLCASTER || GameTime::GetGameTimeMS() >= m_cooldownTime))
                     {
                         m_usetimes = 0;
                         SetLootState(GO_JUST_DEACTIVATED);      // can be despawned or destroyed
@@ -2284,6 +2285,10 @@ void GameObject::Use(Unit* user)
         }
         case GAMEOBJECT_TYPE_SPELLCASTER:                   //22
         {
+            // used up, it only stays until its last spell is cast
+            if (_charges && m_usetimes >= _charges)
+                return;
+
             if (m_goInfo->spellcaster.partyOnly)
             {
                 Unit const* caster = GetOwner();
@@ -2484,7 +2489,13 @@ void GameObject::Use(Unit* user)
         castResult = CastSpell(user, spellId);
 
     if (addUse && castResult == SPELL_CAST_OK)
+    {
         AddUse();
+
+        if (!spellCaster && GetGoType() == GAMEOBJECT_TYPE_SPELLCASTER)
+            if (uint32 castTime = sSpellMgr->AssertSpellInfo(spellId)->CalcCastTime())
+                m_cooldownTime = GameTime::GetGameTimeMS() + castTime + 500;
+    }
 }
 
 void GameObject::SendCustomAnim(uint32 anim)

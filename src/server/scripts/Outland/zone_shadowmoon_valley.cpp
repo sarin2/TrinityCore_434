@@ -1859,6 +1859,70 @@ struct npc_dragonmaw_race_target : public ScriptedAI
 
     void UpdateAI(uint32 /*diff*/) override { }
 };
+// The Fel and the Furious (10612, 10613)
+enum TheFelAndTheFurious
+{
+    SPELL_FEL_REAVER_SENTINEL_QUEST_CREDIT  = 38022
+};
+
+// 38002, 38120, 38122, 38125, 38127, 38129 - Fel Reaver Controller
+// The control console only marks its user, the spell behind it hands him the next fel reaver
+class spell_shadowmoon_fel_reaver_controller : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ spellInfo->Id + 1 });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->CastSpell(GetHitUnit(), GetSpellInfo()->Id + 1, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_shadowmoon_fel_reaver_controller::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 38055 - Destroy Deathforged Infernal
+class spell_shadowmoon_destroy_deathforged_infernal : public SpellScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ uint32(spellInfo->Effects[EFFECT_0].CalcValue()) });
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->CastSpell(GetHitUnit(), uint32(GetEffectValue()), true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_shadowmoon_destroy_deathforged_infernal::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 38020 - Fel Reaver Sentinel Mark
+// An infernal that bursts marks the fel reaver, whoever controls it gets the credit
+class spell_shadowmoon_fel_reaver_sentinel_mark : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_FEL_REAVER_SENTINEL_QUEST_CREDIT });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->CastSpell(GetHitUnit(), SPELL_FEL_REAVER_SENTINEL_QUEST_CREDIT, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_shadowmoon_fel_reaver_sentinel_mark::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
 }
 
 void AddSC_shadowmoon_valley()
@@ -1879,4 +1943,7 @@ void AddSC_shadowmoon_valley()
     new npc_enraged_spirit();
     new spell_unlocking_zuluheds_chains();
     new npc_shadowmoon_tuber_node();
+    RegisterSpellScript(spell_shadowmoon_fel_reaver_controller);
+    RegisterSpellScript(spell_shadowmoon_destroy_deathforged_infernal);
+    RegisterSpellScript(spell_shadowmoon_fel_reaver_sentinel_mark);
 }

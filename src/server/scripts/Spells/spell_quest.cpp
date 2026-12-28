@@ -1875,7 +1875,10 @@ class spell_q13086_cannons_target : public SpellScriptLoader
 
 enum ThatsAbominable
 {
-    QUEST_THATS_ABOMINABLE                = 13264,
+    QUEST_THATS_ABOMINABLE_HORDE          = 13264,
+    QUEST_THATS_ABOMINABLE_HORDE_DAILY    = 13276,
+    QUEST_THATS_ABOMINABLE_ALLIANCE       = 13288,
+    QUEST_THATS_ABOMINABLE_ALLIANCE_DAILY = 13289,
 
     NPC_ICY_GHOUL                         = 31142,
     NPC_RISEN_ALLIANCE_SOLDIERS           = 31205,
@@ -1911,9 +1914,17 @@ class spell_q13264_thats_abominable : public SpellScriptLoader
                 if (Creature* creature = GetHitCreature())
                     if (Unit* charmer = GetCaster()->GetCharmerOrOwner())
                         if (Player* player = charmer->ToPlayer())
-                            if (player->GetQuestStatus(QUEST_THATS_ABOMINABLE) == QUEST_STATUS_INCOMPLETE)
+                            if (HasActiveQuest(player))
                                 if (GiveCreditIfValid(player, creature))
                                     creature->KillSelf();
+            }
+
+            static bool HasActiveQuest(Player const* player)
+            {
+                for (uint32 quest : { QUEST_THATS_ABOMINABLE_HORDE, QUEST_THATS_ABOMINABLE_HORDE_DAILY, QUEST_THATS_ABOMINABLE_ALLIANCE, QUEST_THATS_ABOMINABLE_ALLIANCE_DAILY })
+                    if (player->GetQuestStatus(quest) == QUEST_STATUS_INCOMPLETE)
+                        return true;
+                return false;
             }
 
             bool GiveCreditIfValid(Player* player, Creature* creature)
@@ -2761,6 +2772,109 @@ class spell_q30097_q30104_archive : public SpellScript
 };
 }
 
+enum OnSpiritsWings
+{
+    NPC_SPIRIT  = 22023
+};
+
+// 38173 - Summon Spirit (quest 10714), hits a Bloodmaul Taskmaster who talks to a Bloodmaul Soothsayer
+class spell_q10714_on_spirits_wings : public SpellScript
+{
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Player* player = GetCaster()->ToPlayer();
+        if (!player || _summoned)
+            return;
+
+        // the bird comes from behind the player, eavesdrops on the ogres and returns
+        _summoned = true;
+        Position pos = player->GetNearPosition(5.0f, float(M_PI));
+        pos.m_positionZ += 6.0f;
+        player->SummonCreature(NPC_SPIRIT, pos, TEMPSUMMON_TIMED_DESPAWN, 20 * IN_MILLISECONDS);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_q10714_on_spirits_wings::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+
+    bool _summoned = false;
+};
+
+enum CorrosionPrevention
+{
+    NPC_MOXIE_STEELGRILLE       = 23797,    // stands for the oozes in the quest
+
+    SPELL_ENERGIZED             = 42490
+};
+
+// 42492 - Cast Energized (quest 27347), pulses from a Zeppelin Power Core
+class spell_q27347_cast_energized : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_ENERGIZED });
+    }
+
+    void HandleAfterCast()
+    {
+        GetCaster()->CastSpell(GetCaster(), SPELL_ENERGIZED, true);
+    }
+
+    void Register() override
+    {
+        AfterCast.Register(&spell_q27347_cast_energized::HandleAfterCast);
+    }
+};
+
+// 42489 - Cast Ooze Zap (quest 27347), the device needs the power of a core nearby
+class spell_q27347_cast_ooze_zap : public SpellScript
+{
+    SpellCastResult CheckPower()
+    {
+        if (!GetCaster()->HasAura(uint32(GetSpellInfo()->Effects[EFFECT_1].CalcValue())))
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        return SPELL_CAST_OK;
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), uint32(GetEffectValue()), true);
+    }
+
+    void Register() override
+    {
+        OnCheckCast.Register(&spell_q27347_cast_ooze_zap::CheckPower);
+        OnEffectHitTarget.Register(&spell_q27347_cast_ooze_zap::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
+// 42483 - Ooze Zap (quest 27347), the ooze explodes at the end of the channel
+// (42485, the triggered spell, asks for the channel target of the player, who has already let go of it at that moment)
+class spell_q27347_ooze_zap : public AuraScript
+{
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        PreventDefaultAction();
+
+        Creature* ooze = GetTarget()->ToCreature();
+        if (!ooze || !ooze->IsAlive())
+            return;
+
+        if (Unit* caster = GetCaster())
+            if (Player* player = caster->ToPlayer())
+                player->KilledMonsterCredit(NPC_MOXIE_STEELGRILLE);
+
+        ooze->KillSelf();
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_q27347_ooze_zap::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
 void AddSC_quest_spell_scripts()
 {
     using namespace Spells::Quests;
@@ -2834,4 +2948,8 @@ void AddSC_quest_spell_scripts()
     new spell_q11306_failed_mix_43378();
     new spell_q14098_knocking_67869();
     RegisterSpellScript(spell_q30097_q30104_archive);
+    RegisterSpellScript(spell_q10714_on_spirits_wings);
+    RegisterSpellScript(spell_q27347_cast_energized);
+    RegisterSpellScript(spell_q27347_cast_ooze_zap);
+    RegisterSpellScript(spell_q27347_ooze_zap);
 }

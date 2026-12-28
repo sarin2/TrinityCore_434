@@ -39,7 +39,7 @@ enum Willix
     SAY_WIN                     = 9,
     SAY_END                     = 10,
 
-    QUEST_WILLIX_THE_IMPORTER   = 1144,
+    QUEST_WILLIX_THE_IMPORTER   = 26903,
     ENTRY_BOAR                  = 4514
 };
 

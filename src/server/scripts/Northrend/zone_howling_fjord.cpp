@@ -635,15 +635,15 @@ public:
 
         void JustDied(Unit* killer) override
         {
-            if (!killer || killer->GetTypeId() != TYPEID_PLAYER)
+            // also when the pet of the player tears the cocoon
+            Player* player = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+            if (!player)
                 return;
-
-            Player* player = killer->ToPlayer();
 
             if (roll_chance_i(20))
             {
                 player->CastSpell(me, SPELL_SUMMON_FREED_MIST_WHISPER_SCOUT, true);
-                player->KilledMonsterCredit(NPC_MIST_WHISPER_SCOUT);
+                player->RewardPlayerAndGroupAtEvent(NPC_MIST_WHISPER_SCOUT, player);
             }
             else
                 player->CastSpell(me, rivenWidowCocoonVictims[urand(0, 10)], true);

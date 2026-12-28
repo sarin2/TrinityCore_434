@@ -431,6 +431,9 @@ struct npc_pet_gen_soul_trader : public ScriptedAI
         if (Unit* owner = me->GetOwner())
             DoCast(owner, SPELL_ETHEREAL_ONSUMMON);
     }
+
+    // the end of his master's fight must not interrupt the theft of the essence
+    void EnterEvadeMode(EvadeReason /*why*/) override { }
 };
 }
 

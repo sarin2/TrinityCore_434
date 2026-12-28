@@ -28,7 +28,7 @@ at_legion_teleporter            4560 Teleporter TO Invasion Point: Cataclysm
 at_stormwright_shelf            q12741
 at_last_rites                   q12019
 at_sholazar_waygate             q12548
-at_nats_landing                 q11209
+at_nats_landing                 q27220
 at_bring_your_orphan_to         q910 q910 q1800 q1479 q1687 q1558 q10951 q10952
 at_brewfest
 at_area_52_entrance
@@ -141,7 +141,7 @@ class AreaTrigger_at_stormwright_shelf : public AreaTriggerScript
 
 enum ScentLarkorwi
 {
-    QUEST_SCENT_OF_LARKORWI                     = 4291,
+    QUEST_SCENT_OF_LARKORWI                     = 24732,
     NPC_LARKORWI_MATE                           = 9683
 };
 
@@ -211,7 +211,7 @@ class AreaTrigger_at_sholazar_waygate : public AreaTriggerScript
 
 enum NatsLanding
 {
-    QUEST_NATS_BARGAIN = 11209,
+    QUEST_NATS_BARGAIN = 27220,
     SPELL_FISH_PASTE   = 42644,
     NPC_LURKING_SHARK  = 23928
 };

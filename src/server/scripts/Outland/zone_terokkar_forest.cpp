@@ -507,13 +507,10 @@ class go_skull_pile : public GameObjectScript
 
             bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 gossipListId) override
             {
+                uint32 const action = GetGossipActionFor(player, gossipListId);
                 ClearGossipMenuFor(player);
-                switch (gossipListId)
-                {
-                    case GOSSIP_SENDER_MAIN:
-                        SendActionMenu(player, me, gossipListId);
-                        break;
-                }
+                CloseGossipMenuFor(player);
+                SendActionMenu(player, me, action);
                 return true;
             }
 
@@ -580,8 +577,9 @@ class npc_slim : public CreatureScript
 
             bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 gossipListId) override
             {
+                uint32 const action = GetGossipActionFor(player, gossipListId);
                 ClearGossipMenuFor(player);
-                if (gossipListId == GOSSIP_ACTION_TRADE)
+                if (action == GOSSIP_ACTION_TRADE)
                     player->GetSession()->SendListInventory(me->GetGUID());
 
                 return true;

@@ -1719,12 +1719,12 @@ class spell_ethereal_pet_aura_remove : public SpellScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_ETHEREAL_PET_AURA });
+        return ValidateSpellInfo({ SPELL_PROC_TRIGGER_ON_KILL_AURA });
     }
 
     void HandleScriptEffect(SpellEffIndex /*effIndex*/)
     {
-        GetHitUnit()->RemoveAurasDueToSpell(SPELL_ETHEREAL_PET_AURA);
+        GetHitUnit()->RemoveAurasDueToSpell(SPELL_PROC_TRIGGER_ON_KILL_AURA);
     }
 
     void Register() override
@@ -5586,6 +5586,10 @@ void AddSC_generic_spell_scripts()
     RegisterSpellScript(spell_gen_eject_all_passengers);
     RegisterSpellScript(spell_gen_eject_passenger);
     RegisterSpellScript(spell_gen_chains_of_ice);
+    RegisterSpellScript(spell_ethereal_pet_aura);
+    RegisterSpellScript(spell_ethereal_pet_onsummon);
+    RegisterSpellScript(spell_ethereal_pet_aura_remove);
+    RegisterSpellScript(spell_steal_essence_visual);
     RegisterSpellScript(spell_gen_gm_freeze);
     RegisterSpellScript(spell_gen_stand);
     RegisterSpellScript(spell_gen_mixology_bonus);

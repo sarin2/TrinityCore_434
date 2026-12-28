@@ -11556,6 +11556,10 @@ bool Unit::CreateVehicleKit(uint32 id, uint32 creatureEntry, bool loading /*= fa
     if (!vehInfo)
         return false;
 
+    // An aura can turn somebody into another vehicle who is one already (a creature with seats, a player on a mount with seats)
+    if (m_vehicleKit)
+        m_vehicleKit->Uninstall();
+
     m_vehicleKit = std::make_unique<Vehicle>(this, vehInfo, creatureEntry);
     m_updateFlag.Vehicle = true;
     m_unitTypeMask |= UNIT_MASK_VEHICLE;

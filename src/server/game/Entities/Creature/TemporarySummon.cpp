@@ -395,7 +395,9 @@ Guardian::Guardian(SummonPropertiesEntry const* properties, Unit* owner, bool is
 {
     memset(m_statFromOwner, 0, sizeof(float)*AsUnderlyingType(StatType::Max));
     m_unitTypeMask |= UNIT_MASK_GUARDIAN;
-    if (properties && SummonTitle(properties->Title) == SummonTitle::Pet)
+    // constructs of the pet category have a pet bar as well, for example the Reanimated Abomination of That's Abominable!
+    if (properties && (SummonTitle(properties->Title) == SummonTitle::Pet
+        || (properties->Control == SUMMON_CATEGORY_PET && SummonTitle(properties->Title) == SummonTitle::Construct)))
     {
         m_unitTypeMask |= UNIT_MASK_CONTROLABLE_GUARDIAN;
         InitCharmInfo();

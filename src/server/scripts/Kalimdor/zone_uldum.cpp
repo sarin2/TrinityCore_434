@@ -17,6 +17,7 @@
 
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "ScriptedGossip.h"
 #include "SpellAuraEffects.h"
 #include "GameObjectData.h"
 #include "GameObject.h"
@@ -734,6 +735,421 @@ class spell_uldum_dormus_rage : public AuraScript
         AfterEffectRemove.Register(&spell_uldum_dormus_rage::HandlePhases, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
     }
 };
+
+enum ThePitOfScales
+{
+    // Quests
+    QUEST_THE_PIT_OF_SCALES         = 27738,
+
+    // Creatures
+    NPC_CAIMAS_THE_PIT_MASTER       = 46276,
+    NPC_GOREBITE                    = 46278,
+    NPC_THARTEP                     = 46280,
+    NPC_KHAMEN                      = 46281,
+    NPC_YOUNG_CROCOLISK             = 46477,
+    NPC_TAHET                       = 46496,
+
+    // Objects
+    GO_CROC_EGGS                    = 206112,
+
+    // Spells
+    SPELL_CROCOLISK_RIDE            = 86577,
+    SPELL_TINY_TEETH_CAIMAS         = 86593,
+    SPELL_CAIMAS_PERIODIC           = 86595,
+    SPELL_TAHET_IMPRISONED          = 101422,
+
+    // Texts
+    SAY_TAHET_FREED                 = 0,
+    SAY_CAIMAS_SEDATED              = 0,
+    SAY_CAIMAS_FEEDING_TIME         = 1,
+    SAY_CAIMAS_MERE_LUCK            = 2,
+    SAY_CAIMAS_ENOUGH               = 3,
+    WHISPER_CAIMAS_LURE             = 4,
+    WHISPER_CROCOLISK_JUMP          = 0,
+
+    // Events
+    EVENT_CHECK_PLAYERS             = 1,
+    EVENT_SUMMON_CAIMAS,
+    EVENT_FEEDING_TIME,
+    EVENT_GOREBITE,
+    EVENT_MERE_LUCK,
+    EVENT_SECOND_FEEDING,
+    EVENT_ATTACK,
+    EVENT_ENOUGH,
+    EVENT_CAIMAS_JUMPS,
+    EVENT_CAIMAS_ATTACKS,
+    EVENT_TAHET_WAKES_UP,
+    EVENT_CHAIN_TAHET
+};
+
+Position const CaimasLedgePosition      = { -11450.0f, -1160.0f,  4.0f, 4.71f };
+Position const CaimasPitPosition        = { -11450.0f, -1185.0f, -2.5f, 4.71f };
+Position const GorebitePosition         = { -11450.0f, -1224.0f,  1.5f, 1.57f };
+Position const KhamenPosition           = { -11456.0f, -1151.0f,  3.9f, 4.71f };
+Position const KhamenPitPosition        = { -11456.0f, -1180.0f, -2.5f, 4.71f };
+Position const ThartepPosition          = { -11444.0f, -1151.0f,  3.9f, 4.71f };
+Position const ThartepPitPosition       = { -11444.0f, -1180.0f, -2.5f, 4.71f };
+
+constexpr float PitOfScalesRadius       = 100.0f;
+
+// 46496 - Tahet
+struct npc_uldum_tahet : public ScriptedAI
+{
+    npc_uldum_tahet(Creature* creature) : ScriptedAI(creature), _summons(creature), _running(false), _freed(false), _crocolisks(0) { }
+
+    void Reset() override
+    {
+        ChainTahet();
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        _summons.DespawnAll();
+    }
+
+    bool GossipHello(Player* player) override
+    {
+        if (_running || player->GetQuestStatus(QUEST_THE_PIT_OF_SCALES) != QUEST_STATUS_INCOMPLETE)
+            return false;
+
+        CloseGossipMenuFor(player);
+
+        _running = true;
+        me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+        me->RemoveAurasDueToSpell(SPELL_TAHET_IMPRISONED);
+        me->SetStandState(UNIT_STAND_STATE_DEAD);
+        _events.ScheduleEvent(EVENT_SUMMON_CAIMAS, 2s);
+        _events.ScheduleEvent(EVENT_CHECK_PLAYERS, 3s);
+        return true;
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+        summon->SetReactState(REACT_PASSIVE);
+    }
+
+    void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
+    {
+        HandleDefeated(summon);
+    }
+
+    // A hunter can tame Gorebite
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        if (_running && !_freed && summon->GetEntry() == NPC_GOREBITE && summon->IsAlive())
+            HandleDefeated(summon);
+
+        _summons.Despawn(summon);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_CHECK_PLAYERS:
+                    if (!SelectPlayer(me))
+                    {
+                        ChainTahet();
+                        return;
+                    }
+
+                    // Who has lost his opponent looks for the next one
+                    for (ObjectGuid const& guid : _summons)
+                        if (Creature* summon = ObjectAccessor::GetCreature(*me, guid))
+                            if (summon->IsAlive() && summon->HasReactState(REACT_AGGRESSIVE) && !summon->IsInCombat() && !summon->IsInEvadeMode())
+                                Attack(summon);
+
+                    _events.Repeat(3s);
+                    break;
+                case EVENT_SUMMON_CAIMAS:
+                    if (Creature* caimas = me->SummonCreature(NPC_CAIMAS_THE_PIT_MASTER, CaimasLedgePosition, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 30s))
+                    {
+                        caimas->SetImmuneToAll(true);
+                        caimas->AI()->Talk(SAY_CAIMAS_SEDATED);
+                    }
+                    _events.ScheduleEvent(EVENT_FEEDING_TIME, 9s);
+                    break;
+                case EVENT_FEEDING_TIME:
+                    CaimasTalks(SAY_CAIMAS_FEEDING_TIME);
+                    _events.ScheduleEvent(EVENT_GOREBITE, 5s);
+                    break;
+                case EVENT_GOREBITE:
+                    _crocolisks = 1;
+                    if (Creature* gorebite = me->SummonCreature(NPC_GOREBITE, GorebitePosition, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 30s))
+                        Attack(gorebite);
+                    break;
+                case EVENT_MERE_LUCK:
+                    CaimasTalks(SAY_CAIMAS_MERE_LUCK);
+                    _events.ScheduleEvent(EVENT_SECOND_FEEDING, 4s);
+                    break;
+                case EVENT_SECOND_FEEDING:
+                    _crocolisks = 2;
+                    if (Creature* khamen = me->SummonCreature(NPC_KHAMEN, KhamenPosition, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 30s))
+                        khamen->GetMotionMaster()->MoveJump(KhamenPitPosition, 18.0f, 10.0f);
+                    if (Creature* thartep = me->SummonCreature(NPC_THARTEP, ThartepPosition, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 30s))
+                        thartep->GetMotionMaster()->MoveJump(ThartepPitPosition, 18.0f, 10.0f);
+                    _events.ScheduleEvent(EVENT_ATTACK, 2s);
+                    break;
+                case EVENT_ATTACK:
+                    for (ObjectGuid const& guid : _summons)
+                        if (Creature* summon = ObjectAccessor::GetCreature(*me, guid))
+                            if (summon->GetEntry() != NPC_CAIMAS_THE_PIT_MASTER && summon->IsAlive())
+                            {
+                                summon->SetHomePosition(summon->GetPosition());
+                                Attack(summon);
+                            }
+                    break;
+                case EVENT_ENOUGH:
+                    CaimasTalks(SAY_CAIMAS_ENOUGH);
+                    _events.ScheduleEvent(EVENT_CAIMAS_JUMPS, 3s);
+                    break;
+                case EVENT_CAIMAS_JUMPS:
+                    if (Creature* caimas = GetCaimas())
+                    {
+                        // He is rooted while he watches from the ledge
+                        caimas->SetSessile(false);
+                        caimas->GetMotionMaster()->MoveJump(CaimasPitPosition, 18.0f, 10.0f);
+                    }
+                    _events.ScheduleEvent(EVENT_CAIMAS_ATTACKS, 2s);
+                    break;
+                case EVENT_CAIMAS_ATTACKS:
+                    if (Creature* caimas = GetCaimas())
+                    {
+                        caimas->SetHomePosition(CaimasPitPosition);
+                        caimas->SetImmuneToAll(false);
+                        caimas->CastSpell(caimas, SPELL_CAIMAS_PERIODIC, true);
+
+                        std::list<Player*> players;
+                        me->GetPlayerListInGrid(players, PitOfScalesRadius);
+                        for (Player* player : players)
+                            if (player->GetQuestStatus(QUEST_THE_PIT_OF_SCALES) == QUEST_STATUS_INCOMPLETE)
+                                caimas->AI()->Talk(WHISPER_CAIMAS_LURE, player);
+
+                        Attack(caimas);
+                    }
+                    break;
+                case EVENT_TAHET_WAKES_UP:
+                {
+                    me->SetStandState(UNIT_STAND_STATE_STAND);
+                    Talk(SAY_TAHET_FREED);
+
+                    std::list<Player*> players;
+                    me->GetPlayerListInGrid(players, PitOfScalesRadius);
+                    for (Player* player : players)
+                        player->KilledMonsterCredit(NPC_TAHET);
+
+                    _events.ScheduleEvent(EVENT_CHAIN_TAHET, 15s);
+                    break;
+                }
+                case EVENT_CHAIN_TAHET:
+                    ChainTahet();
+                    return;
+                default:
+                    break;
+            }
+        }
+    }
+
+private:
+    // The next player finds Tahet in his chains again
+    void ChainTahet()
+    {
+        _events.Reset();
+        _running = false;
+        _freed = false;
+        _crocolisks = 0;
+        _summons.DespawnAll();
+        me->SetStandState(UNIT_STAND_STATE_STAND);
+        me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
+        DoCastSelf(SPELL_TAHET_IMPRISONED, true);
+    }
+
+    void HandleDefeated(Creature* summon)
+    {
+        switch (summon->GetEntry())
+        {
+            case NPC_GOREBITE:
+                if (_crocolisks == 1)
+                {
+                    _crocolisks = 0;
+                    _events.ScheduleEvent(EVENT_MERE_LUCK, 2s);
+                }
+                break;
+            case NPC_KHAMEN:
+            case NPC_THARTEP:
+                if (_crocolisks && !--_crocolisks)
+                    _events.ScheduleEvent(EVENT_ENOUGH, 2s);
+                break;
+            case NPC_CAIMAS_THE_PIT_MASTER:
+                _freed = true;
+                _events.Reset();
+                _events.ScheduleEvent(EVENT_TAHET_WAKES_UP, 2s);
+                break;
+            default:
+                break;
+        }
+    }
+
+    Creature* GetCaimas() const
+    {
+        for (ObjectGuid const& guid : _summons)
+            if (guid.GetEntry() == NPC_CAIMAS_THE_PIT_MASTER)
+                return ObjectAccessor::GetCreature(*me, guid);
+
+        return nullptr;
+    }
+
+    void CaimasTalks(uint8 textId)
+    {
+        if (Creature* caimas = GetCaimas())
+            caimas->AI()->Talk(textId);
+    }
+
+    Player* SelectPlayer(WorldObject const* searcher) const
+    {
+        std::list<Player*> players;
+        me->GetPlayerListInGrid(players, PitOfScalesRadius);
+
+        Player* nearest = nullptr;
+        for (Player* player : players)
+            if (player->IsAlive() && !player->IsGameMaster() && player->GetQuestStatus(QUEST_THE_PIT_OF_SCALES) == QUEST_STATUS_INCOMPLETE)
+                if (!nearest || searcher->GetExactDistSq(player) < searcher->GetExactDistSq(nearest))
+                    nearest = player;
+
+        return nearest;
+    }
+
+    void Attack(Creature* attacker) const
+    {
+        attacker->SetReactState(REACT_AGGRESSIVE);
+        if (Player* player = SelectPlayer(attacker))
+            attacker->AI()->AttackStart(player);
+    }
+
+    EventMap _events;
+    SummonList _summons;
+    bool _running;
+    bool _freed;
+    uint8 _crocolisks;
+};
+
+// 46276 - Caimas the Pit Master
+// He can carry the young crocolisks. Without an AI of his own he would be a mere vehicle, which never fights
+struct npc_uldum_caimas_the_pit_master : public ScriptedAI
+{
+    npc_uldum_caimas_the_pit_master(Creature* creature) : ScriptedAI(creature) { }
+};
+
+// 86595 - Caimas Periodic
+class spell_uldum_caimas_periodic : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_TINY_TEETH_CAIMAS });
+    }
+
+    // Caimas runs over the eggs, the young crocolisks bite him
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        Unit* target = GetTarget();
+        if (!target->IsAlive() || !target->IsInCombat() || target->HasAura(SPELL_TINY_TEETH_CAIMAS))
+            return;
+
+        std::list<GameObject*> eggs;
+        target->GetGameObjectListWithEntryInGrid(eggs, GO_CROC_EGGS, 6.0f);
+        for (GameObject* egg : eggs)
+        {
+            if (!egg->isSpawned())
+                continue;
+
+            egg->DespawnOrUnsummon();
+            target->CastSpell(target, SPELL_TINY_TEETH_CAIMAS, true);
+            break;
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_uldum_caimas_periodic::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
+// 86569 - Tiny Teeth! (player)
+// 86593 - Tiny Teeth! (Caimas)
+class spell_uldum_tiny_teeth : public AuraScript
+{
+    static constexpr uint8 YoungCrocolisks = 4;
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_CROCOLISK_RIDE });
+    }
+
+    // The aura makes a vehicle of its target
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        if (!target->GetVehicleKit())
+            return;
+
+        for (uint8 i = 0; i < YoungCrocolisks; ++i)
+        {
+            TempSummon* crocolisk = target->SummonCreature(NPC_YOUNG_CROCOLISK, target->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 32s);
+            if (!crocolisk)
+                continue;
+
+            _crocolisks.push_back(crocolisk->GetGUID());
+            crocolisk->SetReactState(REACT_PASSIVE);
+            crocolisk->SetImmuneToAll(true);
+            crocolisk->CastSpell(target, SPELL_CROCOLISK_RIDE, true);
+            if (!i && target->IsPlayer())
+                crocolisk->AI()->Talk(WHISPER_CROCOLISK_JUMP, target);
+        }
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        while (!_crocolisks.empty())
+            ShakeOff();
+    }
+
+    // Every jump of a player shakes off one of them
+    void HandleProc(ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+        ShakeOff();
+        if (_crocolisks.empty())
+            Remove();
+    }
+
+    void ShakeOff()
+    {
+        if (_crocolisks.empty())
+            return;
+
+        ObjectGuid const guid = _crocolisks.back();
+        _crocolisks.pop_back();
+        if (Creature* crocolisk = ObjectAccessor::GetCreature(*GetTarget(), guid))
+        {
+            GetTarget()->RemoveAurasDueToSpell(SPELL_CROCOLISK_RIDE, guid);
+            crocolisk->DespawnOrUnsummon(2s);
+        }
+    }
+
+    void Register() override
+    {
+        AfterEffectApply.Register(&spell_uldum_tiny_teeth::HandleApply, EFFECT_0, SPELL_AURA_SET_VEHICLE_ID, AURA_EFFECT_HANDLE_REAL);
+        OnEffectRemove.Register(&spell_uldum_tiny_teeth::HandleRemove, EFFECT_0, SPELL_AURA_SET_VEHICLE_ID, AURA_EFFECT_HANDLE_REAL);
+        OnProc.Register(&spell_uldum_tiny_teeth::HandleProc);
+    }
+
+    std::vector<ObjectGuid> _crocolisks;
+};
 }
 
 void AddSC_uldum()
@@ -757,4 +1173,8 @@ void AddSC_uldum()
     RegisterSpellScript(spell_uldum_sweeping_attack_damage);
     RegisterSpellScript(spell_uldum_devour);
     RegisterSpellScript(spell_uldum_dormus_rage);
+    RegisterCreatureAI(npc_uldum_tahet);
+    RegisterCreatureAI(npc_uldum_caimas_the_pit_master);
+    RegisterSpellScript(spell_uldum_caimas_periodic);
+    RegisterSpellScript(spell_uldum_tiny_teeth);
 }

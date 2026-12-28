@@ -178,6 +178,10 @@ bool ChaseMovementGenerator::Update(Unit* owner, uint32 diff)
 
         if (result == CHASE_POSITION_CHECK_RESULT_VALID)
         {
+            // the target is in reach (again), do not leave because of a place where it could not be reached before
+            if (creature)
+                creature->SetCannotReachTarget(false);
+
             // StopMoving clears the state
             bool const wasChasing = owner->HasUnitState(UNIT_STATE_CHASE_MOVE);
             owner->StopMoving();

@@ -3001,7 +3001,7 @@ void ObjectMgr::LoadItemTemplates()
         for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
         {
             ItemEffect& effect = itemTemplate.Effects[i];
-            effect.SpellID = sparse->SpellID[i];
+            effect.SpellID = std::max(int32(sparse->SpellID[i]), 0); // some items have -1 instead of 0 in an empty slot
             effect.Trigger = sparse->SpellTrigger[i];
             effect.Charges = sparse->SpellCharges[i];
             effect.Cooldown = sparse->SpellCooldown[i];
