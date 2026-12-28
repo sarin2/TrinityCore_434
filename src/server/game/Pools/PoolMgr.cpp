@@ -915,9 +915,15 @@ template<typename T>
 void PoolMgr::UpdatePool(SpawnedPoolData& spawnedPoolData, uint32 pool_id, uint32 db_guid_or_pool_id)
 {
     if (uint32 motherpoolid = IsPartOfAPool<Pool>(pool_id))
+    {
         SpawnPool<Pool>(spawnedPoolData, motherpoolid, pool_id);
-    else
-        SpawnPool<T>(spawnedPoolData, pool_id, db_guid_or_pool_id);
+
+        // The mother pool did not replace this child pool, so its object has to be spawned again
+        if (!spawnedPoolData.IsSpawnedObject<Pool>(pool_id))
+            return;
+    }
+
+    SpawnPool<T>(spawnedPoolData, pool_id, db_guid_or_pool_id);
 }
 
 template void PoolMgr::UpdatePool<Pool>(SpawnedPoolData& spawnedPoolData, uint32 pool_id, uint32 db_guid_or_pool_id);
