@@ -5036,6 +5036,13 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->Effects[EFFECT_0].ApplyAuraName = SPELL_AURA_MOD_ROOT;
     });
 
+    // Carrying Winds
+    // The amplitude is the speed in yards per second here, the jump effect uses it as a factor of the threefold run speed
+    ApplySpellFix({ 106663, 106668, 106670, 106672, 106674, 106676 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->Effects[EFFECT_0].Amplitude /= playerBaseMoveSpeed[MOVE_RUN] * 3.0f;
+    });
+
     // ENDOF DRAGON SOUL SPELLS
 
     //
@@ -5685,7 +5692,8 @@ void SpellMgr::LoadSpellInfoCorrections()
                 case SPELL_EFFECT_JUMP:
                 case SPELL_EFFECT_JUMP_DEST:
                 case SPELL_EFFECT_LEAP_BACK:
-                    if (!spellInfo->Speed && !spellInfo->SpellFamilyName)
+                    // Spells with an absolute speed have it in their effect. Their auras must be there from the start of the jump
+                    if (!spellInfo->Speed && !spellInfo->SpellFamilyName && !spellInfo->HasAttribute(SPELL_ATTR10_CHARGE_USE_ABSOLUTE_SPEED))
                         spellInfo->Speed = SPEED_CHARGE;
                     break;
             }

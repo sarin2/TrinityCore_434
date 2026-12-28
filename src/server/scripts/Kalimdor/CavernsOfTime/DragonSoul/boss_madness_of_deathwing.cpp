@@ -463,7 +463,7 @@ std::array<Position, MaxElemetiumBoltPathPoints> ElementiumBoltPathAlexstrasza =
 std::array<Position, MaxElemetiumBoltPathPoints> ElementiumBoltPathKalecgos =
 {
     Position(-12110.38f, 12074.37f, 6.96521f),
-    Position(-12138.4f, 12080.39f, 5.359306f)
+    Position(-12129.63f, 12078.51f, 5.861f)
 };
 
 Movement::PointsArray YseraPath =
@@ -1385,6 +1385,12 @@ struct npc_madness_of_deathwing_elementium_bolt : public NullCreatureAI
         _elementiumBoltPoints = { };
     }
 
+    void JustAppeared() override
+    {
+        // Leaving the claw of Deathwing turns the gravity on, the bolt would fall into the Maelstrom before its flight
+        me->SetCanFly(true);
+    }
+
     void JustDied(Unit* /*killer*/) override
     {
         DoCastSelf(SPELL_ELEMENTIUM_METEOR_TRANSFORM_DEATH);
@@ -1906,11 +1912,30 @@ class spell_madness_of_deathwing_presence_of_the_aspects : public SpellScript
     }
 };
 
+// Ends the flight and grants the speed. Has no effect when the flight is already over
+static void FinishCarryingWindsFlight(Unit* unit, uint32 flightSpellId)
+{
+    if (!unit->HasAura(flightSpellId))
+        return;
+
+    if (uint32 const triggerSpellId = sSpellMgr->AssertSpellInfo(flightSpellId)->Effects[EFFECT_0].TriggerSpell)
+        unit->CastSpell(unit, triggerSpellId, CastSpellExtraArgs(true).AddSpellMod(SPELLVALUE_BASE_POINT1, flightSpellId));
+}
+
 class spell_madness_of_deathwing_carrying_winds_jump : public SpellScript
 {
     void HandleScriptEffect(SpellEffIndex /*effIndex*/)
     {
-        GetHitUnit()->CastSpell(GetHitUnit(), GetEffectValue());
+        Unit* target = GetHitUnit();
+        uint32 const flightSpellId = GetEffectValue();
+        if (target->CastSpell(target, flightSpellId) != SPELL_CAST_OK)
+            return;
+
+        // The client does not always report the trigger at the edge of the next platform while it is carried
+        target->m_Events.AddEventAtOffset([target, flightSpellId]()
+        {
+            FinishCarryingWindsFlight(target, flightSpellId);
+        }, Milliseconds(target->movespline->Duration()));
     }
 
     void Register() override
@@ -2926,7 +2951,8 @@ public:
         if (!spellId)
             return false;
 
-        if (Creature* pad = player->FindNearestCreature(NPC_JUMP_PAD, 30.f))
+        // The wind catches everybody along the whole edge, which is up to 130 yards long, and below it
+        if (Creature* pad = player->FindNearestCreature(NPC_JUMP_PAD, 100.f))
             pad->CastSpell(player, spellId);
 
         return true;
@@ -2969,10 +2995,7 @@ public:
         if (!spellId || !player->HasAura(spellId))
             return false;
 
-        if (SpellInfo const* spell = sSpellMgr->GetSpellInfo(spellId))
-            if (uint32 triggerSpellId = spell->Effects[EFFECT_0].TriggerSpell)
-                player->CastSpell(player, triggerSpellId, CastSpellExtraArgs(true).AddSpellMod(SPELLVALUE_BASE_POINT1, spellId));
-
+        FinishCarryingWindsFlight(player, spellId);
         return true;
     }
 };

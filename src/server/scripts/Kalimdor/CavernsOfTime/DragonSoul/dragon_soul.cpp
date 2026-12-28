@@ -481,6 +481,9 @@ enum Spells
     SPELL_TELEPORT_WYRMREST_SUMMIT      = 109835,
     SPELL_TELEPORT_SKYFIRE              = 108263,
 
+    // Crimson Lifebinder
+    SPELL_LIFEBINDER_RESURRECTION       = 109655,
+
     // Faceless Destroyer, Faceless Corruptor
     SPELL_RESET_FACELESS                = 109016,
     SPELL_SHADOW_BOLT                   = 96516
@@ -492,8 +495,8 @@ enum Events
     EVENT_REVIVE                        = 1,
 
     // Crimson Lifebinder
-    EVENT_NEXT_VENDOR,
-    EVENT_REVIVE_VENDOR,
+    EVENT_NEXT_STOP,
+    EVENT_RESURRECT,
 
     // Servants of the Old Gods
     EVENT_LOOK_FOR_SOLDIERS,
@@ -1091,23 +1094,23 @@ struct npc_dragon_soul_lord_afrasastrasz : public npc_dragon_soul_siege_army
     }
 };
 
-struct VendorStop
+struct LifebinderStop
 {
-    uint32 Vendor;
+    uint32 Entry;
     Position StopPosition;
 };
 
-VendorStop const VendorStops[] =
+LifebinderStop const LifebinderStops[] =
 {
     { NPC_DALORMI,    { -1806.6f, -2371.4f, 47.29f }           },
-    { 0,              { -1788.0f, -2377.0f, 45.66f }           },   // Keeps away from the drake
+    { NPC_TYRYGOSA,   { -1788.5f, -2389.4f, 45.66f }           },
     { NPC_LETHECUS,   { -1770.2f, -2369.4f, 47.28f }           },
     { NPC_DEMESTRASZ, { -1770.8f, -2383.4f, 45.65f }           },
     { NPC_FERITHOS,   { -1764.4f, -2410.9f, 46.80f }           },
     { NPC_TRIZORMU,   { -1811.4f, -2417.3f, 47.29f, 0.761f }   }
 };
 
-// Goes from vendor to vendor in the temple and brings them back to life
+// Goes from one victim to the next in the temple and brings them back to life. Tyrygosa has to stand 45 seconds after the defeat of Morchok
 struct npc_dragon_soul_vendor_healer : public NullCreatureAI
 {
     npc_dragon_soul_vendor_healer(Creature* creature) : NullCreatureAI(creature), _instance(creature->GetInstanceScript()), _stop(0) { }
@@ -1117,20 +1120,21 @@ struct npc_dragon_soul_vendor_healer : public NullCreatureAI
         if (type == DATA_BOSS_STATE_CHANGED && value == DATA_MORCHOK && _instance->GetBossState(DATA_MORCHOK) == DONE)
         {
             me->setActive(true);
-            _events.ScheduleEvent(EVENT_NEXT_VENDOR, 43s);
+            _events.ScheduleEvent(EVENT_NEXT_STOP, 24s);
         }
         else if (type == DATA_SIEGE_STAGE && value == SIEGE_STAGE_TEMPLE_ARRIVED)
         {
-            for (; _stop < std::size(VendorStops); ++_stop)
-                ReviveVendor();
-            me->NearTeleportTo(std::rbegin(VendorStops)->StopPosition);
+            for (; _stop < std::size(LifebinderStops); ++_stop)
+                if (Creature* victim = GetVictimOfStop())
+                    victim->SetStandState(UNIT_STAND_STATE_STAND);
+            me->NearTeleportTo(std::rbegin(LifebinderStops)->StopPosition);
         }
     }
 
     void MovementInform(uint32 type, uint32 pointId) override
     {
         if (type == POINT_MOTION_TYPE && pointId == _stop)
-            _events.ScheduleEvent(EVENT_REVIVE_VENDOR, VendorStops[_stop].Vendor ? 1500ms : 1ms);
+            _events.ScheduleEvent(EVENT_RESURRECT, 500ms);
     }
 
     void UpdateAI(uint32 diff) override
@@ -1140,19 +1144,24 @@ struct npc_dragon_soul_vendor_healer : public NullCreatureAI
         {
             switch (eventId)
             {
-                case EVENT_NEXT_VENDOR:
-                    me->SetWalk(true);
-                    me->GetMotionMaster()->MovePoint(_stop, VendorStops[_stop].StopPosition);
-                    break;
-                case EVENT_REVIVE_VENDOR:
-                    ReviveVendor();
-                    if (++_stop < std::size(VendorStops))
-                        _events.ScheduleEvent(EVENT_NEXT_VENDOR, VendorStops[_stop - 1].Vendor ? 1500ms : 1ms);
+                case EVENT_NEXT_STOP:
+                    if (_stop < std::size(LifebinderStops))
+                    {
+                        me->SetWalk(true);
+                        me->GetMotionMaster()->MovePoint(_stop, LifebinderStops[_stop].StopPosition);
+                    }
                     else
                     {
-                        me->SetFacingTo(std::rbegin(VendorStops)->StopPosition.GetOrientation());
+                        me->SetFacingTo(std::rbegin(LifebinderStops)->StopPosition.GetOrientation());
                         me->setActive(false);
                     }
+                    break;
+                case EVENT_RESURRECT:
+                    if (Creature* victim = GetVictimOfStop())
+                        me->SetFacingToObject(victim);
+                    DoCastSelf(SPELL_LIFEBINDER_RESURRECTION);
+                    ++_stop;
+                    _events.ScheduleEvent(EVENT_NEXT_STOP, 4s);
                     break;
                 default:
                     break;
@@ -1161,15 +1170,28 @@ struct npc_dragon_soul_vendor_healer : public NullCreatureAI
     }
 
 private:
-    void ReviveVendor()
+    Creature* GetVictimOfStop() const
     {
-        if (Creature* vendor = me->FindNearestCreature(VendorStops[_stop].Vendor, 100.f))
-            vendor->SetStandState(UNIT_STAND_STATE_STAND);
+        return me->FindNearestCreature(LifebinderStops[_stop].Entry, 100.f);
     }
 
     InstanceScript* const _instance;
     EventMap _events;
     std::size_t _stop;
+};
+
+// 109655 - Lifebinder Resurrection
+class spell_dragon_soul_lifebinder_resurrection : public SpellScript
+{
+    void HandleDummyEffect(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->SetStandState(UNIT_STAND_STATE_STAND);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_dragon_soul_lifebinder_resurrection::HandleDummyEffect, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
 };
 
 struct npc_dragon_soul_tyrygosa : public NullCreatureAI
@@ -1189,7 +1211,8 @@ struct npc_dragon_soul_tyrygosa : public NullCreatureAI
             case DATA_MORCHOK:
                 me->setActive(true);
                 _lines = { SAY_MORCHOK_DEFEATED_1, SAY_MORCHOK_DEFEATED_2, SAY_MORCHOK_DEFEATED_3, SAY_MORCHOK_DEFEATED_4 };
-                _events.ScheduleEvent(EVENT_REVIVE, 90s);
+                // The Lifebinder resurrects her earlier
+                _events.ScheduleEvent(EVENT_REVIVE, 1min);
                 break;
             case DATA_WARLORD_ZONOZZ:
             case DATA_YORSAHJ_THE_UNSLEEPING:
@@ -1521,4 +1544,5 @@ void AddSC_dragon_soul()
     RegisterDragonSoulCreatureAI(npc_dragon_soul_gunship_cannon);
     RegisterSpellScript(spell_dragon_soul_fire_gunship_cannon);
     RegisterSpellScript(spell_dragon_soul_flood);
+    RegisterSpellScript(spell_dragon_soul_lifebinder_resurrection);
 }

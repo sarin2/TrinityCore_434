@@ -47,11 +47,13 @@
 #include "Map.h"
 #include "MapManager.h"
 #include "MiscPackets.h"
+#include "MovementTypedefs.h"
 #include "Object.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "OutdoorPvP.h"
+#include "PhasingHandler.h"
 #include "Player.h"
 #include "QueryPackets.h"
 #include "ScriptMgr.h"
@@ -631,6 +633,30 @@ void WorldSession::SendAreaTriggerMessage(char const* Text, ...)
     SendPacket(&data);
 }
 
+// The client reports a trigger only once, as soon as it is inside, and does not send its position with it. The last known position can be older than
+// half a second, so players who are fast or who are falling can already be inside although that position is still outside
+static bool CanHaveReachedAreaTrigger(Player const* player, AreaTriggerEntry const* trigger)
+{
+    static constexpr float MaxPositionAge = 0.6f; // seconds
+
+    if (player->GetMapId() != trigger->ContinentID && !player->GetPhaseShift().HasVisibleMapId(trigger->ContinentID))
+        return false;
+
+    if (trigger->PhaseID || trigger->PhaseGroupID || trigger->PhaseUseFlags)
+        if (!PhasingHandler::InDbPhaseShift(player, trigger->PhaseUseFlags, trigger->PhaseID, trigger->PhaseGroupID))
+            return false;
+
+    float const fallTime = player->IsFalling() ? player->m_movementInfo.jump.fallTime / float(IN_MILLISECONDS) : 0.f;
+    float const height = Movement::computeFallElevation(fallTime + MaxPositionAge, false) - Movement::computeFallElevation(fallTime, false);
+    float const distance = std::max(player->GetSpeed(player->IsFlying() ? MOVE_FLIGHT : MOVE_RUN), player->m_movementInfo.jump.xyspeed) * MaxPositionAge;
+
+    if (trigger->Radius > 0.f)
+        return player->GetExactDist(trigger->Pos.X, trigger->Pos.Y, trigger->Pos.Z) <= trigger->Radius + std::max(distance, height);
+
+    return player->IsWithinBox(Position(trigger->Pos.X, trigger->Pos.Y, trigger->Pos.Z, trigger->Box_yaw),
+        trigger->Box_length / 2.f + distance, trigger->Box_width / 2.f + distance, trigger->Box_height / 2.f + height);
+}
+
 void WorldSession::HandleAreaTriggerOpcode(WorldPacket& recvData)
 {
     uint32 triggerId;
@@ -654,7 +680,7 @@ void WorldSession::HandleAreaTriggerOpcode(WorldPacket& recvData)
         return;
     }
 
-    if (!player->IsInAreaTriggerRadius(atEntry))
+    if (!player->IsInAreaTriggerRadius(atEntry) && !CanHaveReachedAreaTrigger(player, atEntry))
     {
         TC_LOG_DEBUG("network", "HandleAreaTriggerOpcode: Player '%s' (GUID: %u) too far, ignore Area Trigger ID: %u",
             player->GetName().c_str(), player->GetGUID().GetCounter(), triggerId);

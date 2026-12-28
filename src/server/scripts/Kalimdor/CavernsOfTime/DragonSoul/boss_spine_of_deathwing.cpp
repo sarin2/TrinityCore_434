@@ -739,11 +739,11 @@ private:
         if (_throws)
             return;
 
-        // Everything that is not a part of Deathwing falls as well
+        // The amalgamations fall as well, the blood sticks to Deathwing
         for (ObjectGuid const& guid : SummonList(summons))
         {
             Creature* summon = ObjectAccessor::GetCreature(*me, guid);
-            if (!summon || !summon->IsAlive() || (summon->GetEntry() != NPC_CORRUPTED_BLOOD && summon->GetEntry() != NPC_HIDEOUS_AMALGAMATION))
+            if (!summon || !summon->IsAlive() || summon->GetEntry() != NPC_HIDEOUS_AMALGAMATION)
                 continue;
 
             summon->SetReactState(REACT_PASSIVE);
