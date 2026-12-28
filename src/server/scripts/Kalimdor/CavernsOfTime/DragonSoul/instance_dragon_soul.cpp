@@ -345,10 +345,6 @@ public:
                 case DATA_EYE_OF_ETERNITY_WAVES:
                     _eyeOfEternityWaves = value;
                     SaveToDB();
-                    if (value >= EyeOfEternityWaveCount)
-                        if (Creature* hagara = GetCreature(DATA_HAGARA_THE_STORMBINDER))
-                            if (hagara->IsAIEnabled())
-                                hagara->AI()->SetData(DATA_EYE_OF_ETERNITY_WAVES, value);
                     break;
                 case DATA_RITUAL_SPEECH:
                     PlayScene(SCENE_RITUAL);

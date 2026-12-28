@@ -29,6 +29,18 @@
 #include "ObjectMgr.h"
 #include "World.h"
 
+// The client binds a voice to its speaker and fades it out as soon as the speaker leaves the sight of the player or disappears.
+// The lines of the scenes in dungeons are heard to the end instead, only the enemies who are fighting nearby fall silent with their death
+static bool IsVoiceBoundToSpeaker(WorldObject const* speaker, Player const* player)
+{
+    if (!speaker->GetMap()->IsDungeon())
+        return true;
+
+    Unit const* unit = speaker->ToUnit();
+    return unit && unit->IsAlive() && unit->IsInCombat() && player->HaveAtClient(speaker)
+        && player->IsWithinDist(speaker, speaker->GetVisibilityRange() * 0.75f, false);
+}
+
 class CreatureTextBuilder
 {
     public:
@@ -332,11 +344,10 @@ void CreatureTextMgr::SendSound(Creature* source, uint32 sound, CreatureTextSoun
 
 void CreatureTextMgr::SendNonChatPacket(WorldObject* source, WorldPacket const* data, ChatMsg msgType, WorldObject const* whisperTarget, CreatureTextRange range, Team team, bool gmOnly, uint32 voice /*= 0*/) const
 {
-    // The client stays silent when it does not know the speaker, so players of a dungeon hear a distant voice from their own character
     auto sendToPlayer = [source, data, voice](Player* player)
     {
-        if (voice && source->GetMap()->IsDungeon() && !player->HaveAtClient(source))
-            player->SendDirectMessage(WorldPackets::Misc::PlaySound(player->GetGUID(), voice).Write());
+        if (voice && !IsVoiceBoundToSpeaker(source, player))
+            player->SendDirectMessage(WorldPackets::Misc::PlaySound(ObjectGuid::Empty, voice).Write());
         else
             player->SendDirectMessage(data);
     };
@@ -421,6 +432,20 @@ void CreatureTextMgr::SendNonChatPacket(WorldObject* source, WorldPacket const* 
     }
 
     float dist = GetRangeForChatType(msgType);
+    if (voice && source->GetMap()->IsDungeon())
+    {
+        // The same audience as the text
+        auto audienceWorker = [source, &sendToPlayer](Player* player)
+        {
+            if (source->CheckPrivateObjectOwnerVisibility(player))
+                sendToPlayer(player);
+        };
+
+        Trinity::PlayerDistWorker<decltype(audienceWorker)> worker(source, dist, audienceWorker);
+        Cell::VisitWorldObjects(source, worker, dist);
+        return;
+    }
+
     source->SendMessageToSetInRange(data, dist, true);
 }
 

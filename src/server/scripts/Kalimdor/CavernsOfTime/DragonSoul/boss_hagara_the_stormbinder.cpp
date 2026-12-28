@@ -18,9 +18,12 @@
 #include "dragon_soul.h"
 #include "AreaTrigger.h"
 #include "Containers.h"
+#include "GameObject.h"
+#include "GameObjectAI.h"
 #include "InstanceScript.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "MoveSplineInit.h"
 #include "PassiveAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
@@ -37,7 +40,6 @@ namespace DragonSoul::Hagara
 {
 enum Texts
 {
-    SAY_INTRO                       = 0,
     SAY_AGGRO                       = 1,
     SAY_FROZEN_TEMPEST              = 2,
     SAY_LIGHTNING_STORM             = 3,
@@ -49,9 +51,12 @@ enum Texts
     SAY_SLAY                        = 9,
     SAY_DEATH                       = 10,
     SAY_ANNOUNCE_OVERLOAD           = 11,
+    SAY_LAST_CRYSTAL_DESTROYED      = 12,
+    SAY_LAST_CONDUCTOR_OVERLOADED   = 13,
 
     // Hagara the Stormbinder during the waves
-    SAY_WAVES_ARRIVAL               = 0
+    SAY_WAVES_ARRIVAL               = 0,
+    SAY_WAVES_DEFEATED              = 4
 };
 
 enum Spells
@@ -128,15 +133,16 @@ enum Events
     EVENT_ICICLE_FALL,
     EVENT_ICICLE_IMPACT,
 
-    // Hagara after the waves
-    EVENT_INTRO,
-    EVENT_APPEAR,
-
     // Hagara during the waves
     EVENT_CHECK_PLAYERS,
+    EVENT_ARRIVE,
+    EVENT_ARRIVAL_SPEECH,
     EVENT_OPEN_PORTALS,
     EVENT_CLOSE_PORTALS,
-    EVENT_SEND_WAVE
+    EVENT_SEND_WAVE,
+    EVENT_FLY_TO_CENTER,
+    EVENT_LEAVE_DISK,
+    EVENT_HIDE_DISK
 };
 
 enum MovePoints
@@ -189,21 +195,24 @@ struct WaveGroup
     uint8 Count;
 };
 
+// Hagara comes out of the portal opposite to the entrance
+static constexpr float const HagaraPortalAngle          = float(M_PI);
+
 static WaveGroup const WaveGroups[] =
 {
-    { 0, float(M_PI),   NPC_STORMBORN_MYRMIDON,     2 },
-    { 0, float(M_PI),   NPC_TWILIGHT_FROST_EVOKER,  2 },
-    { 1, 2.13f,         NPC_CORRUPTED_FRAGMENT,     3 },
-    { 1, 4.15f,         NPC_CORRUPTED_FRAGMENT,     3 },
-    { 1, 4.15f,         NPC_STORMBINDER_ADEPT,      1 },
-    { 2, 1.57f,         NPC_STORMBORN_MYRMIDON,     1 },
-    { 2, 1.57f,         NPC_STORMBINDER_ADEPT,      1 },
-    { 2, 1.57f,         NPC_TWILIGHT_FROST_EVOKER,  1 },
-    { 2, 4.71f,         NPC_STORMBORN_MYRMIDON,     1 },
-    { 2, 4.71f,         NPC_STORMBINDER_ADEPT,      1 },
-    { 2, 4.71f,         NPC_TWILIGHT_FROST_EVOKER,  1 },
-    { 3, 5.5f,          NPC_CORRUPTED_FRAGMENT,     10 },
-    { 4, float(M_PI),   NPC_LIEUTENANT_SHARA,       1 }
+    { 0, HagaraPortalAngle,                      NPC_STORMBORN_MYRMIDON,     2 },
+    { 0, HagaraPortalAngle,                      NPC_TWILIGHT_FROST_EVOKER,  2 },
+    { 1, HagaraPortalAngle - float(M_PI) / 6.f,  NPC_CORRUPTED_FRAGMENT,     3 },
+    { 1, HagaraPortalAngle + float(M_PI) / 6.f,  NPC_CORRUPTED_FRAGMENT,     3 },
+    { 1, HagaraPortalAngle + float(M_PI) / 6.f,  NPC_STORMBINDER_ADEPT,      1 },
+    { 2, HagaraPortalAngle - float(M_PI) / 3.f,  NPC_STORMBORN_MYRMIDON,     1 },
+    { 2, HagaraPortalAngle - float(M_PI) / 3.f,  NPC_STORMBINDER_ADEPT,      1 },
+    { 2, HagaraPortalAngle - float(M_PI) / 3.f,  NPC_TWILIGHT_FROST_EVOKER,  1 },
+    { 2, HagaraPortalAngle + float(M_PI) / 3.f,  NPC_STORMBORN_MYRMIDON,     1 },
+    { 2, HagaraPortalAngle + float(M_PI) / 3.f,  NPC_STORMBINDER_ADEPT,      1 },
+    { 2, HagaraPortalAngle + float(M_PI) / 3.f,  NPC_TWILIGHT_FROST_EVOKER,  1 },
+    { 3, HagaraPortalAngle + float(M_PI) / 6.f,  NPC_CORRUPTED_FRAGMENT,     10 },
+    { 4, HagaraPortalAngle + float(M_PI) / 3.f,  NPC_LIEUTENANT_SHARA,       1 }
 };
 
 // Time between the death of a wave and the portals of the next one
@@ -215,6 +224,8 @@ static constexpr float const WaveSpacing                = 4.f;
 static constexpr float const GroupDistance              = 25.f;
 static constexpr uint8 const WaveRowSize                = 5;
 static constexpr float const PlatformRadius             = 60.f;
+static constexpr float const DiskSpeed                  = 40.f;
+static constexpr float const DiskHeight                 = 0.5f; // above the center of the platform
 
 template<class T>
 static bool Contains(std::vector<T> const& container, T const& value)
@@ -244,14 +255,11 @@ struct boss_hagara_the_stormbinder : public BossAI
         SetHidden(instance->GetData(DATA_EYE_OF_ETERNITY_WAVES) < EyeOfEternityWaveCount);
     }
 
-    // The last wave is defeated
+    // The last wave is defeated, she leaves her disk
     void SetData(uint32 type, uint32 /*value*/) override
     {
-        if (type != DATA_EYE_OF_ETERNITY_WAVES || me->IsVisible())
-            return;
-
-        _introEvents.ScheduleEvent(EVENT_INTRO, 2s);
-        _introEvents.ScheduleEvent(EVENT_APPEAR, 5s);
+        if (type == DATA_EYE_OF_ETERNITY_WAVES && !me->IsVisible())
+            SetHidden(false);
     }
 
     void JustEngagedWith(Unit* who) override
@@ -342,7 +350,10 @@ struct boss_hagara_the_stormbinder : public BossAI
 
             uint32 const remaining = std::count_if(summons.begin(), summons.end(), [](ObjectGuid const& guid) { return guid.GetEntry() == NPC_FROZEN_BINDING_CRYSTAL; });
             if (!remaining)
+            {
+                Talk(SAY_LAST_CRYSTAL_DESTROYED);
                 EndSpecial();
+            }
             else
                 Talk(remaining == 1 ? SAY_ONE_CRYSTAL_REMAINING : SAY_CRYSTAL_DESTROYED);
         }
@@ -390,15 +401,6 @@ struct boss_hagara_the_stormbinder : public BossAI
 
     void UpdateAI(uint32 diff) override
     {
-        _introEvents.Update(diff);
-        while (uint32 eventId = _introEvents.ExecuteEvent())
-        {
-            if (eventId == EVENT_INTRO)
-                Talk(SAY_INTRO);
-            else
-                SetHidden(false);
-        }
-
         if (!UpdateVictim())
             return;
 
@@ -645,6 +647,7 @@ private:
         {
             if (IsWholeRaidLinked())
                 instance->DoUpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_BE_SPELL_TARGET, SPELL_HOLDING_HANDS_CREDIT, 0, me);
+            Talk(SAY_LAST_CONDUCTOR_OVERLOADED);
             EndSpecial();
         }
         else
@@ -715,7 +718,6 @@ private:
 
     // The value tells if the conductor is overloaded
     std::map<ObjectGuid, bool> _conductors;
-    EventMap _introEvents;
     bool _frozenTempestNext;
     bool _specialActive;
     bool _firstCycle;
@@ -724,17 +726,18 @@ private:
 };
 
 // 57926 - Hagara the Stormbinder
-// Sends the waves of her servants before she fights herself
+// Sends the waves of her servants from a Hover Disk before she fights herself. She comes as soon as somebody touches the Focusing Iris
 struct npc_hagara_waves : public NullCreatureAI
 {
-    npc_hagara_waves(Creature* creature) : NullCreatureAI(creature), _instance(creature->GetInstanceScript()), _summons(creature), _wave(0), _active(false), _arrivalDone(false) { }
+    npc_hagara_waves(Creature* creature) : NullCreatureAI(creature), _instance(creature->GetInstanceScript()), _summons(creature), _wave(0), _active(false) { }
 
     void JustAppeared() override
     {
         me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
         me->setActive(true);
         _wave = _instance->GetData(DATA_EYE_OF_ETERNITY_WAVES);
-        _events.ScheduleEvent(EVENT_CHECK_PLAYERS, 1s);
+        // She has not entered the disk yet
+        _events.ScheduleEvent(EVENT_CHECK_PLAYERS, 1ms);
     }
 
     void JustSummoned(Creature* summon) override
@@ -751,12 +754,26 @@ struct npc_hagara_waves : public NullCreatureAI
         ++_wave;
         _instance->SetData(DATA_EYE_OF_ETERNITY_WAVES, _wave);
         if (_wave < EyeOfEternityWaveCount)
-            _events.ScheduleEvent(EVENT_OPEN_PORTALS, WaveDelays[_wave]);
-        else
         {
-            _summons.DespawnAll();
-            Leave();
+            _events.ScheduleEvent(EVENT_OPEN_PORTALS, WaveDelays[_wave]);
+            return;
         }
+
+        _summons.DespawnAll();
+        _events.Reset();
+        _events.ScheduleEvent(EVENT_FLY_TO_CENTER, 1s);
+    }
+
+    // The Focusing Iris has been touched
+    void SetData(uint32 type, uint32 /*value*/) override
+    {
+        if (type != DATA_EYE_OF_ETERNITY_WAVES || _active || _wave >= EyeOfEternityWaveCount)
+            return;
+
+        // The Iris vanishes on its own as soon as its animation is over
+        _active = true;
+        _irisGUID.Clear();
+        _events.ScheduleEvent(EVENT_ARRIVE, 2s + 500ms);
     }
 
     void UpdateAI(uint32 diff) override
@@ -775,6 +792,20 @@ struct npc_hagara_waves : public NullCreatureAI
                     CheckPlayers();
                     _events.Repeat(1s);
                     break;
+                case EVENT_ARRIVE:
+                    SetHidden(false);
+                    OpenPortals();
+                    // Her own portal closes again when the wave comes from another one
+                    if (_wave && std::none_of(std::begin(WaveGroups), std::end(WaveGroups), [this](WaveGroup const& group) { return group.Wave == _wave && group.PortalAngle == HagaraPortalAngle; }))
+                        if (Creature* portal = SummonPortal(HagaraPortalAngle))
+                            _oldPortals.push_back(portal->GetGUID());
+                    _events.ScheduleEvent(EVENT_SEND_WAVE, 1s + 700ms);
+                    if (!_wave)
+                        _events.ScheduleEvent(EVENT_ARRIVAL_SPEECH, 3s);
+                    break;
+                case EVENT_ARRIVAL_SPEECH:
+                    Talk(SAY_WAVES_ARRIVAL);
+                    break;
                 case EVENT_OPEN_PORTALS:
                     if (WaveTexts[_wave])
                         Talk(WaveTexts[_wave]);
@@ -790,6 +821,22 @@ struct npc_hagara_waves : public NullCreatureAI
                 case EVENT_SEND_WAVE:
                     SendWave();
                     break;
+                case EVENT_FLY_TO_CENTER:
+                    Talk(SAY_WAVES_DEFEATED);
+                    FlyToCenter();
+                    _events.ScheduleEvent(EVENT_LEAVE_DISK, 6s + 400ms);
+                    break;
+                case EVENT_LEAVE_DISK:
+                    // The boss takes her place on the ground
+                    if (Creature* hagara = _instance->GetCreature(DATA_HAGARA_THE_STORMBINDER))
+                        if (hagara->IsAIEnabled())
+                            hagara->AI()->SetData(DATA_EYE_OF_ETERNITY_WAVES, _wave);
+                    me->SetVisible(false);
+                    _events.ScheduleEvent(EVENT_HIDE_DISK, 1s);
+                    break;
+                case EVENT_HIDE_DISK:
+                    Leave();
+                    break;
                 default:
                     break;
             }
@@ -797,14 +844,36 @@ struct npc_hagara_waves : public NullCreatureAI
     }
 
 private:
-    // She stands on a Hover Disk outside of the platform
+    void SetHidden(bool hidden)
+    {
+        // The passenger must not appear before the disk
+        Creature* disk = me->GetVehicleCreatureBase();
+        if (disk && !hidden)
+            disk->SetVisible(true);
+        me->SetVisible(!hidden);
+        if (disk && hidden)
+            disk->SetVisible(false);
+    }
+
     void Leave()
     {
         _events.Reset();
-        me->SetVisible(false);
+        SetHidden(true);
         me->setActive(false);
-        if (Creature* disk = me->GetVehicleCreatureBase())
-            disk->SetVisible(false);
+    }
+
+    void FlyToCenter()
+    {
+        Creature* disk = me->GetVehicleCreatureBase();
+        if (!disk)
+            return;
+
+        Movement::MoveSplineInit init(disk);
+        init.MoveTo(HagaraCenterPosition.GetPositionX(), HagaraCenterPosition.GetPositionY(), HagaraCenterPosition.GetPositionZ() + DiskHeight, false);
+        init.SetFly();
+        init.SetVelocity(DiskSpeed);
+        init.SetFacing(HagaraCenterPosition.GetOrientation());
+        disk->GetMotionMaster()->LaunchMoveSpline(std::move(init));
     }
 
     bool HasWaveCreatures() const
@@ -812,36 +881,47 @@ private:
         return std::any_of(_summons.begin(), _summons.end(), [](ObjectGuid const& guid) { return guid.GetEntry() != NPC_HAGARA_TRASH_TWILIGHT_PORTAL; });
     }
 
-    // The current wave starts again when the raid has been defeated or has left the platform
+    // The Focusing Iris returns when the raid has been defeated or has left the platform, the waves go on with the one that was not defeated
     void CheckPlayers()
     {
+        if (!_active)
+        {
+            PlaceIris();
+            return;
+        }
+
         bool hasPlayers = false;
         me->GetMap()->DoOnPlayers([&hasPlayers](Player* player)
         {
-            if (player->IsAlive() && !player->IsGameMaster() && player->GetExactDist(&HagaraCenterPosition) < PlatformRadius)
+            if (player->IsAlive() && player->GetExactDist(&HagaraCenterPosition) < PlatformRadius)
                 hasPlayers = true;
         });
 
-        if (hasPlayers == _active)
+        if (hasPlayers)
         {
             CallGroups();
             return;
         }
 
-        _active = hasPlayers;
-        _events.CancelEvent(EVENT_OPEN_PORTALS);
-        _events.CancelEvent(EVENT_CLOSE_PORTALS);
-        _events.CancelEvent(EVENT_SEND_WAVE);
+        _active = false;
+        for (uint32 eventId : { EVENT_ARRIVE, EVENT_ARRIVAL_SPEECH, EVENT_OPEN_PORTALS, EVENT_CLOSE_PORTALS, EVENT_SEND_WAVE })
+            _events.CancelEvent(eventId);
         _oldPortals.clear();
         _summons.DespawnAll();
-        if (!hasPlayers)
+        PlaceIris();
+    }
+
+    void PlaceIris()
+    {
+        SetHidden(true);
+        if (ObjectAccessor::GetGameObject(*me, _irisGUID))
             return;
 
-        if (!_arrivalDone && !_wave)
-            Talk(SAY_WAVES_ARRIVAL);
-        _arrivalDone = true;
-        OpenPortals();
-        SendWave();
+        if (GameObject* iris = me->SummonGameObject(GO_THE_FOCUSING_IRIS, HagaraCenterPosition, QuaternionData(), 0))
+        {
+            iris->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_IN_USE);
+            _irisGUID = iris->GetGUID();
+        }
     }
 
     // The creatures of a portal fight together
@@ -877,8 +957,13 @@ private:
                 continue;
 
             lastAngle = group.PortalAngle;
-            me->SummonCreature(NPC_HAGARA_TRASH_TWILIGHT_PORTAL, GetPlatformPosition(me, group.PortalAngle, PortalDistance), TEMPSUMMON_MANUAL_DESPAWN);
+            SummonPortal(group.PortalAngle);
         }
+    }
+
+    Creature* SummonPortal(float angle)
+    {
+        return me->SummonCreature(NPC_HAGARA_TRASH_TWILIGHT_PORTAL, GetPlatformPosition(me, angle, PortalDistance), TEMPSUMMON_MANUAL_DESPAWN);
     }
 
     // They stand in rows in front of their portal
@@ -914,9 +999,23 @@ private:
     EventMap _events;
     SummonList _summons;
     GuidVector _oldPortals;
+    ObjectGuid _irisGUID;
     uint32 _wave;
     bool _active;
-    bool _arrivalDone;
+};
+
+// 210132 - The Focusing Iris
+struct go_hagara_the_focusing_iris : public GameObjectAI
+{
+    go_hagara_the_focusing_iris(GameObject* go) : GameObjectAI(go) { }
+
+    bool GossipHello(Player* /*player*/) override
+    {
+        if (Creature* hagara = me->FindNearestCreature(NPC_HAGARA_DURING_THE_WAVES, 200.f))
+            if (hagara->IsAIEnabled())
+                hagara->AI()->SetData(DATA_EYE_OF_ETERNITY_WAVES, 0);
+        return false;
+    }
 };
 
 // 55695 - Ice Tomb
@@ -1284,6 +1383,7 @@ void AddSC_boss_hagara_the_stormbinder()
     using namespace DragonSoul::Hagara;
     RegisterDragonSoulCreatureAI(boss_hagara_the_stormbinder);
     RegisterDragonSoulCreatureAI(npc_hagara_waves);
+    RegisterGameObjectAI(go_hagara_the_focusing_iris);
     RegisterDragonSoulCreatureAI(npc_hagara_ice_tomb);
     RegisterDragonSoulCreatureAI(npc_hagara_ice_lance);
     RegisterDragonSoulCreatureAI(npc_hagara_collapsing_icicle);

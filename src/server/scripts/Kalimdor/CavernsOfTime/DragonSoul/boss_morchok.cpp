@@ -27,6 +27,7 @@
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptMgr.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
@@ -56,6 +57,7 @@ enum Spells
     SPELL_FALLING_FRAGMENTS         = 103176,
     SPELL_FALLING_FRAGMENTS_MISSILE = 103177,
     SPELL_BLACK_BLOOD_CHANNEL       = 103851,
+    SPELL_BLACK_BLOOD_SPLASH        = 103180,
     SPELL_FURIOUS                   = 103846,
     SPELL_SUMMON_KOHCROM            = 109017,
     SPELL_BERSERK                   = 26662,
@@ -112,15 +114,32 @@ static constexpr float const CrystalMinDistance         = 15.f;
 static constexpr float const CrystalMaxDistance         = 35.f;
 static constexpr float const PersonalSpace              = 5.f;
 
+// The blood wells up around Morchok and flows outwards, every splash covers its surroundings for a moment
+static constexpr float const BloodRadius                = 50.f;
+static constexpr float const BloodSplashSpacing         = 10.f;
+static constexpr float const BloodSpeed                 = 8.f;
+static constexpr float const BloodShadowWidth           = 8.5f; // half of the clear ground right behind a fragment
+static constexpr float const BloodMaxHeightDifference   = 10.f;
+static constexpr uint32 const BloodStartDelay           = 1600;
+static constexpr uint32 const BloodSplashInterval       = 2 * IN_MILLISECONDS;
+static constexpr uint32 const BloodLastSplash           = 13500;
+static constexpr uint32 const BloodUpdateInterval       = 200;
+
 // Behavior which is shared by Morchok and his twin
 struct boss_morchok_base : public BossAI
 {
-    boss_morchok_base(Creature* creature) : BossAI(creature, DATA_MORCHOK), _furious(false) { }
+    boss_morchok_base(Creature* creature) : BossAI(creature, DATA_MORCHOK), _furious(false), _bloodTime(0), _bloodUpdateTimer(0) { }
 
     void KilledUnit(Unit* victim) override
     {
         if (victim->GetTypeId() == TYPEID_PLAYER)
             Talk(SAY_SLAY);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        UpdateBlood(diff);
+        BossAI::UpdateAI(diff);
     }
 
 protected:
@@ -164,6 +183,88 @@ protected:
         events.CancelEvent(EVENT_CRUSH_ARMOR);
         events.ScheduleEvent(EVENT_FALLING_FRAGMENTS, 500ms);
         events.ScheduleEvent(EVENT_BLACK_BLOOD, 5s + 500ms);
+    }
+
+    // The ground remains visible behind the fragments
+    void PrepareBlood()
+    {
+        std::vector<GameObject*> fragments;
+        me->GetGameObjectListWithEntryInGrid(fragments, GO_MORCHOK_FALLING_FRAGMENT, 100.f);
+
+        _bloodSplashes.clear();
+        _bloodTime = 0;
+        _bloodUpdateTimer = 0;
+        float const rowSpacing = BloodSplashSpacing * std::sqrt(3.f) / 2.f;
+        int32 const rows = int32(BloodRadius / rowSpacing);
+        int32 const columns = int32(BloodRadius / BloodSplashSpacing) + 1;
+        for (int32 row = -rows; row <= rows; ++row)
+        {
+            for (int32 column = -columns; column <= columns; ++column)
+            {
+                float const offsetX = (float(column) + (row % 2 ? 0.5f : 0.f)) * BloodSplashSpacing;
+                float const offsetY = float(row) * rowSpacing;
+                float const distance = std::hypot(offsetX, offsetY);
+                if (distance > BloodRadius)
+                    continue;
+
+                bool const isCovered = std::any_of(fragments.begin(), fragments.end(), [this, offsetX, offsetY, distance](GameObject const* fragment)
+                {
+                    float const fragmentX = fragment->GetPositionX() - me->GetPositionX();
+                    float const fragmentY = fragment->GetPositionY() - me->GetPositionY();
+                    float const fragmentDistance = std::hypot(fragmentX, fragmentY);
+                    if (fragmentDistance < 1.f)
+                        return false;
+
+                    float const depth = (offsetX * fragmentX + offsetY * fragmentY) / fragmentDistance;
+                    float const lateral = std::fabs(offsetX * fragmentY - offsetY * fragmentX) / fragmentDistance;
+                    return depth > fragmentDistance && lateral < BloodShadowWidth * distance / fragmentDistance;
+                });
+                if (isCovered)
+                    continue;
+
+                Position pos = me->GetPosition();
+                pos.m_positionX += offsetX;
+                pos.m_positionY += offsetY;
+                pos.m_positionZ += BloodMaxHeightDifference;
+                me->UpdateAllowedPositionZ(pos.GetPositionX(), pos.GetPositionY(), pos.m_positionZ);
+                if (std::fabs(pos.GetPositionZ() - me->GetPositionZ()) < BloodMaxHeightDifference)
+                    _bloodSplashes.push_back({ pos, BloodStartDelay + uint32(distance / BloodSpeed * float(IN_MILLISECONDS)) });
+            }
+        }
+    }
+
+    // Morchok is channeling meanwhile, so this does not use the events
+    void UpdateBlood(uint32 diff)
+    {
+        if (_bloodSplashes.empty())
+            return;
+
+        // The splashes end with the channel
+        Spell const* channel = me->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+        if (!channel || channel->GetSpellInfo()->Id != SPELL_BLACK_BLOOD_CHANNEL)
+        {
+            _bloodSplashes.clear();
+            return;
+        }
+
+        // Two seconds pass until the channel begins
+        if (channel->getState() != SPELL_STATE_CHANNELING)
+            return;
+
+        _bloodTime += diff;
+        _bloodUpdateTimer += diff;
+        if (_bloodUpdateTimer < BloodUpdateInterval)
+            return;
+
+        _bloodUpdateTimer = 0;
+        for (BloodSplash& splash : _bloodSplashes)
+        {
+            if (splash.Time > _bloodTime || splash.Time > BloodLastSplash)
+                continue;
+
+            splash.Time += BloodSplashInterval;
+            me->CastSpell(splash.Pos, SPELL_BLACK_BLOOD_SPLASH, true);
+        }
     }
 
     void EndBlackBlood()
@@ -216,6 +317,7 @@ protected:
             case EVENT_BLACK_BLOOD:
                 me->InterruptNonMeleeSpells(true);
                 DoCastSelf(SPELL_BLACK_BLOOD_CHANNEL);
+                PrepareBlood();
                 // 2 seconds of casting and 15 seconds of channeling
                 events.ScheduleEvent(EVENT_BLACK_BLOOD_END, 17s + 500ms);
                 return true;
@@ -230,7 +332,16 @@ protected:
         }
     }
 
+    struct BloodSplash
+    {
+        Position Pos;
+        uint32 Time; // since the start of the channel
+    };
+
     bool _furious;
+    std::vector<BloodSplash> _bloodSplashes;
+    uint32 _bloodTime;
+    uint32 _bloodUpdateTimer;
 };
 
 struct boss_morchok : public boss_morchok_base
@@ -775,6 +886,29 @@ class spell_morchok_falling_fragments : public AuraScript
     uint32 _count = 0;
 };
 
+// 103180 - Black Blood of the Earth
+class spell_morchok_black_blood_splash : public SpellScript
+{
+    void SelectDestination(SpellDestination& dest)
+    {
+        // Every splash has its own place
+        if (WorldLocation const* destination = GetExplTargetDest())
+            dest.Relocate(*destination);
+    }
+
+    void HandleLaunch(SpellEffIndex effIndex)
+    {
+        // The triggered spell does not exist in the client, only the visual is needed
+        PreventHitDefaultEffect(effIndex);
+    }
+
+    void Register() override
+    {
+        OnDestinationTargetSelect.Register(&spell_morchok_black_blood_splash::SelectDestination, EFFECT_0, TARGET_DEST_DEST_RANDOM);
+        OnEffectLaunch.Register(&spell_morchok_black_blood_splash::HandleLaunch, EFFECT_0, SPELL_EFFECT_TRIGGER_SPELL);
+    }
+};
+
 // 103785, 108570, 110287, 110288 - Black Blood of the Earth
 class spell_morchok_black_blood_of_the_earth : public SpellScript
 {
@@ -842,5 +976,6 @@ void AddSC_boss_morchok()
     RegisterSpellScript(spell_morchok_resonating_crystal_explosion);
     RegisterSpellScript(spell_morchok_earthen_vortex);
     RegisterSpellScript(spell_morchok_falling_fragments);
+    RegisterSpellScript(spell_morchok_black_blood_splash);
     RegisterSpellScript(spell_morchok_black_blood_of_the_earth);
 }

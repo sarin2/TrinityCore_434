@@ -92,6 +92,10 @@ enum Spells
     // Forgotten One
     SPELL_PSYCHIC_SLICE         = 105671,
 
+    // Dark Globule on the way to Yor'sahj
+    SPELL_BLACK_BLOOD_TRASH     = 110746,
+    SPELL_PSYCHIC_SLICE_TRASH   = 108922,
+
     // Player
     SPELL_DEEP_CORRUPTION_STACK = 103628,
     SPELL_DEEP_CORRUPTION_BURST = 105173
@@ -126,8 +130,9 @@ enum Events
     // Globules
     EVENT_CRAWL,
 
-    // Forgotten One
-    EVENT_PSYCHIC_SLICE
+    // Forgotten One and Dark Globule on the way to Yor'sahj
+    EVENT_PSYCHIC_SLICE,
+    EVENT_SPAWN_FORGOTTEN_ONES
 };
 
 enum EventGroups
@@ -218,10 +223,17 @@ static constexpr float const FountainDuration       = 10.f; // seconds
 static constexpr float const AbsorbDistance         = 5.f;
 static constexpr float const ForgottenOneDistance   = 40.f;
 static constexpr float const ManaVoidRange          = 30.f;
+static constexpr float const TrashSummonDistance    = 6.f;
 
 struct boss_yorsahj_the_unsleeping : public BossAI
 {
     boss_yorsahj_the_unsleeping(Creature* creature) : BossAI(creature, DATA_YORSAHJ_THE_UNSLEEPING), _combination(ColorCombinations.size()) { }
+
+    void Reset() override
+    {
+        BossAI::Reset();
+        me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_ONESHOT_NONE);
+    }
 
     void JustEngagedWith(Unit* who) override
     {
@@ -340,6 +352,8 @@ struct boss_yorsahj_the_unsleeping : public BossAI
                     events.Repeat(100ms); // still on his way to the center
                     break;
                 }
+                // He sways like in a fight until the last globule is gone
+                me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_READY_UNARMED);
                 DoCastSelf(ColorCombinations[_combination].SpellId);
                 Talk(uint8(SAY_ANNOUNCE_COLORS + _combination * 2 + (IsHeroic() ? 1 : 0)));
                 TalkWithTranslation(me, SAY_SUMMON_GLOBULES, SAY_SUMMON_GLOBULES + 1);
@@ -414,6 +428,7 @@ private:
 
     void CleanUp()
     {
+        me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_ONESHOT_NONE);
         instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_DEEP_CORRUPTION);
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_DEEP_CORRUPTION_STACK);
@@ -486,6 +501,7 @@ private:
             return;
         }
 
+        me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_ONESHOT_NONE);
         me->SetReactState(REACT_AGGRESSIVE);
         events.RescheduleEvent(EVENT_VOID_BOLT, 6s + 500ms, EVENT_GROUP_ATTACKS);
         for (uint32 absorbed : _absorbedGlobules)
@@ -645,7 +661,7 @@ private:
 // 56265 - Forgotten One
 struct npc_yorsahj_forgotten_one : public ScriptedAI
 {
-    npc_yorsahj_forgotten_one(Creature* creature) : ScriptedAI(creature) { }
+    npc_yorsahj_forgotten_one(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()) { }
 
     void JustEngagedWith(Unit* /*who*/) override
     {
@@ -658,7 +674,12 @@ struct npc_yorsahj_forgotten_one : public ScriptedAI
         _events.ScheduleEvent(EVENT_PSYCHIC_SLICE, 4s, 6s);
     }
 
-    void EnterEvadeMode(EvadeReason /*why*/) override { }
+    void EnterEvadeMode(EvadeReason /*why*/) override
+    {
+        // The boss takes care of his own ones, those of the Dark Globule vanish after the defeat of the raid
+        if (_instance->GetBossState(DATA_YORSAHJ_THE_UNSLEEPING) != IN_PROGRESS)
+            me->DespawnOrUnsummon();
+    }
 
     void UpdateAI(uint32 diff) override
     {
@@ -685,7 +706,83 @@ struct npc_yorsahj_forgotten_one : public ScriptedAI
     }
 
 private:
+    InstanceScript* const _instance;
     EventMap _events;
+};
+
+// 57382 - Dark Globule
+// Moves around Yor'sahj before the fight and calls the Forgotten Ones like his Black Blood of Shu'ma
+struct npc_yorsahj_dark_globule : public ScriptedAI
+{
+    npc_yorsahj_dark_globule(Creature* creature) : ScriptedAI(creature), _summons(creature) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _summons.DespawnAll();
+        me->RemoveAurasDueToSpell(SPELL_BLACK_BLOOD_TRASH);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        DoCastSelf(SPELL_BLACK_BLOOD_TRASH, true);
+        _events.ScheduleEvent(EVENT_SPAWN_FORGOTTEN_ONES, 3s);
+        _events.ScheduleEvent(EVENT_PSYCHIC_SLICE, 5s, 7s);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+        summon->SetNoCallAssistance(true);
+
+        // The first one becomes the prey
+        std::vector<Unit*> enemies;
+        for (ThreatReference const* ref : me->GetThreatManager().GetUnsortedThreatList())
+            enemies.push_back(ref->GetVictim());
+        Trinity::Containers::RandomShuffle(enemies);
+        for (Unit* enemy : enemies)
+            summon->EngageWithTarget(enemy);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_SPAWN_FORGOTTEN_ONES:
+                {
+                    uint8 const count = me->GetMap()->Is25ManRaid() ? 4 : 2;
+                    for (uint8 i = 0; i < count; ++i)
+                        me->SummonCreature(NPC_FORGOTTEN_ONE, me->GetFirstCollisionPosition(TrashSummonDistance, float(2 * M_PI) / float(count) * float(i) + float(M_PI) / 4.f), TEMPSUMMON_CORPSE_TIMED_DESPAWN, 30 * IN_MILLISECONDS);
+                    _events.Repeat(20s);
+                    break;
+                }
+                case EVENT_PSYCHIC_SLICE:
+                    DoCastVictim(SPELL_PSYCHIC_SLICE_TRASH);
+                    _events.Repeat(8s, 10s);
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    EventMap _events;
+    SummonList _summons;
 };
 
 // 105033, 108356, 108357, 108358 - Searing Blood
@@ -766,6 +863,7 @@ void AddSC_boss_yorsahj_the_unsleeping()
     RegisterDragonSoulCreatureAI(npc_yorsahj_globule);
     RegisterDragonSoulCreatureAI(npc_yorsahj_mana_void);
     RegisterDragonSoulCreatureAI(npc_yorsahj_forgotten_one);
+    RegisterDragonSoulCreatureAI(npc_yorsahj_dark_globule);
     RegisterSpellScript(spell_yorsahj_searing_blood);
     RegisterSpellScript(spell_yorsahj_deep_corruption);
     RegisterSpellScript(spell_yorsahj_deep_corruption_stack);

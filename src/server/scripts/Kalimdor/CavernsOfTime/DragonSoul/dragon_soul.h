@@ -212,6 +212,7 @@ enum DSCreatures
     NPC_CRYSTAL_CONDUCTOR                       = 56165,
     NPC_BOUND_LIGHTNING_ELEMENTAL               = 56700,
     NPC_COLLAPSING_ICICLE                       = 57867,
+    NPC_HAGARA_DURING_THE_WAVES                 = 57926,
     NPC_TWILIGHT_FROST_EVOKER                   = 57807,
     NPC_HAGARA_TRASH_TWILIGHT_PORTAL            = 57809,
     NPC_STORMBORN_MYRMIDON                      = 57817,
@@ -283,6 +284,9 @@ enum DSGameObjectIds
     GO_ELEMENTIUM_FRAGMENT_25_HEROIC = 210217,
 
     GO_MORCHOK_FALLING_FRAGMENT      = 209596,
+
+    // Hagara the Stormbinder
+    GO_THE_FOCUSING_IRIS             = 210132,
 
     // Ultraxion
     GO_GIFT_OF_LIFE                  = 209873,

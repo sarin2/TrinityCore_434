@@ -29,7 +29,8 @@ AreaTrigger::AreaTrigger() : WorldObject(false), _duration(0)
     m_objectType |= TYPEMASK_AREATRIGGER;
     m_objectTypeId = TYPEID_AREATRIGGER;
 
-    m_updateFlag.AreaTrigger = true;
+    // The client takes the position from this block, without it the visual is drawn at the origin of the map
+    m_updateFlag.Stationary = true;
 
     m_valuesCount = AREATRIGGER_END;
 }
