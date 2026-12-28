@@ -193,10 +193,11 @@ public:
 
         void EnterEvadeMode(EvadeReason /*why*/) override
         {
-            if (Creature* ahuneBunny = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_AHUNE_BUNNY)))
-                ahuneBunny->AI()->EnterEvadeMode();
             summons.DespawnAll();
             me->DespawnOrUnsummon();
+            instance->SetBossState(DATA_AHUNE, NOT_STARTED);
+            if (Creature* ahuneBunny = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_AHUNE_BUNNY)))
+                ahuneBunny->AI()->EnterEvadeMode();
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -385,6 +386,8 @@ public:
         {
             _instance = me->GetInstanceScript();
             _submerged = false;
+            _started = false;
+            _checkTimer = 1000;
         }
 
         void JustSummoned(Creature* summon) override
@@ -392,29 +395,46 @@ public:
             if (summon->GetEntry() == NPC_AHUNE)
                 return;
 
+            // The missiles of the summoning spells may arrive after the end of the event
+            if (!_started)
+            {
+                summon->DespawnOrUnsummon();
+                return;
+            }
+
             DoZoneInCombat(summon);
             _summons.Summon(summon);
         }
 
         void JustDied(Unit* /*killer*/) override
         {
+            _started = false;
             _summons.DespawnAll();
             ResetFlameCallers();
         }
 
         void EnterEvadeMode(EvadeReason /*why*/) override
         {
-            _EnterEvadeMode();
+            if (!_started)
+                return;
+
+            _started = false;
+            _events.Reset();
             _summons.DespawnAll();
             ResetFlameCallers();
+
+            if (Creature* ahune = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_AHUNE)))
+                if (ahune->IsAlive())
+                    ahune->AI()->EnterEvadeMode();
 
             me->SummonGameObject(GO_ICE_STONE, -69.90455f, -162.2449f, -2.366563f, 2.426008f, QuaternionData(0.0f, 0.0f, 0.9366722f, 0.3502074f), 0);
         }
 
         void DoAction(int32 action) override
         {
-            if (action == ACTION_START_EVENT)
+            if (action == ACTION_START_EVENT && !_started)
             {
+                _started = true;
                 DoCast(me, SPELL_SUMMONING_VISUAL_1);
                 me->SummonCreature(NPC_WHISP_SOURCE_BUNNY, SummonPositions[5], TEMPSUMMON_MANUAL_DESPAWN);
                 me->SummonCreature(NPC_WHISP_DEST_BUNNY, SummonPositions[6], TEMPSUMMON_MANUAL_DESPAWN);
@@ -439,8 +459,21 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
-            if (!UpdateVictim())
+            // Friendly to everybody, so there is no combat that could keep the event going
+            if (!_started)
                 return;
+
+            if (_checkTimer <= diff)
+            {
+                _checkTimer = 1000;
+                if (!HasPlayersNearby())
+                {
+                    EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+                    return;
+                }
+            }
+            else
+                _checkTimer -= diff;
 
             _events.Update(diff);
 
@@ -506,6 +539,16 @@ public:
             }
         }
 
+        bool HasPlayersNearby() const
+        {
+            for (MapReference const& ref : me->GetMap()->GetPlayers())
+                if (Player const* player = ref.GetSource())
+                    if (player->IsAlive() && !player->IsGameMaster() && me->IsWithinDist(player, 100.0f))
+                        return true;
+
+            return false;
+        }
+
         void ResetFlameCallers()
         {
             for (uint8 counter = 0; counter < MAX_FLAMECALLERS; ++counter)
@@ -518,6 +561,8 @@ public:
             EventMap _events;
             SummonList _summons;
             bool _submerged;
+            bool _started;
+            uint32 _checkTimer;
     };
 
     CreatureAI* GetAI(Creature* creature) const override
@@ -668,15 +713,15 @@ public:
         bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 /*gossipListId*/) override
         {
             ClearGossipMenuFor(player);
+            CloseGossipMenuFor(player);
 
-            if (Creature* ahuneBunny = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_AHUNE_BUNNY)))
-            {
-                ahuneBunny->AI()->DoAction(ACTION_START_EVENT);
-                ahuneBunny->AI()->DoZoneInCombat();
-            }
+            Creature* ahuneBunny = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_AHUNE_BUNNY));
+            if (!ahuneBunny || !ahuneBunny->IsAlive() || me->HasFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE))
+                return true;
+
+            ahuneBunny->AI()->DoAction(ACTION_START_EVENT);
             if (Creature* luma = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_LUMA_SKYMOTHER)))
                 luma->CastSpell(player, SPELL_SUMMONING_RHYME_AURA, true);
-            CloseGossipMenuFor(player);
             me->Delete();
             return true;
         }
@@ -703,9 +748,10 @@ public:
 
         void HandleScript(SpellEffIndex /*effIndex*/)
         {
+            // Ahune and the Frozen Core have different levels
             if (Unit* target = GetHitUnit())
                 if (Unit* caster = GetCaster())
-                    target->SetHealth(caster->GetHealth());
+                    target->SetHealth(std::max<uint32>(1, uint64(target->GetMaxHealth()) * caster->GetHealth() / caster->GetMaxHealth()));
         }
 
         void Register() override

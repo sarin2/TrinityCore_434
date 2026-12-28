@@ -20,8 +20,11 @@
 #include "GameObject.h"
 #include "GameObjectAI.h"
 #include "InstanceScript.h"
-#include "Log.h"
+#include "Map.h"
+#include "../coilfang_slaves.h"
 #include "steam_vault.h"
+#include <sstream>
+#include <unordered_set>
 
 namespace SteamVault
 {
@@ -38,14 +41,7 @@ class go_main_chambers_access_panel : public GameObjectScript
 
             bool GossipHello(Player* /*player*/) override
             {
-                if (me->GetEntry() == GO_ACCESS_PANEL_HYDRO && (instance->GetBossState(DATA_HYDROMANCER_THESPIA) == DONE || instance->GetBossState(DATA_HYDROMANCER_THESPIA) == SPECIAL))
-                    instance->SetBossState(DATA_HYDROMANCER_THESPIA, SPECIAL);
-
-                if (me->GetEntry() == GO_ACCESS_PANEL_MEK && (instance->GetBossState(DATA_MEKGINEER_STEAMRIGGER) == DONE || instance->GetBossState(DATA_MEKGINEER_STEAMRIGGER) == SPECIAL))
-                    instance->SetBossState(DATA_MEKGINEER_STEAMRIGGER, SPECIAL);
-
-                me->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
-                me->SetGoState(GO_STATE_ACTIVE);
+                instance->SetData(me->GetEntry() == GO_ACCESS_PANEL_HYDRO ? DATA_ACCESS_PANEL_HYDRO : DATA_ACCESS_PANEL_MEK, DONE);
                 return true;
             }
         };
@@ -76,7 +72,8 @@ class instance_steam_vault : public InstanceMapScript
                 SetBossNumber(EncounterCount);
                 LoadObjectData(nullptr, gameObjectData);
 
-                DistillerState       = 0;
+                HydroPanelUsed       = false;
+                MekPanelUsed         = false;
             }
 
             void OnCreatureCreate(Creature* creature) override
@@ -92,9 +89,47 @@ class instance_steam_vault : public InstanceMapScript
                     case NPC_WARLORD_KALITHRESH:
                         KalithreshGUID = creature->GetGUID();
                         break;
+                    case NPC_COILFANG_WATER_ELEMENTAL:
+                        AddCompanion(DATA_HYDROMANCER_THESPIA, creature);
+                        break;
+                    case NPC_STEAMRIGGER_MECHANIC:
+                        AddCompanion(DATA_MEKGINEER_STEAMRIGGER, creature);
+                        break;
+                    case NPC_NAGA_DISTILLER:
+                        AddCompanion(DATA_WARLORD_KALITHRESH, creature);
+                        break;
+                    case NPC_DREGHOOD_SLAVE:
+                        Slaves.AddSlave(creature);
+                        break;
                     default:
                         break;
                 }
+            }
+
+            void OnCreatureRemove(Creature* creature) override
+            {
+                InstanceScript::OnCreatureRemove(creature);
+
+                if (creature->GetEntry() == NPC_DREGHOOD_SLAVE)
+                    Slaves.RemoveSlave(creature);
+            }
+
+            void OnUnitDeath(Unit* unit) override
+            {
+                if (unit->GetEntry() == NPC_COILFANG_SLAVEMASTER)
+                    Slaves.Free(unit->ToCreature());
+            }
+
+            void SetGuidData(uint32 type, ObjectGuid guid) override
+            {
+                Creature* creature = instance->GetCreature(guid);
+                if (!creature)
+                    return;
+
+                if (type == DATA_SLAVEMASTER_CALL)
+                    Slaves.Call(creature);
+                else if (type == DATA_SLAVEMASTER_EVADE)
+                    Slaves.SendBack(creature);
             }
 
             void OnGameObjectCreate(GameObject* go) override
@@ -103,6 +138,13 @@ class instance_steam_vault : public InstanceMapScript
                 {
                     case GO_MAIN_CHAMBERS_DOOR:
                         MainChambersDoorGUID = go->GetGUID();
+                        UpdateMainChambersDoor(go);
+                        break;
+                    case GO_ACCESS_PANEL_HYDRO:
+                        UpdatePanel(go, DATA_HYDROMANCER_THESPIA, HydroPanelUsed);
+                        break;
+                    case GO_ACCESS_PANEL_MEK:
+                        UpdatePanel(go, DATA_MEKGINEER_STEAMRIGGER, MekPanelUsed);
                         break;
                     default:
                         break;
@@ -129,15 +171,27 @@ class instance_steam_vault : public InstanceMapScript
 
             void SetData(uint32 type, uint32 data) override
             {
-                if (type == DATA_DISTILLER)
-                    DistillerState = data;
-            }
+                if (data != DONE)
+                    return;
 
-            uint32 GetData(uint32 type) const override
-            {
-                if (type == DATA_DISTILLER)
-                    return DistillerState;
-                return 0;
+                switch (type)
+                {
+                    case DATA_ACCESS_PANEL_HYDRO:
+                        if (GetBossState(DATA_HYDROMANCER_THESPIA) != DONE || HydroPanelUsed)
+                            return;
+                        HydroPanelUsed = true;
+                        break;
+                    case DATA_ACCESS_PANEL_MEK:
+                        if (GetBossState(DATA_MEKGINEER_STEAMRIGGER) != DONE || MekPanelUsed)
+                            return;
+                        MekPanelUsed = true;
+                        break;
+                    default:
+                        return;
+                }
+
+                UpdateObjects();
+                SaveToDB();
             }
 
             bool SetBossState(uint32 type, EncounterState state) override
@@ -145,46 +199,74 @@ class instance_steam_vault : public InstanceMapScript
                 if (!InstanceScript::SetBossState(type, state))
                     return false;
 
-                switch (type)
-                {
-                    case DATA_HYDROMANCER_THESPIA:
-                        if (state == DONE)
-                            if (GameObject* panel = GetGameObject(DATA_ACCESS_PANEL_HYDRO))
-                                panel->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
-                        if (state == SPECIAL)
-                        {
-                            if (GetBossState(DATA_MEKGINEER_STEAMRIGGER) == SPECIAL)
-                                HandleGameObject(MainChambersDoorGUID, true);
-
-                            TC_LOG_DEBUG("scripts", "Instance Steamvault: Access panel used.");
-                        }
-                        break;
-                    case DATA_MEKGINEER_STEAMRIGGER:
-                        if (state == DONE)
-                            if (GameObject* panel = GetGameObject(DATA_ACCESS_PANEL_MEK))
-                                panel->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
-                        if (state == SPECIAL)
-                        {
-                            if (GetBossState(DATA_HYDROMANCER_THESPIA) == SPECIAL)
-                                HandleGameObject(MainChambersDoorGUID, true);
-
-                            TC_LOG_DEBUG("scripts", "Instance Steamvault: Access panel used.");
-                        }
-                        break;
-                    default:
-                        break;
-                }
+                if (state == DONE)
+                    UpdateObjects();
+                else if (state == NOT_STARTED)
+                    for (ObjectGuid::LowType spawnId : Companions[type])
+                        instance->Respawn(SPAWN_TYPE_CREATURE, spawnId);
 
                 return true;
             }
 
+            void WriteSaveDataMore(std::ostringstream& data) override
+            {
+                data << uint32(HydroPanelUsed) << ' ' << uint32(MekPanelUsed) << ' ';
+            }
+
+            // Instances saved without this part keep usable panels
+            void ReadSaveDataMore(std::istringstream& data) override
+            {
+                uint32 hydro = 0, mek = 0;
+                data >> hydro >> mek;
+                HydroPanelUsed = hydro != 0;
+                MekPanelUsed = mek != 0;
+                UpdateObjects();
+            }
+
         protected:
+            // Those who stand with a boss come back for the next try
+            void AddCompanion(uint32 bossId, Creature const* creature)
+            {
+                if (creature->GetSpawnId())
+                    Companions[bossId].insert(creature->GetSpawnId());
+            }
+
+            void UpdateObjects()
+            {
+                if (GameObject* panel = GetGameObject(DATA_ACCESS_PANEL_HYDRO))
+                    UpdatePanel(panel, DATA_HYDROMANCER_THESPIA, HydroPanelUsed);
+                if (GameObject* panel = GetGameObject(DATA_ACCESS_PANEL_MEK))
+                    UpdatePanel(panel, DATA_MEKGINEER_STEAMRIGGER, MekPanelUsed);
+                if (GameObject* door = instance->GetGameObject(MainChambersDoorGUID))
+                    UpdateMainChambersDoor(door);
+            }
+
+            void UpdatePanel(GameObject* panel, uint32 bossId, bool used)
+            {
+                if (GetBossState(bossId) == DONE && !used)
+                    panel->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+                else
+                    panel->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+
+                panel->SetGoState(used ? GO_STATE_ACTIVE : GO_STATE_READY);
+            }
+
+            void UpdateMainChambersDoor(GameObject* door)
+            {
+                bool const open = (HydroPanelUsed && MekPanelUsed) || GetBossState(DATA_WARLORD_KALITHRESH) == DONE;
+                door->SetGoState(open ? GO_STATE_ACTIVE : GO_STATE_READY);
+            }
+
             ObjectGuid ThespiaGUID;
             ObjectGuid MekgineerGUID;
             ObjectGuid KalithreshGUID;
 
             ObjectGuid MainChambersDoorGUID;
-            uint8 DistillerState;
+            bool HydroPanelUsed;
+            bool MekPanelUsed;
+
+            std::unordered_set<ObjectGuid::LowType> Companions[EncounterCount];
+            CoilfangSlaves Slaves;
         };
 
         InstanceScript* GetInstanceScript(InstanceMap* map) const override

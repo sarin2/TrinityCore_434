@@ -24,6 +24,23 @@ namespace TheUnderbog
 {
 #define TheUndebogScriptName "instance_the_underbog"
 
+enum UBData
+{
+    DATA_GHAZAN             = 0
+};
+
+enum UBCreatures
+{
+    NPC_GHAZAN              = 18105
+};
+
+enum UBMovePoints
+{
+    PATH_GHAZAN_WATER       = 561110,
+
+    POINT_GHAZAN_PLATFORM   = 1     // SmartAI 18105
+};
+
 template <class AI, class T>
 inline AI* GetTheUnderbogAI(T* obj)
 {

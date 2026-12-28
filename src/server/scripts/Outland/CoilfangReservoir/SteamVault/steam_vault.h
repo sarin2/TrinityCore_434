@@ -32,18 +32,26 @@ enum SVDataTypes
     DATA_HYDROMANCER_THESPIA        = 0,
     DATA_MEKGINEER_STEAMRIGGER      = 1,
     DATA_WARLORD_KALITHRESH         = 2,
-    DATA_DISTILLER                  = 3,
 
     // Additional Data
     DATA_ACCESS_PANEL_HYDRO         = 4,
-    DATA_ACCESS_PANEL_MEK           = 5
+    DATA_ACCESS_PANEL_MEK           = 5,
+
+    // Set by the Coilfang Slavemasters (SmartAI)
+    DATA_SLAVEMASTER_CALL           = 6,
+    DATA_SLAVEMASTER_EVADE          = 7
 };
 
 enum SVCreatureIds
 {
     NPC_HYDROMANCER_THESPIA         = 17797,
     NPC_MEKGINEER_STEAMRIGGER       = 17796,
-    NPC_WARLORD_KALITHRESH          = 17798
+    NPC_WARLORD_KALITHRESH          = 17798,
+    NPC_COILFANG_WATER_ELEMENTAL    = 17917,
+    NPC_STEAMRIGGER_MECHANIC        = 17951,
+    NPC_NAGA_DISTILLER              = 17954,
+    NPC_COILFANG_SLAVEMASTER        = 17805,
+    NPC_DREGHOOD_SLAVE              = 17799
 };
 
 enum SVGameObjectIds

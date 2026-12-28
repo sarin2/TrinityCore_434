@@ -15,36 +15,62 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-/* ScriptData
-SDName: Boss_Warlord_Kalithres
-SD%Complete: 65
-SDComment: Contains workarounds regarding warlord's rage spells not acting as expected. Both scripts here require review and fine tuning.
-SDCategory: Coilfang Resevoir, The Steamvault
-EndScriptData */
-
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
+#include "MotionMaster.h"
+#include "ObjectAccessor.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
-#include "SpellInfo.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
 #include "steam_vault.h"
 
 namespace SteamVault::WarlordKalithresh
-{ 
-enum NagaDistiller
+{
+enum Yells
 {
     SAY_INTRO                   = 0,
     SAY_REGEN                   = 1,
     SAY_AGGRO                   = 2,
     SAY_SLAY                    = 3,
     SAY_DEATH                   = 4,
+    EMOTE_DISTILLER             = 5
+};
 
+enum Spells
+{
     SPELL_SPELL_REFLECTION      = 31534,
     SPELL_IMPALE                = 39061,
     SPELL_HEAD_CRACK            = 16172,
-    SPELL_WARLORDS_RAGE         = 37081,
-    SPELL_WARLORDS_RAGE_NAGA    = 31543,
+    SPELL_WARLORDS_RAGE         = 37081,    // channelled by the boss, triggers 36453 after 12 seconds
 
-    SPELL_WARLORDS_RAGE_PROC    = 36453
+    // Naga Distiller
+    SPELL_WARLORDS_RAGE_NAGA    = 31543,
+    SPELL_WARLORDS_RAGE_GROWING = 37076
+};
+
+enum Events
+{
+    // Abilities, they wait while he uses a distiller
+    EVENT_IMPALE                = 1,
+    EVENT_HEAD_CRACK,
+
+    // Warlord's Rage
+    EVENT_WARLORDS_RAGE,
+    EVENT_START_CHANNEL,
+    EVENT_END_CHANNEL,
+
+    // Its time goes on while he uses a distiller
+    EVENT_SPELL_REFLECTION
+};
+
+enum Misc
+{
+    ACTION_START_DISTILLER      = 1,
+    ACTION_STOP_DISTILLER,
+    ACTION_DISTILLER_DESTROYED,
+
+    POINT_DISTILLER             = 1
 };
 
 class npc_naga_distiller : public CreatureScript
@@ -59,45 +85,54 @@ public:
 
     struct npc_naga_distillerAI : public ScriptedAI
     {
-        npc_naga_distillerAI(Creature* creature) : ScriptedAI(creature)
+        npc_naga_distillerAI(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript())
         {
-            instance = creature->GetInstanceScript();
+            me->SetReactState(REACT_PASSIVE);
         }
-
-        InstanceScript* instance;
 
         void Reset() override
         {
-            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
+        }
 
-            //hack, due to really weird spell behaviour :(
-            if (instance->GetData(DATA_DISTILLER) == IN_PROGRESS)
+        // Can be attacked only while the Warlord uses it
+        void DoAction(int32 action) override
+        {
+            switch (action)
             {
-                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+                case ACTION_START_DISTILLER:
+                    me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
+                    DoCastSelf(SPELL_WARLORDS_RAGE_NAGA, true);
+                    break;
+                case ACTION_STOP_DISTILLER:
+                    if (me->IsEngaged())
+                        EnterEvadeMode();
+                    else
+                    {
+                        me->InterruptNonMeleeSpells(true);
+                        Reset();
+                    }
+                    break;
+                default:
+                    break;
             }
         }
 
-        void JustEngagedWith(Unit* /*who*/) override { }
-
-        void StartRageGen(Unit* /*caster*/)
+        void JustDied(Unit* /*killer*/) override
         {
-            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-
-            DoCast(me, SPELL_WARLORDS_RAGE_NAGA, true);
-
-            instance->SetData(DATA_DISTILLER, IN_PROGRESS);
+            if (Creature* kalithresh = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_WARLORD_KALITHRESH)))
+                if (kalithresh->IsAIEnabled())
+                    kalithresh->AI()->DoAction(ACTION_DISTILLER_DESTROYED);
         }
 
-        void DamageTaken(Unit* /*done_by*/, uint32 &damage) override
+        void UpdateAI(uint32 /*diff*/) override
         {
-            if (me->GetHealth() <= damage)
-                instance->SetData(DATA_DISTILLER, DONE);
+            UpdateVictim();
         }
+
+    private:
+        InstanceScript* _instance;
     };
-
 };
 
 class boss_warlord_kalithresh : public CreatureScript
@@ -110,63 +145,66 @@ public:
         return GetSteamVaultAI<boss_warlord_kalithreshAI>(creature);
     }
 
-    struct boss_warlord_kalithreshAI : public ScriptedAI
+    struct boss_warlord_kalithreshAI : public BossAI
     {
-        boss_warlord_kalithreshAI(Creature* creature) : ScriptedAI(creature)
-        {
-            Initialize();
-            instance = creature->GetInstanceScript();
-        }
-
-        void Initialize()
-        {
-            Reflection_Timer = 10000;
-            Impale_Timer = 7000 + rand32() % 7000;
-            HeadCrack_Timer = 10000 + rand32() % 5000;
-            Rage_Timer = 45000;
-            CanRage = false;
-        }
-
-        InstanceScript* instance;
-
-        uint32 Reflection_Timer;
-        uint32 Impale_Timer;
-        uint32 HeadCrack_Timer;
-        uint32 Rage_Timer;
-        bool CanRage;
+        boss_warlord_kalithreshAI(Creature* creature) : BossAI(creature, DATA_WARLORD_KALITHRESH), _introDone(false) { }
 
         void Reset() override
         {
-            Initialize();
-
-            instance->SetBossState(DATA_WARLORD_KALITHRESH, NOT_STARTED);
+            _Reset();
+            StopRage();
+            _rageEvents.Reset();
         }
 
-        void JustEngagedWith(Unit* /*who*/) override
+        void MoveInLineOfSight(Unit* who) override
         {
+            if (!_introDone && who->GetTypeId() == TYPEID_PLAYER && !who->ToPlayer()->IsGameMaster() && me->IsAlive() && me->IsWithinDistInMap(who, 50.0f))
+            {
+                _introDone = true;
+                Talk(SAY_INTRO);
+            }
+
+            BossAI::MoveInLineOfSight(who);
+        }
+
+        void JustEngagedWith(Unit* who) override
+        {
+            _introDone = true;
             Talk(SAY_AGGRO);
+            BossAI::JustEngagedWith(who);
 
-            instance->SetBossState(DATA_WARLORD_KALITHRESH, IN_PROGRESS);
+            events.ScheduleEvent(EVENT_IMPALE, 7s, 14s);
+            events.ScheduleEvent(EVENT_HEAD_CRACK, 10s, 15s);
+            _rageEvents.ScheduleEvent(EVENT_WARLORDS_RAGE, 8s, 16s);
+            _rageEvents.ScheduleEvent(EVENT_SPELL_REFLECTION, 18s, 22s);
         }
 
-        void KilledUnit(Unit* /*victim*/) override
+        void KilledUnit(Unit* victim) override
         {
-            Talk(SAY_SLAY);
-        }
-
-        void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
-        {
-            //hack :(
-            if (spell->Id == SPELL_WARLORDS_RAGE_PROC)
-                if (instance->GetData(DATA_DISTILLER) == DONE)
-                    me->RemoveAurasDueToSpell(SPELL_WARLORDS_RAGE_PROC);
+            if (victim->GetTypeId() == TYPEID_PLAYER)
+                Talk(SAY_SLAY);
         }
 
         void JustDied(Unit* /*killer*/) override
         {
             Talk(SAY_DEATH);
+            _JustDied();
+            StopRage();
+        }
 
-            instance->SetBossState(DATA_WARLORD_KALITHRESH, DONE);
+        void DoAction(int32 action) override
+        {
+            if (action != ACTION_DISTILLER_DESTROYED || _distillerGUID.IsEmpty() || !me->IsAlive())
+                return;
+
+            me->InterruptNonMeleeSpells(true);
+            StopRage();
+        }
+
+        void MovementInform(uint32 type, uint32 pointId) override
+        {
+            if (type == POINT_MOTION_TYPE && pointId == POINT_DISTILLER && !_distillerGUID.IsEmpty())
+                _rageEvents.RescheduleEvent(EVENT_START_CHANNEL, 1ms);
         }
 
         void UpdateAI(uint32 diff) override
@@ -174,49 +212,140 @@ public:
             if (!UpdateVictim())
                 return;
 
-            if (Rage_Timer <= diff)
-            {
-                if (Creature* distiller = me->FindNearestCreature(17954, 100.0f))
-                {
-                    Talk(SAY_REGEN);
-                    DoCast(me, SPELL_WARLORDS_RAGE);
-                    ENSURE_AI(npc_naga_distiller::npc_naga_distillerAI, distiller->AI())->StartRageGen(me);
-                }
-                Rage_Timer = 3000 + rand32() % 15000;
-            } else Rage_Timer -= diff;
+            _rageEvents.Update(diff);
 
-            // The other spells would fail during the cast of Warlord's Rage and be lost until their next turn
-            if (me->HasUnitState(UNIT_STATE_CASTING))
+            if (_distillerGUID.IsEmpty() && me->HasUnitState(UNIT_STATE_CASTING))
                 return;
 
-            //Reflection_Timer
-            if (Reflection_Timer <= diff)
-            {
-                DoCast(me, SPELL_SPELL_REFLECTION);
-                Reflection_Timer = 15000 + rand32() % 10000;
-            } else Reflection_Timer -= diff;
+            while (uint32 eventId = _rageEvents.ExecuteEvent())
+                ExecuteEvent(eventId);
 
-            //Impale_Timer
-            if (Impale_Timer <= diff)
-            {
-                // The thrown weapon has a minimum range: targets next to him would always fail with 'too close'
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit* unit) { return unit->GetTypeId() == TYPEID_PLAYER && me->GetExactDist(unit) >= 5.0f + me->GetMeleeRange(unit) && me->IsWithinCombatRange(unit, 30.0f); }))
-                    DoCast(target, SPELL_IMPALE);
+            if (!_distillerGUID.IsEmpty())
+                return;
 
-                Impale_Timer = 7500 + rand32() % 5000;
-            } else Impale_Timer -= diff;
+            events.Update(diff);
 
-            //HeadCrack_Timer
-            if (HeadCrack_Timer <= diff)
+            while (uint32 eventId = events.ExecuteEvent())
             {
-                // The effect lasts 15 seconds, the interval is an estimate
-                DoCastVictim(SPELL_HEAD_CRACK);
-                HeadCrack_Timer = 15000 + rand32() % 5000;
-            } else HeadCrack_Timer -= diff;
+                ExecuteEvent(eventId);
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
+            }
 
             DoMeleeAttackIfReady();
         }
+
+        void ExecuteEvent(uint32 eventId) override
+        {
+            switch (eventId)
+            {
+                case EVENT_WARLORDS_RAGE:
+                    // Destroyed distillers do not come back during the fight
+                    if (Creature* distiller = me->FindNearestCreature(NPC_NAGA_DISTILLER, 150.0f))
+                    {
+                        Talk(SAY_REGEN);
+                        _distillerGUID = distiller->GetGUID();
+                        me->SetReactState(REACT_PASSIVE);
+                        me->AttackStop();
+
+                        Position pos;
+                        distiller->GetContactPoint(me, pos.m_positionX, pos.m_positionY, pos.m_positionZ);
+                        me->GetMotionMaster()->Clear();
+                        me->GetMotionMaster()->MovePoint(POINT_DISTILLER, pos);
+
+                        // In case he cannot get there
+                        _rageEvents.ScheduleEvent(EVENT_START_CHANNEL, Milliseconds(3000 + uint32(me->GetExactDist(distiller) / me->GetSpeed(MOVE_RUN) * IN_MILLISECONDS)));
+                        _rageEvents.ScheduleEvent(EVENT_WARLORDS_RAGE, 46s, 51s);
+                    }
+                    break;
+                case EVENT_START_CHANNEL:
+                    if (Creature* distiller = ObjectAccessor::GetCreature(*me, _distillerGUID))
+                    {
+                        me->GetMotionMaster()->Clear();
+                        me->StopMoving();
+                        me->SetFacingToObject(distiller);
+                        Talk(EMOTE_DISTILLER);
+                        DoCastSelf(SPELL_WARLORDS_RAGE);
+                        distiller->AI()->DoAction(ACTION_START_DISTILLER);
+                        _rageEvents.ScheduleEvent(EVENT_END_CHANNEL, 12500ms);
+                    }
+                    else
+                        StopRage();
+                    break;
+                case EVENT_END_CHANNEL:
+                    StopRage();
+                    break;
+                case EVENT_SPELL_REFLECTION:
+                    if (!_distillerGUID.IsEmpty())
+                    {
+                        _rageEvents.Repeat(1s);
+                        break;
+                    }
+
+                    DoCastSelf(SPELL_SPELL_REFLECTION);
+                    _rageEvents.Repeat(26s, 34s);
+                    break;
+                case EVENT_IMPALE:
+                    // The thrown weapon has a minimum range: targets next to him would always fail with 'too close'
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit* unit) { return unit->GetTypeId() == TYPEID_PLAYER && me->GetExactDist(unit) >= 5.0f + me->GetMeleeRange(unit) && me->IsWithinCombatRange(unit, 30.0f); }))
+                        DoCast(target, SPELL_IMPALE);
+                    events.Repeat(7500ms, 12500ms);
+                    break;
+                case EVENT_HEAD_CRACK:
+                    // The effect lasts 15 seconds, the interval is an estimate
+                    DoCastVictim(SPELL_HEAD_CRACK);
+                    events.Repeat(15s, 20s);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+    private:
+        void StopRage()
+        {
+            _rageEvents.CancelEvent(EVENT_START_CHANNEL);
+            _rageEvents.CancelEvent(EVENT_END_CHANNEL);
+            me->SetReactState(REACT_AGGRESSIVE);
+
+            if (Creature* distiller = ObjectAccessor::GetCreature(*me, _distillerGUID))
+                if (distiller->IsAlive())
+                    distiller->AI()->DoAction(ACTION_STOP_DISTILLER);
+            _distillerGUID.Clear();
+        }
+
+        EventMap _rageEvents;
+        ObjectGuid _distillerGUID;
+        bool _introDone;
     };
+};
+
+// 31543 - Warlord's Rage
+class spell_kalithresh_warlords_rage_naga : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_WARLORDS_RAGE_GROWING });
+    }
+
+    // The triggered spell has neither a range nor a radius, so it finds nobody by itself
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        PreventDefaultAction();
+        if (Unit* caster = GetCaster())
+            caster->AddAura(SPELL_WARLORDS_RAGE_GROWING, GetTarget());
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->RemoveAurasDueToSpell(SPELL_WARLORDS_RAGE_GROWING);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_kalithresh_warlords_rage_naga::HandlePeriodic, EFFECT_1, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+        AfterEffectRemove.Register(&spell_kalithresh_warlords_rage_naga::HandleRemove, EFFECT_1, SPELL_AURA_PERIODIC_TRIGGER_SPELL, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 }
 
@@ -226,4 +355,5 @@ void AddSC_boss_warlord_kalithresh()
     using namespace SteamVault::WarlordKalithresh;
     new npc_naga_distiller();
     new boss_warlord_kalithresh();
+    RegisterSpellScript(spell_kalithresh_warlords_rage_naga);
 }

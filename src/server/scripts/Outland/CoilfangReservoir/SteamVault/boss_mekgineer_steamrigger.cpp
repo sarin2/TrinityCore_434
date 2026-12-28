@@ -15,15 +15,9 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-/* ScriptData
-SDName: Boss_Mekgineer_Steamrigger
-SD%Complete: 60
-SDComment: Mechanics' interrrupt heal doesn't work very well, also a proper movement needs to be implemented -> summon further away and move towards target to repair.
-SDCategory: Coilfang Resevoir, The Steamvault
-EndScriptData */
-
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
+#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "steam_vault.h"
@@ -43,15 +37,17 @@ enum Spells
     SPELL_SUPER_SHRINK_RAY      = 31485,
     SPELL_SAW_BLADE             = 31486,
     SPELL_ELECTRIFIED_NET       = 35107,
+    SPELL_BERSERK               = 26662,
 
-    SPELL_DISPEL_MAGIC          = 17201,
-    SPELL_REPAIR                = 31532,
-    H_SPELL_REPAIR              = 37936
+    SPELL_REPAIR                = 31532
 };
 
-enum Creatures
+enum Events
 {
-    NPC_STREAMRIGGER_MECHANIC   = 17951
+    EVENT_SUPER_SHRINK_RAY      = 1,
+    EVENT_SAW_BLADE,
+    EVENT_ELECTRIFIED_NET,
+    EVENT_BERSERK
 };
 
 class boss_mekgineer_steamrigger : public CreatureScript
@@ -64,138 +60,103 @@ public:
         return GetSteamVaultAI<boss_mekgineer_steamriggerAI>(creature);
     }
 
-    struct boss_mekgineer_steamriggerAI : public ScriptedAI
+    struct boss_mekgineer_steamriggerAI : public BossAI
     {
-        boss_mekgineer_steamriggerAI(Creature* creature) : ScriptedAI(creature)
-        {
-            Initialize();
-            instance = creature->GetInstanceScript();
-        }
-
-        void Initialize()
-        {
-            Shrink_Timer = 20000;
-            Saw_Blade_Timer = 15000;
-            Electrified_Net_Timer = 10000;
-
-            Summon75 = false;
-            Summon50 = false;
-            Summon25 = false;
-        }
-
-        InstanceScript* instance;
-
-        uint32 Shrink_Timer;
-        uint32 Saw_Blade_Timer;
-        uint32 Electrified_Net_Timer;
-        bool Summon75;
-        bool Summon50;
-        bool Summon25;
+        boss_mekgineer_steamriggerAI(Creature* creature) : BossAI(creature, DATA_MEKGINEER_STEAMRIGGER), _nextMechanicsPct(75) { }
 
         void Reset() override
         {
-            Initialize();
+            _Reset();
+            _nextMechanicsPct = 75;
+        }
 
-            instance->SetBossState(DATA_MEKGINEER_STEAMRIGGER, NOT_STARTED);
+        void JustEngagedWith(Unit* who) override
+        {
+            Talk(SAY_AGGRO);
+            BossAI::JustEngagedWith(who);
+
+            events.ScheduleEvent(EVENT_SUPER_SHRINK_RAY, 20s);
+            events.ScheduleEvent(EVENT_SAW_BLADE, 15s);
+            events.ScheduleEvent(EVENT_ELECTRIFIED_NET, 10s);
+            if (IsHeroic())
+                events.ScheduleEvent(EVENT_BERSERK, 5min);
         }
 
         void JustDied(Unit* /*killer*/) override
         {
             Talk(SAY_DEATH);
-
-            instance->SetBossState(DATA_MEKGINEER_STEAMRIGGER, DONE);
+            _JustDied();
         }
 
-        void KilledUnit(Unit* /*victim*/) override
+        void KilledUnit(Unit* victim) override
         {
-            Talk(SAY_SLAY);
+            if (victim->GetTypeId() == TYPEID_PLAYER)
+                Talk(SAY_SLAY);
         }
 
-        void JustEngagedWith(Unit* /*who*/) override
+        void JustSummoned(Creature* summon) override
         {
-            Talk(SAY_AGGRO);
-
-            instance->SetBossState(DATA_MEKGINEER_STEAMRIGGER, IN_PROGRESS);
+            // They repair him and fight only when they are attacked
+            summons.Summon(summon);
         }
 
         //no known summon spells exist
-        void SummonMechanichs()
+        void SummonMechanics()
         {
             Talk(SAY_MECHANICS);
 
-            DoSpawnCreature(NPC_STREAMRIGGER_MECHANIC, 5, 5, 0, 0, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 240000);
-            DoSpawnCreature(NPC_STREAMRIGGER_MECHANIC, -5, 5, 0, 0, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 240000);
-            DoSpawnCreature(NPC_STREAMRIGGER_MECHANIC, -5, -5, 0, 0, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 240000);
+            DoSpawnCreature(NPC_STEAMRIGGER_MECHANIC, 5, 5, 0, 0, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 240000);
+            DoSpawnCreature(NPC_STEAMRIGGER_MECHANIC, -5, 5, 0, 0, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 240000);
+            DoSpawnCreature(NPC_STEAMRIGGER_MECHANIC, -5, -5, 0, 0, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 240000);
 
             if (rand32() % 2)
-                DoSpawnCreature(NPC_STREAMRIGGER_MECHANIC, 5, -7, 0, 0, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 240000);
+                DoSpawnCreature(NPC_STEAMRIGGER_MECHANIC, 5, -7, 0, 0, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 240000);
             if (rand32() % 2)
-                DoSpawnCreature(NPC_STREAMRIGGER_MECHANIC, 7, -5, 0, 0, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 240000);
+                DoSpawnCreature(NPC_STEAMRIGGER_MECHANIC, 7, -5, 0, 0, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 240000);
+        }
+
+        void ExecuteEvent(uint32 eventId) override
+        {
+            switch (eventId)
+            {
+                case EVENT_SUPER_SHRINK_RAY:
+                    DoCastVictim(SPELL_SUPER_SHRINK_RAY);
+                    events.Repeat(20s);
+                    break;
+                case EVENT_SAW_BLADE:
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1))
+                        DoCast(target, SPELL_SAW_BLADE);
+                    else
+                        DoCastVictim(SPELL_SAW_BLADE);
+                    events.Repeat(15s);
+                    break;
+                case EVENT_ELECTRIFIED_NET:
+                    DoCastVictim(SPELL_ELECTRIFIED_NET);
+                    events.Repeat(10s);
+                    break;
+                case EVENT_BERSERK:
+                    DoCastSelf(SPELL_BERSERK, true);
+                    break;
+                default:
+                    break;
+            }
         }
 
         void UpdateAI(uint32 diff) override
         {
-            if (!UpdateVictim())
-                return;
-
-            if (Shrink_Timer <= diff)
+            if (me->IsAlive() && me->IsEngaged() && _nextMechanicsPct && HealthBelowPct(_nextMechanicsPct))
             {
-                DoCastVictim(SPELL_SUPER_SHRINK_RAY);
-                Shrink_Timer = 20000;
-            } else Shrink_Timer -= diff;
-
-            if (Saw_Blade_Timer <= diff)
-            {
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1))
-                    DoCast(target, SPELL_SAW_BLADE);
-                else
-                    DoCastVictim(SPELL_SAW_BLADE);
-
-                Saw_Blade_Timer = 15000;
-            } else Saw_Blade_Timer -= diff;
-
-            if (Electrified_Net_Timer <= diff)
-            {
-                DoCastVictim(SPELL_ELECTRIFIED_NET);
-                Electrified_Net_Timer = 10000;
-            }
-            else Electrified_Net_Timer -= diff;
-
-            if (!Summon75)
-            {
-                if (HealthBelowPct(75))
-                {
-                    SummonMechanichs();
-                    Summon75 = true;
-                }
+                SummonMechanics();
+                _nextMechanicsPct -= 25;
             }
 
-            if (!Summon50)
-            {
-                if (HealthBelowPct(50))
-                {
-                    SummonMechanichs();
-                    Summon50 = true;
-                }
-            }
-
-            if (!Summon25)
-            {
-                if (HealthBelowPct(25))
-                {
-                    SummonMechanichs();
-                    Summon25 = true;
-                }
-            }
-
-            DoMeleeAttackIfReady();
+            BossAI::UpdateAI(diff);
         }
+
+    private:
+        uint8 _nextMechanicsPct;
     };
-
 };
-
-#define MAX_REPAIR_RANGE            (13.0f)                 //we should be at least at this range for repair
-#define MIN_REPAIR_RANGE            (7.0f)                  //we can stop movement at this range to repair but not required
 
 class npc_steamrigger_mechanic : public CreatureScript
 {
@@ -209,24 +170,12 @@ public:
 
     struct npc_steamrigger_mechanicAI : public ScriptedAI
     {
-        npc_steamrigger_mechanicAI(Creature* creature) : ScriptedAI(creature)
-        {
-            Initialize();
-            instance = creature->GetInstanceScript();
-        }
-
-        void Initialize()
-        {
-            Repair_Timer = 2000;
-        }
-
-        InstanceScript* instance;
-
-        uint32 Repair_Timer;
+        npc_steamrigger_mechanicAI(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()), _repairTimer(2000), _following(false) { }
 
         void Reset() override
         {
-            Initialize();
+            _repairTimer = 2000;
+            _following = false;
         }
 
         void MoveInLineOfSight(Unit* /*who*/) override
@@ -234,44 +183,68 @@ public:
             //react only if attacked
         }
 
-        void JustEngagedWith(Unit* /*who*/) override { }
+        // Whoever is hurt stops repairing and fights
+        void DamageTaken(Unit* attacker, uint32& damage) override
+        {
+            if (damage && attacker && attacker != me && me->GetUInt32Value(UNIT_CHANNEL_SPELL))
+                me->InterruptNonMeleeSpells(true);
+        }
 
         void UpdateAI(uint32 diff) override
         {
-            if (Repair_Timer <= diff)
+            if (UpdateVictim())
             {
-                if (instance->GetBossState(DATA_MEKGINEER_STEAMRIGGER) == IN_PROGRESS)
-                {
-                    if (Creature* mekgineer = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_MEKGINEER_STEAMRIGGER)))
-                    {
-                        if (me->IsWithinDistInMap(mekgineer, MAX_REPAIR_RANGE))
-                        {
-                            //are we already channeling? Doesn't work very well, find better check?
-                            if (!me->GetUInt32Value(UNIT_CHANNEL_SPELL))
-                            {
-                                //me->GetMotionMaster()->MovementExpired();
-                                //me->GetMotionMaster()->MoveIdle();
+                DoMeleeAttackIfReady();
+                return;
+            }
 
-                                DoCast(me, SPELL_REPAIR, true);
-                            }
-                            Repair_Timer = 5000;
-                        }
-                        else
-                        {
-                            //me->GetMotionMaster()->MovementExpired();
-                            //me->GetMotionMaster()->MoveFollow(pMekgineer, 0, 0);
-                        }
-                    }
-                } else Repair_Timer = 5000;
-            } else Repair_Timer -= diff;
+            if (_repairTimer > diff)
+            {
+                _repairTimer -= diff;
+                return;
+            }
 
-            if (!UpdateVictim())
+            _repairTimer = 1000;
+            if (me->IsInEvadeMode())
                 return;
 
-            DoMeleeAttackIfReady();
-        }
-    };
+            Creature* mekgineer = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_MEKGINEER_STEAMRIGGER));
+            if (!mekgineer || _instance->GetBossState(DATA_MEKGINEER_STEAMRIGGER) != IN_PROGRESS)
+            {
+                if (_following)
+                {
+                    _following = false;
+                    me->GetMotionMaster()->MoveTargetedHome();
+                }
+                return;
+            }
 
+            if (me->GetUInt32Value(UNIT_CHANNEL_SPELL))
+                return;
+
+            if (me->IsWithinDistInMap(mekgineer, _following ? 7.0f : 13.0f))
+            {
+                if (_following)
+                {
+                    _following = false;
+                    me->GetMotionMaster()->MoveIdle();
+                    me->StopMoving();
+                }
+                DoCastSelf(SPELL_REPAIR, true);
+                _repairTimer = 5000;
+            }
+            else if (!_following)
+            {
+                _following = true;
+                me->GetMotionMaster()->MoveFollow(mekgineer, 3.0f, mekgineer->GetRelativeAngle(me));
+            }
+        }
+
+    private:
+        InstanceScript* _instance;
+        uint32 _repairTimer;
+        bool _following;
+    };
 };
 }
 

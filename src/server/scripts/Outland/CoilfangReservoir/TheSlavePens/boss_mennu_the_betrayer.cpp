@@ -37,11 +37,11 @@ enum Say
 
 enum Spells
 {
-    SPELL_TAINTED_STONESKIN_TOTEM   = 31985, // every 30 sec if health below 100%
-    SPELL_TAINTED_EARTHGRAB_TOTEM   = 31981, // ?
-    SPELL_CORRUPTED_NOVA_TOTEM      = 31991, // ?
-    SPELL_MENNUS_HEALING_WARD       = 34980, // every 14 - 25 sec
-    SPELL_LIGHTNING_BOLT            = 35010  // every 14 - 19 sec
+    SPELL_TAINTED_STONESKIN_TOTEM   = 31985,
+    SPELL_TAINTED_EARTHGRAB_TOTEM   = 31981,
+    SPELL_CORRUPTED_NOVA_TOTEM      = 31991,
+    SPELL_MENNUS_HEALING_WARD       = 34980,
+    SPELL_LIGHTNING_BOLT            = 35010
 };
 
 enum Events
@@ -76,17 +76,18 @@ class boss_mennu_the_betrayer : public CreatureScript
             void JustEngagedWith(Unit* who) override
             {
                 BossAI::JustEngagedWith(who);
-                events.ScheduleEvent(EVENT_TAINTED_STONESKIN_TOTEM, 30000);
-                events.ScheduleEvent(EVENT_TAINTED_EARTHGRAB_TOTEM, 20000);
-                events.ScheduleEvent(EVENT_CORRUPTED_NOVA_TOTEM, 60000);
-                events.ScheduleEvent(EVENT_MENNUS_HEALING_WARD, urand(14000, 25000));
-                events.ScheduleEvent(EVENT_LIGHTNING_BOLT, urand(14000, 19000));
+                events.ScheduleEvent(EVENT_TAINTED_STONESKIN_TOTEM, 5s, 6s);
+                events.ScheduleEvent(EVENT_MENNUS_HEALING_WARD, 6s, 7s);
+                events.ScheduleEvent(EVENT_TAINTED_EARTHGRAB_TOTEM, 14s);
+                events.ScheduleEvent(EVENT_CORRUPTED_NOVA_TOTEM, 16s);
+                events.ScheduleEvent(EVENT_LIGHTNING_BOLT, 14s, 19s);
                 Talk(SAY_AGGRO);
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                Talk(SAY_SLAY);
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_SLAY);
             }
 
             void UpdateAI(uint32 diff) override
@@ -104,23 +105,24 @@ class boss_mennu_the_betrayer : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_TAINTED_STONESKIN_TOTEM:
-                            if (HealthBelowPct(100))
-                                DoCast(me, SPELL_TAINTED_STONESKIN_TOTEM);
-                            events.ScheduleEvent(EVENT_TAINTED_STONESKIN_TOTEM, 30000);
+                            DoCast(me, SPELL_TAINTED_STONESKIN_TOTEM);
+                            events.Repeat(28s, 30s);
                             break;
                         case EVENT_TAINTED_EARTHGRAB_TOTEM:
                             DoCast(me, SPELL_TAINTED_EARTHGRAB_TOTEM);
+                            events.Repeat(27s, 33s);
                             break;
                         case EVENT_CORRUPTED_NOVA_TOTEM:
                             DoCast(me, SPELL_CORRUPTED_NOVA_TOTEM);
+                            events.Repeat(28s, 41s);
                             break;
                         case EVENT_MENNUS_HEALING_WARD:
                             DoCast(me, SPELL_MENNUS_HEALING_WARD);
-                            events.ScheduleEvent(EVENT_MENNUS_HEALING_WARD, urand(14000, 25000));
+                            events.Repeat(14s, 25s);
                             break;
                         case EVENT_LIGHTNING_BOLT:
                             DoCastVictim(SPELL_LIGHTNING_BOLT, true);
-                            events.ScheduleEvent(EVENT_LIGHTNING_BOLT, urand(14000, 25000));
+                            events.Repeat(14s, 25s);
                             break;
                         default:
                             break;

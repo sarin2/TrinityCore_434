@@ -15,14 +15,10 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-/* ScriptData
-SDName: Boss_Hungarfen
-SD%Complete: 95
-SDComment: Need confirmation if spell data are same in both modes. Summons should have faster rate in heroic
-SDCategory: Coilfang Resevoir, Underbog
-EndScriptData */
-
 #include "ScriptMgr.h"
+#include "Creature.h"
+#include "MotionMaster.h"
+#include "PathGenerator.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
@@ -40,6 +36,26 @@ enum Spells
     SPELL_GROW                  = 31698
 };
 
+enum HungarfenCreatures
+{
+    NPC_UNDERBOG_MUSHROOM       = 17990
+};
+
+enum HungarfenEvents
+{
+    EVENT_MUSHROOM              = 1,
+    EVENT_MUSHROOM_BURST,
+    EVENT_ACID_GEYSER
+};
+
+enum HungarfenMisc
+{
+    MODEL_INVISIBLE             = 11686,
+
+    MUSHROOMS_PER_BURST         = 6,
+    MAX_MUSHROOMS               = 20    // growing mushrooms and clouds together
+};
+
 class boss_hungarfen : public CreatureScript
 {
 public:
@@ -52,29 +68,39 @@ public:
 
     struct boss_hungarfenAI : public ScriptedAI
     {
-        boss_hungarfenAI(Creature* creature) : ScriptedAI(creature)
-        {
-            Initialize();
-        }
-
-        void Initialize()
-        {
-            Root = false;
-            Mushroom_Timer = 5000;                              // 1 mushroom after 5s, then one per 10s. This should be different in heroic mode
-            AcidGeyser_Timer = 10000;
-        }
-
-        bool Root;
-        uint32 Mushroom_Timer;
-        uint32 AcidGeyser_Timer;
+        boss_hungarfenAI(Creature* creature) : ScriptedAI(creature), _summons(creature), _foulSpores(false), _burstMushrooms(0) { }
 
         void Reset() override
         {
-            Initialize();
+            _events.Reset();
+            _summons.DespawnAll();
+            _foulSpores = false;
+            _burstMushrooms = 0;
         }
 
         void JustEngagedWith(Unit* /*who*/) override
         {
+            _events.ScheduleEvent(EVENT_MUSHROOM, 2s, 3s);
+            _events.ScheduleEvent(EVENT_ACID_GEYSER, 10s);
+
+            // In heroic mode bursts of mushrooms come in addition to the normal rate. The rhythm of the bursts is an estimate
+            if (IsHeroic())
+                _events.ScheduleEvent(EVENT_MUSHROOM_BURST, 9s, 11s);
+        }
+
+        void JustSummoned(Creature* summon) override
+        {
+            _summons.Summon(summon);
+        }
+
+        void SummonedCreatureDespawn(Creature* summon) override
+        {
+            _summons.Despawn(summon);
+        }
+
+        void JustDied(Unit* /*killer*/) override
+        {
+            _summons.DespawnAll();
         }
 
         void UpdateAI(uint32 diff) override
@@ -82,36 +108,69 @@ public:
             if (!UpdateVictim())
                 return;
 
-            if (!HealthAbovePct(20))
+            if (!_foulSpores && !HealthAbovePct(20))
             {
-                if (!Root)
+                DoCast(me, SPELL_FOUL_SPORES);
+                _foulSpores = true;
+            }
+
+            _events.Update(diff);
+
+            while (uint32 eventId = _events.ExecuteEvent())
+            {
+                switch (eventId)
                 {
-                    DoCast(me, SPELL_FOUL_SPORES);
-                    Root = true;
+                    case EVENT_MUSHROOM:
+                        SummonMushroom();
+                        _events.Repeat(10s);
+                        break;
+                    case EVENT_MUSHROOM_BURST:
+                        SummonMushroom();
+                        if (++_burstMushrooms < MUSHROOMS_PER_BURST)
+                            _events.Repeat(1500ms, 2s);
+                        else
+                        {
+                            _burstMushrooms = 0;
+                            _events.Repeat(30s, 40s);
+                        }
+                        break;
+                    case EVENT_ACID_GEYSER:
+                        if (me->HasUnitState(UNIT_STATE_CASTING))
+                        {
+                            _events.Repeat(1s);
+                            break;
+                        }
+
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                            DoCast(target, SPELL_ACID_GEYSER);
+                        _events.Repeat(10s, 17500ms);
+                        break;
+                    default:
+                        break;
                 }
             }
 
-            if (Mushroom_Timer <= diff)
-            {
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                    me->SummonCreature(17990, target->GetPositionX() + (rand32() % 8), target->GetPositionY() + (rand32() % 8), target->GetPositionZ(), float(rand32() % 5), TEMPSUMMON_TIMED_DESPAWN, 22000);
-                else
-                    me->SummonCreature(17990, me->GetPositionX() + (rand32() % 8), me->GetPositionY() + (rand32() % 8), me->GetPositionZ(), float(rand32() % 5), TEMPSUMMON_TIMED_DESPAWN, 22000);
-
-                Mushroom_Timer = 10000;
-            } else Mushroom_Timer -= diff;
-
-            if (AcidGeyser_Timer <= diff)
-            {
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                    DoCast(target, SPELL_ACID_GEYSER);
-                AcidGeyser_Timer = 10000 + rand32() % 7500;
-            } else AcidGeyser_Timer -= diff;
-
             DoMeleeAttackIfReady();
         }
-    };
 
+    private:
+        void SummonMushroom()
+        {
+            if (_summons.size() >= MAX_MUSHROOMS)
+                return;
+
+            Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0);
+            Position pos = target ? target->GetPosition() : me->GetPosition();
+            pos.m_positionX += frand(0.0f, 7.0f);
+            pos.m_positionY += frand(0.0f, 7.0f);
+            me->SummonCreature(NPC_UNDERBOG_MUSHROOM, pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), frand(0.0f, 2.0f * float(M_PI)), TEMPSUMMON_TIMED_DESPAWN, 41 * IN_MILLISECONDS);
+        }
+
+        EventMap _events;
+        SummonList _summons;
+        bool _foulSpores;
+        uint8 _burstMushrooms;
+    };
 };
 
 class npc_underbog_mushroom : public CreatureScript
@@ -126,56 +185,71 @@ public:
 
     struct npc_underbog_mushroomAI : public ScriptedAI
     {
-        npc_underbog_mushroomAI(Creature* creature) : ScriptedAI(creature)
-        {
-            Initialize();
-        }
-
-        void Initialize()
-        {
-            Stop = false;
-            Grow_Timer = 0;
-            Shrink_Timer = 20000;
-        }
-
-        bool Stop;
-        uint32 Grow_Timer;
-        uint32 Shrink_Timer;
+        npc_underbog_mushroomAI(Creature* creature) : ScriptedAI(creature), _growTimer(0), _explosionTimer(20 * IN_MILLISECONDS) { }
 
         void Reset() override
         {
-            Initialize();
-
             DoCast(me, SPELL_PUTRID_MUSHROOM, true);
-            DoCast(me, SPELL_SPORE_CLOUD, true);
         }
 
         void MoveInLineOfSight(Unit* /*who*/) override { }
-
-
         void AttackStart(Unit* /*who*/) override { }
+        void EnterEvadeMode(EvadeReason /*why*/) override { }
 
-        void JustEngagedWith(Unit* /*who*/) override { }
-
+        // Grows for 20 seconds, then it bursts into a cloud which stays for another 20 seconds
         void UpdateAI(uint32 diff) override
         {
-            if (Stop)
+            if (!_explosionTimer)
                 return;
 
-            if (Grow_Timer <= diff)
+            if (_explosionTimer <= diff)
+            {
+                _explosionTimer = 0;
+                DoCast(me, SPELL_SPORE_CLOUD, true);
+                me->RemoveAurasDueToSpell(SPELL_GROW);
+                me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
+                me->SetDisplayId(MODEL_INVISIBLE);
+                return;
+            }
+
+            _explosionTimer -= diff;
+
+            if (_growTimer <= diff)
             {
                 DoCast(me, SPELL_GROW);
-                Grow_Timer = 3000;
-            } else Grow_Timer -= diff;
-
-            if (Shrink_Timer <= diff)
-            {
-                me->RemoveAurasDueToSpell(SPELL_GROW);
-                Stop = true;
-            } else Shrink_Timer -= diff;
+                _growTimer = 3 * IN_MILLISECONDS;
+            }
+            else
+                _growTimer -= diff;
         }
-    };
 
+    private:
+        uint32 _growTimer;
+        uint32 _explosionTimer;
+    };
+};
+
+// 34168 - Spore Cloud
+class spell_hungarfen_spore_cloud : public AuraScript
+{
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ spellInfo->Effects[EFFECT_0].TriggerSpell });
+    }
+
+    // The poison is an area spell of its caster. Cast by every unit in the cloud it hit the players several times, and also Hungarfen and the other mushrooms
+    void HandlePeriodic(AuraEffect const* aurEff)
+    {
+        PreventDefaultAction();
+        if (Unit* caster = GetCaster())
+            if (GetTarget()->GetCharmerOrOwnerPlayerOrPlayerItself())
+                caster->AddAura(aurEff->GetSpellInfo()->Effects[EFFECT_0].TriggerSpell, GetTarget());
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_hungarfen_spore_cloud::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
 };
 
 enum UnderbogShambler
@@ -210,6 +284,49 @@ class spell_underbog_allergies : public AuraScript
         OnEffectPeriodic.Register(&spell_underbog_allergies::HandlePeriodic, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };
+
+enum SwamplordMuselek
+{
+    POINT_MUSELEK_SHOOT = 1
+};
+
+// 31946 - Throw Freezing Trap (Swamplord Musel'ek)
+class spell_muselek_throw_freezing_trap : public SpellScript
+{
+    // He runs away from an enemy next to him and shoots until he is reached again (SmartAI). The distance is an estimate.
+    void HandleRunAway()
+    {
+        Creature* caster = GetCaster()->ToCreature();
+        if (!caster)
+            return;
+
+        Unit* victim = caster->GetVictim();
+        if (!victim || !caster->IsWithinDistInMap(victim, 5.0f))
+            return;
+
+        // Prefer the direction away from the enemy, the walls near his place often leave only another one
+        float const away = victim->GetRelativeAngle(caster);
+        for (uint8 i = 0; i < 12; ++i)
+        {
+            float const offset = float(M_PI) / 6.0f * float((i + 1) / 2) * (i % 2 ? 1.0f : -1.0f);
+            Position const pos = victim->GetFirstCollisionPosition(17.0f, away + offset);
+            if (victim->GetExactDist(pos) < 12.0f || !victim->IsWithinLOS(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ() + 2.0f))
+                continue;
+
+            PathGenerator path(caster);
+            if (!path.CalculatePath(pos) || (path.GetPathType() & ~PATHFIND_FARFROMPOLY_START) != PATHFIND_NORMAL)
+                continue;
+
+            caster->GetMotionMaster()->MovePoint(POINT_MUSELEK_SHOOT, pos);
+            break;
+        }
+    }
+
+    void Register() override
+    {
+        AfterCast.Register(&spell_muselek_throw_freezing_trap::HandleRunAway);
+    }
+};
 }
 
 void AddSC_boss_hungarfen()
@@ -218,5 +335,7 @@ void AddSC_boss_hungarfen()
     using namespace TheUnderbog::Hungarfen;
     new boss_hungarfen();
     new npc_underbog_mushroom();
+    RegisterSpellScript(spell_hungarfen_spore_cloud);
     RegisterSpellScript(spell_underbog_allergies);
+    RegisterSpellScript(spell_muselek_throw_freezing_trap);
 }

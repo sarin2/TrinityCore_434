@@ -22,29 +22,39 @@
 
 namespace TheSlavePens
 {
-uint32 const EncounterCount               = 3;
+uint32 const EncounterCount               = 4;
 
 #define SPScriptName "instance_the_slave_pens"
 constexpr char const* DataHeader = "SP";
 
 enum SPDataTypes
 {
-    DATA_MENNU_THE_BETRAYER               = 1,
-    DATA_ROKMAR_THE_CRACKLER              = 2,
-    DATA_QUAGMIRRAN                       = 3,
-    DATA_AHUNE                            = 4,
-    DATA_AHUNE_BUNNY                      = 5,
-    DATA_FROZEN_CORE                      = 6,
-    DATA_FLAMECALLER_000                  = 7,
-    DATA_FLAMECALLER_001                  = 8,
-    DATA_FLAMECALLER_002                  = 9,
-    DATA_BONFIRE_BUNNY_000                = 10,
-    DATA_BONFIRE_BUNNY_001                = 11,
-    DATA_BONFIRE_BUNNY_002                = 12,
-    DATA_BEAM_BUNNY_000                   = 13,
-    DATA_BEAM_BUNNY_001                   = 14,
-    DATA_BEAM_BUNNY_002                   = 15,
-    DATA_LUMA_SKYMOTHER                   = 16
+    // Encounters
+    DATA_MENNU_THE_BETRAYER               = 0,
+    DATA_ROKMAR_THE_CRACKLER              = 1,
+    DATA_QUAGMIRRAN                       = 2,
+    DATA_AHUNE                            = 3,
+
+    // Additional data
+    DATA_AHUNE_BUNNY,
+    DATA_FROZEN_CORE,
+    DATA_FLAMECALLER_000,
+    DATA_FLAMECALLER_001,
+    DATA_FLAMECALLER_002,
+    DATA_BONFIRE_BUNNY_000,
+    DATA_BONFIRE_BUNNY_001,
+    DATA_BONFIRE_BUNNY_002,
+    DATA_BEAM_BUNNY_000,
+    DATA_BEAM_BUNNY_001,
+    DATA_BEAM_BUNNY_002,
+    DATA_LUMA_SKYMOTHER,
+
+    // Used by the SmartAI of the Coilfang Slavehandlers
+    DATA_SLAVEHANDLER_CALL                = 20,
+    DATA_SLAVEHANDLER_EVADE               = 21,
+
+    // Used by the conditions of the spawn group
+    DATA_AHUNE_TRASH_REMOVED              = 22
 };
 
 enum SPCreaturesIds
@@ -61,13 +71,26 @@ enum SPCreaturesIds
     NPC_SHAMAN_BEAM_BUNNY_001            = 25965,
     NPC_SHAMAN_BEAM_BUNNY_002            = 25966,
     NPC_WHISP_DEST_BUNNY                 = 26120,
-    NPC_WHISP_SOURCE_BUNNY               = 26121
+    NPC_WHISP_SOURCE_BUNNY               = 26121,
+    NPC_SKARTHIS_THE_SUMMONER            = 40446,
+
+    NPC_COILFANG_SLAVEHANDLER            = 17959,
+    NPC_WASTEWALKER_SLAVE                = 17963,
+    NPC_WASTEWALKER_WORKER               = 17964
 };
 
 enum SPGameObjectIds
 {
     GO_ICE_SPEAR                         = 188077,
     GO_ICE_STONE                         = 187882
+};
+
+enum SPMisc
+{
+    LFG_DUNGEON_AHUNE                    = 286,
+    SPAWN_GROUP_AHUNE_TRASH              = 645,
+    SPAWN_GROUP_AHUNE_SUMMONER           = 646,
+    SPAWN_SKARTHIS_THE_SUMMONER          = 415200
 };
 
 template <class AI, class T>

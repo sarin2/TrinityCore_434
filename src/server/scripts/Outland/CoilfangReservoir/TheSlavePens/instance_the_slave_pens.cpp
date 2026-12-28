@@ -15,16 +15,16 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-/*
-This placeholder for the instance is needed for dungeon finding to be able
-to give credit after the boss defined in lastEncounterDungeon is killed.
-Without it, the party doing random dungeon won't get satchel of spoils and
-gets instead the deserter debuff.
-*/
-
 #include "ScriptMgr.h"
 #include "Creature.h"
+#include "GameObject.h"
+#include "GameTime.h"
+#include "Group.h"
 #include "InstanceScript.h"
+#include "LFGMgr.h"
+#include "Map.h"
+#include "Player.h"
+#include "../coilfang_slaves.h"
 #include "the_slave_pens.h"
 
 namespace TheSlavePens
@@ -38,7 +38,29 @@ public:
     {
         instance_the_slave_pens_InstanceMapScript(InstanceMap* map) : InstanceScript(map)
         {
-            counter = DATA_FLAMECALLER_000;
+            SetHeaders(DataHeader);
+            SetBossNumber(EncounterCount);
+
+            SummonerDead = false;
+            AhuneTrashRemoved = false;
+        }
+
+        // In the version of the dungeon finder nobody but the servants of Ahune is in his way.
+        // Skar'this only exists there, he is far too strong for the groups of the normal dungeon
+        void OnPlayerEnter(Player* player) override
+        {
+            if (AhuneTrashRemoved)
+                return;
+
+            Group const* group = player->GetGroup();
+            if (group && group->isLFGGroup() && sLFGMgr->GetDungeon(group->GetGUID()) == LFG_DUNGEON_AHUNE)
+            {
+                AhuneTrashRemoved = true;
+                instance->SpawnGroupDespawn(SPAWN_GROUP_AHUNE_TRASH, true);
+                instance->SpawnGroupSpawn(SPAWN_GROUP_AHUNE_SUMMONER);
+                if (GameObject* iceStone = instance->GetGameObject(IceStoneGUID))
+                    UpdateIceStone(iceStone);
+            }
         }
 
         void OnCreatureCreate(Creature* creature) override
@@ -76,30 +98,75 @@ public:
                     LumaGUID = creature->GetGUID();
                     break;
                 case NPC_EARTHEN_RING_FLAMECALLER:
-                    SetGuidData(counter, creature->GetGUID());
-                    ++counter;
+                    for (ObjectGuid& flameCallerGUID : FlameCallerGUIDs)
+                    {
+                        if (flameCallerGUID.IsEmpty() || !instance->GetCreature(flameCallerGUID))
+                        {
+                            flameCallerGUID = creature->GetGUID();
+                            break;
+                        }
+                    }
+                    break;
+                case NPC_WASTEWALKER_SLAVE:
+                case NPC_WASTEWALKER_WORKER:
+                    Slaves.AddSlave(creature);
                     break;
                 default:
                     break;
             }
         }
 
-        void SetGuidData(uint32 data, ObjectGuid guid) override
+        void OnCreatureRemove(Creature* creature) override
         {
-            switch (data)
+            InstanceScript::OnCreatureRemove(creature);
+
+            if (creature->GetEntry() == NPC_WASTEWALKER_SLAVE || creature->GetEntry() == NPC_WASTEWALKER_WORKER)
+                Slaves.RemoveSlave(creature);
+        }
+
+        void OnGameObjectCreate(GameObject* go) override
+        {
+            if (go->GetEntry() == GO_ICE_STONE)
             {
-                case DATA_FLAMECALLER_000:
-                    FlameCallerGUIDs[0] = guid;
+                IceStoneGUID = go->GetGUID();
+                UpdateIceStone(go);
+            }
+
+            InstanceScript::OnGameObjectCreate(go);
+        }
+
+        void OnUnitDeath(Unit* unit) override
+        {
+            switch (unit->GetEntry())
+            {
+                case NPC_COILFANG_SLAVEHANDLER:
+                    Slaves.Free(unit->ToCreature());
                     break;
-                case DATA_FLAMECALLER_001:
-                    FlameCallerGUIDs[1] = guid;
-                    break;
-                case DATA_FLAMECALLER_002:
-                    FlameCallerGUIDs[2] = guid;
+                case NPC_SKARTHIS_THE_SUMMONER:
+                    SummonerDead = true;
+                    if (GameObject* iceStone = instance->GetGameObject(IceStoneGUID))
+                        UpdateIceStone(iceStone);
                     break;
                 default:
                     break;
             }
+        }
+
+        void SetGuidData(uint32 type, ObjectGuid guid) override
+        {
+            Creature* creature = instance->GetCreature(guid);
+            if (!creature)
+                return;
+
+            if (type == DATA_SLAVEHANDLER_CALL)
+                Slaves.Call(creature);
+            else if (type == DATA_SLAVEHANDLER_EVADE)
+                Slaves.SendBack(creature);
+        }
+
+        uint32 GetData(uint32 type) const override
+        {
+            return type == DATA_AHUNE_TRASH_REMOVED && AhuneTrashRemoved ? 1 : 0;
         }
 
         ObjectGuid GetGuidData(uint32 type) const override
@@ -139,6 +206,20 @@ public:
         }
 
     protected:
+        // Skar'this has to die first (if he is there), and there is nobody left to call once Ahune was defeated
+        void UpdateIceStone(GameObject* iceStone)
+        {
+            if (GetBossState(DATA_AHUNE) == DONE)
+            {
+                iceStone->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+                iceStone->DespawnOrUnsummon(1s, 7 * 24h);
+            }
+            else if (!AhuneTrashRemoved || SummonerDead || instance->GetCreatureRespawnTime(SPAWN_SKARTHIS_THE_SUMMONER) > GameTime::GetGameTime())
+                iceStone->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+            else
+                iceStone->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+        }
+
         ObjectGuid AhuneGUID;
         ObjectGuid AhuneBunnyGUID;
         ObjectGuid FrozenCoreGUID;
@@ -146,7 +227,10 @@ public:
         ObjectGuid FlameCallerGUIDs[3];
         ObjectGuid BonfireBunnyGUIDs[3];
         ObjectGuid BeamBunnyGUIDs[3];
-        uint8 counter;
+        ObjectGuid IceStoneGUID;
+        bool SummonerDead;
+        bool AhuneTrashRemoved;
+        CoilfangSlaves Slaves;
     };
 
     InstanceScript* GetInstanceScript(InstanceMap* map) const override

@@ -61,6 +61,13 @@ class boss_hydromancer_thespia : public CreatureScript
             {
                 Talk(SAY_DEAD);
                 _JustDied();
+
+                // Her elementals vanish with her
+                std::vector<Creature*> elementals;
+                me->GetCreatureListWithEntryInGrid(elementals, NPC_COILFANG_WATER_ELEMENTAL, 200.0f);
+                for (Creature* elemental : elementals)
+                    if (elemental->IsAlive())
+                        elemental->DespawnOrUnsummon();
             }
 
             void KilledUnit(Unit* who) override
@@ -74,9 +81,9 @@ class boss_hydromancer_thespia : public CreatureScript
                 Talk(SAY_AGGRO);
                 BossAI::JustEngagedWith(who);
 
-                events.ScheduleEvent(EVENT_LIGHTNING_CLOUD, 15000);
-                events.ScheduleEvent(EVENT_LUNG_BURST, 7000);
-                events.ScheduleEvent(EVENT_ENVELOPING_WINDS, 9000);
+                events.ScheduleEvent(EVENT_LIGHTNING_CLOUD, 8500ms, 9500ms);
+                events.ScheduleEvent(EVENT_LUNG_BURST, 11s, 13s);
+                events.ScheduleEvent(EVENT_ENVELOPING_WINDS, 13s, 14s);
             }
 
             void ExecuteEvent(uint32 eventId) override
@@ -86,27 +93,22 @@ class boss_hydromancer_thespia : public CreatureScript
                     case EVENT_LIGHTNING_CLOUD:
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 30.0f, true))
                             DoCast(target, SPELL_LIGHTNING_CLOUD);
-                        // cast twice in Heroic mode
-                        if (IsHeroic())
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 30.0f, true))
-                                DoCast(target, SPELL_LIGHTNING_CLOUD);
 
-                        events.ScheduleEvent(EVENT_LIGHTNING_CLOUD, urand(15000, 25000));
+                        // The clouds last 14 seconds, in Heroic mode the next one often appears before the last one ends
+                        if (IsHeroic())
+                            events.Repeat(12500ms, 15s);
+                        else
+                            events.Repeat(15s, 25s);
                         break;
                     case EVENT_LUNG_BURST:
-                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.0f, true))
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.0f))
                             DoCast(target, SPELL_LUNG_BURST);
-                        events.ScheduleEvent(EVENT_LUNG_BURST, urand(7000, 12000));
+                        events.Repeat(21s, 27s);
                         break;
                     case EVENT_ENVELOPING_WINDS:
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 35.0f, true))
                             DoCast(target, SPELL_ENVELOPING_WINDS);
-                        // cast twice in Heroic mode
-                        if (IsHeroic())
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 35.0f, true))
-                                DoCast(target, SPELL_ENVELOPING_WINDS);
-
-                        events.ScheduleEvent(EVENT_ENVELOPING_WINDS, urand(10000, 15000));
+                        events.Repeat(34s, 38s);
                         break;
                     default:
                         break;

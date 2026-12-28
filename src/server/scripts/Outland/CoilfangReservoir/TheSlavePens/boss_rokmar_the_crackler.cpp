@@ -50,7 +50,7 @@ class boss_rokmar_the_crackler : public CreatureScript
 
         struct boss_rokmar_the_cracklerAI : public BossAI
         {
-            boss_rokmar_the_cracklerAI(Creature* creature) : BossAI(creature, DATA_MENNU_THE_BETRAYER)
+            boss_rokmar_the_cracklerAI(Creature* creature) : BossAI(creature, DATA_ROKMAR_THE_CRACKLER)
             {
                 Initialize();
             }
@@ -74,7 +74,7 @@ class boss_rokmar_the_crackler : public CreatureScript
             void JustEngagedWith(Unit* who) override
             {
                 BossAI::JustEngagedWith(who);
-                events.ScheduleEvent(EVENT_GRIEVOUS_WOUND, 10000);
+                events.ScheduleEvent(EVENT_GRIEVOUS_WOUND, 14s, 18s);
                 events.ScheduleEvent(EVENT_ENSNARING_MOSS, 20000);
                 events.ScheduleEvent(EVENT_WATER_SPIT, 14000);
             }
@@ -115,7 +115,7 @@ class boss_rokmar_the_crackler : public CreatureScript
                         return;
                 }
 
-                if (HealthBelowPct(10) && !rokmarFrenzy)
+                if (HealthBelowPct(20) && !rokmarFrenzy)
                 {
                     DoCast(me, SPELL_FRENZY);
                     rokmarFrenzy = true;

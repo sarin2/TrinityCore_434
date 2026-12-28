@@ -66,7 +66,7 @@ class boss_quagmirran : public CreatureScript
             void JustEngagedWith(Unit* who) override
             {
                 BossAI::JustEngagedWith(who);
-                events.ScheduleEvent(EVENT_ACID_SPRAY, 25000);
+                events.ScheduleEvent(EVENT_ACID_SPRAY, 15s, 25s);
                 events.ScheduleEvent(EVENT_CLEAVE, 9000);
                 events.ScheduleEvent(EVENT_UPPERCUT, 20000);
                 events.ScheduleEvent(EVENT_POISON_BOLT_VOLLEY, 31000);
@@ -89,8 +89,13 @@ class boss_quagmirran : public CreatureScript
                     switch (eventId)
                     {
                         case EVENT_ACID_SPRAY:
-                            DoCastAOE(SPELL_ACID_SPRAY);
-                            events.ScheduleEvent(EVENT_ACID_SPRAY, urand(20000, 25000));
+                            // He turns to one player for the whole channel
+                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 50.0f, true))
+                            {
+                                me->SetFacingToObject(target);
+                                DoCast(target, SPELL_ACID_SPRAY);
+                            }
+                            events.Repeat(35s, 46s);
                             break;
                         case EVENT_CLEAVE:
                             DoCastVictim(SPELL_CLEAVE, true);
@@ -98,7 +103,7 @@ class boss_quagmirran : public CreatureScript
                             break;
                         case EVENT_UPPERCUT:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 10.0f, true))
-                            DoCast(target, SPELL_UPPERCUT);
+                                DoCast(target, SPELL_UPPERCUT);
                             events.ScheduleEvent(EVENT_UPPERCUT, 22000);
                             break;
                         case EVENT_POISON_BOLT_VOLLEY:

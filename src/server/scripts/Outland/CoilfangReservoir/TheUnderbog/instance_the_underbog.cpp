@@ -23,11 +23,20 @@ gets instead the deserter debuff.
 */
 
 #include "ScriptMgr.h"
+#include "Creature.h"
 #include "InstanceScript.h"
+#include "MotionMaster.h"
+#include "Player.h"
 #include "the_underbog.h"
 
 namespace TheUnderbog
 {
+ObjectData const creatureData[] =
+{
+    { NPC_GHAZAN,   DATA_GHAZAN },
+    { 0,            0           } // END
+};
+
 class instance_the_underbog : public InstanceMapScript
 {
 public:
@@ -40,8 +49,52 @@ public:
 
     struct instance_the_underbog_InstanceMapScript : public InstanceScript
     {
-        instance_the_underbog_InstanceMapScript(InstanceMap* map) : InstanceScript(map) { }
+        instance_the_underbog_InstanceMapScript(InstanceMap* map) : InstanceScript(map)
+        {
+            LoadObjectData(creatureData, nullptr);
+        }
+
+        void OnCreatureCreate(Creature* creature) override
+        {
+            InstanceScript::OnCreatureCreate(creature);
+
+            // Ghaz'an swims in the water until the players are near. The path is not part of his addon data because he must not return to it after he has left it
+            if (creature->GetEntry() == NPC_GHAZAN)
+            {
+                creature->LoadPath(PATH_GHAZAN_WATER);
+                creature->SetDefaultMovementType(WAYPOINT_MOTION_TYPE);
+                creature->GetMotionMaster()->Initialize();
+            }
+        }
     };
+};
+
+Position const GhazanPlatformPos = { 252.492f, -460.927f, 81.3728f, 3.54346f };
+
+// 4303 - Near the end of the walkway. Ghaz'an leaves the water and climbs up to his platform
+class at_underbog_ghazan : public AreaTriggerScript
+{
+public:
+    at_underbog_ghazan() : AreaTriggerScript("at_underbog_ghazan") { }
+
+    bool OnTrigger(Player* player, AreaTriggerEntry const* /*areaTrigger*/) override
+    {
+        InstanceScript* instance = player->GetInstanceScript();
+        if (!instance || player->IsGameMaster())
+            return true;
+
+        // He has a waypoint path as long as he is in the water
+        Creature* ghazan = instance->GetCreature(DATA_GHAZAN);
+        if (!ghazan || !ghazan->IsAlive() || ghazan->IsInCombat() || ghazan->IsInEvadeMode() || !ghazan->GetWaypointPath())
+            return true;
+
+        ghazan->LoadPath(0);
+        ghazan->SetDefaultMovementType(IDLE_MOTION_TYPE);
+        ghazan->SetHomePosition(GhazanPlatformPos);
+        ghazan->GetMotionMaster()->Initialize();
+        ghazan->GetMotionMaster()->MovePoint(POINT_GHAZAN_PLATFORM, GhazanPlatformPos);
+        return true;
+    }
 };
 }
 
@@ -49,4 +102,5 @@ void AddSC_instance_the_underbog()
 {
     using namespace TheUnderbog;
     new instance_the_underbog();
+    new at_underbog_ghazan();
 }
