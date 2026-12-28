@@ -42,6 +42,7 @@ enum Spells
     SPELL_POLYMORPH             = 38245,
     SPELL_ARCANE_VOLLEY         = 35059,
     SPELL_ARCANE_EXPLOSION      = 38197,
+    SPELL_ARCANE_EXPLOSION_H    = 40425
 };
 
 enum Events
@@ -50,8 +51,13 @@ enum Events
     EVENT_BLINK,
     EVENT_SLOW,
     EVENT_ARCANE_VOLLEY,
-    EVENT_ARCANE_EXPLOSION
+    EVENT_ARCANE_EXPLOSION,
+    EVENT_MANA_SHIELD
 };
+
+// He blinks to somebody of the group each time his health falls below one of these percentages
+uint8 constexpr BlinkCount = 3;
+uint8 const BlinkHealthPct[BlinkCount] = { 80, 50, 25 };
 
 class boss_talon_king_ikiss : public CreatureScript
 {
@@ -64,6 +70,7 @@ public:
         {
             Intro = false;
             ManaShield = false;
+            Blinks = 0;
         }
 
         void Reset() override
@@ -71,6 +78,7 @@ public:
             _Reset();
             Intro = false;
             ManaShield = false;
+            Blinks = 0;
         }
 
         void MoveInLineOfSight(Unit* who) override
@@ -90,9 +98,8 @@ public:
             Talk(SAY_AGGRO);
             events.ScheduleEvent(EVENT_ARCANE_VOLLEY, 5000);
             events.ScheduleEvent(EVENT_POLYMORPH, 8000);
-            events.ScheduleEvent(EVENT_BLINK, 35000);
             if (IsHeroic())
-                events.ScheduleEvent(EVENT_SLOW, urand(15000, 30000));
+                events.ScheduleEvent(EVENT_SLOW, 13000);
         }
 
         void ExecuteEvent(uint32 eventId) override
@@ -113,19 +120,21 @@ public:
                     break;
                 case EVENT_SLOW:
                     DoCast(me, SPELL_SLOW);
-                    events.ScheduleEvent(EVENT_SLOW, urand(15000, 40000));
+                    events.ScheduleEvent(EVENT_SLOW, urand(18000, 19500));
                     break;
                 case EVENT_BLINK:
-                    if (me->IsNonMeleeSpellCast(false))
-                        me->InterruptNonMeleeSpells(false);
                     Talk(EMOTE_ARCANE_EXPLOSION);
                     DoCastAOE(SPELL_BLINK);
-                    events.ScheduleEvent(EVENT_BLINK, urand(35000, 40000));
-                    events.ScheduleEvent(EVENT_ARCANE_EXPLOSION, 1000);
+                    // His other spells wait until the explosion is over
+                    events.DelayEvents(6000);
+                    events.RescheduleEvent(EVENT_ARCANE_EXPLOSION, 1000);
                     break;
                 case EVENT_ARCANE_EXPLOSION:
                     DoCast(me, SPELL_ARCANE_EXPLOSION);
                     DoCast(me, SPELL_ARCANE_BUBBLE, true);
+                    break;
+                case EVENT_MANA_SHIELD:
+                    DoCast(me, SPELL_MANA_SHIELD);
                     break;
                 default:
                     break;
@@ -136,8 +145,20 @@ public:
         {
             if (!ManaShield && me->HealthBelowPctDamaged(20, damage))
             {
-                DoCast(me, SPELL_MANA_SHIELD);
                 ManaShield = true;
+                events.ScheduleEvent(EVENT_MANA_SHIELD, 0);
+            }
+
+            if (Blinks < BlinkCount && me->HealthBelowPctDamaged(BlinkHealthPct[Blinks], damage))
+            {
+                do
+                    ++Blinks;
+                while (Blinks < BlinkCount && me->HealthBelowPctDamaged(BlinkHealthPct[Blinks], damage));
+
+                // A running explosion is finished first
+                if (!me->FindCurrentSpellBySpellId(DUNGEON_MODE<uint32>(SPELL_ARCANE_EXPLOSION, SPELL_ARCANE_EXPLOSION_H)))
+                    me->InterruptNonMeleeSpells(false);
+                events.RescheduleEvent(EVENT_BLINK, 0);
             }
         }
 
@@ -156,6 +177,7 @@ public:
         private:
             bool ManaShield;
             bool Intro;
+            uint8 Blinks;
     };
 
     CreatureAI* GetAI(Creature* creature) const override

@@ -30,6 +30,7 @@ EndContentData */
 
 #include "ScriptMgr.h"
 #include "auchenai_crypts.h"
+#include "InstanceScript.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
@@ -158,7 +159,8 @@ enum ExarchMaladaar
     SPELL_STOLEN_SOUL_VISUAL    = 32395,
     SPELL_SUMMON_AVATAR         = 32424,
 
-    ENTRY_STOLEN_SOUL           = 18441
+    ENTRY_STOLEN_SOUL           = 18441,
+    NPC_AVATAR_OF_THE_MARTYRED  = 18478
 };
 
 class boss_exarch_maladaar : public CreatureScript
@@ -171,9 +173,9 @@ public:
         return GetAuchenaiCryptsAI<boss_exarch_maladaarAI>(creature);
     }
 
-    struct boss_exarch_maladaarAI : public ScriptedAI
+    struct boss_exarch_maladaarAI : public BossAI
     {
-        boss_exarch_maladaarAI(Creature* creature) : ScriptedAI(creature)
+        boss_exarch_maladaarAI(Creature* creature) : BossAI(creature, DATA_EXARCH_MALADAAR)
         {
             Initialize();
             HasTaunted = false;
@@ -205,6 +207,7 @@ public:
 
         void Reset() override
         {
+            _Reset();
             Initialize();
         }
 
@@ -217,11 +220,12 @@ public:
                 HasTaunted = true;
             }
 
-            ScriptedAI::MoveInLineOfSight(who);
+            BossAI::MoveInLineOfSight(who);
         }
 
-        void JustEngagedWith(Unit* /*who*/) override
+        void JustEngagedWith(Unit* who) override
         {
+            BossAI::JustEngagedWith(who);
             Talk(SAY_AGGRO);
         }
 
@@ -240,6 +244,8 @@ public:
                     summoned->AI()->AttackStart(target);
                 }
             }
+            else if (summoned->GetEntry() == NPC_AVATAR_OF_THE_MARTYRED)
+                DoZoneInCombat(summoned);
         }
 
         void KilledUnit(Unit* /*victim*/) override
@@ -252,6 +258,7 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
+            _JustDied();
             Talk(SAY_DEATH);
             //When Exarch Maladar is defeated D'ore appear.
             me->SummonCreature(19412, 0.0f, 0.0f, 0.0f, 0.0f, TEMPSUMMON_TIMED_DESPAWN, 600000);
@@ -348,6 +355,16 @@ public:
 
         void JustEngagedWith(Unit* /*who*/) override
         {
+        }
+
+        void EnterEvadeMode(EvadeReason why) override
+        {
+            // He stands over the body of the exarch, but he does not wait for the next try at him
+            InstanceScript* instance = me->GetInstanceScript();
+            if (instance && instance->GetBossState(DATA_EXARCH_MALADAAR) != DONE)
+                me->DespawnOrUnsummon();
+            else
+                ScriptedAI::EnterEvadeMode(why);
         }
 
         void UpdateAI(uint32 diff) override

@@ -23,6 +23,7 @@ Category: Auchindoun, Sethekk Halls
 */
 
 #include "ScriptMgr.h"
+#include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "sethekk_halls.h"
 
@@ -31,7 +32,9 @@ namespace SethekkHalls::Anzu
 enum Says
 {
     SAY_SUMMON_BROOD            = 0,
-    SAY_SPELL_BOMB              = 1
+    SAY_SPELL_BOMB              = 1,
+    SAY_AGGRO                   = 2,
+    SAY_DEATH                   = 3
 };
 
 enum Spells
@@ -48,8 +51,7 @@ enum Events
     EVENT_PARALYZING_SCREECH    = 1,
     EVENT_SPELL_BOMB            = 2,
     EVENT_CYCLONE_OF_FEATHERS   = 3,
-    EVENT_SUMMON                = 4,
-    EVENT_FLESH_RIP             = 5
+    EVENT_FLESH_RIP             = 4
 };
 
 Position const PosSummonBrood[7] =
@@ -77,8 +79,8 @@ class boss_anzu : public CreatureScript
 
             void Initialize()
             {
-                _under33Percent = false;
-                _under66Percent = false;
+                _under35Percent = false;
+                _under75Percent = false;
             }
 
             void Reset() override
@@ -90,31 +92,75 @@ class boss_anzu : public CreatureScript
             void JustEngagedWith(Unit* who) override
             {
                 BossAI::JustEngagedWith(who);
-                events.ScheduleEvent(EVENT_PARALYZING_SCREECH, 14000);
-                events.ScheduleEvent(EVENT_CYCLONE_OF_FEATHERS, 5000);
+                Talk(SAY_AGGRO);
+                events.ScheduleEvent(EVENT_PARALYZING_SCREECH, urand(19000, 20000));
+                events.ScheduleEvent(EVENT_CYCLONE_OF_FEATHERS, 7000);
                 events.ScheduleEvent(EVENT_FLESH_RIP, urand(9000, 11000));
             }
 
             void JustDied(Unit* /*killer*/) override
             {
                 _JustDied();
+                Talk(SAY_DEATH);
+            }
+
+            void SummonedCreatureDies(Creature* summon, Unit* killer) override
+            {
+                BossAI::SummonedCreatureDies(summon, killer);
+
+                for (ObjectGuid const& guid : summons)
+                    if (Creature* brood = ObjectAccessor::GetCreature(*me, guid))
+                        if (brood->IsAlive())
+                            return;
+
+                // The fight goes on as soon as the whole brood is dead
+                if (me->HasAura(SPELL_BANISH_SELF))
+                {
+                    me->RemoveAurasDueToSpell(SPELL_BANISH_SELF);
+                    events.RescheduleEvent(EVENT_CYCLONE_OF_FEATHERS, urand(10000, 15000));
+                }
             }
 
             void DamageTaken(Unit* /*killer*/, uint32 &damage) override
             {
-                if (me->HealthBelowPctDamaged(33, damage) && !_under33Percent)
+                if (me->HealthBelowPctDamaged(75, damage) && !_under75Percent)
                 {
-                    _under33Percent = true;
-                    Talk(SAY_SUMMON_BROOD);
-                    events.ScheduleEvent(EVENT_SUMMON, 3000);
+                    _under75Percent = true;
+                    CallBrood();
                 }
 
-                if (me->HealthBelowPctDamaged(66, damage) && !_under66Percent)
+                if (me->HealthBelowPctDamaged(35, damage) && !_under35Percent)
                 {
-                    _under66Percent = true;
-                    Talk(SAY_SUMMON_BROOD);
-                    events.ScheduleEvent(EVENT_SUMMON, 3000);
+                    _under35Percent = true;
+                    CallBrood();
                 }
+            }
+
+            void CallBrood()
+            {
+                Talk(SAY_SUMMON_BROOD);
+                scheduler.Schedule(Seconds(3), [this](TaskContext task)
+                {
+                    // Only if a single blow has taken him below both percentages: the second brood waits for the end of the first one
+                    if (me->HasAura(SPELL_BANISH_SELF))
+                        task.Repeat(Seconds(1));
+                    else
+                        SummonBrood();
+                });
+            }
+
+            void SummonBrood()
+            {
+                // TODO: Add pathing for Brood of Anzu
+                for (Position const& position : PosSummonBrood)
+                    me->SummonCreature(NPC_BROOD_OF_ANZU, position, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 46000);
+
+                me->InterruptNonMeleeSpells(false);
+                DoCastSelf(SPELL_BANISH_SELF, true);
+
+                // While he is banished he can use Screech and Spell Bomb, but not the Cyclone
+                events.ScheduleEvent(EVENT_SPELL_BOMB, 12000);
+                events.RescheduleEvent(EVENT_CYCLONE_OF_FEATHERS, urand(55000, 60000));
             }
 
             void UpdateAI(uint32 diff) override
@@ -122,7 +168,11 @@ class boss_anzu : public CreatureScript
                 if (!UpdateVictim())
                     return;
 
+                scheduler.Update(diff);
                 events.Update(diff);
+
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
 
                 while (uint32 eventId = events.ExecuteEvent())
                 {
@@ -133,25 +183,17 @@ class boss_anzu : public CreatureScript
                     {
                         case EVENT_PARALYZING_SCREECH:
                             castResult = DoCastVictim(SPELL_PARALYZING_SCREECH);
-                            events.ScheduleEvent(EVENT_PARALYZING_SCREECH, castResult == SPELL_FAILED_NOT_READY ? 1000 : 26000);
+                            events.ScheduleEvent(EVENT_PARALYZING_SCREECH, castResult == SPELL_CAST_OK ? urand(33000, 35000) : 1000);
                             break;
                         case EVENT_CYCLONE_OF_FEATHERS:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
                                 castResult = DoCast(target, SPELL_CYCLONE_OF_FEATHERS);
-                            events.ScheduleEvent(EVENT_CYCLONE_OF_FEATHERS, castResult == SPELL_FAILED_NOT_READY ? 1000 : 21000);
+                            events.ScheduleEvent(EVENT_CYCLONE_OF_FEATHERS, castResult == SPELL_CAST_OK ? urand(27000, 38000) : 1000);
                             break;
                         case EVENT_FLESH_RIP:
                             // The bleed lasts 15 seconds, the interval is an estimate
                             castResult = DoCastVictim(SPELL_FLESH_RIP);
                             events.ScheduleEvent(EVENT_FLESH_RIP, castResult == SPELL_CAST_OK ? urand(15000, 20000) : 1000);
-                            break;
-                        case EVENT_SUMMON:
-                            // TODO: Add pathing for Brood of Anzu
-                            for (uint8 i = 0; i < 7; i++)
-                                me->SummonCreature(NPC_BROOD_OF_ANZU, PosSummonBrood[i], TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 46000);
-
-                            DoCast(me, SPELL_BANISH_SELF);
-                            events.ScheduleEvent(EVENT_SPELL_BOMB, 12000);
                             break;
                         case EVENT_SPELL_BOMB:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [](Unit* unit) { return unit->GetPowerType() == POWER_MANA; }))
@@ -159,21 +201,24 @@ class boss_anzu : public CreatureScript
                                 castResult = DoCast(target, SPELL_SPELL_BOMB);
                                 if (castResult == SPELL_CAST_OK)
                                     Talk(SAY_SPELL_BOMB, target);
-                                else if (castResult == SPELL_FAILED_NOT_READY)
+                                else
                                     events.ScheduleEvent(EVENT_SPELL_BOMB, 1000);
                             }
                             break;
                         default:
                             break;
                     }
+
+                    if (me->HasUnitState(UNIT_STATE_CASTING))
+                        return;
                 }
 
                 DoMeleeAttackIfReady();
             }
 
             private:
-                bool _under33Percent;
-                bool _under66Percent;
+                bool _under35Percent;
+                bool _under75Percent;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

@@ -46,7 +46,9 @@ enum BlackheartTheInciter
     SAY2_AGGRO              = 6,
     SAY2_SLAY               = 7,
     SAY2_HELP               = 8,
-    SAY2_DEATH              = 9
+    SAY2_DEATH              = 9,
+
+    SAY_INCITE_CHAOS        = 10
 };
 
 enum Events
@@ -84,10 +86,11 @@ struct boss_blackheart_the_inciter : public BossAI
     void JustEngagedWith(Unit* who) override
     {
         BossAI::JustEngagedWith(who);
-        events.ScheduleEvent(EVENT_INCITE_CHAOS, 20000);
+        events.ScheduleEvent(EVENT_INCITE_CHAOS, urand(14000, 17000));
         events.ScheduleEvent(EVENT_CHARGE_ATTACK, 5000);
         events.ScheduleEvent(EVENT_WAR_STOMP, 15000);
 
+        _introDone = true;
         Talk(SAY_AGGRO);
     }
 
@@ -101,6 +104,21 @@ struct boss_blackheart_the_inciter : public BossAI
     {
         _JustDied();
         Talk(SAY_DEATH);
+
+        // The chaos ends with him, the dummies leave when nobody is charmed any more
+        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_INCITE_CHAOS_B);
+    }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        BossAI::MoveInLineOfSight(who);
+
+        // The distance is an estimate, it is the one of Grandmaster Vorpil
+        if (!_introDone && me->IsWithinDistInMap(who, 100.0f) && me->IsValidAttackTarget(who) && me->IsWithinLOSInMap(who))
+        {
+            _introDone = true;
+            Talk(SAY_INTRO);
+        }
     }
 
     uint8 charmCount = 0;
@@ -138,9 +156,10 @@ struct boss_blackheart_the_inciter : public BossAI
                     if (me->GetThreatManager().GetThreatListSize() > 1)
                     {
                         ResetThreatList();
+                        Talk(SAY_INCITE_CHAOS);
                         DoCast(me, SPELL_INCITE_CHAOS);
                     }
-                    events.ScheduleEvent(EVENT_INCITE_CHAOS, 40000);
+                    events.ScheduleEvent(EVENT_INCITE_CHAOS, urand(45000, 70000));
                     break;
                 }
                 case EVENT_CHARGE_ATTACK:
@@ -160,6 +179,9 @@ struct boss_blackheart_the_inciter : public BossAI
 
         DoMeleeAttackIfReady();
     }
+
+private:
+    bool _introDone = false;
 };
 
 struct boss_blackheart_the_inciter_mc_dummy : public NullCreatureAI

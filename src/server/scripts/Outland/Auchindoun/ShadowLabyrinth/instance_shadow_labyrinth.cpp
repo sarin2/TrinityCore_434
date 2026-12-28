@@ -31,6 +31,13 @@ DoorData const doorData[] =
     { 0,                        0,                              DOOR_TYPE_ROOM } // END
 };
 
+// The ritualists around Ambassador Hellmaw stand on both sides of a grid border
+Position const RitualistGrids[2] =
+{
+    { -157.0f, -40.0f, 8.1f },
+    { -157.0f,  20.0f, 8.1f }
+};
+
 class instance_shadow_labyrinth : public InstanceMapScript
 {
     public:
@@ -44,7 +51,20 @@ class instance_shadow_labyrinth : public InstanceMapScript
                 SetBossNumber(EncounterCount);
                 LoadDoorData(doorData);
 
-                FelOverseerCount      = 0;
+                HellmawReleased       = false;
+            }
+
+            void OnPlayerEnter(Player* /*player*/) override
+            {
+                if (HellmawReleased)
+                    return;
+
+                // All ritualists have to be known before the first of them dies
+                for (Position const& pos : RitualistGrids)
+                    instance->LoadGrid(pos.GetPositionX(), pos.GetPositionY());
+
+                if (RitualistSpawnIds.empty())
+                    ReleaseHellmaw();
             }
 
             void OnCreatureCreate(Creature* creature) override
@@ -67,13 +87,9 @@ class instance_shadow_labyrinth : public InstanceMapScript
                     case NPC_GRANDMASTER_VORPIL:
                         GrandmasterVorpilGUID = creature->GetGUID();
                         break;
-                    case NPC_FEL_OVERSEER:
+                    case NPC_CABAL_RITUALIST:
                         if (creature->IsAlive())
-                        {
-                            ++FelOverseerCount;
-                            if (Creature* hellmaw = instance->GetCreature(AmbassadorHellmawGUID))
-                                hellmaw->AI()->DoAction(ACTION_AMBASSADOR_HELLMAW_BANISH);
-                        }
+                            RitualistSpawnIds.insert(creature->GetSpawnId());
                         break;
                     default:
                         break;
@@ -130,23 +146,34 @@ class instance_shadow_labyrinth : public InstanceMapScript
                 if (!creature)
                     return;
 
-                if (creature->GetEntry() == NPC_FEL_OVERSEER)
+                if (creature->GetEntry() == NPC_CABAL_RITUALIST && RitualistSpawnIds.erase(creature->GetSpawnId()) && RitualistSpawnIds.empty() && !HellmawReleased)
                 {
-                    if (FelOverseerCount)
-                        --FelOverseerCount;
+                    ReleaseHellmaw();
 
-                    if (!FelOverseerCount)
-                        if (Creature* hellmaw = instance->GetCreature(AmbassadorHellmawGUID))
-                            hellmaw->AI()->DoAction(ACTION_AMBASSADOR_HELLMAW_INTRO);
+                    if (Creature* hellmaw = instance->GetCreature(AmbassadorHellmawGUID))
+                        hellmaw->AI()->DoAction(ACTION_AMBASSADOR_HELLMAW_INTRO);
                 }
+            }
+
+            void WriteSaveDataMore(std::ostringstream& data) override
+            {
+                data << uint32(HellmawReleased) << ' ';
+            }
+
+            // Instances saved without this part find out in OnPlayerEnter
+            void ReadSaveDataMore(std::istringstream& data) override
+            {
+                uint32 released = 0;
+                data >> released;
+                HellmawReleased = released != 0;
             }
 
             uint32 GetData(uint32 type) const override
             {
                 switch (type)
                 {
-                    case DATA_FEL_OVERSEER:
-                        return !FelOverseerCount ? 1 : 0;
+                    case DATA_HELLMAW_RELEASED:
+                        return HellmawReleased ? 1 : 0;
                     default:
                         break;
                 }
@@ -170,11 +197,18 @@ class instance_shadow_labyrinth : public InstanceMapScript
             GuidUnorderedSet const& GetBlackheartDummies() const { return BlackheartDummyGUIDs; }
 
         protected:
+            void ReleaseHellmaw()
+            {
+                HellmawReleased = true;
+                SaveToDB();
+            }
+
             ObjectGuid AmbassadorHellmawGUID;
             ObjectGuid BlackheartGUID;
             GuidUnorderedSet BlackheartDummyGUIDs;
             ObjectGuid GrandmasterVorpilGUID;
-            uint32 FelOverseerCount;
+            std::unordered_set<ObjectGuid::LowType> RitualistSpawnIds;
+            bool HellmawReleased;
         };
 
         InstanceScript* GetInstanceScript(InstanceMap* map) const override

@@ -16,6 +16,7 @@
  */
 
 #include "ScriptMgr.h"
+#include "GameObject.h"
 #include "InstanceScript.h"
 #include "mana_tombs.h"
 
@@ -32,6 +33,15 @@ class instance_mana_tombs : public InstanceMapScript
             {
                 SetHeaders(DataHeader);
                 SetBossNumber(EncounterCount);
+            }
+
+            void OnGameObjectCreate(GameObject* go) override
+            {
+                InstanceScript::OnGameObjectCreate(go);
+
+                // Yor has already been fought, the chamber is empty
+                if (go->GetEntry() == GO_SHAFFARS_STASIS_CHAMBER && GetBossState(DATA_YOR) == DONE)
+                    go->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
             }
         };
 

@@ -59,9 +59,11 @@ enum Creatures
     NPC_SHAFFAR                     = 18344
 };
 
-enum Misc
+Position const InitialBeaconPositions[3] =
 {
-    NR_INITIAL_BEACONS              = 3
+    { -179.433f,  9.070f, 16.711f, 0.0f },
+    { -187.271f, 15.397f, 16.723f, 0.0f },
+    { -188.619f,  5.124f, 16.771f, 0.0f }
 };
 
 enum Events
@@ -89,13 +91,8 @@ class boss_nexusprince_shaffar : public CreatureScript
             {
                 _Reset();
 
-                float dist = 8.0f;
-                float posX, posY, posZ, angle;
-                me->GetHomePosition(posX, posY, posZ, angle);
-
-                me->SummonCreature(NPC_BEACON, posX - dist, posY - dist, posZ, angle, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 7200000);
-                me->SummonCreature(NPC_BEACON, posX - dist, posY + dist, posZ, angle, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 7200000);
-                me->SummonCreature(NPC_BEACON, posX + dist, posY, posZ, angle, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 7200000);
+                for (Position const& pos : InitialBeaconPositions)
+                    me->SummonCreature(NPC_BEACON, pos, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 7200000);
             }
 
             void MoveInLineOfSight(Unit* who) override
@@ -293,6 +290,12 @@ class npc_ethereal_apprentice : public CreatureScript
                 _events.ScheduleEvent(EVENT_ETHEREAL_APPRENTICE_FIREBOLT, 3000);
             }
 
+            // The apprentices go on fighting after the death of the prince, but they do not wait for the next try
+            void EnterEvadeMode(EvadeReason /*why*/) override
+            {
+                me->DespawnOrUnsummon();
+            }
+
             void UpdateAI(uint32 diff) override
             {
                 if (!UpdateVictim())
@@ -345,52 +348,35 @@ class npc_yor : public CreatureScript
 public:
     npc_yor() : CreatureScript("npc_yor") { }
 
-    struct npc_yorAI : public ScriptedAI
+    struct npc_yorAI : public BossAI
     {
-        npc_yorAI(Creature* creature) : ScriptedAI(creature) { }
+        npc_yorAI(Creature* creature) : BossAI(creature, DATA_YOR) { }
 
-        void Reset() override
+        void JustEngagedWith(Unit* who) override
         {
-            _events.Reset();
+            BossAI::JustEngagedWith(who);
+            events.ScheduleEvent(EVENT_DOUBLE_BREATH, urand(6000,9000));
+            events.ScheduleEvent(EVENT_STOMP, urand(10000,14000)); // ESTIMATE
         }
 
-        void JustEngagedWith(Unit* /*who*/) override
+        void ExecuteEvent(uint32 eventId) override
         {
-            _events.ScheduleEvent(EVENT_DOUBLE_BREATH, urand(6000,9000));
-            _events.ScheduleEvent(EVENT_STOMP, urand(10000,14000)); // ESTIMATE
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            if (!UpdateVictim())
-                return;
-
-            _events.Update(diff);
-
-            while (uint32 eventId = _events.ExecuteEvent())
+            switch (eventId)
             {
-                switch (eventId)
-                {
-                    case EVENT_DOUBLE_BREATH:
-                        if (me->IsWithinDist(me->GetVictim(), ATTACK_DISTANCE))
-                            DoCastVictim(SPELL_DOUBLE_BREATH);
-                        _events.ScheduleEvent(EVENT_DOUBLE_BREATH, urand(6000,9000));
-                        break;
-                    case EVENT_STOMP:
-                        if (me->IsWithinDist(me->GetVictim(), ATTACK_DISTANCE))
-                            DoCastAOE(SPELL_STOMP);
-                        _events.ScheduleEvent(EVENT_STOMP, urand(15000,20000)); // ESTIMATE
-                        break;
-                    default:
-                        break;
-                }
+                case EVENT_DOUBLE_BREATH:
+                    if (me->IsWithinDist(me->GetVictim(), ATTACK_DISTANCE))
+                        DoCastVictim(SPELL_DOUBLE_BREATH);
+                    events.ScheduleEvent(EVENT_DOUBLE_BREATH, urand(12000,16000));
+                    break;
+                case EVENT_STOMP:
+                    if (me->IsWithinDist(me->GetVictim(), ATTACK_DISTANCE))
+                        DoCastAOE(SPELL_STOMP);
+                    events.ScheduleEvent(EVENT_STOMP, urand(15000,20000)); // ESTIMATE
+                    break;
+                default:
+                    break;
             }
-
-            DoMeleeAttackIfReady();
         }
-
-        private:
-            EventMap _events;
     };
 
     CreatureAI* GetAI(Creature* creature) const override

@@ -145,7 +145,7 @@ class boss_grandmaster_vorpil : public CreatureScript
                 events.ScheduleEvent(EVENT_SHADOWBOLT_VOLLEY, urand(7000, 14000));
                 if (IsHeroic())
                     events.ScheduleEvent(EVENT_BANISH, 17000);
-                events.ScheduleEvent(EVENT_DRAW_SHADOWS, 45000);
+                events.ScheduleEvent(EVENT_DRAW_SHADOWS, 40000);
 
                 Talk(SAY_AGGRO);
                 SummonPortals();
@@ -197,7 +197,7 @@ class boss_grandmaster_vorpil : public CreatureScript
                                 DoCast(me, SPELL_DRAW_SHADOWS, true);
                                 DoCast(me, SPELL_RAIN_OF_FIRE);
                                 events.RescheduleEvent(EVENT_SHADOWBOLT_VOLLEY, 6000);
-                                events.ScheduleEvent(EVENT_DRAW_SHADOWS, 30000);
+                                events.ScheduleEvent(EVENT_DRAW_SHADOWS, urand(37000, 42000));
                                 break;
                             }
                         case EVENT_SUMMON_TRAVELER:
@@ -270,7 +270,9 @@ class npc_voidtraveler : public CreatureScript
                         me->KillSelf();
                         return;
                     }
-                    me->GetMotionMaster()->MoveFollow(Vorpil, 0, 0);
+                    // A follow movement that starts anew every second never gets to a target that stands still
+                    if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
+                        me->GetMotionMaster()->MoveFollow(Vorpil, 0, 0);
                     if (me->IsWithinDist(Vorpil, 3))
                     {
                         DoCast(me, SPELL_SACRIFICE, false);

@@ -36,6 +36,11 @@ enum MTDataTypes
     DATA_YOR                    = 3
 };
 
+enum MTGameObjectIds
+{
+    GO_SHAFFARS_STASIS_CHAMBER  = 185522
+};
+
 template <class AI, class T>
 inline AI* GetManaTombsAI(T* obj)
 {

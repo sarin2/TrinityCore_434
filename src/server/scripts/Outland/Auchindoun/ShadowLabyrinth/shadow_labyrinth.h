@@ -37,7 +37,7 @@ enum SLDataTypes
     DATA_MURMUR                         = 3,
 
     // Additional Data
-    DATA_FEL_OVERSEER                   = 4
+    DATA_HELLMAW_RELEASED               = 4
 };
 
 enum SLCreatureIds
@@ -50,7 +50,7 @@ enum SLCreatureIds
     NPC_BLACKHEART_DUMMY4               = 19303,
     NPC_BLACKHEART_DUMMY5               = 19304,
     NPC_GRANDMASTER_VORPIL              = 18732,
-    NPC_FEL_OVERSEER                    = 18796
+    NPC_CABAL_RITUALIST                 = 18794
 };
 
 enum SLGameObjectIds
@@ -61,8 +61,7 @@ enum SLGameObjectIds
 
 enum SLMisc
 {
-    ACTION_AMBASSADOR_HELLMAW_INTRO     = 1,
-    ACTION_AMBASSADOR_HELLMAW_BANISH    = 2,
+    ACTION_AMBASSADOR_HELLMAW_INTRO     = 1
 };
 
 GuidUnorderedSet const* GetBlackheartDummies(InstanceScript const* s);

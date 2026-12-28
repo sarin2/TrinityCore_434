@@ -61,6 +61,7 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
+            _JustDied();
             Talk(SAY_DEATH);
         }
 
@@ -73,7 +74,7 @@ public:
         {
             BossAI::JustEngagedWith(who);
             Talk(SAY_AGGRO);
-            events.ScheduleEvent(EVENT_DARK_SHELL, 20000);
+            events.ScheduleEvent(EVENT_DARK_SHELL, urand(13000, 15000));
             events.ScheduleEvent(EVENT_VOID_BLAST, urand(8000, 23000));
         }
 
@@ -94,17 +95,14 @@ public:
                         events.ScheduleEvent(EVENT_VOID_BLAST, urand(15000, 25000));
                     }
                     else
-                    {
                         events.ScheduleEvent(EVENT_VOID_BLAST, 500);
-                        events.DelayEvents(EVENT_DARK_SHELL, 500);
-                    }
                     break;
                 case EVENT_DARK_SHELL:
                     if (me->IsNonMeleeSpellCast(false))
                         me->InterruptNonMeleeSpells(true);
                     Talk(EMOTE_DARK_SHELL);
                     DoCast(me, SPELL_DARK_SHELL);
-                    events.ScheduleEvent(EVENT_DARK_SHELL, 20000);
+                    events.ScheduleEvent(EVENT_DARK_SHELL, urand(27000, 31000));
                     break;
                 default:
                     break;

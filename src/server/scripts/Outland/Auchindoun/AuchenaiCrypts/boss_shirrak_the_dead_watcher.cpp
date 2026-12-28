@@ -62,9 +62,9 @@ public:
         return GetAuchenaiCryptsAI<boss_shirrak_the_dead_watcherAI>(creature);
     }
 
-    struct boss_shirrak_the_dead_watcherAI : public ScriptedAI
+    struct boss_shirrak_the_dead_watcherAI : public BossAI
     {
-        boss_shirrak_the_dead_watcherAI(Creature* creature) : ScriptedAI(creature)
+        boss_shirrak_the_dead_watcherAI(Creature* creature) : BossAI(creature, DATA_SHIRRAK_THE_DEAD_WATCHER)
         {
             Initialize();
         }
@@ -87,11 +87,9 @@ public:
 
         void Reset() override
         {
+            _Reset();
             Initialize();
         }
-
-        void JustEngagedWith(Unit* /*who*/) override
-        { }
 
         void JustSummoned(Creature* summoned) override
         {
@@ -109,6 +107,10 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
+            // The aura is kept up out of combat as well, but not by his corpse
+            if (!me->IsAlive())
+                return;
+
             //Inhibitmagic_Timer
             if (Inhibitmagic_Timer <= diff)
             {

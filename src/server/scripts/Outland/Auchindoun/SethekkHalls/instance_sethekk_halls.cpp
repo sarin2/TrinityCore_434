@@ -57,6 +57,14 @@ class instance_sethekk_halls : public InstanceMapScript
                     creature->DisappearAndDie();
             }
 
+            void OnGameObjectCreate(GameObject* go) override
+            {
+                InstanceScript::OnGameObjectCreate(go);
+
+                if (go->GetEntry() == GO_TALON_KING_COFFER && GetBossState(DATA_TALON_KING_IKISS) == DONE)
+                    MakeCofferUsable(go);
+            }
+
             bool SetBossState(uint32 type, EncounterState state) override
             {
                 if (!InstanceScript::SetBossState(type, state))
@@ -67,17 +75,23 @@ class instance_sethekk_halls : public InstanceMapScript
                     case DATA_TALON_KING_IKISS:
                         if (state == DONE)
                         {
-                            /// @workaround: GO_FLAG_INTERACT_COND remains on the gob, but it is not handled correctly in this case
-                            ///              gameobject should have GO_DYNFLAG_LO_ACTIVATE too, which makes gobs interactable with GO_FLAG_INTERACT_COND
-                            ///              so just removed GO_FLAG_INTERACT_COND
                             if (GameObject* coffer = GetGameObject(DATA_TALON_KING_COFFER))
-                                coffer->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_INTERACT_COND | GO_FLAG_NOT_SELECTABLE);
+                                MakeCofferUsable(coffer);
                         }
                         break;
                     default:
                         break;
                 }
                 return true;
+            }
+
+        private:
+            void MakeCofferUsable(GameObject* coffer)
+            {
+                /// @workaround: GO_FLAG_INTERACT_COND remains on the gob, but it is not handled correctly in this case
+                ///              gameobject should have GO_DYNFLAG_LO_ACTIVATE too, which makes gobs interactable with GO_FLAG_INTERACT_COND
+                ///              so just removed GO_FLAG_INTERACT_COND
+                coffer->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_INTERACT_COND | GO_FLAG_NOT_SELECTABLE);
             }
         };
 

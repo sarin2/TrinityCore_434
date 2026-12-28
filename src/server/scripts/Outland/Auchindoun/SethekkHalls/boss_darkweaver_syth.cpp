@@ -80,7 +80,7 @@ public:
         void Initialize()
         {
             _summon90 = false;
-            _summon50 = false;
+            _summon55 = false;
             _summon10 = false;
         }
 
@@ -97,7 +97,7 @@ public:
             events.ScheduleEvent(EVENT_ARCANE_SHOCK, 4000);
             events.ScheduleEvent(EVENT_FROST_SHOCK, 6000);
             events.ScheduleEvent(EVENT_SHADOW_SHOCK, 8000);
-            events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 15000);
+            events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 3000);
 
             Talk(SAY_AGGRO);
         }
@@ -130,10 +130,10 @@ public:
                 _summon90 = true;
             }
 
-            if (me->HealthBelowPctDamaged(50, damage) && !_summon50)
+            if (me->HealthBelowPctDamaged(55, damage) && !_summon55)
             {
                 SythSummoning();
-                _summon50 = true;
+                _summon55 = true;
             }
 
             if (me->HealthBelowPctDamaged(10, damage) && !_summon10)
@@ -147,8 +147,12 @@ public:
         {
             Talk(SAY_SUMMON);
 
+            // Chain Lightning is his only spell with a cast time
             if (me->IsNonMeleeSpellCast(false))
+            {
                 me->InterruptNonMeleeSpells(false);
+                events.RescheduleEvent(EVENT_CHAIN_LIGHTNING, 2000);
+            }
 
             DoCast(me, SPELL_SUMMON_SYTH_ARCANE, true);   //front
             DoCast(me, SPELL_SUMMON_SYTH_FIRE, true);     //back
@@ -183,7 +187,7 @@ public:
                 case EVENT_CHAIN_LIGHTNING:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
                         DoCast(target, SPELL_CHAIN_LIGHTNING);
-                    events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 25000);
+                    events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, urand(14000, 18000));
                     break;
                 default:
                     break;
@@ -192,7 +196,7 @@ public:
 
         private:
             bool _summon90;
-            bool _summon50;
+            bool _summon55;
             bool _summon10;
     };
 

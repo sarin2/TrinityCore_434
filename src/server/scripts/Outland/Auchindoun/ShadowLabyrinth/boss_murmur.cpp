@@ -23,6 +23,7 @@ SDCategory: Auchindoun, Shadow Labyrinth
 EndScriptData */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "shadow_labyrinth.h"
@@ -40,6 +41,7 @@ enum Murmur
     SPELL_SONIC_BOOM_CAST       = 33923,
     SPELL_SONIC_BOOM_EFFECT     = 33666,
     SPELL_MURMURS_TOUCH         = 33711,
+    SPELL_SUPPRESSION_BLAST     = 33332,
     // Text
     EMOTE_SONIC_BOOM            = 0
 };
@@ -51,7 +53,8 @@ enum Events
     EVENT_RESONANCE             = 3,
     EVENT_MAGNETIC_PULL         = 4,
     EVENT_THUNDERING_STORM      = 5,
-    EVENT_SONIC_SHOCK           = 6
+    EVENT_SONIC_SHOCK           = 6,
+    EVENT_SUPPRESSION_BLAST     = 7
 };
 
 class boss_murmur : public CreatureScript
@@ -64,12 +67,13 @@ class boss_murmur : public CreatureScript
             boss_murmurAI(Creature* creature) : BossAI(creature, DATA_MURMUR)
             {
                 SetCombatMovement(false);
+                _ambienceEvents.ScheduleEvent(EVENT_SUPPRESSION_BLAST, 4000);
             }
 
             void Reset() override
             {
                 _Reset();
-                events.ScheduleEvent(EVENT_SONIC_BOOM, 30000);
+                events.ScheduleEvent(EVENT_SONIC_BOOM, urand(30000, 34000));
                 events.ScheduleEvent(EVENT_MURMURS_TOUCH, urand(8000, 20000));
                 events.ScheduleEvent(EVENT_RESONANCE, 5000);
                 events.ScheduleEvent(EVENT_MAGNETIC_PULL, urand(15000, 30000));
@@ -79,17 +83,33 @@ class boss_murmur : public CreatureScript
                     events.ScheduleEvent(EVENT_SONIC_SHOCK, 10000);
                 }
 
-                // database should have `RegenHealth`=0 to prevent regen
-                uint32 hp = me->CountPctFromMaxHealth(40);
-                if (hp)
-                    me->SetHealth(hp);
-                me->ResetPlayerDamageReq();
+                SetWeakened();
+            }
+
+            void JustReachedHome() override
+            {
+                BossAI::JustReachedHome();
+
+                // The health of the spawn has been restored on arrival
+                SetWeakened();
             }
 
             void UpdateAI(uint32 diff) override
             {
                 if (!UpdateVictim())
+                {
+                    if (!me->IsAlive())
+                        return;
+
+                    _ambienceEvents.Update(diff);
+
+                    if (_ambienceEvents.ExecuteEvent() == EVENT_SUPPRESSION_BLAST)
+                    {
+                        DoCastAOE(SPELL_SUPPRESSION_BLAST);
+                        _ambienceEvents.ScheduleEvent(EVENT_SUPPRESSION_BLAST, 4000);
+                    }
                     return;
+                }
 
                 events.Update(diff);
 
@@ -98,18 +118,21 @@ class boss_murmur : public CreatureScript
 
                 while (uint32 eventId = events.ExecuteEvent())
                 {
+                    // Murmur's Touch, Magnetic Pull and Sonic Shock are held up by the cooldown of other spells: a spell that is not ready yet is tried again
+                    SpellCastResult castResult = SPELL_CAST_OK;
+
                     switch (eventId)
                     {
                         case EVENT_SONIC_BOOM:
                             Talk(EMOTE_SONIC_BOOM);
                             DoCast(me, SPELL_SONIC_BOOM_CAST);
-                            events.ScheduleEvent(EVENT_SONIC_BOOM, 30000);
-                            events.ScheduleEvent(EVENT_RESONANCE, 1500);
+                            events.ScheduleEvent(EVENT_SONIC_BOOM, urand(34000, 44000));
+                            events.RescheduleEvent(EVENT_RESONANCE, 1500);
                             break;
                         case EVENT_MURMURS_TOUCH:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 80.0f, true))
-                                DoCast(target, SPELL_MURMURS_TOUCH);
-                            events.ScheduleEvent(EVENT_MURMURS_TOUCH, urand(25000, 35000));
+                                castResult = DoCast(target, SPELL_MURMURS_TOUCH);
+                            events.ScheduleEvent(EVENT_MURMURS_TOUCH, castResult == SPELL_FAILED_NOT_READY ? 1000 : urand(25000, 35000));
                             break;
                         case EVENT_RESONANCE:
                             if (!(me->IsWithinMeleeRange(me->GetVictim())))
@@ -121,8 +144,8 @@ class boss_murmur : public CreatureScript
                         case EVENT_MAGNETIC_PULL:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
                             {
-                                DoCast(target, SPELL_MAGNETIC_PULL);
-                                events.ScheduleEvent(EVENT_MAGNETIC_PULL, urand(15000, 30000));
+                                castResult = DoCast(target, SPELL_MAGNETIC_PULL);
+                                events.ScheduleEvent(EVENT_MAGNETIC_PULL, castResult == SPELL_FAILED_NOT_READY ? 1000 : urand(15000, 30000));
                                 break;
                             }
                             events.ScheduleEvent(EVENT_MAGNETIC_PULL, 500);
@@ -133,8 +156,8 @@ class boss_murmur : public CreatureScript
                             break;
                         case EVENT_SONIC_SHOCK:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 20.0f, false))
-                                DoCast(target, SPELL_SONIC_SHOCK);
-                            events.ScheduleEvent(EVENT_SONIC_SHOCK, urand(10000, 20000));
+                                castResult = DoCast(target, SPELL_SONIC_SHOCK);
+                            events.ScheduleEvent(EVENT_SONIC_SHOCK, castResult == SPELL_FAILED_NOT_READY ? 1000 : urand(10000, 20000));
                             break;
                     }
 
@@ -151,6 +174,18 @@ class boss_murmur : public CreatureScript
 
                 DoMeleeAttackIfReady();
             }
+
+        private:
+            void SetWeakened()
+            {
+                // database should have `RegenHealth`=0 to prevent regen
+                uint32 hp = me->CountPctFromMaxHealth(40);
+                if (hp)
+                    me->SetHealth(hp);
+                me->ResetPlayerDamageReq();
+            }
+
+            EventMap _ambienceEvents;
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -254,6 +289,29 @@ class spell_murmur_thundering_storm : public SpellScriptLoader
             return new spell_murmur_thundering_storm_SpellScript();
         }
 };
+
+// 33332 - Suppression Blast
+class spell_murmur_suppression_blast : public SpellScript
+{
+    static constexpr std::size_t MAX_TARGETS = 5;
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        // The Cabal that is already fighting is left alone, this is an estimate
+        targets.remove_if([](WorldObject* target)
+        {
+            Unit* unit = target->ToUnit();
+            return !unit || unit->IsInCombat();
+        });
+
+        Trinity::Containers::RandomResize(targets, MAX_TARGETS);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_murmur_suppression_blast::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+    }
+};
 }
 
 void AddSC_boss_murmur()
@@ -264,4 +322,5 @@ void AddSC_boss_murmur()
     new spell_murmur_sonic_boom();
     new spell_murmur_sonic_boom_effect();
     new spell_murmur_thundering_storm();
+    RegisterSpellScript(spell_murmur_suppression_blast);
 }
