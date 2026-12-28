@@ -254,7 +254,7 @@ public:
                         me->GetMotionMaster()->MovePoint(POINT_DISTILLER, pos);
 
                         // In case he cannot get there
-                        _rageEvents.ScheduleEvent(EVENT_START_CHANNEL, Milliseconds(3000 + uint32(me->GetExactDist(distiller) / me->GetSpeed(MOVE_RUN) * IN_MILLISECONDS)));
+                        _rageEvents.ScheduleEvent(EVENT_START_CHANNEL, Milliseconds(3000 + uint32(me->GetExactDist(distiller) / me->GetSpeed(MOVE_RUN) * float(IN_MILLISECONDS))));
                         _rageEvents.ScheduleEvent(EVENT_WARLORDS_RAGE, 46s, 51s);
                     }
                     break;
