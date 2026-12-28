@@ -22,6 +22,34 @@
 #include "CreatureAI.h"
 #include "Player.h"
 
+// Starting or ending combat hands control to the AI, which may end other combats of the same unit on the spot
+// (a creature that leaves combat evades and despawns its summons). Iterators and pointers do not survive that,
+// so loops that notify the AI walk over a copy of the keys and look every reference up again
+template <typename ReferenceMap>
+static std::vector<ObjectGuid> CollectReferenceKeys(ReferenceMap const& refs)
+{
+    std::vector<ObjectGuid> keys;
+    keys.reserve(refs.size());
+    for (auto const& pair : refs)
+        keys.push_back(pair.first);
+    return keys;
+}
+
+template <typename ReferenceMap, typename Predicate>
+static void EndCombatIf(ReferenceMap const& refs, Predicate&& predicate)
+{
+    for (ObjectGuid const& guid : CollectReferenceKeys(refs))
+    {
+        auto itr = refs.find(guid);
+        if (itr == refs.end())
+            continue;
+
+        CombatReference* ref = itr->second;
+        if (predicate(ref))
+            ref->EndCombat();
+    }
+}
+
 /*static*/ bool CombatManager::CanBeginCombat(Unit const* a, Unit const* b)
 {
     // Checks combat validity before initial reference creation.
@@ -132,18 +160,13 @@ CombatManager::~CombatManager()
 
 void CombatManager::Update(uint32 tdiff)
 {
-    auto it = _pvpRefs.begin(), end = _pvpRefs.end();
-    while (it != end)
+    if (_pvpRefs.empty())
+        return;
+
+    EndCombatIf(_pvpRefs, [&](CombatReference* ref)
     {
-        PvPCombatReference* const ref = it->second;
-        if (ref->first == _owner && !ref->Update(tdiff)) // only update if we're the first unit involved (otherwise double decrement)
-        {
-            it = _pvpRefs.erase(it), end = _pvpRefs.end(); // remove it from our refs first to prevent invalidation
-            ref->EndCombat(); // this will remove it from the other side
-        }
-        else
-            ++it;
-    }
+        return ref->first == _owner && !static_cast<PvPCombatReference*>(ref)->Update(tdiff); // only update if we're the first unit involved (otherwise double decrement)
+    });
 }
 
 bool CombatManager::HasPvECombat() const
@@ -267,34 +290,14 @@ void CombatManager::InheritCombatStatesFrom(Unit const* who)
 
 void CombatManager::EndCombatBeyondRange(float range, bool includingPvP)
 {
-    auto it = _pveRefs.begin(), end = _pveRefs.end();
-    while (it != end)
+    auto isBeyondRange = [range](CombatReference const* ref)
     {
-        CombatReference* const ref = it->second;
-        if (!ref->first->IsWithinDistInMap(ref->second, range))
-        {
-            it = _pveRefs.erase(it), end = _pveRefs.end(); // erase manually here to avoid iterator invalidation
-            ref->EndCombat();
-        }
-        else
-            ++it;
-    }
+        return !ref->first->IsWithinDistInMap(ref->second, range);
+    };
 
-    if (!includingPvP)
-        return;
-
-    auto it2 = _pvpRefs.begin(), end2 = _pvpRefs.end();
-    while (it2 != end2)
-    {
-        CombatReference* const ref = it2->second;
-        if (!ref->first->IsWithinDistInMap(ref->second, range))
-        {
-            it2 = _pvpRefs.erase(it2), end2 = _pvpRefs.end(); // erase manually here to avoid iterator invalidation
-            ref->EndCombat();
-        }
-        else
-            ++it2;
-    }
+    EndCombatIf(_pveRefs, isBeyondRange);
+    if (includingPvP)
+        EndCombatIf(_pvpRefs, isBeyondRange);
 }
 
 void CombatManager::SuppressPvPCombat(UnitFilter* unitFilter /*= nullptr*/)
@@ -314,55 +317,23 @@ void CombatManager::EndAllPvECombat(UnitFilter* unitFilter /*= nullptr*/)
     _owner->GetThreatManager().RemoveMeFromThreatLists(unitFilter);
     _owner->GetThreatManager().ClearAllThreat();
 
-    std::vector<CombatReference*> combatReferencesToRemove;
-    combatReferencesToRemove.reserve(_pveRefs.size());
-    for (auto const& [guid, combatRef] : _pveRefs)
-        if (!unitFilter || unitFilter(combatRef->GetOther(_owner)))
-            combatReferencesToRemove.push_back(combatRef);
-
-    for (CombatReference* combatRef : combatReferencesToRemove)
-        combatRef->EndCombat();
+    EndCombatIf(_pveRefs, [&](CombatReference const* ref) { return !unitFilter || unitFilter(ref->GetOther(_owner)); });
 }
 
 void CombatManager::RevalidateCombat()
 {
-    auto it = _pveRefs.begin(), end = _pveRefs.end();
-    while (it != end)
+    auto isInvalid = [&](CombatReference const* ref)
     {
-        CombatReference* const ref = it->second;
-        if (!CanBeginCombat(_owner, ref->GetOther(_owner)))
-        {
-            it = _pveRefs.erase(it), end = _pveRefs.end(); // erase manually here to avoid iterator invalidation
-            ref->EndCombat();
-        }
-        else
-            ++it;
-    }
+        return !CanBeginCombat(_owner, ref->GetOther(_owner));
+    };
 
-    auto it2 = _pvpRefs.begin(), end2 = _pvpRefs.end();
-    while (it2 != end2)
-    {
-        CombatReference* const ref = it2->second;
-        if (!CanBeginCombat(_owner, ref->GetOther(_owner)))
-        {
-            it2 = _pvpRefs.erase(it2), end2 = _pvpRefs.end(); // erase manually here to avoid iterator invalidation
-            ref->EndCombat();
-        }
-        else
-            ++it2;
-    }
+    EndCombatIf(_pveRefs, isInvalid);
+    EndCombatIf(_pvpRefs, isInvalid);
 }
 
 void CombatManager::EndAllPvPCombat(UnitFilter* unitFilter /*= nullptr*/)
 {
-    std::vector<CombatReference*> combatReferencesToRemove;
-    combatReferencesToRemove.reserve(_pvpRefs.size());
-    for (auto const& [guid, combatRef] : _pvpRefs)
-        if (!unitFilter || unitFilter(combatRef->GetOther(_owner)))
-            combatReferencesToRemove.push_back(combatRef);
-
-    for (CombatReference* combatRef : combatReferencesToRemove)
-        combatRef->EndCombat();
+    EndCombatIf(_pvpRefs, [&](CombatReference const* ref) { return !unitFilter || unitFilter(ref->GetOther(_owner)); });
 }
 
 

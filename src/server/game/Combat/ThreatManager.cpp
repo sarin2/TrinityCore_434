@@ -752,14 +752,16 @@ void ThreatManager::ForwardThreatForAssistingMe(Unit* assistant, float baseAmoun
 
 void ThreatManager::RemoveMeFromThreatLists(bool (*unitFilter)(Unit const* otherUnit))
 {
-    std::vector<ThreatReference*> threatReferencesToRemove;
-    threatReferencesToRemove.reserve(_threatenedByMe.size());
+    std::vector<ObjectGuid> threatenedUnits;
+    threatenedUnits.reserve(_threatenedByMe.size());
     for (auto const& [guid, ref] : _threatenedByMe)
         if (!unitFilter || unitFilter(ref->GetOwner()))
-            threatReferencesToRemove.push_back(ref);
+            threatenedUnits.push_back(guid);
 
-    for (ThreatReference* ref : threatReferencesToRemove)
-        ref->_mgr.ClearThreat(_owner);
+    // the AI is notified in between and can remove other references, so look each one up again
+    for (ObjectGuid const& guid : threatenedUnits)
+        if (ThreatReference* ref = Trinity::Containers::MapGetValuePtr(_threatenedByMe, guid))
+            ref->_mgr.ClearThreat(ref);
 }
 
 void ThreatManager::UpdateMyTempModifiers()
