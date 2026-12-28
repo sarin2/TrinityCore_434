@@ -3015,8 +3015,9 @@ SpellMissInfo Spell::PreprocessSpellHit(Unit* unit, bool scaleAura, TargetInfo& 
         return SPELL_MISS_EVADE;
 
     // Target may have begun evading between launch and hit phases - re-check now
+    // Its own spells still reach it, most scripts renew the lasting auras in Reset which is called while evading
     if (Creature* creatureTarget = unit->ToCreature())
-        if (creatureTarget->IsEvadingAttacks())
+        if (creatureTarget != m_caster && creatureTarget->IsEvadingAttacks())
             return SPELL_MISS_EVADE;
 
     // For delayed spells immunity may be applied between missile launch and hit - check immunity for that case
