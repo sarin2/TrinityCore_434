@@ -82,29 +82,27 @@ enum Spells
     SPELL_BATTLE_STANCE     =  2457,
     SPELL_BERSERKER_STANCE  =  2458,
     SPELL_DEFENSIVE_STANCE  =    71,
-    SPELL_CHARGE            = 11578,
+    SPELL_CHARGE            = 100,
     SPELL_INTERCEPT         = 20252,
     SPELL_ENRAGED_REGEN     = 55694,
     SPELL_INTIMIDATING_SHOUT=  5246,
     SPELL_PUMMEL            =  6552,
-    SPELL_SHIELD_BASH       =    72,
-    SPELL_BLOODRAGE         =  2687,
 
     /* Warrior - Arms */
     SPELL_SWEEPING_STRIKES  = 12328,
     SPELL_MORTAL_STRIKE     = 12294,
     SPELL_BLADESTORM        = 46924,
-    SPELL_REND              = 47465,
+    SPELL_REND              = 772,
     SPELL_RETALIATION       = 20230,
     SPELL_SHATTERING_THROW  = 64382,
-    SPELL_THUNDER_CLAP      = 47502,
+    SPELL_THUNDER_CLAP      = 6343,
 
     /* Warrior - Fury */
     SPELL_DEATH_WISH        = 12292,
     SPELL_BLOODTHIRST       = 23881,
     PASSIVE_TITANS_GRIP       = 46917,
-    SPELL_DEMO_SHOUT        = 47437,
-    SPELL_EXECUTE           = 47471,
+    SPELL_DEMO_SHOUT        = 1160,
+    SPELL_EXECUTE           = 5308,
     SPELL_HEROIC_FURY       = 60970,
     SPELL_RECKLESSNESS      =  1719,
     SPELL_PIERCING_HOWL     = 12323,
@@ -117,56 +115,54 @@ enum Spells
     SPELL_DISARM            =   676,
     SPELL_LAST_STAND        = 12975,
     SPELL_SHIELD_BLOCK      =  2565,
-    SPELL_SHIELD_SLAM       = 47488,
+    SPELL_SHIELD_SLAM       = 23922,
     SPELL_SHIELD_WALL       =   871,
     SPELL_SPELL_REFLECTION  = 23920,
 
     /* Paladin - Generic */
     SPELL_AURA_MASTERY_PALADIN  = 31821,
-    SPELL_LAY_ON_HANDS          = 48788,
-    SPELL_BLESSING_OF_MIGHT     = 48932,
+    SPELL_LAY_ON_HANDS          = 633,
+    SPELL_BLESSING_OF_MIGHT     = 19740,
     SPELL_AVENGING_WRATH        = 31884,
     SPELL_DIVINE_PROTECTION     =   498,
     SPELL_DIVINE_SHIELD         =   642,
-    SPELL_HAMMER_OF_JUSTICE     = 10308,
+    SPELL_HAMMER_OF_JUSTICE     = 853,
     SPELL_HAND_OF_FREEDOM       =  1044,
-    SPELL_HAND_OF_PROTECTION    = 10278,
+    SPELL_HAND_OF_PROTECTION    = 1022,
     SPELL_HAND_OF_SACRIFICE     =  6940,
 
     /* Paladin - Holy*/
     PASSIVE_ILLUMINATION        = 20215,
     SPELL_HOLY_SHOCK            = 20473,
     SPELL_BEACON_OF_LIGHT       = 53563,
-    SPELL_CONSECRATION          = 48819,
-    SPELL_FLASH_OF_LIGHT        = 48785,
-    SPELL_HOLY_LIGHT            = 48782,
-    SPELL_DIVINE_FAVOR          = 20216,
+    SPELL_CONSECRATION          = 26573,
+    SPELL_FLASH_OF_LIGHT        = 19750,
+    SPELL_HOLY_LIGHT            = 635,
+    SPELL_DIVINE_FAVOR          = 31842,
     SPELL_DIVINE_ILLUMINATION   = 31842,
 
     /* Paladin - Protection */
     SPELL_BLESS_OF_SANC         = 20911,
     SPELL_HOLY_SHIELD           = 20925,
-    SPELL_AVENGERS_SHIELD       = 48827,
+    SPELL_AVENGERS_SHIELD       = 31935,
     SPELL_DIVINE_SACRIFICE      = 64205,
     SPELL_HAMMER_OF_RIGHTEOUS   = 53595,
     SPELL_RIGHTEOUS_FURY        = 25780,
-    SPELL_SHIELD_OF_RIGHTEOUS   = 61411,
+    SPELL_SHIELD_OF_RIGHTEOUS   = 53600,
 
     /* Paladin - Retribution */
-    SPELL_SEAL_OF_COMMAND       = 20375,
     SPELL_CRUSADER_STRIKE       = 35395,
     SPELL_DIVINE_STORM          = 53385,
     SPELL_JUDGEMENT             = 20271,
-    SPELL_HAMMER_OF_WRATH       = 48806,
+    SPELL_HAMMER_OF_WRATH       = 24275,
 
     /* Hunter - Generic */
     SPELL_DETERRENCE        = 19263,
-    SPELL_EXPLOSIVE_TRAP    = 49067,
+    SPELL_EXPLOSIVE_TRAP    = 13813,
     SPELL_FREEZING_ARROW    = 60192,
     SPELL_RAPID_FIRE        =  3045,
-    SPELL_KILL_SHOT         = 61006,
-    SPELL_MULTI_SHOT        = 49048,
-    SPELL_VIPER_STING       =  3034,
+    SPELL_KILL_SHOT         = 53351,
+    SPELL_MULTI_SHOT        = 2643,
 
     /* Hunter - Beast Mastery */
     SPELL_BESTIAL_WRATH     = 19574,
@@ -177,8 +173,8 @@ enum Spells
     SPELL_AIMED_SHOT        = 19434,
     PASSIVE_TRUESHOT_AURA   = 19506,
     SPELL_CHIMERA_SHOT      = 53209,
-    SPELL_ARCANE_SHOT       = 49045,
-    SPELL_STEADY_SHOT       = 49052,
+    SPELL_ARCANE_SHOT       = 3044,
+    SPELL_STEADY_SHOT       = 56641,
     SPELL_READINESS         = 23989,
     SPELL_SILENCING_SHOT    = 34490,
 
@@ -190,24 +186,23 @@ enum Spells
 
     /* Rogue - Generic */
     SPELL_DISMANTLE         = 51722,
-    SPELL_EVASION           = 26669,
+    SPELL_EVASION           = 5277,
     SPELL_KICK              =  1766,
-    SPELL_VANISH            = 26889,
+    SPELL_VANISH            = 1856,
     SPELL_BLIND             =  2094,
     SPELL_CLOAK_OF_SHADOWS  = 31224,
 
     /* Rogue - Assassination */
     SPELL_COLD_BLOOD        = 14177,
     SPELL_MUTILATE          =  1329,
-    SPELL_HUNGER_FOR_BLOOD  = 51662,
-    SPELL_ENVENOM           = 57993,
+    SPELL_ENVENOM           = 32645,
 
     /* Rogue - Combat */
-    SPELL_SINISTER_STRIKE   = 48637,
+    SPELL_SINISTER_STRIKE   = 1752,
     SPELL_BLADE_FLURRY      = 13877,
     SPELL_ADRENALINE_RUSH   = 13750,
     SPELL_KILLING_SPREE     = 51690,
-    SPELL_EVISCERATE        = 48668,
+    SPELL_EVISCERATE        = 2098,
 
     /* Rogue - Sublety */
     SPELL_HEMORRHAGE        = 16511,
@@ -218,13 +213,12 @@ enum Spells
 
     /* Priest - Generic */
     SPELL_FEAR_WARD         =  6346,
-    SPELL_POWER_WORD_FORT   = 48161,
-    SPELL_DIVINE_SPIRIT     = 48073,
-    SPELL_SHADOW_PROTECTION = 48169,
+    SPELL_POWER_WORD_FORT   = 21562,
+    SPELL_SHADOW_PROTECTION = 27683,
     SPELL_DIVINE_HYMN       = 64843,
     SPELL_HYMN_OF_HOPE      = 64901,
-    SPELL_SHADOW_WORD_DEATH = 48158,
-    SPELL_PSYCHIC_SCREAM    = 10890,
+    SPELL_SHADOW_WORD_DEATH = 32379,
+    SPELL_PSYCHIC_SCREAM    = 8122,
 
     /* Priest - Discipline */
     PASSIVE_SOUL_WARDING      = 63574,
@@ -232,23 +226,23 @@ enum Spells
     SPELL_PENANCE             = 47540,
     SPELL_PAIN_SUPPRESSION    = 33206,
     SPELL_INNER_FOCUS         = 14751,
-    SPELL_POWER_WORD_SHIELD   = 48066,
+    SPELL_POWER_WORD_SHIELD   = 17,
 
     /* Priest - Holy */
     PASSIVE_SPIRIT_REDEMPTION = 20711,
     SPELL_DESPERATE_PRAYER    = 19236,
     SPELL_GUARDIAN_SPIRIT     = 47788,
-    SPELL_FLASH_HEAL          = 48071,
-    SPELL_RENEW               = 48068,
+    SPELL_FLASH_HEAL          = 2061,
+    SPELL_RENEW               = 139,
 
     /* Priest - Shadow */
     SPELL_VAMPIRIC_EMBRACE    = 15286,
     SPELL_SHADOWFORM          = 15473,
     SPELL_VAMPIRIC_TOUCH      = 34914,
     SPELL_MIND_FLAY           = 15407,
-    SPELL_MIND_BLAST          = 48127,
-    SPELL_SHADOW_WORD_PAIN    = 48125,
-    SPELL_DEVOURING_PLAGUE    = 48300,
+    SPELL_MIND_BLAST          = 8092,
+    SPELL_SHADOW_WORD_PAIN    = 589,
+    SPELL_DEVOURING_PLAGUE    = 2944,
     SPELL_DISPERSION          = 47585,
 
     /* Death Knight - Generic */
@@ -257,11 +251,11 @@ enum Spells
     SPELL_EMPOWER_RUNE_WEAP = 47568,
     SPELL_ICEBORN_FORTITUDE = 48792,
     SPELL_ANTI_MAGIC_SHELL  = 48707,
-    SPELL_DEATH_COIL_DK     = 49895,
+    SPELL_DEATH_COIL_DK     = 47541,
     SPELL_MIND_FREEZE       = 47528,
-    SPELL_ICY_TOUCH         = 49909,
+    SPELL_ICY_TOUCH         = 45477,
     AURA_FROST_FEVER        = 55095,
-    SPELL_PLAGUE_STRIKE     = 49921,
+    SPELL_PLAGUE_STRIKE     = 45462,
     AURA_BLOOD_PLAGUE       = 55078,
     SPELL_PESTILENCE        = 50842,
 
@@ -269,9 +263,8 @@ enum Spells
     SPELL_RUNE_TAP          = 48982,
     SPELL_HYSTERIA          = 49016,
     SPELL_HEART_STRIKE      = 55050,
-    SPELL_DEATH_STRIKE      = 49924,
-    SPELL_BLOOD_STRIKE      = 49930,
-    SPELL_MARK_OF_BLOOD     = 49005,
+    SPELL_DEATH_STRIKE      = 49998,
+    SPELL_BLOOD_STRIKE      = 45902,
     SPELL_VAMPIRIC_BLOOD    = 55233,
 
     /* Death Knight - Frost */
@@ -279,14 +272,13 @@ enum Spells
     SPELL_FROST_STRIKE      = 49143,
     SPELL_HOWLING_BLAST     = 49184,
     SPELL_UNBREAKABLE_ARMOR = 51271,
-    SPELL_OBLITERATE        = 51425,
-    SPELL_DEATHCHILL        = 49796,
+    SPELL_OBLITERATE        = 49020,
 
     /* Death Knight - Unholy */
     PASSIVE_UNHOLY_BLIGHT   = 49194,
     PASSIVE_MASTER_OF_GHOUL = 52143,
     SPELL_SCOURGE_STRIKE    = 55090,
-    SPELL_DEATH_AND_DECAY   = 49938,
+    SPELL_DEATH_AND_DECAY   = 43265,
     SPELL_ANTI_MAGIC_ZONE   = 51052,
     SPELL_SUMMON_GARGOYLE   = 49206,
 
@@ -297,13 +289,12 @@ enum Spells
 
     /* Shaman - Elemental*/
     PASSIVE_ELEMENTAL_FOCUS = 16164,
-    SPELL_TOTEM_OF_WRATH    = 30706,
     SPELL_THUNDERSTORM      = 51490,
-    SPELL_LIGHTNING_BOLT    = 49238,
-    SPELL_EARTH_SHOCK       = 49231,
-    SPELL_FLAME_SHOCK       = 49233,
-    SPELL_LAVA_BURST        = 60043,
-    SPELL_CHAIN_LIGHTNING   = 49271,
+    SPELL_LIGHTNING_BOLT    = 403,
+    SPELL_EARTH_SHOCK       = 8042,
+    SPELL_FLAME_SHOCK       = 8050,
+    SPELL_LAVA_BURST        = 51505,
+    SPELL_CHAIN_LIGHTNING   = 421,
     SPELL_ELEMENTAL_MASTERY = 16166,
 
     /* Shaman - Enhancement */
@@ -315,18 +306,17 @@ enum Spells
     SPELL_SHAMANISTIC_RAGE  = 30823,
 
     /* Shaman - Restoration*/
-    SPELL_SHA_NATURE_SWIFT  =   591,
-    SPELL_MANA_TIDE_TOTEM   =   590,
-    SPELL_EARTH_SHIELD      = 49284,
+    SPELL_SHA_NATURE_SWIFT  =   16188,
+    SPELL_MANA_TIDE_TOTEM   =   16190,
+    SPELL_EARTH_SHIELD      = 974,
     SPELL_RIPTIDE           = 61295,
-    SPELL_HEALING_WAVE      = 49273,
-    SPELL_LESSER_HEAL_WAVE  = 49276,
+    SPELL_HEALING_WAVE      = 331,
+    SPELL_LESSER_HEAL_WAVE  = 8004,
     SPELL_TIDAL_FORCE       = 55198,
 
     /* Mage - Generic */
-    SPELL_DAMPEN_MAGIC      = 43015,
     SPELL_EVOCATION         = 12051,
-    SPELL_MANA_SHIELD       = 43020,
+    SPELL_MANA_SHIELD       = 1463,
     SPELL_MIRROR_IMAGE      = 55342,
     SPELL_SPELLSTEAL        = 30449,
     SPELL_COUNTERSPELL      =  2139,
@@ -336,17 +326,17 @@ enum Spells
     SPELL_FOCUS_MAGIC       = 54646,
     SPELL_ARCANE_POWER      = 12042,
     SPELL_ARCANE_BARRAGE    = 44425,
-    SPELL_ARCANE_BLAST      = 42897,
+    SPELL_ARCANE_BLAST      = 30451,
     AURA_ARCANE_BLAST       = 36032,
-    SPELL_ARCANE_MISSILES   = 42846,
+    SPELL_ARCANE_MISSILES   = 5143,
     SPELL_PRESENCE_OF_MIND  = 12043,
 
     /* Mage - Fire */
     SPELL_PYROBLAST         = 11366,
     SPELL_COMBUSTION        = 11129,
     SPELL_LIVING_BOMB       = 44457,
-    SPELL_FIREBALL          = 42833,
-    SPELL_FIRE_BLAST        = 42873,
+    SPELL_FIREBALL          = 133,
+    SPELL_FIRE_BLAST        = 2136,
     SPELL_DRAGONS_BREATH    = 31661,
     SPELL_BLAST_WAVE        = 11113,
 
@@ -354,27 +344,27 @@ enum Spells
     SPELL_ICY_VEINS         = 12472,
     SPELL_ICE_BARRIER       = 11426,
     SPELL_DEEP_FREEZE       = 44572,
-    SPELL_FROST_NOVA        = 42917,
-    SPELL_FROSTBOLT         = 42842,
+    SPELL_FROST_NOVA        = 122,
+    SPELL_FROSTBOLT         = 116,
     SPELL_COLD_SNAP         = 11958,
-    SPELL_ICE_LANCE         = 42914,
+    SPELL_ICE_LANCE         = 30455,
 
     /* Warlock - Generic */
-    SPELL_FEAR                 =  6215,
-    SPELL_HOWL_OF_TERROR       = 17928,
-    SPELL_CORRUPTION           = 47813,
-    SPELL_DEATH_COIL_W         = 47860,
-    SPELL_SHADOW_BOLT          = 47809,
-    SPELL_INCINERATE           = 47838,
-    SPELL_IMMOLATE             = 47811,
-    SPELL_SEED_OF_CORRUPTION   = 47836,
+    SPELL_FEAR                 =  5782,
+    SPELL_HOWL_OF_TERROR       = 5484,
+    SPELL_CORRUPTION           = 172,
+    SPELL_DEATH_COIL_W         = 6789,
+    SPELL_SHADOW_BOLT          = 686,
+    SPELL_INCINERATE           = 29722,
+    SPELL_IMMOLATE             = 348,
+    SPELL_SEED_OF_CORRUPTION   = 27243,
 
     /* Warlock - Affliction */
     PASSIVE_SIPHON_LIFE        = 63108,
     SPELL_UNSTABLE_AFFLICTION  = 30108,
     SPELL_HAUNT                = 48181,
-    SPELL_CURSE_OF_AGONY       = 47864,
-    SPELL_DRAIN_SOUL           = 47855,
+    SPELL_CURSE_OF_AGONY       = 980,
+    SPELL_DRAIN_SOUL           = 1120,
 
     /* Warlock - Demonology */
     SPELL_SOUL_LINK            = 19028,
@@ -384,13 +374,13 @@ enum Spells
     SPELL_DEMON_CHARGE         = 54785,
     AURA_DECIMATION            = 63167,
     AURA_MOLTEN_CORE           = 71165,
-    SPELL_SOUL_FIRE            = 47825,
+    SPELL_SOUL_FIRE            = 6353,
 
     /* Warlock - Destruction */
     SPELL_SHADOWBURN           = 17877,
     SPELL_CONFLAGRATE          = 17962,
     SPELL_CHAOS_BOLT           = 50796,
-    SPELL_SHADOWFURY           = 47847,
+    SPELL_SHADOWFURY           = 30283,
 
     /* Druid - Generic */
     SPELL_BARKSKIN             = 22812,
@@ -400,38 +390,38 @@ enum Spells
     SPELL_INSECT_SWARM        =  5570,
     SPELL_MOONKIN_FORM        = 24858,
     SPELL_STARFALL            = 48505,
-    SPELL_TYPHOON             = 61384,
+    SPELL_TYPHOON             = 50516,
     AURA_ECLIPSE_LUNAR        = 48518,
-    SPELL_MOONFIRE            = 48463,
-    SPELL_STARFIRE            = 48465,
-    SPELL_WRATH               = 48461,
+    SPELL_MOONFIRE            = 8921,
+    SPELL_STARFIRE            = 2912,
+    SPELL_WRATH               = 5176,
 
     /* Druid - Feral */
     SPELL_CAT_FORM            =   768,
     SPELL_SURVIVAL_INSTINCTS  = 61336,
     SPELL_MANGLE              = 33917,
     SPELL_BERSERK             = 50334,
-    SPELL_MANGLE_CAT          = 48566,
+    SPELL_MANGLE_CAT          = 33876,
     SPELL_FERAL_CHARGE_CAT    = 49376,
-    SPELL_RAKE                = 48574,
-    SPELL_RIP                 = 49800,
+    SPELL_RAKE                = 1822,
+    SPELL_RIP                 = 1079,
     SPELL_SAVAGE_ROAR         = 52610,
-    SPELL_TIGER_FURY          = 50213,
-    SPELL_CLAW                = 48570,
-    SPELL_DASH                = 33357,
-    SPELL_MAIM                = 49802,
+    SPELL_TIGER_FURY          = 5217,
+    SPELL_CLAW                = 1082,
+    SPELL_DASH                = 1850,
+    SPELL_MAIM                = 22570,
 
     /* Druid - Restoration */
     SPELL_SWIFTMEND           = 18562,
     SPELL_TREE_OF_LIFE        = 33891,
     SPELL_WILD_GROWTH         = 48438,
     SPELL_NATURE_SWIFTNESS    = 17116,
-    SPELL_TRANQUILITY         = 48447,
+    SPELL_TRANQUILITY         = 740,
     SPELL_NOURISH             = 50464,
-    SPELL_HEALING_TOUCH       = 48378,
-    SPELL_REJUVENATION        = 48441,
-    SPELL_REGROWTH            = 48443,
-    SPELL_LIFEBLOOM           = 48451
+    SPELL_HEALING_TOUCH       = 5185,
+    SPELL_REJUVENATION        = 774,
+    SPELL_REGROWTH            = 8936,
+    SPELL_LIFEBLOOM           = 33763
 };
 
 PlayerAI::PlayerAI(Player* player) : UnitAI(player), me(player),
@@ -761,9 +751,7 @@ PlayerAI::TargetedSpell SimpleCharmedPlayerAI::SelectAppropriateCastForSpec()
             if (me->GetVictim() && me->GetVictim()->HasUnitState(UNIT_STATE_CASTING))
             {
                 VerifyAndPushSpellCast(spells, SPELL_PUMMEL, TARGET_VICTIM, 15);
-                VerifyAndPushSpellCast(spells, SPELL_SHIELD_BASH, TARGET_VICTIM, 15);
             }
-            VerifyAndPushSpellCast(spells, SPELL_BLOODRAGE, TARGET_NONE, 5);
             switch (GetSpec())
             {
                 case SPEC_WARRIOR_PROTECTION:
@@ -853,8 +841,6 @@ PlayerAI::TargetedSpell SimpleCharmedPlayerAI::SelectAppropriateCastForSpec()
             VerifyAndPushSpellCast(spells, SPELL_FREEZING_ARROW, TARGET_VICTIM, 2);
             VerifyAndPushSpellCast(spells, SPELL_RAPID_FIRE, TARGET_NONE, 10);
             VerifyAndPushSpellCast(spells, SPELL_KILL_SHOT, TARGET_VICTIM, 10);
-            if (me->GetVictim() && me->GetVictim()->GetPowerType() == POWER_MANA && !me->GetVictim()->GetAuraApplicationOfRankedSpell(SPELL_VIPER_STING, me->GetGUID()))
-                VerifyAndPushSpellCast(spells, SPELL_VIPER_STING, TARGET_VICTIM, 5);
 
             switch (GetSpec())
             {
@@ -926,7 +912,6 @@ PlayerAI::TargetedSpell SimpleCharmedPlayerAI::SelectAppropriateCastForSpec()
         case CLASS_PRIEST:
             VerifyAndPushSpellCast(spells, SPELL_FEAR_WARD, TARGET_SELF, 2);
             VerifyAndPushSpellCast(spells, SPELL_POWER_WORD_FORT, TARGET_CHARMER, 1);
-            VerifyAndPushSpellCast(spells, SPELL_DIVINE_SPIRIT, TARGET_CHARMER, 1);
             VerifyAndPushSpellCast(spells, SPELL_SHADOW_PROTECTION, TARGET_CHARMER, 2);
             VerifyAndPushSpellCast(spells, SPELL_DIVINE_HYMN, TARGET_NONE, 5);
             VerifyAndPushSpellCast(spells, SPELL_HYMN_OF_HOPE, TARGET_NONE, 5);
@@ -1004,7 +989,6 @@ PlayerAI::TargetedSpell SimpleCharmedPlayerAI::SelectAppropriateCastForSpec()
                     if (hasFF && hasBP)
                         VerifyAndPushSpellCast(spells, SPELL_DEATH_STRIKE, TARGET_VICTIM, 8);
                     VerifyAndPushSpellCast(spells, SPELL_DEATH_COIL_DK, TARGET_VICTIM, 1);
-                    VerifyAndPushSpellCast(spells, SPELL_MARK_OF_BLOOD, TARGET_VICTIM, 20);
                     VerifyAndPushSpellCast(spells, SPELL_VAMPIRIC_BLOOD, TARGET_NONE, 10);
                     break;
                 case SPEC_DEATH_KNIGHT_FROST:
@@ -1012,7 +996,6 @@ PlayerAI::TargetedSpell SimpleCharmedPlayerAI::SelectAppropriateCastForSpec()
                         VerifyAndPushSpellCast(spells, SPELL_OBLITERATE, TARGET_VICTIM, 5);
                     VerifyAndPushSpellCast(spells, SPELL_HOWLING_BLAST, TARGET_VICTIM, 2);
                     VerifyAndPushSpellCast(spells, SPELL_UNBREAKABLE_ARMOR, TARGET_NONE, 10);
-                    VerifyAndPushSpellCast(spells, SPELL_DEATHCHILL, TARGET_NONE, 10);
                     VerifyAndPushSpellCast(spells, SPELL_FROST_STRIKE, TARGET_VICTIM, 3);
                     VerifyAndPushSpellCast(spells, SPELL_BLOOD_STRIKE, TARGET_VICTIM, 1);
                     break;
@@ -1073,7 +1056,6 @@ PlayerAI::TargetedSpell SimpleCharmedPlayerAI::SelectAppropriateCastForSpec()
         case CLASS_MAGE:
             if (me->GetVictim() && me->GetVictim()->HasUnitState(UNIT_STATE_CASTING))
                 VerifyAndPushSpellCast(spells, SPELL_COUNTERSPELL, TARGET_VICTIM, 25);
-            VerifyAndPushSpellCast(spells, SPELL_DAMPEN_MAGIC, TARGET_CHARMER, 2);
             VerifyAndPushSpellCast(spells, SPELL_EVOCATION, TARGET_NONE, 3);
             VerifyAndPushSpellCast(spells, SPELL_MANA_SHIELD, TARGET_NONE, 1);
             VerifyAndPushSpellCast(spells, SPELL_MIRROR_IMAGE, TARGET_NONE, 3);
