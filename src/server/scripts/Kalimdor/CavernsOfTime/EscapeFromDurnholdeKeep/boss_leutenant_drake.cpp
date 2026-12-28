@@ -17,8 +17,8 @@
 
 /* ScriptData
 SDName: Boss_Luetenant_Drake
-SD%Complete: 70
-SDComment: Missing proper code for patrolling area after being spawned. Script for GO (barrels) quest 10283
+SD%Complete: 100
+SDComment: Script for GO (barrels) quest 29598
 SDCategory: Caverns of Time, Old Hillsbrad Foothills
 EndScriptData */
 
@@ -28,7 +28,7 @@ EndScriptData */
 #include "InstanceScript.h"
 #include "MotionMaster.h"
 #include "old_hillsbrad.h"
-#include "ScriptedEscortAI.h"
+#include "ScriptedCreature.h"
 
 namespace EscapeFromDurnholdeKeep::LeutenantDrake
 {
@@ -49,10 +49,7 @@ public:
 
         bool GossipHello(Player* /*player*/) override
         {
-            if (instance->GetData(TYPE_BARREL_DIVERSION) == DONE)
-                return false;
-
-            instance->SetData(TYPE_BARREL_DIVERSION, IN_PROGRESS);
+            instance->SetGuidData(DATA_BURNED_LODGES, me->GetGUID());
             return false;
         }
     };
@@ -79,30 +76,19 @@ enum LieutenantDrake
     SPELL_WHIRLWIND         = 31909,
     SPELL_HAMSTRING         = 9080,
     SPELL_MORTAL_STRIKE     = 31911,
-    SPELL_FRIGHTENING_SHOUT = 33789
+    SPELL_FRIGHTENING_SHOUT = 33789,
+
+    PATH_LIEUTENANT_DRAKE   = 415800
 };
 
-Position const DrakeWP[]=
+enum LieutenantDrakeEvents
 {
-    { 2125.84f, 88.2535f, 54.8830f },
-    { 2111.01f, 93.8022f, 52.6356f },
-    { 2106.70f, 114.753f, 53.1965f },
-    { 2107.76f, 138.746f, 52.5109f },
-    { 2114.83f, 160.142f, 52.4738f },
-    { 2125.24f, 178.909f, 52.7283f },
-    { 2151.02f, 208.901f, 53.1551f },
-    { 2177.00f, 233.069f, 52.4409f },
-    { 2190.71f, 227.831f, 53.2742f },
-    { 2178.14f, 214.219f, 53.0779f },
-    { 2154.99f, 202.795f, 52.6446f },
-    { 2132.00f, 191.834f, 52.5709f },
-    { 2117.59f, 166.708f, 52.7686f },
-    { 2093.61f, 139.441f, 52.7616f },
-    { 2086.29f, 104.950f, 52.9246f },
-    { 2094.23f, 81.2788f, 52.6946f },
-    { 2108.70f, 85.3075f, 53.3294f },
-    { 2125.50f, 88.9481f, 54.7953f },
-    { 2128.20f, 70.9763f, 64.4221f }
+    EVENT_WHIRLWIND         = 1,
+    EVENT_FRIGHTENING_SHOUT,
+    EVENT_MORTAL_STRIKE,
+    EVENT_HAMSTRING,
+
+    EVENT_ATTACKABLE
 };
 
 class boss_lieutenant_drake : public CreatureScript
@@ -110,97 +96,86 @@ class boss_lieutenant_drake : public CreatureScript
 public:
     boss_lieutenant_drake() : CreatureScript("boss_lieutenant_drake") { }
 
-    struct boss_lieutenant_drakeAI : public ScriptedAI
+    struct boss_lieutenant_drakeAI : public BossAI
     {
-        boss_lieutenant_drakeAI(Creature* creature) : ScriptedAI(creature)
+        boss_lieutenant_drakeAI(Creature* creature) : BossAI(creature, DATA_LIEUTENANT_DRAKE) { }
+
+        void JustAppeared() override
         {
-            Initialize();
+            BossAI::JustAppeared();
+
+            // He is not a spawn of the grid and has to stay when the players leave the keep
+            me->setActive(true);
+            Talk(SAY_ENTER);
+            me->SetImmuneToPC(true);
+            events.ScheduleEvent(EVENT_ATTACKABLE, 3300ms);
+            me->GetMotionMaster()->MovePath(PATH_LIEUTENANT_DRAKE, true);
         }
 
-        void Initialize()
+        void JustReachedHome() override { }
+
+        void JustEngagedWith(Unit* who) override
         {
-            CanPatrol = true;
-            wpId = 0;
-
-            Whirlwind_Timer = 20000;
-            Fear_Timer = 30000;
-            MortalStrike_Timer = 45000;
-            Hamstring_Timer = 10000;
-        }
-
-        bool CanPatrol;
-        uint32 wpId;
-
-        uint32 Whirlwind_Timer;
-        uint32 Fear_Timer;
-        uint32 MortalStrike_Timer;
-        uint32 Hamstring_Timer;
-
-        void Reset() override
-        {
-            Initialize();
-        }
-
-        void JustEngagedWith(Unit* /*who*/) override
-        {
+            BossAI::JustEngagedWith(who);
             Talk(SAY_AGGRO);
+
+            events.ScheduleEvent(EVENT_HAMSTRING, 10s);
+            events.ScheduleEvent(EVENT_WHIRLWIND, 10s, 15s);
+            events.ScheduleEvent(EVENT_FRIGHTENING_SHOUT, 18s, 20s);
+            events.ScheduleEvent(EVENT_MORTAL_STRIKE, 45s);
         }
 
-        void KilledUnit(Unit* /*victim*/) override
+        void KilledUnit(Unit* victim) override
         {
-            Talk(SAY_SLAY);
+            if (victim->GetTypeId() == TYPEID_PLAYER)
+                Talk(SAY_SLAY);
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit* killer) override
         {
+            BossAI::JustDied(killer);
             Talk(SAY_DEATH);
         }
 
         void UpdateAI(uint32 diff) override
         {
-            /// @todo make this work
-            if (CanPatrol && wpId == 0)
+            if (!me->IsEngaged())
             {
-                me->GetMotionMaster()->MovePoint(wpId, DrakeWP[wpId]);
-                ++wpId;
+                events.Update(diff);
+                if (events.ExecuteEvent() == EVENT_ATTACKABLE)
+                    me->SetImmuneToPC(false);
+                return;
             }
 
-            //Return since we have no target
-            if (!UpdateVictim())
-                return;
+            BossAI::UpdateAI(diff);
+        }
 
-            //Whirlwind
-            if (Whirlwind_Timer <= diff)
+        void ExecuteEvent(uint32 eventId) override
+        {
+            switch (eventId)
             {
-                DoCastVictim(SPELL_WHIRLWIND);
-                Whirlwind_Timer = 20000 + rand32() % 5000;
-            } else Whirlwind_Timer -= diff;
-
-            //Fear
-            if (Fear_Timer <= diff)
-            {
-                Talk(SAY_SHOUT);
-                DoCastVictim(SPELL_FRIGHTENING_SHOUT);
-                Fear_Timer = 25000 + rand32() % 10000;
-            } else Fear_Timer -= diff;
-
-            //Mortal Strike
-            if (MortalStrike_Timer <= diff)
-            {
-                Talk(SAY_MORTAL);
-                DoCastVictim(SPELL_MORTAL_STRIKE);
-                MortalStrike_Timer = 20000 + rand32() % 10000;
-            } else MortalStrike_Timer -= diff;
-
-            //Hamstring
-            if (Hamstring_Timer <= diff)
-            {
-                // The interval is an estimate
-                DoCastVictim(SPELL_HAMSTRING);
-                Hamstring_Timer = 12000 + rand32() % 6000;
-            } else Hamstring_Timer -= diff;
-
-            DoMeleeAttackIfReady();
+                case EVENT_WHIRLWIND:
+                    DoCastVictim(SPELL_WHIRLWIND);
+                    events.Repeat(20s, 25s);
+                    break;
+                case EVENT_FRIGHTENING_SHOUT:
+                    Talk(SAY_SHOUT);
+                    DoCastVictim(SPELL_FRIGHTENING_SHOUT);
+                    events.Repeat(25s, 35s);
+                    break;
+                case EVENT_MORTAL_STRIKE:
+                    Talk(SAY_MORTAL);
+                    DoCastVictim(SPELL_MORTAL_STRIKE);
+                    events.Repeat(20s, 30s);
+                    break;
+                case EVENT_HAMSTRING:
+                    // The interval is an estimate
+                    DoCastVictim(SPELL_HAMSTRING);
+                    events.Repeat(12s, 18s);
+                    break;
+                default:
+                    break;
+            }
         }
     };
 

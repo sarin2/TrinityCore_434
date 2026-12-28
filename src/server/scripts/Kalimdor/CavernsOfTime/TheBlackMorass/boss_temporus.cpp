@@ -59,35 +59,40 @@ public:
 
     struct boss_temporusAI : public BossAI
     {
-        boss_temporusAI(Creature* creature) : BossAI(creature, TYPE_TEMPORUS) { }
+        boss_temporusAI(Creature* creature) : BossAI(creature, DATA_TEMPORUS) { }
 
-        void Reset() override { }
-
-        void JustEngagedWith(Unit* /*who*/) override
+        void JustAppeared() override
         {
+            BossAI::JustAppeared();
+            Talk(SAY_ENTER);
+        }
+
+        void JustEngagedWith(Unit* who) override
+        {
+            BossAI::JustEngagedWith(who);
+
             events.ScheduleEvent(EVENT_HASTE, urand(15000, 23000));
             events.ScheduleEvent(EVENT_MORTAL_WOUND, 8000);
             events.ScheduleEvent(EVENT_WING_BUFFET, urand(25000, 35000));
             if (IsHeroic())
-                events.ScheduleEvent(EVENT_SPELL_REFLECTION, 30000);
+                events.ScheduleEvent(EVENT_SPELL_REFLECTION, urand(13000, 14000));
 
             Talk(SAY_AGGRO);
         }
 
-        void KilledUnit(Unit* /*victim*/) override
+        void KilledUnit(Unit* victim) override
         {
-            Talk(SAY_SLAY);
+            if (victim->GetTypeId() == TYPEID_PLAYER)
+                Talk(SAY_SLAY);
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit* killer) override
         {
+            BossAI::JustDied(killer);
             Talk(SAY_DEATH);
-
-            instance->SetData(TYPE_RIFT, SPECIAL);
         }
 
         void MoveInLineOfSight(Unit* who) override
-
         {
             //Despawn Time Keeper
             if (who->GetTypeId() == TYPEID_UNIT && who->GetEntry() == NPC_TIME_KEEPER)
@@ -124,7 +129,7 @@ public:
                         break;
                     case EVENT_MORTAL_WOUND:
                         DoCastVictim(SPELL_MORTAL_WOUND);
-                        events.ScheduleEvent(EVENT_MORTAL_WOUND, urand(10000, 20000));
+                        events.ScheduleEvent(EVENT_MORTAL_WOUND, 6000);
                         break;
                     case EVENT_WING_BUFFET:
                          DoCast(me, SPELL_WING_BUFFET);
@@ -132,7 +137,7 @@ public:
                         break;
                     case EVENT_SPELL_REFLECTION: // Only in Heroic
                         DoCast(me, SPELL_REFLECT);
-                        events.ScheduleEvent(EVENT_SPELL_REFLECTION, urand(25000, 35000));
+                        events.ScheduleEvent(EVENT_SPELL_REFLECTION, 30000);
                         break;
                     default:
                         break;

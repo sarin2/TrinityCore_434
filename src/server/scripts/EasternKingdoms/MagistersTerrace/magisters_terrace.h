@@ -37,11 +37,13 @@ enum MTDataTypes
 
     // Encounter related
     DATA_KAELTHAS_INTRO,
-    DATA_DELRISSA_DEATH_COUNT,
+    DATA_DELRISSA_LACKEYS,
 
     // Additional data
     DATA_KALECGOS,
-    DATA_ESCAPE_ORB
+    DATA_ESCAPE_ORB,
+    DATA_KAELTHAS_STATUE_LEFT,
+    DATA_KAELTHAS_STATUE_RIGHT
 };
 
 enum MTCreatureIds
@@ -62,6 +64,16 @@ enum MTCreatureIds
     /*Selin Fireheart*/
     NPC_FEL_CRYSTAL             = 24722,
 
+    /*Priestess Delrissa*/
+    NPC_APOKO                   = 24553,
+    NPC_ERAMAS_BRIGHTBLAZE      = 24554,
+    NPC_GARAXXAS                = 24555,
+    NPC_ZELFAN                  = 24556,
+    NPC_KAGANI_NIGHTSTRIKE      = 24557,
+    NPC_ELLRYS_DUSKHALLOW       = 24558,
+    NPC_WARLORD_SALARIS         = 24559,
+    NPC_YAZZAI                  = 24561,
+
     // Event related
     NPC_KALECGOS                = 24844,
     NPC_HUMAN_KALECGOS          = 24848,
@@ -80,7 +92,9 @@ enum MTGameObjectIds
     GO_SUNWELL_RAID_GATE_4      = 187770,
     GO_SUNWELL_RAID_GATE_5      = 187896,
     GO_ASYLUM_DOOR              = 188064,
-    GO_ESCAPE_ORB               = 188173
+    GO_ESCAPE_ORB               = 188173,
+    GO_KAELTHAS_STATUE_LEFT     = 188165,
+    GO_KAELTHAS_STATUE_RIGHT    = 188166
 };
 
 enum MTInstanceEventIds

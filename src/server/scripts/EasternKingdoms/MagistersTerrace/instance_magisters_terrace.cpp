@@ -25,6 +25,7 @@
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "TemporarySummon.h"
+#include <set>
 
 namespace MagistersTerrace
 {
@@ -50,6 +51,8 @@ ObjectData const creatureData[] =
 ObjectData const gameObjectData[] =
 {
     { GO_ESCAPE_ORB,                DATA_ESCAPE_ORB             },
+    { GO_KAELTHAS_STATUE_LEFT,      DATA_KAELTHAS_STATUE_LEFT   },
+    { GO_KAELTHAS_STATUE_RIGHT,     DATA_KAELTHAS_STATUE_RIGHT  },
     { 0,                            0                           } // END
 };
 
@@ -84,15 +87,15 @@ class instance_magisters_terrace : public InstanceMapScript
 
             void Initialize() override
             {
-                _delrissaDeathCount = 0;
+                _delrissaLackeys = 0;
             }
 
             uint32 GetData(uint32 type) const override
             {
                 switch (type)
                 {
-                    case DATA_DELRISSA_DEATH_COUNT:
-                        return _delrissaDeathCount;
+                    case DATA_DELRISSA_LACKEYS:
+                        return _delrissaLackeys;
                     default:
                         break;
                 }
@@ -103,12 +106,8 @@ class instance_magisters_terrace : public InstanceMapScript
             {
                 switch (type)
                 {
-                    case DATA_DELRISSA_DEATH_COUNT:
-                        if (data == SPECIAL)
-                            _delrissaDeathCount++;
-                        else
-                            _delrissaDeathCount = 0;
-                        break;
+                    case DATA_DELRISSA_LACKEYS:
+                        _delrissaLackeys = data;
                         break;
                     default:
                         break;
@@ -129,6 +128,18 @@ class instance_magisters_terrace : public InstanceMapScript
                     case NPC_SUNBLADE_BLOOD_KNIGHT:
                         if (creature->GetDistance(KaelthasTrashGroupDistanceComparisonPos) < 10.0f)
                             _kaelthasPreTrashGUIDs.insert(creature->GetGUID());
+                        break;
+                    case NPC_APOKO:
+                    case NPC_ERAMAS_BRIGHTBLAZE:
+                    case NPC_GARAXXAS:
+                    case NPC_ZELFAN:
+                    case NPC_KAGANI_NIGHTSTRIKE:
+                    case NPC_ELLRYS_DUSKHALLOW:
+                    case NPC_WARLORD_SALARIS:
+                    case NPC_YAZZAI:
+                        // The companions of Delrissa come again after a wipe, but each of them pays only once
+                        if (_paidLackeys.count(creature->GetEntry()))
+                            creature->SetDisableReputationGain(true);
                         break;
                     default:
                         break;
@@ -155,6 +166,17 @@ class instance_magisters_terrace : public InstanceMapScript
                                 if (Creature* kaelthas = GetCreature(DATA_KAELTHAS_SUNSTRIDER))
                                     kaelthas->AI()->SetData(DATA_KAELTHAS_INTRO, IN_PROGRESS);
                         }
+                        break;
+                    case NPC_APOKO:
+                    case NPC_ERAMAS_BRIGHTBLAZE:
+                    case NPC_GARAXXAS:
+                    case NPC_ZELFAN:
+                    case NPC_KAGANI_NIGHTSTRIKE:
+                    case NPC_ELLRYS_DUSKHALLOW:
+                    case NPC_WARLORD_SALARIS:
+                    case NPC_YAZZAI:
+                        if (unit->ToCreature()->hasLootRecipient())
+                            _paidLackeys.insert(unit->GetEntry());
                         break;
                     default:
                         break;
@@ -204,10 +226,6 @@ class instance_magisters_terrace : public InstanceMapScript
 
                 switch (type)
                 {
-                    case DATA_PRIESTESS_DELRISSA:
-                        if (state == IN_PROGRESS)
-                            _delrissaDeathCount = 0;
-                        break;
                     case DATA_KAELTHAS_SUNSTRIDER:
                         if (state == DONE)
                             if (GameObject* orb = GetGameObject(DATA_ESCAPE_ORB))
@@ -222,7 +240,8 @@ class instance_magisters_terrace : public InstanceMapScript
         protected:
             EventMap _events;
             GuidSet _kaelthasPreTrashGUIDs;
-            uint8 _delrissaDeathCount;
+            uint32 _delrissaLackeys;
+            std::set<uint32> _paidLackeys;
         };
 
         InstanceScript* GetInstanceScript(InstanceMap* map) const override

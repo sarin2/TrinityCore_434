@@ -17,8 +17,8 @@
 
 /* ScriptData
 SDName: Old_Hillsbrad
-SD%Complete: 40
-SDComment: Quest support: 10283, 10284. All friendly NPC's. Thrall waypoints fairly complete, missing many details, but possible to complete escort.
+SD%Complete: 90
+SDComment: All friendly NPC's
 SDCategory: Caverns of Time, Old Hillsbrad Foothills
 EndScriptData */
 
@@ -36,23 +36,26 @@ EndContentData */
 #include "Player.h"
 #include "ScriptedEscortAI.h"
 #include "ScriptedGossip.h"
+#include "ScriptSystem.h"
+#include "TemporarySummon.h"
 
 namespace EscapeFromDurnholdeKeep
 {
-#define GOSSIP_HELLO_EROZION1   "I need a pack of Incendiary Bombs."
-#define GOSSIP_HELLO_EROZION2   "[PH] Teleport please, i'm tired."
-
 /*######
 ## npc_erozion
 ######*/
 
 enum Erozion
 {
-    QUEST_ENTRY_HILLSBRAD   = 10282,
-    QUEST_ENTRY_DIVERSION   = 10283,
-    QUEST_ENTRY_ESCAPE      = 10284,
-    QUEST_ENTRY_RETURN      = 10285,
-    ITEM_ENTRY_BOMBS        = 25853
+    ITEM_ENTRY_BOMBS            = 25853,
+
+    GOSSIP_MENU_EROZION         = 7769,
+    GOSSIP_ID_EROZION           = 9778,
+    GOSSIP_ID_EROZION_BOMBS     = 9515,
+
+    SAY_ER_EXPLAIN              = 0,
+    SAY_ER_MEMORIES             = 1,
+    SAY_ER_FATE                 = 2
 };
 
 class npc_erozion : public CreatureScript
@@ -76,11 +79,7 @@ public:
                 {
                     player->StoreNewItem(dest, ITEM_ENTRY_BOMBS, true);
                 }
-                SendGossipMenuFor(player, 9515, me->GetGUID());
-            }
-            if (gossipListId == GOSSIP_ACTION_INFO_DEF + 2)
-            {
-                CloseGossipMenuFor(player);
+                SendGossipMenuFor(player, GOSSIP_ID_EROZION_BOMBS, me->GetGUID());
             }
             return true;
         }
@@ -91,13 +90,10 @@ public:
                 player->PrepareQuestMenu(me->GetGUID());
 
             InstanceScript* instance = me->GetInstanceScript();
-            if (instance->GetData(TYPE_BARREL_DIVERSION) != DONE && !player->HasItemCount(ITEM_ENTRY_BOMBS))
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_HELLO_EROZION1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+            if (instance->GetData(DATA_BURNED_LODGES) < 5 && !player->HasItemCount(ITEM_ENTRY_BOMBS))
+                AddGossipItemFor(player, GOSSIP_MENU_EROZION, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
 
-            if (player->GetQuestStatus(QUEST_ENTRY_RETURN) == QUEST_STATUS_COMPLETE)
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_HELLO_EROZION2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
-
-            SendGossipMenuFor(player, 9778, me->GetGUID());
+            SendGossipMenuFor(player, GOSSIP_ID_EROZION, me->GetGUID());
 
             return true;
         }
@@ -134,26 +130,31 @@ enum ThrallOldHillsbrad
     SAY_TH_RANDOM_KILL          = 14,
     SAY_TH_LEAVE_COMBAT         = 15,
 
+    EMOTE_TH_CALM_HORSE         = 16,
+    EMOTE_TH_STARTLE_HORSE      = 17,
+    SAY_TH_BARN_END             = 18,
+    SAY_TH_CHURCH               = 19,
+    SAY_TH_TARETHA_SAFE         = 20,
+    SAY_TH_WHO                  = 21,
+
     //Taretha texts
     SAY_TA_FREE                 = 0,
     SAY_TA_ESCAPED              = 1,
+    SAY_TA_NEVER_MET            = 2,
+    SAY_TA_FAREWELL             = 3,
 
-    //Misc for Thrall
-    SPELL_STRIKE                = 14516,
-    SPELL_SHIELD_BLOCK          = 12169,
-    SPELL_SUMMON_EROZION_IMAGE  = 33954,                   //if thrall dies during escort?
+    //Texts of the guards in Tarren Mill
+    SAY_BARN_LOOKOUT            = 0,
+    SAY_BARN_GUARDSMAN          = 0,
+    SAY_CHURCH_LOOKOUT          = 0,
+    SAY_INN_LOOKOUT             = 0,
 
     THRALL_WEAPON_ITEM          = 927,
-    THRALL_WEAPON_INFO          = 218169346,
     THRALL_SHIELD_ITEM          = 2129,
-    THRALL_SHIELD_INFO          = 234948100,
     THRALL_MODEL_UNEQUIPPED     = 17292,
     THRALL_MODEL_EQUIPPED       = 18165,
 
     //Misc Creature entries
-    ENTRY_ARMORER               = 18764,
-    ENTRY_SCARLOC               = 17862,
-
     NPC_RIFLE                   = 17820,
     NPC_WARDEN                  = 17833,
     NPC_VETERAN                 = 17860,
@@ -174,26 +175,68 @@ enum ThrallOldHillsbrad
 
     SKARLOC_MOUNT               = 18798,
     SKARLOC_MOUNT_MODEL         = 18223,
-    EROZION_ENTRY               = 18723,
-    ENTRY_EPOCH                 = 18096,
 
-    GOSSIP_ID_START             = 9568,
-    GOSSIP_ID_SKARLOC1          = 9614,                        //I'm glad Taretha is alive. We now must find a way to free her...
+    //Kill credit for the quest Escape from Durnholde
+    NPC_ESCAPE_QUEST_TRIGGER    = 20156,
+
+    GOSSIP_MENU_START           = 7499,
+    GOSSIP_MENU_SKARLOC1        = 7830,
+    GOSSIP_MENU_SKARLOC2        = 7829,
+    GOSSIP_MENU_SKARLOC3        = 7831,
+    GOSSIP_MENU_TARREN          = 7840,
+
+    GOSSIP_ID_START             = 9090,                        //Who are you? Just leave me be.
+    GOSSIP_ID_SKARLOC1          = 9578,                        //Thank you friends, I owe my freedom to you. Where is Taretha? I hoped to see her
     GOSSIP_ID_SKARLOC2          = 9579,                        //What do you mean by this? Is Taretha in danger?
-    GOSSIP_ID_SKARLOC3          = 9580,
+    GOSSIP_ID_SKARLOC3          = 9580,                        //I will do no such thing. I simply cannot leave Taretha in danger
     GOSSIP_ID_TARREN            = 9597,                        //tarren mill is beyond these trees
-    GOSSIP_ID_COMPLETE          = 9578                         //Thank you friends, I owe my freedom to you. Where is Taretha? I hoped to see her
+    GOSSIP_ID_TARETHA           = 9614                         //I'm glad Taretha is alive. We now must find a way to free her...
 };
 
-#define SPEED_WALK              (0.5f)
+enum ThrallEvents
+{
+    EVENT_SKARLOC_ATTACKS       = 1,
+    EVENT_BARN_GUARDSMAN,
+
+    // Final scene
+    EVENT_THRALL_TARETHA_SAFE,
+    EVENT_TARETHA_NEVER_MET,
+    EVENT_EROZION_APPEARS,
+    EVENT_THRALL_WHO,
+    EVENT_EROZION_EXPLAINS,
+    EVENT_EROZION_MEMORIES,
+    EVENT_EROZION_FATE,
+    EVENT_TARETHA_FAREWELL,
+    EVENT_THRALL_FAREWELL,
+    EVENT_THRALL_LEAVES
+};
+
+// Where Thrall waits for the players
+enum ThrallStops
+{
+    STOP_NONE,
+    STOP_CELL,
+    STOP_SKARLOC,
+    STOP_BARN,
+    STOP_INN
+};
+
+struct ThrallStation
+{
+    uint32 WaypointId;
+    uint32 Stop;
+    Position Pos;
+};
+
+ThrallStation const ThrallStations[] =
+{
+    { 0,  STOP_CELL, { 2231.89f, 119.956f, 82.2979f, 4.21682f } },
+    { 60, STOP_BARN, { 2486.91f, 626.356f, 58.0761f, 1.52f    } },
+    { 95, STOP_INN,  { 2660.57f, 659.173f, 61.937f,  5.69f    } }
+};
+
 #define SPEED_RUN               (1.0f)
 #define SPEED_MOUNT             (1.6f)
-
-//gossip items
-#define GOSSIP_ITEM_SKARLOC1    "Taretha cannot see you, Thrall."
-#define GOSSIP_ITEM_SKARLOC2    "The situation is rather complicated, Thrall. It would be best for you to head into the mountains now, before more of Blackmoore's men show up. We'll make sure Taretha is safe."
-#define GOSSIP_ITEM_TARREN      "We're ready, Thrall."
-#define GOSSIP_ITEM_WALKING     "[PH] Start walking."
 
 class npc_thrall_old_hillsbrad : public CreatureScript
 {
@@ -202,70 +245,108 @@ public:
 
     struct npc_thrall_old_hillsbradAI : public EscortAI
     {
-        npc_thrall_old_hillsbradAI(Creature* creature) : EscortAI(creature)
+        npc_thrall_old_hillsbradAI(Creature* creature) : EscortAI(creature), summons(me)
         {
-            Initialize();
             instance = creature->GetInstanceScript();
+            LowHp = false;
             HadMount = false;
+            SkarlocArrives = false;
+            LeavesInn = false;
+            Stop = STOP_CELL;
             me->setActive(true);
             me->SetFarVisible(true);
         }
 
-        void Initialize()
-        {
-            LowHp = false;
-        }
-
         InstanceScript* instance;
+        EventMap events;
+        SummonList summons;
 
         bool LowHp;
         bool HadMount;
+        bool SkarlocArrives;
+        bool LeavesInn;
+        uint32 Stop;
+        ObjectGuid ErozionGUID;
+
+        void JustAppeared() override
+        {
+            EscortAI::JustAppeared();
+
+            if (instance->GetBossState(DATA_EPOCH_HUNTER) == DONE)
+            {
+                Vanish();
+                return;
+            }
+
+            // Nothing attacks him until he starts
+            me->SetImmuneToNPC(true);
+
+            // He stands at the last station which he has reached and goes on from there
+            ThrallStation const& station = ThrallStations[instance->GetData(DATA_THRALL_STATION)];
+            if (station.Stop == STOP_CELL)
+                return;
+
+            Stop = station.Stop;
+            // The nodes take over his present pace: he runs on from the barn and walks the first steps in the inn, as without an interruption
+            SetRun(Stop != STOP_INN);
+            if (WaypointPath const* path = sScriptSystemMgr->GetPath(me->GetEntry()))
+            {
+                Position previous = station.Pos;
+                for (WaypointNode const& node : path->Nodes)
+                {
+                    if (node.Id <= station.WaypointId)
+                        continue;
+
+                    AddWaypoint(node.Id, node.X, node.Y, node.Z, previous.GetAngle(node.X, node.Y), node.Delay);
+                    previous.Relocate(node.X, node.Y, node.Z);
+                }
+            }
+
+            me->SetHomePosition(station.Pos);
+            me->NearTeleportTo(station.Pos);
+        }
 
         bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 gossipListId) override
         {
             uint32 const action = player->PlayerTalkClass->GetGossipOptionAction(gossipListId);
             ClearGossipMenuFor(player);
-            InstanceScript* instance = me->GetInstanceScript();
             switch (action)
             {
                 case GOSSIP_ACTION_INFO_DEF + 1:
                     CloseGossipMenuFor(player);
-                    if (instance)
-                    {
-                        instance->SetData(TYPE_THRALL_EVENT, IN_PROGRESS);
-                        instance->SetData(TYPE_THRALL_PART1, IN_PROGRESS);
-                    }
+                    if (Stop != STOP_CELL)
+                        break;
 
                     Talk(SAY_TH_START_EVENT_PART1);
-
-                    Start(true, true, player->GetGUID());
-
-                    SetMaxPlayerDistance(100.0f);//not really needed, because it will not despawn if player is too far
-                    SetDespawnAtEnd(false);
-                    SetDespawnAtFar(false);
+                    Continue(player);
                     break;
 
                 case GOSSIP_ACTION_INFO_DEF + 2:
-                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_SKARLOC2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 20);
+                    AddGossipItemFor(player, GOSSIP_MENU_SKARLOC2, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 20);
                     SendGossipMenuFor(player, GOSSIP_ID_SKARLOC2, me->GetGUID());
                     break;
 
                 case GOSSIP_ACTION_INFO_DEF + 20:
+                    AddGossipItemFor(player, GOSSIP_MENU_SKARLOC3, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 21);
                     SendGossipMenuFor(player, GOSSIP_ID_SKARLOC3, me->GetGUID());
+                    break;
+
+                case GOSSIP_ACTION_INFO_DEF + 21:
+                    CloseGossipMenuFor(player);
+                    if (Stop != STOP_SKARLOC)
+                        break;
+
                     me->SummonCreature(SKARLOC_MOUNT, 2038.81f, 270.26f, 63.20f, 5.41f, TEMPSUMMON_TIMED_DESPAWN, 12000);
-                    if (instance)
-                        instance->SetData(TYPE_THRALL_PART2, IN_PROGRESS);
-
-                    me->AI()->Talk(SAY_TH_START_EVENT_PART2);
-
-                    StartWP();
+                    Talk(SAY_TH_START_EVENT_PART2);
+                    Continue(player);
                     break;
 
                 case GOSSIP_ACTION_INFO_DEF + 3:
                     CloseGossipMenuFor(player);
-                    if (instance)
-                        instance->SetData(TYPE_THRALL_PART3, IN_PROGRESS);
-                    StartWP();
+                    if (Stop != STOP_BARN)
+                        break;
+
+                    Continue(player);
                     break;
             }
             return true;
@@ -274,31 +355,29 @@ public:
         bool GossipHello(Player* player) override
         {
             if (me->IsQuestGiver())
-            {
                 player->PrepareQuestMenu(me->GetGUID());
-                player->SendPreparedQuest(me->GetGUID());
-            }
 
-            InstanceScript* instance = me->GetInstanceScript();
-            if (instance)
+            switch (Stop)
             {
-                if (instance->GetData(TYPE_BARREL_DIVERSION) == DONE && !instance->GetData(TYPE_THRALL_EVENT))
-                {
-                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_WALKING, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+                case STOP_CELL:
+                    if (instance->GetData(DATA_BURNED_LODGES) == 5)
+                        AddGossipItemFor(player, GOSSIP_MENU_START, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
                     SendGossipMenuFor(player, GOSSIP_ID_START, me->GetGUID());
-                }
-
-                if (instance->GetData(TYPE_THRALL_PART1) == DONE && !instance->GetData(TYPE_THRALL_PART2))
-                {
-                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_SKARLOC1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
+                    break;
+                case STOP_SKARLOC:
+                    if (instance->GetBossState(DATA_CAPTAIN_SKARLOC) == DONE)
+                        AddGossipItemFor(player, GOSSIP_MENU_SKARLOC1, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
                     SendGossipMenuFor(player, GOSSIP_ID_SKARLOC1, me->GetGUID());
-                }
-
-                if (instance->GetData(TYPE_THRALL_PART2) == DONE && !instance->GetData(TYPE_THRALL_PART3))
-                {
-                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_TARREN, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
+                    break;
+                case STOP_BARN:
+                    AddGossipItemFor(player, GOSSIP_MENU_TARREN, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
                     SendGossipMenuFor(player, GOSSIP_ID_TARREN, me->GetGUID());
-                }
+                    break;
+                case STOP_INN:
+                    SendGossipMenuFor(player, GOSSIP_ID_TARETHA, me->GetGUID());
+                    break;
+                default:
+                    break;
             }
             return true;
         }
@@ -309,16 +388,12 @@ public:
             {
                 case 8:
                     SetRun(false);
-                    me->SummonCreature(18764, 2181.87f, 112.46f, 89.45f, 0.26f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
+                    me->SummonCreature(18764, 2181.87f, 112.46f, 89.45f, 0.26f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
                     break;
                 case 9:
                     Talk(SAY_TH_ARMORY);
                     me->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID, THRALL_WEAPON_ITEM);
-                    //me->SetUInt32Value(UNIT_VIRTUAL_ITEM_INFO, THRALL_WEAPON_INFO);
-                    //me->SetUInt32Value(UNIT_VIRTUAL_ITEM_INFO+1, 781);
                     me->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID+1, THRALL_SHIELD_ITEM);
-                    //me->SetUInt32Value(UNIT_VIRTUAL_ITEM_INFO+2, THRALL_SHIELD_INFO);
-                    //me->SetUInt32Value(UNIT_VIRTUAL_ITEM_INFO+3, 1038);
                     break;
                 case 10:
                     me->SetDisplayId(THRALL_MODEL_EQUIPPED);
@@ -327,43 +402,52 @@ public:
                     SetRun();
                     break;
                 case 15:
-                    me->SummonCreature(NPC_RIFLE, 2200.28f, 137.37f, 87.93f, 5.07f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-                    me->SummonCreature(NPC_WARDEN, 2197.44f, 131.83f, 87.93f, 0.78f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-                    me->SummonCreature(NPC_VETERAN, 2203.62f, 135.40f, 87.93f, 3.70f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-                    me->SummonCreature(NPC_VETERAN, 2200.75f, 130.13f, 87.93f, 1.48f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
+                    me->SummonCreature(NPC_RIFLE, 2200.28f, 137.37f, 87.93f, 5.07f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    me->SummonCreature(NPC_WARDEN, 2197.44f, 131.83f, 87.93f, 0.78f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    me->SummonCreature(NPC_VETERAN, 2203.62f, 135.40f, 87.93f, 3.70f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    me->SummonCreature(NPC_VETERAN, 2200.75f, 130.13f, 87.93f, 1.48f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
                     break;
                 case 21:
-                    me->SummonCreature(NPC_RIFLE, 2135.80f, 154.01f, 67.45f, 4.98f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-                    me->SummonCreature(NPC_WARDEN, 2144.36f, 151.87f, 67.74f, 4.46f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-                    me->SummonCreature(NPC_VETERAN, 2142.12f, 154.41f, 67.12f, 4.56f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-                    me->SummonCreature(NPC_VETERAN, 2138.08f, 155.38f, 67.24f, 4.60f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
+                    me->SummonCreature(NPC_RIFLE, 2135.80f, 154.01f, 67.45f, 4.98f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    me->SummonCreature(NPC_WARDEN, 2144.36f, 151.87f, 67.74f, 4.46f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    me->SummonCreature(NPC_VETERAN, 2142.12f, 154.41f, 67.12f, 4.56f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    me->SummonCreature(NPC_VETERAN, 2138.08f, 155.38f, 67.24f, 4.60f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
                     break;
                 case 25:
-                    me->SummonCreature(NPC_RIFLE, 2102.98f, 192.17f, 65.24f, 6.02f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-                    me->SummonCreature(NPC_WARDEN, 2108.48f, 198.75f, 65.18f, 5.15f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-                    me->SummonCreature(NPC_VETERAN, 2106.11f, 197.29f, 65.18f, 5.63f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-                    me->SummonCreature(NPC_VETERAN, 2104.18f, 194.82f, 65.18f, 5.75f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
+                    me->SummonCreature(NPC_RIFLE, 2102.98f, 192.17f, 65.24f, 6.02f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    me->SummonCreature(NPC_WARDEN, 2108.48f, 198.75f, 65.18f, 5.15f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    me->SummonCreature(NPC_VETERAN, 2106.11f, 197.29f, 65.18f, 5.63f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    me->SummonCreature(NPC_VETERAN, 2104.18f, 194.82f, 65.18f, 5.75f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
                     break;
                 case 29:
+                    // Captain Skarloc and his two guards come up to Thrall and attack after his speech
                     Talk(SAY_TH_SKARLOC_MEET);
-                    me->SummonCreature(ENTRY_SCARLOC, 2036.48f, 271.22f, 63.43f, 5.27f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 30000);
-                    //temporary, skarloc should rather be triggered to walk up to thrall
+                    SkarlocArrives = true;
+                    if (Creature* skarloc = me->SummonCreature(NPC_CAPTAIN_SKARLOC, 2036.48f, 271.22f, 63.43f, 5.27f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 30000))
+                        skarloc->GetMotionMaster()->MovePoint(0, 2063.4f, 231.0f, 64.6f);
+                    if (Creature* veteran = me->SummonCreature(NPC_VETERAN, 2039.5f, 273.2f, 63.2f, 5.27f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 30000))
+                        veteran->GetMotionMaster()->MovePoint(0, 2065.9f, 232.7f, 64.6f);
+                    if (Creature* warden = me->SummonCreature(NPC_WARDEN, 2033.5f, 269.2f, 63.8f, 5.27f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 30000))
+                        warden->GetMotionMaster()->MovePoint(0, 2060.9f, 229.4f, 64.6f);
+                    SkarlocArrives = false;
+                    events.ScheduleEvent(EVENT_SKARLOC_ATTACKS, 7900ms);
                     break;
                 case 30:
-                    SetEscortPaused(true);
-                    me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                    WaitForPlayers(STOP_SKARLOC);
                     SetRun(false);
                     break;
                 case 31:
+                    Talk(EMOTE_TH_CALM_HORSE);
                     Talk(SAY_TH_MOUNTS_UP);
+                    HadMount = true;
                     DoMount();
                     SetRun();
                     break;
                 case 37:
                     //possibly regular patrollers? If so, remove this and let database handle them
-                    me->SummonCreature(NPC_WATCHMAN, 2124.26f, 522.16f, 56.87f, 3.99f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-                    me->SummonCreature(NPC_WATCHMAN, 2121.69f, 525.37f, 57.11f, 4.01f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-                    me->SummonCreature(NPC_SENTRY, 2124.65f, 524.55f, 56.63f, 3.98f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
+                    me->SummonCreature(NPC_WATCHMAN, 2124.26f, 522.16f, 56.87f, 3.99f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    me->SummonCreature(NPC_WATCHMAN, 2121.69f, 525.37f, 57.11f, 4.01f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    me->SummonCreature(NPC_SENTRY, 2124.65f, 524.55f, 56.63f, 3.98f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
                     break;
                 case 59:
                     me->SummonCreature(SKARLOC_MOUNT, 2488.64f, 625.77f, 58.26f, 4.71f, TEMPSUMMON_TIMED_DESPAWN, 10000);
@@ -374,31 +458,39 @@ public:
                 case 60:
                     me->HandleEmoteCommand(EMOTE_ONESHOT_EXCLAMATION);
                     //make horsie run off
-                    SetEscortPaused(true);
-                    me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
-                    instance->SetData(TYPE_THRALL_PART2, DONE);
+                    Talk(EMOTE_TH_STARTLE_HORSE);
+                    WaitForPlayers(STOP_BARN);
                     SetRun();
                     break;
                 case 64:
                     SetRun(false);
                     break;
                 case 68:
-                    me->SummonCreature(NPC_BARN_PROTECTOR, 2500.22f, 692.60f, 55.50f, 2.84f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-                    me->SummonCreature(NPC_BARN_LOOKOUT, 2500.13f, 696.55f, 55.51f, 3.38f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-                    me->SummonCreature(NPC_BARN_GUARDSMAN, 2500.55f, 693.64f, 55.50f, 3.14f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-                    me->SummonCreature(NPC_BARN_GUARDSMAN, 2500.94f, 695.81f, 55.50f, 3.14f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
+                    me->SummonCreature(NPC_BARN_PROTECTOR, 2500.22f, 692.60f, 55.50f, 2.84f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    me->SummonCreature(NPC_BARN_GUARDSMAN, 2500.55f, 693.64f, 55.50f, 3.14f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    me->SummonCreature(NPC_BARN_GUARDSMAN, 2500.94f, 695.81f, 55.50f, 3.14f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    if (Creature* lookout = me->SummonCreature(NPC_BARN_LOOKOUT, 2500.13f, 696.55f, 55.51f, 3.38f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000))
+                        lookout->AI()->Talk(SAY_BARN_LOOKOUT);
+                    events.ScheduleEvent(EVENT_BARN_GUARDSMAN, 3s);
                     break;
                 case 71:
                     SetRun();
                     break;
+                case 72:
+                    Talk(SAY_TH_BARN_END);
+                    break;
                 case 81:
                     SetRun(false);
                     break;
+                case 82:
+                    Talk(SAY_TH_CHURCH);
+                    break;
                 case 83:
                     me->SummonCreature(NPC_CHURCH_PROTECTOR, 2627.33f, 646.82f, 56.03f, 4.28f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
-                    me->SummonCreature(NPC_CHURCH_LOOKOUT, 2624.14f, 648.03f, 56.03f, 4.50f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
                     me->SummonCreature(NPC_CHURCH_GUARDSMAN, 2625.32f, 649.60f, 56.03f, 4.38f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
                     me->SummonCreature(NPC_CHURCH_GUARDSMAN, 2627.22f, 649.00f, 56.03f, 4.34f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    if (Creature* lookout = me->SummonCreature(NPC_CHURCH_LOOKOUT, 2624.14f, 648.03f, 56.03f, 4.50f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000))
+                        lookout->AI()->Talk(SAY_CHURCH_LOOKOUT);
                     break;
                 case 84:
                     Talk(SAY_TH_CHURCH_END);
@@ -409,84 +501,170 @@ public:
                     SetRun(false);
                     break;
                 case 93:
-                    me->SummonCreature(NPC_INN_PROTECTOR, 2652.71f, 660.31f, 61.93f, 1.67f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-                    me->SummonCreature(NPC_INN_LOOKOUT, 2648.96f, 662.59f, 61.93f, 0.79f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-                    me->SummonCreature(NPC_INN_GUARDSMAN, 2657.36f, 662.34f, 61.93f, 2.68f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
-                    me->SummonCreature(NPC_INN_GUARDSMAN, 2656.39f, 659.77f, 61.93f, 2.61f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 5000);
+                    me->SummonCreature(NPC_INN_PROTECTOR, 2652.71f, 660.31f, 61.93f, 1.67f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    me->SummonCreature(NPC_INN_GUARDSMAN, 2657.36f, 662.34f, 61.93f, 2.68f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    me->SummonCreature(NPC_INN_GUARDSMAN, 2656.39f, 659.77f, 61.93f, 2.61f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000);
+                    if (Creature* lookout = me->SummonCreature(NPC_INN_LOOKOUT, 2648.96f, 662.59f, 61.93f, 0.79f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 5000))
+                        lookout->AI()->Talk(SAY_INN_LOOKOUT);
                     break;
                 case 94:
-                    if (Creature* Taretha = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_TARETHA)))
-                        Taretha->AI()->Talk(SAY_TA_ESCAPED, me);
+                    if (Creature* taretha = instance->GetCreature(DATA_TARETHA))
+                        taretha->AI()->Talk(SAY_TA_ESCAPED, me);
                     break;
                 case 95:
                     Talk(SAY_TH_MEET_TARETHA);
-                    instance->SetData(TYPE_THRALL_PART3, DONE);
-                    SetEscortPaused(true);
+                    instance->SetData(DATA_THRALL_STATION, THRALL_STATION_INN);
+                    WaitForPlayers(STOP_INN);
                     break;
                 case 96:
+                    // He stays inside until Epoch Hunter threatens Taretha, which may have happened while he was in a fight
                     Talk(SAY_TH_EPOCH_WONDER);
+                    if (!LeavesInn)
+                        SetEscortPaused(true);
                     break;
                 case 97:
                     Talk(SAY_TH_EPOCH_KILL_TARETHA);
                     SetRun();
                     break;
-                case 98:
-                    //trigger epoch Yell("Thrall! Come outside and face your fate! ....")
-                    //from here, thrall should not never be allowed to move to point 106 which he currently does.
-                    break;
-                case 106:
-                    {
-                        //trigger taretha to run down outside
-                        if (Creature* Taretha = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_TARETHA)))
-                        {
-                            if (Player* player = GetPlayerForEscort())
-                                ENSURE_AI(EscortAI, (Taretha->AI()))->Start(false, true, player->GetGUID());
-                        }
-
-                        //kill credit Creature for quest
-                        Map::PlayerList const& players = me->GetMap()->GetPlayers();
-                        for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
-                        {
-                            if (Player* player = itr->GetSource())
-                                player->KilledMonsterCredit(20156);
-                        }
-
-                        //alot will happen here, thrall and taretha talk, erozion appear at spot to explain
-                        me->SummonCreature(EROZION_ENTRY, 2646.47f, 680.416f, 55.38f, 4.16f, TEMPSUMMON_TIMED_DESPAWN, 120000);
-                    }
+                case 105:
+                    // The fight against the infinite dragonflight. He leaves after the final scene
+                    SetEscortPaused(true);
                     break;
                 case 108:
-                    //last waypoint, just set Thrall invisible, respawn is turned off
-                    me->SetVisible(false);
+                    //last waypoint
+                    Vanish();
+                    break;
+            }
+        }
+
+        void DoAction(int32 action) override
+        {
+            switch (action)
+            {
+                case ACTION_LEAVE_INN:
+                    LeavesInn = true;
+                    SetEscortPaused(false);
+                    break;
+                case ACTION_RESET_EVENT:
+                    if (me->IsAlive())
+                    {
+                        ResetEvent();
+                        me->DespawnOrUnsummon(0s, 1s);
+                    }
+                    break;
+                case ACTION_FINAL_SCENE:
+                    // He may not die anymore, the quest depends on this scene
+                    me->SetImmuneToNPC(true);
+                    me->RemoveAurasByType(SPELL_AURA_PERIODIC_DAMAGE);
+                    if (Creature* taretha = instance->GetCreature(DATA_TARETHA))
+                        if (EscortAI* tarethaAI = CAST_AI(EscortAI, taretha->AI()))
+                        {
+                            tarethaAI->Start(false, true, GetEventStarterGUID());
+                            tarethaAI->SetDespawnAtEnd(false);
+                            tarethaAI->SetDespawnAtFar(false);
+                            tarethaAI->SetPauseTimer(500);
+                        }
+
+                    events.ScheduleEvent(EVENT_THRALL_TARETHA_SAFE, 12s);
+                    events.ScheduleEvent(EVENT_TARETHA_NEVER_MET, 22s);
+                    events.ScheduleEvent(EVENT_EROZION_APPEARS, 24s);
+                    events.ScheduleEvent(EVENT_THRALL_WHO, 26s);
+                    events.ScheduleEvent(EVENT_EROZION_EXPLAINS, 28s);
+                    // This moment is an estimate
+                    events.ScheduleEvent(EVENT_EROZION_MEMORIES, 40s);
+                    events.ScheduleEvent(EVENT_EROZION_FATE, 52s);
+                    events.ScheduleEvent(EVENT_TARETHA_FAREWELL, 62s);
+                    // The last two moments are estimates
+                    events.ScheduleEvent(EVENT_THRALL_FAREWELL, 69s);
+                    events.ScheduleEvent(EVENT_THRALL_LEAVES, 73s);
+                    break;
+                default:
                     break;
             }
         }
 
         void Reset() override
         {
-            Initialize();
-
-            if (HadMount)
-                DoMount();
+            LowHp = false;
 
             if (!HasEscortState(STATE_ESCORT_ESCORTING))
             {
+                bool const equipped = instance->GetData(DATA_THRALL_STATION) != THRALL_STATION_CELL;
+
                 DoUnmount();
                 HadMount = false;
-                me->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID, 0);
-                me->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID+1, 0);
-                me->SetDisplayId(THRALL_MODEL_UNEQUIPPED);
+                me->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID, equipped ? THRALL_WEAPON_ITEM : 0);
+                me->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID+1, equipped ? THRALL_SHIELD_ITEM : 0);
+                me->SetDisplayId(equipped ? THRALL_MODEL_EQUIPPED : THRALL_MODEL_UNEQUIPPED);
             }
+        }
+
+        void EnterEvadeMode(EvadeReason why) override
+        {
+            EscortAI::EnterEvadeMode(why);
+
             if (HasEscortState(STATE_ESCORT_ESCORTING))
             {
+                Reset();
+                if (HadMount)
+                    DoMount();
                 Talk(SAY_TH_LEAVE_COMBAT);
             }
         }
-        void StartWP()
+
+        // Starts his way or goes on after a stop
+        void Continue(Player* player)
         {
-            me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
-            SetEscortPaused(false);
+            bool const run = Stop != STOP_INN;
+            Stop = STOP_NONE;
+            if (HasEscortState(STATE_ESCORT_ESCORTING))
+            {
+                me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                SetEscortPaused(false);
+                return;
+            }
+
+            Start(true, run, player->GetGUID());
+            SetDespawnAtEnd(false);
+            SetDespawnAtFar(false);
         }
+
+        void WaitForPlayers(uint32 stop)
+        {
+            Stop = stop;
+            SetEscortPaused(true);
+            me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+        }
+
+        // His attackers leave, the players can start again from his last station
+        void ResetEvent()
+        {
+            events.Reset();
+            instance->SetData(DATA_THRALL_EVENT, FAIL);
+
+            std::vector<ObjectGuid> const attackers(summons.begin(), summons.end());
+            summons.clear();
+            for (ObjectGuid const& guid : attackers)
+                if (Creature* attacker = ObjectAccessor::GetCreature(*me, guid))
+                    if (attacker->IsAlive())
+                        attacker->DespawnOrUnsummon();
+
+            if (Creature* epochHunter = instance->GetCreature(DATA_EPOCH_HUNTER))
+                epochHunter->AI()->DoAction(ACTION_RESET_EVENT);
+
+            // He respawns in his cell, which may belong to another grid
+            Position const& spawn = ThrallStations[THRALL_STATION_CELL].Pos;
+            me->GetMap()->LoadGrid(spawn.GetPositionX(), spawn.GetPositionY());
+        }
+
+        void Vanish()
+        {
+            Stop = STOP_NONE;
+            me->SetUInt32Value(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_NONE);
+            me->SetVisible(false);
+            me->setActive(false);
+        }
+
         void DoMount()
         {
             me->Mount(SKARLOC_MOUNT_MODEL);
@@ -501,46 +679,61 @@ public:
         {
             Talk(SAY_TH_RANDOM_AGGRO);
             if (me->IsMounted())
-            {
                 DoUnmount();
-                HadMount = true;
-            }
         }
 
         void JustSummoned(Creature* summoned) override
         {
-             switch (summoned->GetEntry())
-             {
-            /// @todo make Scarloc start into event instead, and not start attack directly
-             case NPC_BARN_GUARDSMAN:
-             case NPC_BARN_PROTECTOR:
-             case NPC_BARN_LOOKOUT:
-             case SKARLOC_MOUNT:
-             case EROZION_ENTRY:
-                 break;
-             default:
-                 summoned->AI()->AttackStart(me);
-                 break;
-             }
+            switch (summoned->GetEntry())
+            {
+                case SKARLOC_MOUNT:
+                    break;
+                case NPC_EROZION:
+                    ErozionGUID = summoned->GetGUID();
+                    break;
+                case NPC_BARN_GUARDSMAN:
+                case NPC_BARN_PROTECTOR:
+                case NPC_BARN_LOOKOUT:
+                    summons.Summon(summoned);
+                    break;
+                default:
+                    // The guards of the church are immune as long as nobody has found them
+                    summons.Summon(summoned);
+                    summoned->SetImmuneToAll(SkarlocArrives);
+                    if (!SkarlocArrives)
+                        summoned->AI()->AttackStart(me);
+                    break;
+            }
+        }
+
+        void SummonedCreatureDespawn(Creature* summoned) override
+        {
+            summons.Despawn(summoned);
+
+            // Captain Skarloc has left without a victory of the players
+            if (summoned->GetEntry() == NPC_CAPTAIN_SKARLOC && instance->GetBossState(DATA_CAPTAIN_SKARLOC) != DONE)
+                DoAction(ACTION_RESET_EVENT);
         }
 
         void KilledUnit(Unit* /*victim*/) override
         {
             Talk(SAY_TH_RANDOM_KILL);
         }
-        void JustDied(Unit* killer) override
+
+        void JustDied(Unit* /*killer*/) override
         {
-            instance->SetData(TYPE_THRALL_EVENT, FAIL);
-
-            // Don't do a yell if he kills self (if player goes too far or at the end).
-            if (killer == me)
-                return;
-
             Talk(SAY_TH_RANDOM_DIE);
+            ResetEvent();
+            // The time until he stands at his last station again is an estimate
+            me->DespawnOrUnsummon(15s, 1s);
         }
 
         void UpdateAI(uint32 diff) override
         {
+            events.Update(diff);
+            while (uint32 eventId = events.ExecuteEvent())
+                ExecuteEvent(eventId);
+
             EscortAI::UpdateAI(diff);
 
             if (!UpdateVictim())
@@ -551,6 +744,67 @@ public:
             {
                 Talk(SAY_TH_RANDOM_LOW_HP);
                 LowHp = true;
+            }
+        }
+
+        void ExecuteEvent(uint32 eventId)
+        {
+            switch (eventId)
+            {
+                case EVENT_SKARLOC_ATTACKS:
+                    for (ObjectGuid const& guid : summons)
+                        if (Creature* attacker = ObjectAccessor::GetCreature(*me, guid))
+                            if (attacker->IsAlive() && attacker->IsImmuneToAll())
+                            {
+                                attacker->SetImmuneToAll(false);
+                                attacker->AI()->AttackStart(me);
+                            }
+                    break;
+                case EVENT_BARN_GUARDSMAN:
+                    for (ObjectGuid const& guid : summons)
+                        if (guid.GetEntry() == NPC_BARN_GUARDSMAN)
+                            if (Creature* guardsman = ObjectAccessor::GetCreature(*me, guid))
+                                if (guardsman->IsAlive())
+                                {
+                                    guardsman->AI()->Talk(SAY_BARN_GUARDSMAN);
+                                    break;
+                                }
+                    break;
+                case EVENT_THRALL_TARETHA_SAFE:
+                    Talk(SAY_TH_TARETHA_SAFE);
+                    break;
+                case EVENT_TARETHA_NEVER_MET:
+                    if (Creature* taretha = instance->GetCreature(DATA_TARETHA))
+                        taretha->AI()->Talk(SAY_TA_NEVER_MET);
+                    break;
+                case EVENT_EROZION_APPEARS:
+                    me->SummonCreature(NPC_EROZION, 2646.47f, 680.416f, 55.38f, 4.16f, TEMPSUMMON_TIMED_DESPAWN, 120000);
+                    break;
+                case EVENT_THRALL_WHO:
+                    Talk(SAY_TH_WHO);
+                    //kill credit Creature for quest
+                    for (MapReference const& ref : me->GetMap()->GetPlayers())
+                        if (Player* player = ref.GetSource())
+                            player->KilledMonsterCredit(NPC_ESCAPE_QUEST_TRIGGER);
+                    break;
+                case EVENT_EROZION_EXPLAINS:
+                case EVENT_EROZION_MEMORIES:
+                case EVENT_EROZION_FATE:
+                    if (Creature* erozion = ObjectAccessor::GetCreature(*me, ErozionGUID))
+                        erozion->AI()->Talk(eventId == EVENT_EROZION_EXPLAINS ? SAY_ER_EXPLAIN : (eventId == EVENT_EROZION_MEMORIES ? SAY_ER_MEMORIES : SAY_ER_FATE));
+                    break;
+                case EVENT_TARETHA_FAREWELL:
+                    if (Creature* taretha = instance->GetCreature(DATA_TARETHA))
+                        taretha->AI()->Talk(SAY_TA_FAREWELL);
+                    break;
+                case EVENT_THRALL_FAREWELL:
+                    Talk(SAY_TH_EVENT_COMPLETE);
+                    break;
+                case EVENT_THRALL_LEAVES:
+                    SetEscortPaused(false);
+                    break;
+                default:
+                    break;
             }
         }
     };
@@ -566,12 +820,12 @@ public:
 ######*/
 enum Taretha
 {
+    GOSSIP_MENU_EPOCH1      = 7849,
+    GOSSIP_MENU_EPOCH2      = 7852,
+
     GOSSIP_ID_EPOCH1        = 9610,                        //Thank you for helping Thrall escape, friends. Now I only hope
     GOSSIP_ID_EPOCH2        = 9613                        //Yes, friends. This man was no wizard of
 };
-
-#define GOSSIP_ITEM_EPOCH1      "Strange wizard?"
-#define GOSSIP_ITEM_EPOCH2      "We'll get you out. Taretha. Don't worry. I doubt the wizard would wander too far away."
 
 class npc_taretha : public CreatureScript
 {
@@ -591,24 +845,19 @@ public:
         {
             uint32 const action = player->PlayerTalkClass->GetGossipOptionAction(gossipListId);
             ClearGossipMenuFor(player);
-            InstanceScript* instance = me->GetInstanceScript();
             if (action == GOSSIP_ACTION_INFO_DEF + 1)
             {
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_EPOCH2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
+                AddGossipItemFor(player, GOSSIP_MENU_EPOCH2, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
                 SendGossipMenuFor(player, GOSSIP_ID_EPOCH2, me->GetGUID());
             }
             if (action == GOSSIP_ACTION_INFO_DEF + 2)
             {
                 CloseGossipMenuFor(player);
 
-                if (instance->GetData(TYPE_THRALL_EVENT) == IN_PROGRESS)
+                if (Creature* thrall = GetWaitingThrall())
                 {
-                    instance->SetData(TYPE_THRALL_PART4, IN_PROGRESS);
-                    if (instance->GetGuidData(DATA_EPOCH).IsEmpty())
-                        me->SummonCreature(ENTRY_EPOCH, 2639.13f, 698.55f, 65.43f, 4.59f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 120000);
-
-                    if (Creature* thrall = (ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_THRALL))))
-                        ENSURE_AI(npc_thrall_old_hillsbrad::npc_thrall_old_hillsbradAI, thrall->AI())->StartWP();
+                    me->SummonCreature(NPC_EPOCH_HUNTER, 2639.13f, 698.55f, 65.43f, 4.59f);
+                    ENSURE_AI(npc_thrall_old_hillsbrad::npc_thrall_old_hillsbradAI, thrall->AI())->Continue(player);
                 }
             }
             return true;
@@ -616,10 +865,9 @@ public:
 
         bool GossipHello(Player* player) override
         {
-            InstanceScript* instance = me->GetInstanceScript();
-            if (instance->GetData(TYPE_THRALL_PART3) == DONE && instance->GetData(TYPE_THRALL_PART4) == NOT_STARTED)
+            if (GetWaitingThrall())
             {
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_EPOCH1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+                AddGossipItemFor(player, GOSSIP_MENU_EPOCH1, 0, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
                 SendGossipMenuFor(player, GOSSIP_ID_EPOCH1, me->GetGUID());
             }
             return true;
@@ -644,6 +892,17 @@ public:
         void UpdateAI(uint32 diff) override
         {
             EscortAI::UpdateAI(diff);
+        }
+
+    private:
+        // Thrall waits next to her as long as Epoch Hunter has not been called
+        Creature* GetWaitingThrall()
+        {
+            Creature* thrall = instance->GetCreature(DATA_THRALL);
+            if (!thrall || !thrall->IsAlive() || ENSURE_AI(npc_thrall_old_hillsbrad::npc_thrall_old_hillsbradAI, thrall->AI())->Stop != STOP_INN)
+                return nullptr;
+
+            return thrall;
         }
     };
 

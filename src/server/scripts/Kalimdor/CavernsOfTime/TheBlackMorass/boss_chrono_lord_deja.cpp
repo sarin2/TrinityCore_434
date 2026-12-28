@@ -60,12 +60,18 @@ public:
 
     struct boss_chrono_lord_dejaAI : public BossAI
     {
-        boss_chrono_lord_dejaAI(Creature* creature) : BossAI(creature, TYPE_CRONO_LORD_DEJA) { }
+        boss_chrono_lord_dejaAI(Creature* creature) : BossAI(creature, DATA_CHRONO_LORD_DEJA) { }
 
-        void Reset() override { }
-
-        void JustEngagedWith(Unit* /*who*/) override
+        void JustAppeared() override
         {
+            BossAI::JustAppeared();
+            Talk(SAY_ENTER);
+        }
+
+        void JustEngagedWith(Unit* who) override
+        {
+            BossAI::JustEngagedWith(who);
+
             events.ScheduleEvent(EVENT_ARCANE_BLAST, urand(18000, 23000));
             events.ScheduleEvent(EVENT_TIME_LAPSE, urand(10000, 15000));
             events.ScheduleEvent(EVENT_ARCANE_DISCHARGE, urand(20000, 30000));
@@ -76,7 +82,6 @@ public:
         }
 
         void MoveInLineOfSight(Unit* who) override
-
         {
             //Despawn Time Keeper
             if (who->GetTypeId() == TYPEID_UNIT && who->GetEntry() == NPC_TIME_KEEPER)
@@ -91,16 +96,16 @@ public:
             ScriptedAI::MoveInLineOfSight(who);
         }
 
-        void KilledUnit(Unit* /*victim*/) override
+        void KilledUnit(Unit* victim) override
         {
-            Talk(SAY_SLAY);
+            if (victim->GetTypeId() == TYPEID_PLAYER)
+                Talk(SAY_SLAY);
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit* killer) override
         {
+            BossAI::JustDied(killer);
             Talk(SAY_DEATH);
-
-            instance->SetData(TYPE_RIFT, SPECIAL);
         }
 
         void UpdateAI(uint32 diff) override
@@ -122,7 +127,6 @@ public:
                         events.ScheduleEvent(EVENT_ARCANE_BLAST, urand(15000, 25000));
                         break;
                     case EVENT_TIME_LAPSE:
-                        Talk(SAY_BANISH);
                         DoCast(me, SPELL_TIME_LAPSE);
                         events.ScheduleEvent(EVENT_TIME_LAPSE, urand(15000, 25000));
                         break;

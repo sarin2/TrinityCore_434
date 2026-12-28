@@ -172,6 +172,11 @@ struct boss_felblood_kaelthas : public BossAI
         DoCastAOE(SPELL_CLEAR_FLIGHT, true);
         _EnterEvadeMode();
         summons.DespawnAll();
+
+        for (uint32 statue : { DATA_KAELTHAS_STATUE_LEFT, DATA_KAELTHAS_STATUE_RIGHT })
+            if (GameObject* go = instance->GetGameObject(statue))
+                go->SetGoState(GO_STATE_READY);
+
         _DespawnAtEvade();
     }
 

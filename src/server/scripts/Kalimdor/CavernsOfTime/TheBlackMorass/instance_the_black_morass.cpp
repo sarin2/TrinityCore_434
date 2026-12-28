@@ -17,58 +17,46 @@
 
 /*
 Name: Instance_The_Black_Morass
-%Complete: 50
-Comment: Quest support: 9836, 10297. Currently in progress.
+%Complete: 95
+Comment: Quest support: 9836, 10297.
 Category: Caverns of Time, The Black Morass
 */
 
 #include "ScriptMgr.h"
+#include "EventMap.h"
 #include "InstanceScript.h"
-#include "Log.h"
 #include "Map.h"
+#include "MotionMaster.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
-#include "SpellInfo.h"
 #include "TemporarySummon.h"
 #include "the_black_morass.h"
+#include <limits>
+#include <vector>
 
 namespace TheBlackMorass
 {
-enum Misc
+ObjectData const creatureData[] =
 {
-    SPELL_RIFT_CHANNEL                = 31387,
-    RIFT_BOSS                         = 1
+    { NPC_MEDIVH,   DATA_MEDIVH },
+    { 0,            0           } // END
 };
 
-inline uint32 RandRiftBoss() { return ((rand32() % 2) ? NPC_RIFT_KEEPER : NPC_RIFT_LORD); }
+constexpr uint32 PortalCount = 18;
 
-float PortalLocation[4][4]=
+Position const PortalLocations[] =
 {
-    {-2041.06f, 7042.08f, 29.99f, 1.30f},
-    {-1968.18f, 7042.11f, 21.93f, 2.12f},
-    {-1885.82f, 7107.36f, 22.32f, 3.07f},
-    {-1928.11f, 7175.95f, 22.11f, 3.44f}
-};
-
-struct Wave
-{
-    uint32 PortalBoss;                                      //protector of current portal
-    uint32 NextPortalTime;                                  //time to next portal, or 0 if portal boss need to be killed
-};
-
-static Wave RiftWaves[]=
-{
-    { RIFT_BOSS,                0 },
-    { NPC_CRONO_LORD_DEJA,      0 },
-    { RIFT_BOSS,           120000 },
-    { NPC_TEMPORUS,        140000 },
-    { RIFT_BOSS,           120000 },
-    { NPC_AEONUS,               0 }
+    { -2041.06f, 7042.08f, 29.99f, 1.30f },
+    { -1968.18f, 7042.11f, 21.93f, 2.12f },
+    { -1885.82f, 7107.36f, 22.32f, 3.07f },
+    { -1928.11f, 7175.95f, 22.11f, 3.44f }
 };
 
 enum EventIds
 {
-    EVENT_NEXT_PORTAL = 1
+    EVENT_NEXT_PORTAL = 1,
+    EVENT_OPEN_PORTAL,
+    EVENT_RESET
 };
 
 class instance_the_black_morass : public InstanceMapScript
@@ -78,142 +66,112 @@ public:
 
     struct instance_the_black_morass_InstanceMapScript : public InstanceScript
     {
-        instance_the_black_morass_InstanceMapScript(InstanceMap* map) : InstanceScript(map)
+        instance_the_black_morass_InstanceMapScript(InstanceMap* map) : InstanceScript(map),
+            _eventState(NOT_STARTED), _portalCount(0), _shieldPercent(100), _portalLocation(0)
         {
             SetHeaders(DataHeader);
-            Clear();
-        }
-
-        uint32 m_auiEncounter[EncounterCount];
-
-        uint32 mRiftPortalCount;
-        uint32 mShieldPercent;
-        uint8  mRiftWaveCount;
-        uint8  mRiftWaveId;
-
-        ObjectGuid _medivhGUID;
-        uint8  _currentRiftId;
-
-        void Clear()
-        {
-            memset(&m_auiEncounter, 0, sizeof(m_auiEncounter));
-
-            mRiftPortalCount    = 0;
-            mShieldPercent      = 100;
-            mRiftWaveCount      = 0;
-            mRiftWaveId         = 0;
-
-            _currentRiftId      = 0;
+            SetBossNumber(EncounterCount);
+            LoadObjectData(creatureData, nullptr);
         }
 
         bool IsEncounterInProgress() const override
         {
-            if (GetData(TYPE_MEDIVH) == IN_PROGRESS)
-                return true;
-
-            return false;
+            return _eventState == IN_PROGRESS;
         }
 
         void OnCreatureCreate(Creature* creature) override
         {
-            if (creature->GetEntry() == NPC_MEDIVH)
-                _medivhGUID = creature->GetGUID();
+            InstanceScript::OnCreatureCreate(creature);
+
+            switch (creature->GetEntry())
+            {
+                case NPC_TIME_RIFT:
+                case NPC_RIFT_KEEPER:
+                case NPC_RIFT_LORD:
+                case NPC_CRONO_LORD_DEJA:
+                case NPC_TEMPORUS:
+                case NPC_AEONUS:
+                case NPC_INFINITE_CHRONO_LORD:
+                case NPC_INFINITE_TIMEREAVER:
+                case NPC_INFINITE_ASSASIN:
+                case NPC_INFINITE_WHELP:
+                case NPC_INFINITE_CRONOMANCER:
+                case NPC_INFINITE_EXECUTIONER:
+                case NPC_INFINITE_VANQUISHER:
+                    _eventCreatures.insert(creature->GetGUID());
+                    break;
+                default:
+                    break;
+            }
         }
 
-        //what other conditions to check?
-        bool CanProgressEvent()
+        void OnCreatureRemove(Creature* creature) override
         {
-            if (instance->GetPlayers().isEmpty())
+            InstanceScript::OnCreatureRemove(creature);
+            _eventCreatures.erase(creature->GetGUID());
+            _portalGuards.erase(creature->GetGUID());
+        }
+
+        void OnUnitDeath(Unit* unit) override
+        {
+            if (_eventState != IN_PROGRESS)
+                return;
+
+            if (unit->GetEntry() == NPC_MEDIVH)
+            {
+                // Everything is gone some seconds after his death, he is back after five minutes
+                _eventState = FAIL;
+                _events.Reset();
+                _events.ScheduleEvent(EVENT_RESET, 15s);
+                return;
+            }
+
+            if (!_portalGuards.erase(unit->GetGUID()))
+                return;
+
+            // The bosses give a rest, any other guard brings the next portal as soon as no portal is left
+            if (IsBossPortal(_portalCount))
+            {
+                if (unit->GetEntry() != NPC_RIFT_KEEPER && unit->GetEntry() != NPC_RIFT_LORD)
+                    _events.RescheduleEvent(EVENT_NEXT_PORTAL, 120s);
+            }
+            else if (_portalGuards.empty() && !IsPortalOpening() && _events.GetTimeUntilEvent(EVENT_NEXT_PORTAL) > 4000)
+                _events.RescheduleEvent(EVENT_NEXT_PORTAL, 4s);
+        }
+
+        bool SetBossState(uint32 type, EncounterState state) override
+        {
+            if (!InstanceScript::SetBossState(type, state))
                 return false;
 
-            return true;
-        }
+            if (type == DATA_AEONUS && state == DONE)
+                FinishEvent();
 
-        uint8 GetRiftWaveId()
-        {
-            switch (mRiftPortalCount)
-            {
-            case 6:
-                mRiftWaveId = 2;
-                return 1;
-            case 12:
-                mRiftWaveId = 4;
-                return 3;
-            case 18:
-                return 5;
-            default:
-                return mRiftWaveId;
-            }
+            return true;
         }
 
         void SetData(uint32 type, uint32 data) override
         {
             switch (type)
             {
-            case TYPE_MEDIVH:
-                if (data == SPECIAL && m_auiEncounter[0] == IN_PROGRESS)
-                {
-                    --mShieldPercent;
+                case DATA_EVENT:
+                    if (data != IN_PROGRESS || GetData(DATA_EVENT) != NOT_STARTED)
+                        break;
 
-                    DoUpdateWorldState(WORLD_STATE_BM_SHIELD, mShieldPercent);
+                    _eventState = IN_PROGRESS;
+                    UpdateWorldStates();
+                    // The first portal opens 15 seconds after the start, an estimate
+                    _events.ScheduleEvent(EVENT_NEXT_PORTAL, 3s);
+                    break;
+                case DATA_SHIELD:
+                    if (_eventState != IN_PROGRESS || !_shieldPercent)
+                        break;
 
-                    if (!mShieldPercent)
-                    {
-                        if (Creature* medivh = instance->GetCreature(_medivhGUID))
-                        {
-                            if (medivh->IsAlive())
-                            {
-                                medivh->KillSelf();
-                                m_auiEncounter[0] = FAIL;
-                                m_auiEncounter[1] = NOT_STARTED;
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    if (data == IN_PROGRESS)
-                    {
-                        TC_LOG_DEBUG("scripts", "Instance The Black Morass: Starting event.");
-                        DoUpdateWorldState(WORLD_STATE_BM, 1);
-                        m_auiEncounter[1] = IN_PROGRESS;
-                        ScheduleEventNextPortal(15000);
-                    }
-
-                    if (data == DONE)
-                    {
-                        //this may be completed further out in the post-event
-                        TC_LOG_DEBUG("scripts", "Instance The Black Morass: Event completed.");
-                        Map::PlayerList const& players = instance->GetPlayers();
-
-                        if (!players.isEmpty())
-                        {
-                            for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
-                            {
-                                if (Player* player = itr->GetSource())
-                                {
-                                    if (player->GetQuestStatus(QUEST_OPENING_PORTAL) == QUEST_STATUS_INCOMPLETE)
-                                        player->AreaExploredOrEventHappens(QUEST_OPENING_PORTAL);
-
-                                    if (player->GetQuestStatus(QUEST_MASTER_TOUCH) == QUEST_STATUS_INCOMPLETE)
-                                        player->AreaExploredOrEventHappens(QUEST_MASTER_TOUCH);
-                                }
-                            }
-                        }
-                    }
-
-                    m_auiEncounter[0] = data;
-                }
-                break;
-            case TYPE_RIFT:
-                if (data == SPECIAL)
-                {
-                    if (mRiftPortalCount < 7)
-                        ScheduleEventNextPortal(5000);
-                }
-                else
-                    m_auiEncounter[1] = data;
-                break;
+                    --_shieldPercent;
+                    DoUpdateWorldState(WORLD_STATE_BM_SHIELD, _shieldPercent);
+                    break;
+                default:
+                    break;
             }
         }
 
@@ -221,113 +179,181 @@ public:
         {
             switch (type)
             {
-            case TYPE_MEDIVH:
-                return m_auiEncounter[0];
-            case TYPE_RIFT:
-                return m_auiEncounter[1];
-            case DATA_PORTAL_COUNT:
-                return mRiftPortalCount;
-            case DATA_SHIELD:
-                return mShieldPercent;
+                case DATA_EVENT:
+                    return GetBossState(DATA_AEONUS) == DONE ? DONE : _eventState;
+                case DATA_PORTAL_COUNT:
+                    return _portalCount;
+                case DATA_SHIELD:
+                    return _shieldPercent;
+                default:
+                    break;
             }
             return 0;
         }
 
-        ObjectGuid GetGuidData(uint32 data) const override
+        void Update(uint32 diff) override
         {
-            if (data == DATA_MEDIVH)
-                return _medivhGUID;
+            if (_eventState != IN_PROGRESS && _eventState != FAIL)
+                return;
 
-            return ObjectGuid::Empty;
-        }
-
-        Creature* SummonedPortalBoss(Creature* me)
-        {
-            uint32 entry = RiftWaves[GetRiftWaveId()].PortalBoss;
-
-            if (entry == RIFT_BOSS)
-                entry = RandRiftBoss();
-
-            TC_LOG_DEBUG("scripts", "Instance The Black Morass: Summoning rift boss entry %u.", entry);
-
-            Position pos = me->GetRandomNearPosition(10.0f);
-
-            //normalize Z-level if we can, if rift is not at ground level.
-            pos.m_positionZ = std::max(me->GetMap()->GetHeight(me->GetPhaseShift(), pos.m_positionX, pos.m_positionY, MAX_HEIGHT), me->GetMap()->GetWaterLevel(me->GetPhaseShift(), pos.m_positionX, pos.m_positionY));
-
-            if (Creature* summon = me->SummonCreature(entry, pos, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 600000))
-                return summon;
-
-            TC_LOG_DEBUG("scripts", "Instance The Black Morass: What just happened there? No boss, no loot, no fun...");
-            return nullptr;
-        }
-
-        void DoSpawnPortal()
-        {
-            if (Creature* medivh = instance->GetCreature(_medivhGUID))
+            if (_eventState == IN_PROGRESS && instance->GetPlayers().isEmpty())
             {
-                uint8 tmp = urand(0, 2);
+                ResetEvent();
+                return;
+            }
 
-                if (tmp >= _currentRiftId)
-                    ++tmp;
+            _events.Update(diff);
 
-                TC_LOG_DEBUG("scripts", "Instance The Black Morass: Creating Time Rift at locationId %i (old locationId was %u).", tmp, _currentRiftId);
-
-                _currentRiftId = tmp;
-
-                Creature* temp = medivh->SummonCreature(NPC_TIME_RIFT,
-                    PortalLocation[tmp][0], PortalLocation[tmp][1], PortalLocation[tmp][2], PortalLocation[tmp][3],
-                    TEMPSUMMON_CORPSE_DESPAWN, 0);
-                if (temp)
+            while (uint32 eventId = _events.ExecuteEvent())
+            {
+                switch (eventId)
                 {
-                    temp->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-                    temp->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-
-                    if (Creature* boss = SummonedPortalBoss(temp))
-                    {
-                        if (boss->GetEntry() == NPC_AEONUS)
-                            boss->GetThreatManager().AddThreat(medivh, 0.0f);
-                        else
-                        {
-                            boss->GetThreatManager().AddThreat(temp, 0.0f);
-                            temp->CastSpell(boss, SPELL_RIFT_CHANNEL, false);
-                        }
-                    }
+                    case EVENT_NEXT_PORTAL:
+                        ++_portalCount;
+                        DoUpdateWorldState(WORLD_STATE_BM_RIFT, _portalCount);
+                        _events.ScheduleEvent(EVENT_OPEN_PORTAL, 12s);
+                        if (!IsBossPortal(_portalCount))
+                            _events.ScheduleEvent(EVENT_NEXT_PORTAL, 120s);
+                        break;
+                    case EVENT_OPEN_PORTAL:
+                        OpenPortal();
+                        break;
+                    case EVENT_RESET:
+                        ResetEvent();
+                        break;
+                    default:
+                        break;
                 }
             }
         }
 
-        void Update(uint32 diff) override
+        void ReadSaveDataMore(std::istringstream& data) override
         {
-            if (m_auiEncounter[1] != IN_PROGRESS)
-                return;
+            // Older saves contain nothing but the header
+            if (data.fail())
+                for (uint32 bossId = 0; bossId < EncounterCount; ++bossId)
+                    SetBossState(bossId, NOT_STARTED);
+        }
 
-            //add delay timer?
-            if (!CanProgressEvent())
+    private:
+        static bool IsBossPortal(uint32 portal)
+        {
+            return portal && !(portal % 6);
+        }
+
+        bool IsPortalOpening() const
+        {
+            return _events.GetTimeUntilEvent(EVENT_OPEN_PORTAL) != std::numeric_limits<uint32>::max();
+        }
+
+        void UpdateWorldStates()
+        {
+            DoUpdateWorldState(WORLD_STATE_BM, _eventState == IN_PROGRESS ? 1 : 0);
+            DoUpdateWorldState(WORLD_STATE_BM_SHIELD, _shieldPercent);
+            DoUpdateWorldState(WORLD_STATE_BM_RIFT, _portalCount);
+        }
+
+        // A boss that has been killed in this instance is replaced by a creature without loot
+        uint32 GetPortalGuard() const
+        {
+            switch (_portalCount)
             {
-                Clear();
-                return;
-            }
-
-            Events.Update(diff);
-
-            if (Events.ExecuteEvent() == EVENT_NEXT_PORTAL)
-            {
-                ++mRiftPortalCount;
-                DoUpdateWorldState(WORLD_STATE_BM_RIFT, mRiftPortalCount);
-                DoSpawnPortal();
-                ScheduleEventNextPortal(RiftWaves[GetRiftWaveId()].NextPortalTime);
+                case 6:
+                    return GetBossState(DATA_CHRONO_LORD_DEJA) == DONE ? NPC_INFINITE_CHRONO_LORD : NPC_CRONO_LORD_DEJA;
+                case 12:
+                    return GetBossState(DATA_TEMPORUS) == DONE ? NPC_INFINITE_TIMEREAVER : NPC_TEMPORUS;
+                case PortalCount:
+                    return NPC_AEONUS;
+                default:
+                    return RAND(NPC_RIFT_KEEPER, NPC_RIFT_LORD);
             }
         }
 
-        void ScheduleEventNextPortal(uint32 nextPortalTime)
+        void OpenPortal()
         {
-            if (nextPortalTime > 0)
-                Events.RescheduleEvent(EVENT_NEXT_PORTAL, nextPortalTime);
+            Creature* medivh = GetCreature(DATA_MEDIVH);
+            if (!medivh || !medivh->IsAlive())
+                return;
+
+            uint8 location = urand(0, 2);
+            if (location >= _portalLocation)
+                ++location;
+            _portalLocation = location;
+
+            Creature* rift = medivh->SummonCreature(NPC_TIME_RIFT, PortalLocations[location], TEMPSUMMON_CORPSE_DESPAWN);
+            if (!rift)
+                return;
+
+            rift->setActive(true);
+            rift->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
+
+            Position pos = rift->GetRandomNearPosition(10.0f);
+            // The first rift is not at ground level
+            pos.m_positionZ = std::max(instance->GetHeight(rift->GetPhaseShift(), pos.GetPositionX(), pos.GetPositionY(), MAX_HEIGHT), instance->GetWaterLevel(rift->GetPhaseShift(), pos.GetPositionX(), pos.GetPositionY()));
+
+            Creature* guard = rift->SummonCreature(GetPortalGuard(), pos, TEMPSUMMON_DEAD_DESPAWN);
+            if (!guard)
+                return;
+
+            guard->setActive(true);
+            _portalGuards.insert(guard->GetGUID());
+
+            // The rift of Aeonus closes at once, he goes to Medivh
+            if (guard->GetEntry() == NPC_AEONUS)
+                SendToMedivh(guard, medivh);
+            else
+                rift->AI()->SetGUID(guard->GetGUID());
         }
 
-        protected:
-            EventMap Events;
+        void DespawnEventCreatures()
+        {
+            std::vector<ObjectGuid> const creatures(_eventCreatures.begin(), _eventCreatures.end());
+            for (ObjectGuid const& guid : creatures)
+                if (Creature* creature = instance->GetCreature(guid))
+                    if (creature->IsAlive())
+                        creature->DespawnOrUnsummon();
+        }
+
+        void ResetEvent()
+        {
+            _eventState = NOT_STARTED;
+            _portalCount = 0;
+            _shieldPercent = 100;
+            _events.Reset();
+            UpdateWorldStates();
+            DespawnEventCreatures();
+
+            if (Creature* medivh = GetCreature(DATA_MEDIVH))
+                if (medivh->IsAlive())
+                    medivh->AI()->DoAction(ACTION_RESET_EVENT);
+        }
+
+        void FinishEvent()
+        {
+            _eventState = DONE;
+            _events.Reset();
+            DespawnEventCreatures();
+
+            for (MapReference const& ref : instance->GetPlayers())
+                if (Player* player = ref.GetSource())
+                    for (uint32 questId : { QUEST_OPENING_PORTAL, QUEST_MASTER_TOUCH })
+                        if (player->GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE)
+                            player->AreaExploredOrEventHappens(questId);
+
+            Creature* medivh = GetCreature(DATA_MEDIVH);
+            if (medivh && medivh->IsAlive())
+                medivh->AI()->DoAction(ACTION_FINISH_EVENT);
+            else
+                DoUpdateWorldState(WORLD_STATE_BM, 0);
+        }
+
+        EventMap _events;
+        uint32 _eventState;
+        uint32 _portalCount;
+        uint32 _shieldPercent;
+        uint8 _portalLocation;
+        GuidSet _eventCreatures;
+        GuidSet _portalGuards;
     };
 
     InstanceScript* GetInstanceScript(InstanceMap* map) const override

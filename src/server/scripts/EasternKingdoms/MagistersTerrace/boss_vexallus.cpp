@@ -80,9 +80,10 @@ class boss_vexallus : public CreatureScript
                 _enraged = false;
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                Talk(SAY_KILL);
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_KILL);
             }
 
             void JustEngagedWith(Unit* who) override

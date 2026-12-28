@@ -25,19 +25,46 @@ namespace EscapeFromDurnholdeKeep
 #define OHScriptName "instance_old_hillsbrad"
 constexpr char const* DataHeader = "OH";
 
+constexpr uint32 EncounterCount = 3;
+
 enum OHDataTypes
 {
-    TYPE_BARREL_DIVERSION   = 1,
-    TYPE_THRALL_EVENT       = 2,
-    TYPE_THRALL_PART1       = 3,
-    TYPE_THRALL_PART2       = 4,
-    TYPE_THRALL_PART3       = 5,
-    TYPE_THRALL_PART4       = 6,
+    // Encounter States/Boss GUIDs
+    DATA_LIEUTENANT_DRAKE   = 0,
+    DATA_CAPTAIN_SKARLOC    = 1,
+    DATA_EPOCH_HUNTER       = 2,
 
-    DATA_THRALL             = 7,
-    DATA_TARETHA            = 8,
-    DATA_EPOCH              = 9
+    // Additional Data
+    DATA_BURNED_LODGES      = 3,    // GetData: number of lodges, SetGuidData: barrel which has been used
+    DATA_THRALL_STATION     = 4,
+    DATA_THRALL_EVENT       = 5,
+    DATA_THRALL             = 6,
+    DATA_TARETHA            = 7
+};
 
+// The places where Thrall stands again after his death. They depend on the finished parts of his way
+enum OHThrallStations
+{
+    THRALL_STATION_CELL     = 0,
+    THRALL_STATION_BARN     = 1,    // Captain Skarloc has been defeated
+    THRALL_STATION_INN      = 2     // Taretha has been found
+};
+
+enum OHCreatureIds
+{
+    NPC_LIEUTENANT_DRAKE    = 17848,
+    NPC_CAPTAIN_SKARLOC     = 17862,
+    NPC_THRALL              = 17876,
+    NPC_EPOCH_HUNTER        = 18096,
+    NPC_EROZION             = 18723,
+    NPC_TARETHA             = 18887
+};
+
+enum OHActions
+{
+    ACTION_LEAVE_INN        = 1,    // Thrall: goes out to Epoch Hunter
+    ACTION_RESET_EVENT      = 2,    // Thrall: returns to his last station, Epoch Hunter: disappears with his helpers
+    ACTION_FINAL_SCENE      = 3     // Thrall: Epoch Hunter has been defeated
 };
 
 enum OHWorldStateIds

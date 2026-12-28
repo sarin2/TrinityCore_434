@@ -23,10 +23,14 @@ SDCategory: Magister's Terrace
 EndScriptData */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
+#include "GameTime.h"
 #include "InstanceScript.h"
 #include "magisters_terrace.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
@@ -99,14 +103,14 @@ float LackeyLocations[4][2]=
 
 const uint32 m_auiAddEntries[] =
 {
-    24557,                                                  //Kagani Nightstrike
-    24558,                                                  //Elris Duskhallow
-    24554,                                                  //Eramas Brightblaze
-    24561,                                                  //Yazzaj
-    24559,                                                  //Warlord Salaris
-    24555,                                                  //Garaxxas
-    24553,                                                  //Apoko
-    24556,                                                  //Zelfan
+    NPC_KAGANI_NIGHTSTRIKE,
+    NPC_ELLRYS_DUSKHALLOW,
+    NPC_ERAMAS_BRIGHTBLAZE,
+    NPC_YAZZAI,
+    NPC_WARLORD_SALARIS,
+    NPC_GARAXXAS,
+    NPC_APOKO,
+    NPC_ZELFAN
 };
 
 class boss_priestess_delrissa : public CreatureScript
@@ -153,22 +157,28 @@ public:
         {
             Initialize();
 
+            // Her loot and her reputation are given out when the last companion is dead
+            me->SetCorpseDelay(HOUR);
+            me->SetDisableReputationGain(true);
+
             InitializeLackeys();
         }
 
         //this mean she at some point evaded
         void JustReachedHome() override
         {
+            me->setActive(false);
             instance->SetBossState(DATA_PRIESTESS_DELRISSA, FAIL);
         }
 
         void JustEngagedWith(Unit* who) override
         {
             Talk(SAY_AGGRO);
+            me->setActive(true);
 
             for (uint8 i = 0; i < MAX_ACTIVE_LACKEY; ++i)
                 if (Unit* pAdd = ObjectAccessor::GetUnit(*me, m_auiLackeyGUID[i]))
-                    if (!pAdd->IsEngaged())
+                    if (pAdd->IsAlive() && !pAdd->IsEngaged())
                         AddThreat(who, 0.0f, pAdd);
 
             instance->SetBossState(DATA_PRIESTESS_DELRISSA, IN_PROGRESS);
@@ -180,52 +190,124 @@ public:
             if (!me->IsAlive())
                 return;
 
-            uint8 j = 0;
-
             //it's empty, so first time
             if (LackeyEntryList.empty())
             {
-                //pre-allocate size for speed
-                LackeyEntryList.resize((sizeof(m_auiAddEntries) / sizeof(uint32)));
-
-                //fill vector array with entries from Creature array
-                for (uint8 i = 0; i < LackeyEntryList.size(); ++i)
-                    LackeyEntryList[i] = m_auiAddEntries[i];
-
-                //remove random entries
-                while (LackeyEntryList.size() > MAX_ACTIVE_LACKEY)
-                    LackeyEntryList.erase(LackeyEntryList.begin() + rand32() % LackeyEntryList.size());
-
-                //summon all the remaining in vector
-                for (std::vector<uint32>::const_iterator itr = LackeyEntryList.begin(); itr != LackeyEntryList.end(); ++itr)
+                // The same four stand here again after a wipe, even if she had to respawn
+                uint32 lackeyMask = instance->GetData(DATA_DELRISSA_LACKEYS);
+                if (!lackeyMask)
                 {
-                    if (Creature* pAdd = me->SummonCreature((*itr), LackeyLocations[j][0], LackeyLocations[j][1], fZLocation, fOrientation, TEMPSUMMON_CORPSE_DESPAWN, 0))
-                        m_auiLackeyGUID[j] = pAdd->GetGUID();
+                    std::vector<uint32> indices;
+                    for (uint32 i = 0; i < std::extent<decltype(m_auiAddEntries)>::value; ++i)
+                        indices.push_back(i);
 
-                    ++j;
+                    Trinity::Containers::RandomResize(indices, MAX_ACTIVE_LACKEY);
+                    for (uint32 index : indices)
+                        lackeyMask |= 1 << index;
+
+                    instance->SetData(DATA_DELRISSA_LACKEYS, lackeyMask);
                 }
+
+                for (uint32 i = 0; i < std::extent<decltype(m_auiAddEntries)>::value; ++i)
+                    if (lackeyMask & (1 << i))
+                        LackeyEntryList.push_back(m_auiAddEntries[i]);
             }
-            else
+
+            //summon everyone who is missing
+            for (uint8 i = 0; i < MAX_ACTIVE_LACKEY; ++i)
             {
-                for (std::vector<uint32>::const_iterator itr = LackeyEntryList.begin(); itr != LackeyEntryList.end(); ++itr)
+                if (Creature* lackey = ObjectAccessor::GetCreature(*me, m_auiLackeyGUID[i]))
                 {
-                    Unit* pAdd = ObjectAccessor::GetUnit(*me, m_auiLackeyGUID[j]);
+                    if (lackey->IsAlive())
+                        continue;
 
-                    //object already removed, not exist
-                    if (!pAdd)
-                    {
-                        pAdd = me->SummonCreature((*itr), LackeyLocations[j][0], LackeyLocations[j][1], fZLocation, fOrientation, TEMPSUMMON_CORPSE_DESPAWN, 0);
-                        if (pAdd)
-                            m_auiLackeyGUID[j] = pAdd->GetGUID();
-                    }
-                    ++j;
+                    DespawnLackey(lackey);
                 }
+
+                if (Creature* lackey = me->SummonCreature(LackeyEntryList[i], LackeyLocations[i][0], LackeyLocations[i][1], fZLocation, fOrientation, TEMPSUMMON_DEAD_DESPAWN, 0))
+                    m_auiLackeyGUID[i] = lackey->GetGUID();
             }
+        }
+
+        void DespawnLackey(Creature* lackey)
+        {
+            if (lackey->GetEntry() == NPC_GARAXXAS)
+                if (Creature* pet = ObjectAccessor::GetCreature(*me, lackey->AI()->GetGUID()))
+                    pet->DespawnOrUnsummon();
+
+            lackey->DespawnOrUnsummon();
+        }
+
+        uint8 GetDeadLackeyCount() const
+        {
+            uint8 count = 0;
+            for (ObjectGuid const& guid : m_auiLackeyGUID)
+            {
+                Creature* lackey = ObjectAccessor::GetCreature(*me, guid);
+                if (!lackey || !lackey->IsAlive())
+                    ++count;
+            }
+            return count;
+        }
+
+        // Without a word if she died before her companions, the encounter ends with the last one of all five
+        void LackeyDied()
+        {
+            uint8 const count = GetDeadLackeyCount();
+            if (count == MAX_ACTIVE_LACKEY)
+                me->SetDisableReputationGain(false);
+
+            if (me->IsAlive())
+                Talk(LackeyDeath[count - 1].id);
+            else if (count == MAX_ACTIVE_LACKEY)
+            {
+                me->SetFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
+                SaveRespawnForRestart(me->GetRespawnTime());
+                FinishEncounter();
+                for (MapReference const& ref : me->GetMap()->GetPlayers())
+                    if (Player* player = ref.GetSource())
+                        player->RewardOnKill(me, 1.0f);
+            }
+        }
+
+        // Changes nothing as long as the instance is loaded
+        void SaveRespawnForRestart(time_t respawnTime)
+        {
+            RespawnInfo info;
+            info.type = SPAWN_TYPE_CREATURE;
+            info.spawnId = me->GetSpawnId();
+            info.respawnTime = respawnTime;
+            me->GetMap()->SaveRespawnInfoDB(info);
+        }
+
+        void FinishEncounter()
+        {
+            Talk(SAY_DEATH);
+            instance->SetBossState(DATA_PRIESTESS_DELRISSA, DONE);
+        }
+
+        // She is dead and her companions have won: the whole group has to stand here again
+        void LackeyEvaded()
+        {
+            if (me->IsAlive() || instance->GetBossState(DATA_PRIESTESS_DELRISSA) != IN_PROGRESS)
+                return;
+
+            for (ObjectGuid const& guid : m_auiLackeyGUID)
+                if (Creature* lackey = ObjectAccessor::GetCreature(*me, guid))
+                    if (lackey->IsAlive() && lackey->IsEngaged())
+                        return;
+
+            for (ObjectGuid const& guid : m_auiLackeyGUID)
+                if (Creature* lackey = ObjectAccessor::GetCreature(*me, guid))
+                    DespawnLackey(lackey);
+
+            instance->SetBossState(DATA_PRIESTESS_DELRISSA, FAIL);
+            me->DespawnOrUnsummon(0s, 1s);
         }
 
         void KilledUnit(Unit* victim) override
         {
-            if (victim->GetTypeId() != TYPEID_PLAYER)
+            if (victim->GetTypeId() != TYPEID_PLAYER || !me->IsAlive())
                 return;
 
             Talk(PlayerDeath[PlayersKilled].id);
@@ -236,15 +318,16 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
-            Talk(SAY_DEATH);
-
-            if (instance->GetData(DATA_DELRISSA_DEATH_COUNT) == MAX_ACTIVE_LACKEY)
-                instance->SetBossState(DATA_PRIESTESS_DELRISSA, DONE);
-            else
+            if (GetDeadLackeyCount() == MAX_ACTIVE_LACKEY)
             {
-                if (me->HasFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE))
-                    me->RemoveFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
+                FinishEncounter();
+                return;
             }
+
+            me->RemoveFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
+
+            // The encounter is not over and starts again after a restart of the server, without this she would not stand here then
+            SaveRespawnForRestart(GameTime::GetGameTime());
         }
 
         void UpdateAI(uint32 diff) override
@@ -382,14 +465,14 @@ struct boss_priestess_lackey_commonAI : public ScriptedAI
     void Reset() override
     {
         Initialize();
-        AcquireGUIDs();
 
-        // in case she is not alive and Reset was for some reason called, respawn her (most likely party wipe after killing her)
-        if (Creature* delrissa = instance->GetCreature(DATA_PRIESTESS_DELRISSA))
-        {
-            if (!delrissa->IsAlive())
-                delrissa->Respawn();
-        }
+        if (boss_priestess_delrissa::boss_priestess_delrissaAI* delrissa = GetDelrissaAI())
+            delrissa->LackeyEvaded();
+    }
+
+    void JustReachedHome() override
+    {
+        me->setActive(false);
     }
 
     void JustEngagedWith(Unit* who) override
@@ -397,11 +480,13 @@ struct boss_priestess_lackey_commonAI : public ScriptedAI
         if (!who)
             return;
 
+        AcquireGUIDs();
+        me->setActive(true);
+
         for (uint8 i = 0; i < MAX_ACTIVE_LACKEY; ++i)
             if (Unit* pAdd = ObjectAccessor::GetUnit(*me, m_auiLackeyGUIDs[i]))
-                if (!pAdd->IsEngaged() && pAdd != me)
+                if (pAdd->IsAlive() && !pAdd->IsEngaged() && pAdd != me)
                     AddThreat(who, 0.0f, pAdd);
-
 
         if (Creature* delrissa = instance->GetCreature(DATA_PRIESTESS_DELRISSA))
             if (delrissa->IsAlive() && !delrissa->IsEngaged())
@@ -410,31 +495,8 @@ struct boss_priestess_lackey_commonAI : public ScriptedAI
 
     void JustDied(Unit* /*killer*/) override
     {
-        Creature* delrissa = instance->GetCreature(DATA_PRIESTESS_DELRISSA);
-        uint32 uiLackeyDeathCount = instance->GetData(DATA_DELRISSA_DEATH_COUNT);
-
-        if (!delrissa)
-            return;
-
-        //should delrissa really yell if dead?
-        delrissa->AI()->Talk(LackeyDeath[uiLackeyDeathCount].id);
-
-        instance->SetData(DATA_DELRISSA_DEATH_COUNT, SPECIAL);
-
-        //increase local var, since we now may have four dead
-        ++uiLackeyDeathCount;
-
-        if (uiLackeyDeathCount == MAX_ACTIVE_LACKEY)
-        {
-            //time to make her lootable and complete event if she died before lackeys
-            if (!delrissa->IsAlive())
-            {
-                if (!delrissa->HasFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE))
-                    delrissa->SetFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
-
-                instance->SetBossState(DATA_PRIESTESS_DELRISSA, DONE);
-            }
-        }
+        if (boss_priestess_delrissa::boss_priestess_delrissaAI* delrissa = GetDelrissaAI())
+            delrissa->LackeyDied();
     }
 
     void KilledUnit(Unit* victim) override
@@ -443,13 +505,19 @@ struct boss_priestess_lackey_commonAI : public ScriptedAI
             delrissa->AI()->KilledUnit(victim);
     }
 
-    void AcquireGUIDs()
+    boss_priestess_delrissa::boss_priestess_delrissaAI* GetDelrissaAI() const
     {
         if (Creature* delrissa = instance->GetCreature(DATA_PRIESTESS_DELRISSA))
-        {
+            return ENSURE_AI(boss_priestess_delrissa::boss_priestess_delrissaAI, delrissa->AI());
+
+        return nullptr;
+    }
+
+    void AcquireGUIDs()
+    {
+        if (boss_priestess_delrissa::boss_priestess_delrissaAI* delrissa = GetDelrissaAI())
             for (uint8 i = 0; i < MAX_ACTIVE_LACKEY; ++i)
-                m_auiLackeyGUIDs[i] = ENSURE_AI(boss_priestess_delrissa::boss_priestess_delrissaAI, delrissa->AI())->m_auiLackeyGUID[i];
-        }
+                m_auiLackeyGUIDs[i] = delrissa->m_auiLackeyGUID[i];
     }
 
     void UpdateAI(uint32 diff) override
@@ -656,8 +724,10 @@ public:
             boss_priestess_lackey_commonAI::Reset();
         }
 
-        void JustEngagedWith(Unit* /*who*/) override
+        void JustEngagedWith(Unit* who) override
         {
+            boss_priestess_lackey_commonAI::JustEngagedWith(who);
+
             // Triggered: the spell cannot be cast in combat
             DoCast(me, SPELL_SUMMON_IMP, true);
         }
@@ -960,8 +1030,9 @@ public:
             boss_priestess_lackey_commonAI::Reset();
         }
 
-        void JustEngagedWith(Unit* /*who*/) override
+        void JustEngagedWith(Unit* who) override
         {
+            boss_priestess_lackey_commonAI::JustEngagedWith(who);
             DoCast(me, SPELL_BATTLE_SHOUT);
         }
 
@@ -1083,8 +1154,8 @@ public:
             Initialize();
 
             Unit* pPet = ObjectAccessor::GetUnit(*me, m_uiPetGUID);
-            if (!pPet)
-                me->SummonCreature(NPC_SLIVER, 0.0f, 0.0f, 0.0f, 0.0f, TEMPSUMMON_CORPSE_DESPAWN, 0);
+            if (!pPet || !pPet->IsAlive())
+                me->SummonCreature(NPC_SLIVER, 0.0f, 0.0f, 0.0f, 0.0f, TEMPSUMMON_DEAD_DESPAWN, 0);
 
             boss_priestess_lackey_commonAI::Reset();
         }
@@ -1092,6 +1163,11 @@ public:
         void JustSummoned(Creature* summoned) override
         {
             m_uiPetGUID = summoned->GetGUID();
+        }
+
+        ObjectGuid GetGUID(int32 /*id*/) const override
+        {
+            return m_uiPetGUID;
         }
 
         void UpdateAI(uint32 diff) override

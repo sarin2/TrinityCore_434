@@ -15,32 +15,59 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-/* ScriptData
-SDName: Instance_Old_Hillsbrad
-SD%Complete: 75
-SDComment: If thrall escort fail, all parts will reset. In future, save sub-parts and continue from last known.
-SDCategory: Caverns of Time, Old Hillsbrad Foothills
-EndScriptData */
-
 #include "ScriptMgr.h"
+#include "EventMap.h"
+#include "GameObject.h"
 #include "InstanceScript.h"
-#include "Log.h"
 #include "Map.h"
 #include "old_hillsbrad.h"
 #include "Player.h"
-#include "ScriptedCreature.h"
+#include "TemporarySummon.h"
+#include <bitset>
+#include <map>
+#include <tuple>
 
 namespace EscapeFromDurnholdeKeep
 {
-#define MAX_ENCOUNTER      6
+ObjectData const creatureData[] =
+{
+    { NPC_LIEUTENANT_DRAKE, DATA_LIEUTENANT_DRAKE   },
+    { NPC_CAPTAIN_SKARLOC,  DATA_CAPTAIN_SKARLOC    },
+    { NPC_EPOCH_HUNTER,     DATA_EPOCH_HUNTER       },
+    { NPC_THRALL,           DATA_THRALL             },
+    { NPC_TARETHA,          DATA_TARETHA            },
+    { 0,                    0                       } // END
+};
 
-#define THRALL_ENTRY    17876
-#define TARETHA_ENTRY   18887
-#define EPOCH_ENTRY    18096
+enum OldHillsbradMisc
+{
+    GO_BARREL                       = 182589,
+    GO_ROARING_FLAME                = 182592,
 
-#define DRAKE_ENTRY             17848
+    NPC_INFINITE_SLAYER             = 18170,
+    NPC_INFINITE_DEFILER            = 18171,
+    NPC_INFINITE_SABOTEUR           = 18172,
 
-#define LODGE_QUEST_TRIGGER     20155
+    LODGE_QUEST_TRIGGER             = 20155,
+
+    EVENT_LODGES_BURNED             = 1,
+    EVENT_SUMMON_LIEUTENANT_DRAKE
+};
+
+constexpr size_t LodgeCount = 5;
+
+// The middle of the internment lodges
+Position const LodgePositions[LodgeCount] =
+{
+    { 2066.0f, 112.0f, 54.6f },
+    { 2075.0f,  71.0f, 53.8f },
+    { 2105.0f,  50.0f, 53.6f },
+    { 2165.0f, 250.0f, 53.9f },
+    { 2211.0f, 255.0f, 54.1f }
+};
+
+Position const LieutenantDrakeSummonPosition = { 2128.43f, 71.01f, 64.42f, 1.74f };
+Position const ThrallSpawnPosition = { 2231.89f, 119.956f, 82.2979f };
 
 class instance_old_hillsbrad : public InstanceMapScript
 {
@@ -49,184 +76,244 @@ public:
 
     struct instance_old_hillsbrad_InstanceMapScript : public InstanceScript
     {
-        instance_old_hillsbrad_InstanceMapScript(InstanceMap* map) : InstanceScript(map)
+        instance_old_hillsbrad_InstanceMapScript(InstanceMap* map) : InstanceScript(map), _thrallStation(THRALL_STATION_CELL)
         {
             SetHeaders(DataHeader);
-            memset(&m_auiEncounter, 0, sizeof(m_auiEncounter));
-
-            mBarrelCount = 0;
-            mThrallEventCount = 0;
+            SetBossNumber(EncounterCount);
+            LoadObjectData(creatureData, nullptr);
         }
 
-        uint32 m_auiEncounter[MAX_ENCOUNTER];
-        uint32 mBarrelCount;
-        uint32 mThrallEventCount;
-
-        ObjectGuid ThrallGUID;
-        ObjectGuid TarethaGUID;
-        ObjectGuid EpochGUID;
-
-        Player* GetPlayerInMap()
+        void OnPlayerEnter(Player* /*player*/) override
         {
-            Map::PlayerList const& players = instance->GetPlayers();
-            if (!players.isEmpty())
-            {
-                for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
-                {
-                    if (Player* player = itr->GetSource())
-                        return player;
-                }
-            }
-
-            TC_LOG_DEBUG("scripts", "Instance Old Hillsbrad: GetPlayerInMap, but PlayerList is empty!");
-            return nullptr;
-        }
-
-        void UpdateQuestCredit()
-        {
-            Map::PlayerList const& players = instance->GetPlayers();
-            if (!players.isEmpty())
-            {
-                for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
-                {
-                    if (Player* player = itr->GetSource())
-                        player->KilledMonsterCredit(LODGE_QUEST_TRIGGER);
-                }
-            }
+            // Thrall moves from his spawn point to his last station, the way there may not lead through the grid of his cell
+            if (_thrallStation != THRALL_STATION_CELL)
+                instance->LoadGrid(ThrallSpawnPosition.GetPositionX(), ThrallSpawnPosition.GetPositionY());
         }
 
         void OnCreatureCreate(Creature* creature) override
         {
-            switch (creature->GetEntry())
+            InstanceScript::OnCreatureCreate(creature);
+
+            if (!creature->IsSummon())
+                return;
+
+            // The attackers of Thrall come again at every new try, but altogether they pay only as much as in a single one
+            AttackerPlace const place(creature->GetEntry(), int32(creature->GetPositionX()), int32(creature->GetPositionY()));
+            _attackers[creature->GetGUID()] = place;
+
+            auto itr = _paidAttackers.find(place);
+            if (itr != _paidAttackers.end() && itr->second >= GetAttackerCount(creature->GetEntry()))
             {
-                case THRALL_ENTRY:
-                    ThrallGUID = creature->GetGUID();
+                creature->SetLootMode(0);
+                creature->SetDisableReputationGain(true);
+            }
+        }
+
+        void OnCreatureRemove(Creature* creature) override
+        {
+            InstanceScript::OnCreatureRemove(creature);
+            _attackers.erase(creature->GetGUID());
+        }
+
+        void OnUnitDeath(Unit* unit) override
+        {
+            Creature* creature = unit->ToCreature();
+            if (!creature || !creature->hasLootRecipient())
+                return;
+
+            auto itr = _attackers.find(creature->GetGUID());
+            if (itr != _attackers.end())
+                ++_paidAttackers[itr->second];
+        }
+
+        void OnGameObjectCreate(GameObject* go) override
+        {
+            InstanceScript::OnGameObjectCreate(go);
+
+            switch (go->GetEntry())
+            {
+                case GO_BARREL:
+                case GO_ROARING_FLAME:
+                {
+                    size_t const lodge = GetLodge(go);
+                    _lodgeObjects[lodge].insert(go->GetGUID());
+                    if (_burnedLodges.test(lodge))
+                        SetOnFire(go);
                     break;
-                case TARETHA_ENTRY:
-                    TarethaGUID = creature->GetGUID();
-                    break;
-                case EPOCH_ENTRY:
-                    EpochGUID = creature->GetGUID();
+                }
+                default:
                     break;
             }
+        }
+
+        void OnGameObjectRemove(GameObject* go) override
+        {
+            InstanceScript::OnGameObjectRemove(go);
+
+            if (go->GetEntry() == GO_BARREL || go->GetEntry() == GO_ROARING_FLAME)
+                _lodgeObjects[GetLodge(go)].erase(go->GetGUID());
+        }
+
+        bool SetBossState(uint32 type, EncounterState state) override
+        {
+            if (!InstanceScript::SetBossState(type, state))
+                return false;
+
+            if (type == DATA_CAPTAIN_SKARLOC && state == DONE)
+                SetData(DATA_THRALL_STATION, THRALL_STATION_BARN);
+
+            return true;
         }
 
         void SetData(uint32 type, uint32 data) override
         {
-            Player* player = GetPlayerInMap();
-
-            if (!player)
-            {
-                TC_LOG_DEBUG("scripts", "Instance Old Hillsbrad: SetData (Type: %u Data %u) cannot find any player.", type, data);
-                return;
-            }
-
             switch (type)
             {
-                case TYPE_BARREL_DIVERSION:
-                {
-                    if (data == IN_PROGRESS)
+                case DATA_THRALL_STATION:
+                    if (data > _thrallStation)
                     {
-                        if (mBarrelCount >= 5)
-                            return;
-
-                        ++mBarrelCount;
-                        DoUpdateWorldState(WORLD_STATE_OH, mBarrelCount);
-
-                        TC_LOG_DEBUG("scripts", "Instance Old Hillsbrad: go_barrel_old_hillsbrad count %u", mBarrelCount);
-
-                        m_auiEncounter[0] = IN_PROGRESS;
-
-                        if (mBarrelCount == 5)
-                        {
-                            UpdateQuestCredit();
-                            player->SummonCreature(DRAKE_ENTRY, 2128.43f, 71.01f, 64.42f, 1.74f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 1800000);
-                            m_auiEncounter[0] = DONE;
-                        }
+                        _thrallStation = data;
+                        SaveToDB();
                     }
                     break;
-                }
-                case TYPE_THRALL_EVENT:
-                {
+                case DATA_THRALL_EVENT:
                     if (data == FAIL)
-                    {
-                        if (mThrallEventCount <= 20)
-                        {
-                            ++mThrallEventCount;
-                            m_auiEncounter[1] = NOT_STARTED;
-                            TC_LOG_DEBUG("scripts", "Instance Old Hillsbrad: Thrall event failed %u times. Resetting all sub-events.", mThrallEventCount);
-                            m_auiEncounter[2] = NOT_STARTED;
-                            m_auiEncounter[3] = NOT_STARTED;
-                            m_auiEncounter[4] = NOT_STARTED;
-                            m_auiEncounter[5] = NOT_STARTED;
-                        }
-                        else
-                        {
-                            m_auiEncounter[1] = data;
-                            m_auiEncounter[2] = data;
-                            m_auiEncounter[3] = data;
-                            m_auiEncounter[4] = data;
-                            m_auiEncounter[5] = data;
-                            TC_LOG_DEBUG("scripts", "Instance Old Hillsbrad: Thrall event failed %u times. Resetting all sub-events.", mThrallEventCount);
-                        }
-                    }
-                    else
-                        m_auiEncounter[1] = data;
-                    TC_LOG_DEBUG("scripts", "Instance Old Hillsbrad: Thrall escort event adjusted to data %u.", data);
+                        for (uint32 bossId : { DATA_CAPTAIN_SKARLOC, DATA_EPOCH_HUNTER })
+                            if (GetBossState(bossId) == IN_PROGRESS)
+                                SetBossState(bossId, FAIL);
                     break;
-                }
-                case TYPE_THRALL_PART1:
-                    m_auiEncounter[2] = data;
-                    TC_LOG_DEBUG("scripts", "Instance Old Hillsbrad: Thrall event part I adjusted to data %u.", data);
-                    break;
-                case TYPE_THRALL_PART2:
-                    m_auiEncounter[3] = data;
-                    TC_LOG_DEBUG("scripts", "Instance Old Hillsbrad: Thrall event part II adjusted to data %u.", data);
-                    break;
-                case TYPE_THRALL_PART3:
-                    m_auiEncounter[4] = data;
-                    TC_LOG_DEBUG("scripts", "Instance Old Hillsbrad: Thrall event part III adjusted to data %u.", data);
-                    break;
-                case TYPE_THRALL_PART4:
-                    m_auiEncounter[5] = data;
-                     TC_LOG_DEBUG("scripts", "Instance Old Hillsbrad: Thrall event part IV adjusted to data %u.", data);
+                default:
                     break;
             }
         }
 
-        uint32 GetData(uint32 data) const override
+        void SetGuidData(uint32 type, ObjectGuid data) override
         {
-            switch (data)
+            if (type != DATA_BURNED_LODGES)
+                return;
+
+            GameObject* barrel = instance->GetGameObject(data);
+            if (!barrel)
+                return;
+
+            size_t const lodge = GetLodge(barrel);
+            if (_burnedLodges.test(lodge))
+                return;
+
+            _burnedLodges.set(lodge);
+            for (ObjectGuid const& guid : _lodgeObjects[lodge])
+                if (GameObject* go = instance->GetGameObject(guid))
+                    SetOnFire(go);
+
+            DoUpdateWorldState(WORLD_STATE_OH, uint32(_burnedLodges.count()));
+            SaveToDB();
+
+            if (_burnedLodges.all())
+                _events.ScheduleEvent(EVENT_LODGES_BURNED, 17s + 200ms);
+        }
+
+        uint32 GetData(uint32 type) const override
+        {
+            switch (type)
             {
-                case TYPE_BARREL_DIVERSION:
-                    return m_auiEncounter[0];
-                case TYPE_THRALL_EVENT:
-                    return m_auiEncounter[1];
-                case TYPE_THRALL_PART1:
-                    return m_auiEncounter[2];
-                case TYPE_THRALL_PART2:
-                    return m_auiEncounter[3];
-                case TYPE_THRALL_PART3:
-                    return m_auiEncounter[4];
-                case TYPE_THRALL_PART4:
-                    return m_auiEncounter[5];
+                case DATA_BURNED_LODGES:
+                    return uint32(_burnedLodges.count());
+                case DATA_THRALL_STATION:
+                    return _thrallStation;
+                default:
+                    break;
             }
             return 0;
         }
 
-        ObjectGuid GetGuidData(uint32 data) const override
+        void Update(uint32 diff) override
         {
-            switch (data)
+            _events.Update(diff);
+
+            while (uint32 eventId = _events.ExecuteEvent())
             {
-                case DATA_THRALL:
-                    return ThrallGUID;
-                case DATA_TARETHA:
-                    return TarethaGUID;
-                case DATA_EPOCH:
-                    return EpochGUID;
+                switch (eventId)
+                {
+                    case EVENT_LODGES_BURNED:
+                        for (MapReference const& ref : instance->GetPlayers())
+                            if (Player* player = ref.GetSource())
+                                player->KilledMonsterCredit(LODGE_QUEST_TRIGGER);
+                        [[fallthrough]];
+                    case EVENT_SUMMON_LIEUTENANT_DRAKE:
+                        instance->SummonCreature(NPC_LIEUTENANT_DRAKE, LieutenantDrakeSummonPosition);
+                        break;
+                    default:
+                        break;
+                }
             }
-            return ObjectGuid::Empty;
         }
+
+        void WriteSaveDataMore(std::ostringstream& data) override
+        {
+            data << _burnedLodges.to_ulong() << ' ' << _thrallStation;
+        }
+
+        void ReadSaveDataMore(std::istringstream& data) override
+        {
+            // Older saves contain nothing but the header
+            if (data.fail())
+                for (uint32 bossId = 0; bossId < EncounterCount; ++bossId)
+                    SetBossState(bossId, NOT_STARTED);
+
+            uint32 burnedLodges = 0;
+            uint32 thrallStation = THRALL_STATION_CELL;
+            data >> burnedLodges >> thrallStation;
+
+            _burnedLodges = std::bitset<LodgeCount>(burnedLodges);
+            _thrallStation = std::min<uint32>(thrallStation, THRALL_STATION_INN);
+
+            DoUpdateWorldState(WORLD_STATE_OH, uint32(_burnedLodges.count()));
+
+            if (_burnedLodges.all() && GetBossState(DATA_LIEUTENANT_DRAKE) != DONE)
+                _events.ScheduleEvent(EVENT_SUMMON_LIEUTENANT_DRAKE, 1s);
+        }
+
+    private:
+        // Entry and place of appearance
+        using AttackerPlace = std::tuple<uint32, int32, int32>;
+
+        // How often an attacker appears at the same place on the way of Thrall
+        static uint32 GetAttackerCount(uint32 entry)
+        {
+            switch (entry)
+            {
+                case NPC_INFINITE_SLAYER:
+                case NPC_INFINITE_DEFILER:
+                case NPC_INFINITE_SABOTEUR:
+                    return 3;
+                default:
+                    return 1;
+            }
+        }
+
+        static size_t GetLodge(GameObject const* go)
+        {
+            return std::distance(std::begin(LodgePositions), std::min_element(std::begin(LodgePositions), std::end(LodgePositions), [go](Position const& left, Position const& right)
+            {
+                return go->GetExactDist2dSq(left) < go->GetExactDist2dSq(right);
+            }));
+        }
+
+        // The flames are not spawned by default and burn until the instance is reset
+        static void SetOnFire(GameObject* go)
+        {
+            if (go->GetEntry() == GO_BARREL)
+                go->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+            else
+                go->SetRespawnTime(7 * DAY);
+        }
+
+        EventMap _events;
+        std::bitset<LodgeCount> _burnedLodges;
+        GuidSet _lodgeObjects[LodgeCount];
+        uint32 _thrallStation;
+        std::map<ObjectGuid, AttackerPlace> _attackers;
+        std::map<AttackerPlace, uint32> _paidAttackers;
     };
 
     InstanceScript* GetInstanceScript(InstanceMap* map) const override

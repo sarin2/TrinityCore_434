@@ -60,22 +60,27 @@ public:
 
     struct boss_aeonusAI : public BossAI
     {
-        boss_aeonusAI(Creature* creature) : BossAI(creature, TYPE_AEONUS) { }
+        boss_aeonusAI(Creature* creature) : BossAI(creature, DATA_AEONUS) { }
 
-        void Reset() override { }
-
-        void JustEngagedWith(Unit* /*who*/) override
+        void JustAppeared() override
         {
+            BossAI::JustAppeared();
+            Talk(SAY_ENTER);
+        }
+
+        void JustEngagedWith(Unit* who) override
+        {
+            BossAI::JustEngagedWith(who);
+
             events.ScheduleEvent(EVENT_SANDBREATH, urand(15000, 30000));
-            events.ScheduleEvent(EVENT_TIMESTOP, urand(10000, 15000));
-            events.ScheduleEvent(EVENT_FRENZY, urand(30000, 45000));
+            events.ScheduleEvent(EVENT_TIMESTOP, urand(26000, 39000));
+            events.ScheduleEvent(EVENT_FRENZY, urand(22000, 32000));
             events.ScheduleEvent(EVENT_CLEAVE, urand(5000, 9000));
 
             Talk(SAY_AGGRO);
         }
 
         void MoveInLineOfSight(Unit* who) override
-
         {
             //Despawn Time Keeper
             if (who->GetTypeId() == TYPEID_UNIT && who->GetEntry() == NPC_TIME_KEEPER)
@@ -90,12 +95,10 @@ public:
             ScriptedAI::MoveInLineOfSight(who);
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit* killer) override
         {
+            BossAI::JustDied(killer);
             Talk(SAY_DEATH);
-
-            instance->SetData(TYPE_RIFT, DONE);
-            instance->SetData(TYPE_MEDIVH, DONE); // FIXME: later should be removed
         }
 
         void KilledUnit(Unit* who) override
@@ -125,12 +128,12 @@ public:
                         break;
                     case EVENT_TIMESTOP:
                         DoCastVictim(SPELL_TIME_STOP);
-                        events.ScheduleEvent(EVENT_TIMESTOP, urand(20000, 35000));
+                        events.ScheduleEvent(EVENT_TIMESTOP, urand(15000, 21000));
                         break;
                     case EVENT_FRENZY:
                          Talk(EMOTE_FRENZY);
                          DoCast(me, SPELL_ENRAGE);
-                        events.ScheduleEvent(EVENT_FRENZY, urand(20000, 35000));
+                        events.ScheduleEvent(EVENT_FRENZY, urand(28000, 35000));
                         break;
                     case EVENT_CLEAVE:
                         // The interval is an estimate

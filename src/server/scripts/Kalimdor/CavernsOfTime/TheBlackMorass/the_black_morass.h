@@ -25,18 +25,26 @@ namespace TheBlackMorass
 #define TBMScriptName "instance_the_black_morass"
 constexpr char const* DataHeader = "TBM";
 
-uint32 const EncounterCount             = 2;
+uint32 const EncounterCount             = 3;
 
 enum TBMDataTypes
 {
-    TYPE_MEDIVH                         = 1,
-    TYPE_RIFT                           = 2,
-    TYPE_AEONUS                         = 3,
-    TYPE_TEMPORUS                       = 4,
-    TYPE_CRONO_LORD_DEJA                = 5,
-    DATA_MEDIVH                         = 10,
-    DATA_PORTAL_COUNT                   = 11,
-    DATA_SHIELD                         = 12
+    // Encounters
+    DATA_CHRONO_LORD_DEJA               = 0,
+    DATA_TEMPORUS                       = 1,
+    DATA_AEONUS                         = 2,
+
+    // Additional data
+    DATA_MEDIVH                         = 3,
+    DATA_EVENT                          = 4,        // state of the whole event
+    DATA_PORTAL_COUNT                   = 5,
+    DATA_SHIELD                         = 6         // SetData takes away one percent
+};
+
+enum TBMActions
+{
+    ACTION_RESET_EVENT                  = 1,
+    ACTION_FINISH_EVENT
 };
 
 enum TBMWorldStateIds
@@ -62,12 +70,17 @@ enum TBMCreatureIds
     NPC_CRONO_LORD_DEJA                 = 17879,
     NPC_TEMPORUS                        = 17880,
     NPC_AEONUS                          = 17881,
+    NPC_INFINITE_CHRONO_LORD            = 21697,
+    NPC_INFINITE_TIMEREAVER             = 21698,
     NPC_INFINITE_ASSASIN                = 17835,
     NPC_INFINITE_WHELP                  = 21818,
     NPC_INFINITE_CRONOMANCER            = 17892,
     NPC_INFINITE_EXECUTIONER            = 18994,
     NPC_INFINITE_VANQUISHER             = 18995
 };
+
+// Sends a creature on foot to the place from which it attacks the shield of Medivh. It returns there after a fight
+void SendToMedivh(Creature* creature, Creature* medivh);
 
 template <class AI, class T>
 inline AI* GetBlackMorassAI(T* obj)

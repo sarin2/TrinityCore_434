@@ -17,8 +17,8 @@
 
 /* ScriptData
 SDName: Boss_Captain_Skarloc
-SD%Complete: 75
-SDComment: Missing adds, missing waypoints to move up to Thrall once spawned + speech before enter combat.
+SD%Complete: 95
+SDComment: His arrival with the two guards is part of Thrall's script
 SDCategory: Caverns of Time, Old Hillsbrad Foothills
 EndScriptData */
 
@@ -49,118 +49,101 @@ enum CaptainSkarloc
     SPELL_CONSECRATION          = 38385
 };
 
+enum CaptainSkarlocEvents
+{
+    EVENT_HOLY_LIGHT            = 1,
+    EVENT_CLEANSE,
+    EVENT_HAMMER_OF_JUSTICE,
+    EVENT_HOLY_SHIELD,
+    EVENT_DEVOTION_AURA,
+    EVENT_CONSECRATION,
+    EVENT_TAUNT
+};
+
 class boss_captain_skarloc : public CreatureScript
 {
 public:
     boss_captain_skarloc() : CreatureScript("boss_captain_skarloc") { }
 
-    struct boss_captain_skarlocAI : public ScriptedAI
+    struct boss_captain_skarlocAI : public BossAI
     {
-        boss_captain_skarlocAI(Creature* creature) : ScriptedAI(creature)
+        boss_captain_skarlocAI(Creature* creature) : BossAI(creature, DATA_CAPTAIN_SKARLOC) { }
+
+        void JustAppeared() override
         {
-            Initialize();
-            instance = creature->GetInstanceScript();
+            BossAI::JustAppeared();
+            Talk(SAY_ENTER);
         }
 
-        void Initialize()
+        void JustEngagedWith(Unit* who) override
         {
-            Holy_Light_Timer = urand(20000, 30000);
-            Cleanse_Timer = 10000;
-            HammerOfJustice_Timer = urand(20000, 35000);
-            HolyShield_Timer = 240000;
-            DevotionAura_Timer = 3000;
-            Consecration_Timer = 8000;
-        }
-
-        InstanceScript* instance;
-
-        uint32 Holy_Light_Timer;
-        uint32 Cleanse_Timer;
-        uint32 HammerOfJustice_Timer;
-        uint32 HolyShield_Timer;
-        uint32 DevotionAura_Timer;
-        uint32 Consecration_Timer;
-
-        void Reset() override
-        {
-            Initialize();
-        }
-
-        void JustEngagedWith(Unit* /*who*/) override
-        {
-            //This is not correct. Should taunt Thrall before engage in combat
+            BossAI::JustEngagedWith(who);
             Talk(SAY_TAUNT1);
-            Talk(SAY_TAUNT2);
+
+            events.ScheduleEvent(EVENT_DEVOTION_AURA, 3s);
+            events.ScheduleEvent(EVENT_HAMMER_OF_JUSTICE, 4s, 6s);
+            events.ScheduleEvent(EVENT_CLEANSE, 10s);
+            // The moment of the second taunt is an estimate
+            events.ScheduleEvent(EVENT_TAUNT, 12s);
+            if (IsHeroic())
+                events.ScheduleEvent(EVENT_CONSECRATION, 15s, 18s);
+            events.ScheduleEvent(EVENT_HOLY_LIGHT, 20s, 30s);
+            events.ScheduleEvent(EVENT_HOLY_SHIELD, 240s);
         }
 
-        void KilledUnit(Unit* /*victim*/) override
+        void KilledUnit(Unit* victim) override
         {
-            Talk(SAY_SLAY);
+            if (victim->GetTypeId() == TYPEID_PLAYER || victim->GetEntry() == NPC_THRALL)
+                Talk(SAY_SLAY);
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit* killer) override
         {
+            BossAI::JustDied(killer);
             Talk(SAY_DEATH);
-
-            if (instance->GetData(TYPE_THRALL_EVENT) == IN_PROGRESS)
-                instance->SetData(TYPE_THRALL_PART1, DONE);
         }
 
-        void UpdateAI(uint32 diff) override
+        void EnterEvadeMode(EvadeReason /*why*/) override
         {
-            //Return since we have no target
-            if (!UpdateVictim())
-                return;
+            // Thrall notices that he is gone and returns to his cell
+            me->DespawnOrUnsummon();
+        }
 
-            // A spell whose turn came during the cast of Holy Light failed. Holy Light is repeated every 30 seconds and Hammer of Justice every 60, so the hammer could fail during the whole fight.
-            if (me->HasUnitState(UNIT_STATE_CASTING))
-                return;
-
-            //Holy_Light
-            if (Holy_Light_Timer <= diff)
+        void ExecuteEvent(uint32 eventId) override
+        {
+            switch (eventId)
             {
-                DoCast(me, SPELL_HOLY_LIGHT);
-                Holy_Light_Timer = 30000;
-            } else Holy_Light_Timer -= diff;
-
-            //Cleanse
-            if (Cleanse_Timer <= diff)
-            {
-                DoCast(me, SPELL_CLEANSE);
-                Cleanse_Timer = 10000;
-            } else Cleanse_Timer -= diff;
-
-            //Hammer of Justice
-            if (HammerOfJustice_Timer <= diff)
-            {
-                DoCastVictim(SPELL_HAMMER_OF_JUSTICE);
-                HammerOfJustice_Timer = 60000;
-            } else HammerOfJustice_Timer -= diff;
-
-            //Holy Shield
-            if (HolyShield_Timer <= diff)
-            {
-                DoCast(me, SPELL_HOLY_SHIELD);
-                HolyShield_Timer = 240000;
-            } else HolyShield_Timer -= diff;
-
-            //Devotion_Aura
-            if (DevotionAura_Timer <= diff)
-            {
-                DoCast(me, SPELL_DEVOTION_AURA);
-                DevotionAura_Timer = urand(45000, 55000);
-            } else DevotionAura_Timer -= diff;
-
-            //Consecration
-            if (Consecration_Timer <= diff)
-            {
-                // Heroic only. The spell lasts 20 seconds, the interval is an estimate which avoids two overlapping areas.
-                if (IsHeroic())
+                case EVENT_HOLY_LIGHT:
+                    DoCast(me, SPELL_HOLY_LIGHT);
+                    events.Repeat(30s);
+                    break;
+                case EVENT_CLEANSE:
+                    DoCast(me, SPELL_CLEANSE);
+                    events.Repeat(10s);
+                    break;
+                case EVENT_HAMMER_OF_JUSTICE:
+                    DoCastVictim(SPELL_HAMMER_OF_JUSTICE);
+                    events.Repeat(11s, 16s);
+                    break;
+                case EVENT_HOLY_SHIELD:
+                    DoCast(me, SPELL_HOLY_SHIELD);
+                    events.Repeat(240s);
+                    break;
+                case EVENT_DEVOTION_AURA:
+                    DoCast(me, SPELL_DEVOTION_AURA);
+                    events.Repeat(45s, 55s);
+                    break;
+                case EVENT_CONSECRATION:
+                    // The spell lasts 20 seconds, the interval is an estimate which avoids two overlapping areas.
                     DoCast(me, SPELL_CONSECRATION);
-                Consecration_Timer = urand(20000, 25000);
-            } else Consecration_Timer -= diff;
-
-            DoMeleeAttackIfReady();
+                    events.Repeat(20s, 25s);
+                    break;
+                case EVENT_TAUNT:
+                    Talk(SAY_TAUNT2);
+                    break;
+                default:
+                    break;
+            }
         }
     };
 

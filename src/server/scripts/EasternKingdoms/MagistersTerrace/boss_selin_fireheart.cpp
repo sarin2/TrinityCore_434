@@ -30,8 +30,9 @@ enum Says
     SAY_ENERGY                      = 1,
     SAY_EMPOWERED                   = 2,
     SAY_KILL                        = 3,
-    SAY_DEATH                       = 4,
-    EMOTE_CRYSTAL                   = 5
+    SAY_EXHAUSTED                   = 4,
+    EMOTE_CRYSTAL                   = 5,
+    SAY_KILL_EMPOWERED              = 6
 };
 
 enum Spells
@@ -39,6 +40,7 @@ enum Spells
     // Crystal effect spells
     SPELL_FEL_CRYSTAL_DUMMY         = 44329,
     SPELL_MANA_RAGE                 = 44320,               // This spell triggers 44321, which changes scale and regens mana Requires an entry in spell_script_target
+    SPELL_MANA_RAGE_EMPOWER         = 44321,
 
     // Selin's spells
     SPELL_DRAIN_LIFE                = 44294,
@@ -75,19 +77,22 @@ class boss_selin_fireheart : public CreatureScript
 
         struct boss_selin_fireheartAI : public BossAI
         {
-            boss_selin_fireheartAI(Creature* creature) : BossAI(creature, DATA_SELIN_FIREHEART), _scheduledEvents(false) { }
+            boss_selin_fireheartAI(Creature* creature) : BossAI(creature, DATA_SELIN_FIREHEART), _scheduledEvents(false), _firstCrystal(true) { }
 
             void Reset() override
             {
                 std::list<Creature*> crystals;
                 me->GetCreatureListWithEntryInGrid(crystals, NPC_FEL_CRYSTAL, 250.0f);
 
+                // Only the used ones, their corpses do not stay beside the new crystals
                 for (Creature* creature : crystals)
-                    creature->Respawn(true);
+                    if (!creature->IsAlive() || !creature->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE))
+                        creature->DespawnOrUnsummon(0s, 1s);
 
                 _Reset();
                 CrystalGUID.Clear();
                 _scheduledEvents = false;
+                _firstCrystal = true;
             }
 
             void DoAction(int32 action) override
@@ -97,6 +102,7 @@ class boss_selin_fireheart : public CreatureScript
                     case ACTION_SWITCH_PHASE:
                         events.SetPhase(PHASE_NORMAL);
                         events.ScheduleEvent(EVENT_FEL_EXPLOSION, 2000, 0, PHASE_NORMAL);
+                        _scheduledEvents = false;
                         AttackStart(me->GetVictim());
                         me->GetMotionMaster()->MoveChase(me->GetVictim());
                         break;
@@ -110,7 +116,7 @@ class boss_selin_fireheart : public CreatureScript
                 if (Creature* crystal = me->FindNearestCreature(NPC_FEL_CRYSTAL, 250.0f))
                 {
                     Talk(SAY_ENERGY);
-                    Talk(EMOTE_CRYSTAL);
+                    _firstCrystal = false;
 
                     DoCast(crystal, SPELL_FEL_CRYSTAL_DUMMY);
                     CrystalGUID = crystal->GetGUID();
@@ -140,12 +146,13 @@ class boss_selin_fireheart : public CreatureScript
 
                 events.SetPhase(PHASE_NORMAL);
                 events.ScheduleEvent(EVENT_FEL_EXPLOSION, 2100, 0, PHASE_NORMAL);
-             }
+                events.ScheduleEvent(EVENT_DRAIN_CRYSTAL, IsHeroic() ? urand(17000, 20000) : urand(15000, 20000), 0, PHASE_NORMAL);
+            }
 
             void KilledUnit(Unit* victim) override
             {
                 if (victim->GetTypeId() == TYPEID_PLAYER)
-                    Talk(SAY_KILL);
+                    Talk(me->HasAura(SPELL_MANA_RAGE_EMPOWER) ? SAY_KILL_EMPOWERED : SAY_KILL);
             }
 
             void MovementInform(uint32 type, uint32 id) override
@@ -157,14 +164,14 @@ class boss_selin_fireheart : public CreatureScript
                     {
                         CrystalChosen->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                         CrystalChosen->CastSpell(me, SPELL_MANA_RAGE, true);
-                        events.ScheduleEvent(EVENT_EMPOWER, 10000, PHASE_DRAIN);
+                        Talk(EMOTE_CRYSTAL);
+                        events.ScheduleEvent(EVENT_EMPOWER, 10000, 0, PHASE_DRAIN);
                     }
                 }
             }
 
             void JustDied(Unit* /*killer*/) override
             {
-                Talk(SAY_DEATH);
                 _JustDied();
 
                 ShatterRemainingCrystals();
@@ -190,7 +197,6 @@ class boss_selin_fireheart : public CreatureScript
                             break;
                         case EVENT_DRAIN_CRYSTAL:
                             SelectNearestCrystal();
-                            _scheduledEvents = false;
                             break;
                         case EVENT_DRAIN_MANA:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45.0f, true))
@@ -229,16 +235,20 @@ class boss_selin_fireheart : public CreatureScript
                     if (events.IsInPhase(PHASE_NORMAL) && !_scheduledEvents)
                     {
                         _scheduledEvents = true;
+
+                        // The empowerment ends with his mana
+                        Talk(SAY_EXHAUSTED);
+                        me->RemoveAurasDueToSpell(SPELL_MANA_RAGE_EMPOWER);
+
                         uint32 timer = urand(3000, 7000);
                         events.ScheduleEvent(EVENT_DRAIN_LIFE, timer, 0, PHASE_NORMAL);
 
                         if (IsHeroic())
-                        {
-                            events.ScheduleEvent(EVENT_DRAIN_CRYSTAL, urand(10000, 15000), 0, PHASE_NORMAL);
                             events.ScheduleEvent(EVENT_DRAIN_MANA, timer + 5000, 0, PHASE_NORMAL);
-                        }
-                        else
-                            events.ScheduleEvent(EVENT_DRAIN_CRYSTAL, urand(20000, 25000), 0, PHASE_NORMAL);
+
+                        // The time of the first crystal does not depend on his mana
+                        if (!_firstCrystal)
+                            events.ScheduleEvent(EVENT_DRAIN_CRYSTAL, IsHeroic() ? urand(10000, 15000) : urand(20000, 25000), 0, PHASE_NORMAL);
                     }
                 }
 
@@ -248,6 +258,7 @@ class boss_selin_fireheart : public CreatureScript
         private:
             ObjectGuid CrystalGUID;
             bool _scheduledEvents;
+            bool _firstCrystal;
         };
 
         CreatureAI* GetAI(Creature* creature) const override
