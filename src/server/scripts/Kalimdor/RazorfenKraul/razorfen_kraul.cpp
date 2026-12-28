@@ -50,12 +50,19 @@ public:
 
     struct npc_willixAI : public EscortAI
     {
-        npc_willixAI(Creature* creature) : EscortAI(creature) { }
+        npc_willixAI(Creature* creature) : EscortAI(creature), _farewellTimer(0) { }
 
         void QuestAccept(Player* player, Quest const* quest) override
         {
             if (quest->GetQuestId() == QUEST_WILLIX_THE_IMPORTER)
             {
+                // somebody accepts it at the end of the way: he does not walk again before he is back at his start point
+                if (HasEscortState(STATE_ESCORT_ESCORTING))
+                {
+                    player->FailQuest(QUEST_WILLIX_THE_IMPORTER);
+                    return;
+                }
+
                 Start(true, false, player->GetGUID());
                 Talk(SAY_READY, player);
                 me->SetFaction(FACTION_ESCORTEE_N_NEUTRAL_PASSIVE);
@@ -108,11 +115,34 @@ public:
                     break;
                 case 46:
                     Talk(SAY_END, player);
+                    // he stays here for the reward and is back at his start point later (estimated times)
+                    SetEscortPaused(true);
+                    _farewellTimer = 3 * MINUTE * IN_MILLISECONDS;
                     break;
             }
         }
 
-        void Reset() override { }
+        void UpdateEscortAI(uint32 diff) override
+        {
+            if (_farewellTimer)
+            {
+                if (_farewellTimer <= diff)
+                {
+                    _farewellTimer = 0;
+                    SetEscortPaused(false);
+                }
+                else
+                    _farewellTimer -= diff;
+            }
+
+            EscortAI::UpdateEscortAI(diff);
+        }
+
+        void Reset() override
+        {
+            if (!HasEscortState(STATE_ESCORT_ESCORTING))
+                _farewellTimer = 0;
+        }
 
         void JustEngagedWith(Unit* who) override
         {
@@ -129,6 +159,9 @@ public:
             if (Player* player = GetPlayerForEscort())
                 player->FailQuest(QUEST_WILLIX_THE_IMPORTER);
         }
+
+    private:
+        uint32 _farewellTimer;
     };
 
     CreatureAI* GetAI(Creature* creature) const override

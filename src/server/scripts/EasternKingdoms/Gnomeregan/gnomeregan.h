@@ -29,7 +29,17 @@ enum GNOGameObjectIds
 {
     GO_CAVE_IN_LEFT     = 146085,
     GO_CAVE_IN_RIGHT    = 146086,
-    GO_RED_ROCKET       = 103820
+    GO_RED_ROCKET       = 103820,
+
+    // the six bomb assemblies of Mekgineer Thermaplugg and the button beside each of them
+    GO_GNOME_FACE_01    = 142211,
+    GO_GNOME_FACE_02    = 142210,
+    GO_GNOME_FACE_03    = 142209,
+    GO_GNOME_FACE_04    = 142208,
+    GO_GNOME_FACE_05    = 142213,
+    GO_GNOME_FACE_06    = 142212,
+    GO_BUTTON_01        = 142214,
+    GO_BUTTON_06        = 142219
 };
 
 enum GNOCreatureIds
@@ -37,7 +47,9 @@ enum GNOCreatureIds
     NPC_BLASTMASTER_EMI_SHORTFUSE   = 7998,
     NPC_CAVERNDEEP_AMBUSHER         = 6207,
     NPC_GRUBBIS                     = 7361,
-    NPC_CHOMPER                     = 6215
+    NPC_CHOMPER                     = 6215,
+    NPC_MEKGINEER_THERMAPLUGG       = 7800,
+    NPC_WALKING_BOMB                = 7915
 };
 
 enum GNOData
@@ -49,7 +61,8 @@ enum GNOData64
 {
     DATA_GO_CAVE_IN_LEFT,
     DATA_GO_CAVE_IN_RIGHT,
-    DATA_NPC_BASTMASTER_EMI_SHORTFUSE
+    DATA_NPC_BASTMASTER_EMI_SHORTFUSE,
+    DATA_NPC_MEKGINEER_THERMAPLUGG
 };
 
 template <class AI, class T>

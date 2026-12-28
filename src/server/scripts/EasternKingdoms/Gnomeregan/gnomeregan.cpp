@@ -24,6 +24,7 @@ Script Data End */
 
 #include "ScriptMgr.h"
 #include "GameObject.h"
+#include "GameObjectAI.h"
 #include "gnomeregan.h"
 #include "InstanceScript.h"
 #include "Map.h"
@@ -36,6 +37,8 @@ Script Data End */
 
 namespace Gnomeregan
 {
+using namespace std::chrono_literals;
+
 enum BlastmasterEmi
 {
     SAY_BLASTMASTER_0   = 0,
@@ -97,6 +100,11 @@ public:
         {
             instance = creature->GetInstanceScript();
             creature->RestoreFaction();
+
+            // she was unloaded in the middle of the event: it can be started again
+            if (instance->GetData(TYPE_EVENT) == IN_PROGRESS)
+                instance->SetData(TYPE_EVENT, NOT_STARTED);
+
             Reset();
         }
 
@@ -119,12 +127,16 @@ public:
 
                 SummonList.clear();
                 GoSummonList.clear();
+
+                // the event can be done only once in an instance
+                if (instance->GetData(TYPE_EVENT) == DONE)
+                    me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
             }
         }
 
         bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 gossipListId) override
         {
-            if (gossipListId == 0)
+            if (gossipListId == 0 && instance->GetData(TYPE_EVENT) == NOT_STARTED)
             {
                 Start(true, false, player->GetGUID());
 
@@ -544,6 +556,248 @@ public:
     }
 };
 
+enum Thermaplugg
+{
+    SAY_THERMAPLUGG_AGGRO       = 0,
+    SAY_THERMAPLUGG_MACHINES    = 1,
+    SAY_THERMAPLUGG_BOMBS       = 2,
+    SAY_THERMAPLUGG_SLAY        = 3,
+
+    SPELL_STEAM_BLAST           = 93655,
+    SPELL_POUND                 = 74720,
+    SPELL_WELDING_BEAM          = 35919,
+
+    EVENT_STEAM_BLAST           = 1,
+    EVENT_POUND,
+    EVENT_WELDING_BEAM,
+    EVENT_OPEN_FACE,
+    EVENT_RELEASE_BOMBS,
+    EVENT_SAY_MACHINES,
+
+    MAX_GNOME_FACES             = 6,
+    MAX_WALKING_BOMBS           = 12
+};
+
+static uint32 constexpr GnomeFaces[MAX_GNOME_FACES] = { GO_GNOME_FACE_01, GO_GNOME_FACE_02, GO_GNOME_FACE_03, GO_GNOME_FACE_04, GO_GNOME_FACE_05, GO_GNOME_FACE_06 };
+
+// all intervals are estimates
+class boss_mekgineer_thermaplugg : public CreatureScript
+{
+    public:
+        boss_mekgineer_thermaplugg() : CreatureScript("boss_mekgineer_thermaplugg") { }
+
+        struct boss_mekgineer_thermapluggAI : public ScriptedAI
+        {
+            boss_mekgineer_thermapluggAI(Creature* creature) : ScriptedAI(creature), _summons(creature)
+            {
+                _faceTimer.fill(0);
+            }
+
+            void Reset() override
+            {
+                _events.Reset();
+                CleanUp();
+            }
+
+            void JustEngagedWith(Unit* /*who*/) override
+            {
+                Talk(SAY_THERMAPLUGG_AGGRO);
+                _events.ScheduleEvent(EVENT_STEAM_BLAST, 7s, 10s);
+                _events.ScheduleEvent(EVENT_POUND, 11s, 14s);
+                _events.ScheduleEvent(EVENT_WELDING_BEAM, 16s, 20s);
+                _events.ScheduleEvent(EVENT_OPEN_FACE, 10s, 15s);
+                _events.ScheduleEvent(EVENT_RELEASE_BOMBS, 1s);
+                _events.ScheduleEvent(EVENT_SAY_MACHINES, 20s);
+            }
+
+            void KilledUnit(Unit* victim) override
+            {
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_THERMAPLUGG_SLAY);
+            }
+
+            void JustDied(Unit* /*killer*/) override
+            {
+                _events.Reset();
+                CleanUp();
+            }
+
+            void JustSummoned(Creature* summon) override
+            {
+                _summons.Summon(summon);
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
+                    AddThreat(target, 100.0f, summon);
+            }
+
+            void SummonedCreatureDespawn(Creature* summon) override
+            {
+                _summons.Despawn(summon);
+            }
+
+            // a player has pressed the button beside a face
+            void DoAction(int32 action) override
+            {
+                if (action >= 0 && action < MAX_GNOME_FACES && _faceTimer[action])
+                    SetFace(action, false);
+            }
+
+            void UpdateAI(uint32 diff) override
+            {
+                if (!UpdateVictim())
+                    return;
+
+                _events.Update(diff);
+
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
+
+                while (uint32 eventId = _events.ExecuteEvent())
+                {
+                    switch (eventId)
+                    {
+                        case EVENT_STEAM_BLAST:
+                            DoCastVictim(SPELL_STEAM_BLAST);
+                            _events.Repeat(14s, 18s);
+                            break;
+                        case EVENT_POUND:
+                            DoCastVictim(SPELL_POUND);
+                            _events.Repeat(15s, 20s);
+                            break;
+                        case EVENT_WELDING_BEAM:
+                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 30.0f, true))
+                                DoCast(target, SPELL_WELDING_BEAM);
+                            _events.Repeat(22s, 28s);
+                            break;
+                        case EVENT_OPEN_FACE:
+                            OpenRandomFace();
+                            _events.Repeat(15s, 20s);
+                            break;
+                        case EVENT_RELEASE_BOMBS:
+                            ReleaseBombs();
+                            _events.Repeat(1s);
+                            break;
+                        case EVENT_SAY_MACHINES:
+                            Talk(SAY_THERMAPLUGG_MACHINES);
+                            _events.Repeat(40s, 65s);
+                            break;
+                        default:
+                            break;
+                    }
+
+                    if (me->HasUnitState(UNIT_STATE_CASTING))
+                        return;
+                }
+
+                DoMeleeAttackIfReady();
+            }
+
+        private:
+            GameObject* GetFace(uint8 index) const
+            {
+                return me->FindNearestGameObject(GnomeFaces[index], 150.0f);
+            }
+
+            void SetFace(uint8 index, bool open)
+            {
+                _faceTimer[index] = open ? 2 : 0; // the first bomb comes 2 s after the face has opened
+                if (GameObject* face = GetFace(index))
+                    face->SetGoState(open ? GO_STATE_ACTIVE : GO_STATE_READY);
+            }
+
+            void OpenRandomFace()
+            {
+                std::vector<uint8> closed;
+                for (uint8 i = 0; i < MAX_GNOME_FACES; ++i)
+                    if (!_faceTimer[i])
+                        closed.push_back(i);
+
+                if (closed.empty())
+                    return;
+
+                SetFace(Trinity::Containers::SelectRandomContainerElement(closed), true);
+                if (roll_chance_i(50))
+                    Talk(SAY_THERMAPLUGG_BOMBS);
+            }
+
+            // called every second: an open face sends a Walking Bomb every 10 to 15 s until its button is pressed
+            void ReleaseBombs()
+            {
+                for (uint8 i = 0; i < MAX_GNOME_FACES; ++i)
+                {
+                    if (!_faceTimer[i] || --_faceTimer[i])
+                        continue;
+
+                    _faceTimer[i] = urand(10, 15);
+                    if (_summons.size() >= MAX_WALKING_BOMBS)
+                        continue;
+
+                    if (GameObject* face = GetFace(i))
+                    {
+                        // on the floor in front of the face, the last quarter of the way to the face has no connection to the middle of the room
+                        Position pos = me->GetHomePosition();
+                        float const x = 0.3f * pos.GetPositionX() + 0.7f * face->GetPositionX();
+                        float const y = 0.3f * pos.GetPositionY() + 0.7f * face->GetPositionY();
+                        pos.Relocate(x, y, me->GetMap()->GetHeight(me->GetPhaseShift(), x, y, pos.GetPositionZ() + 5.0f), face->GetOrientation());
+                        me->SummonCreature(NPC_WALKING_BOMB, pos, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5000);
+                    }
+                }
+            }
+
+            void CleanUp()
+            {
+                // two of the faces stand in another grid: when only his own grid was unloaded in the fight, they are still open and their bombs still there
+                for (uint8 i = 0; i < MAX_GNOME_FACES; ++i)
+                    SetFace(i, false);
+
+                _summons.DespawnAll();
+
+                std::list<Creature*> bombs;
+                me->GetCreatureListWithEntryInGrid(bombs, NPC_WALKING_BOMB, 150.0f);
+                for (Creature* bomb : bombs)
+                    bomb->DespawnOrUnsummon();
+            }
+
+            EventMap _events;
+            SummonList _summons;
+            std::array<uint32, MAX_GNOME_FACES> _faceTimer; // seconds until the next bomb, 0 = the face is closed
+        };
+
+        CreatureAI* GetAI(Creature* creature) const override
+        {
+            return GetGnomereganAI<boss_mekgineer_thermapluggAI>(creature);
+        }
+};
+
+// 142214 - 142219, the buttons beside the gnome faces
+class go_gnome_face_button : public GameObjectScript
+{
+    public:
+        go_gnome_face_button() : GameObjectScript("go_gnome_face_button") { }
+
+        struct go_gnome_face_buttonAI : public GameObjectAI
+        {
+            go_gnome_face_buttonAI(GameObject* go) : GameObjectAI(go), _instance(go->GetInstanceScript()) { }
+
+            void OnLootStateChanged(uint32 state, Unit* /*unit*/) override
+            {
+                if (state != GO_ACTIVATED)
+                    return;
+
+                if (Creature* thermaplugg = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_NPC_MEKGINEER_THERMAPLUGG)))
+                    if (thermaplugg->IsAIEnabled())
+                        thermaplugg->AI()->DoAction(int32(me->GetEntry()) - GO_BUTTON_01);
+            }
+
+        private:
+            InstanceScript* _instance;
+        };
+
+        GameObjectAI* GetAI(GameObject* go) const override
+        {
+            return GetGnomereganAI<go_gnome_face_buttonAI>(go);
+        }
+};
+
 // 12709 - Collecting Fallout
 class spell_collecting_fallout : public SpellScriptLoader
 {
@@ -588,6 +842,8 @@ void AddSC_gnomeregan()
     using namespace Gnomeregan;
     new npc_blastmaster_emi_shortfuse();
     new boss_grubbis();
+    new boss_mekgineer_thermaplugg();
+    new go_gnome_face_button();
 
     new spell_collecting_fallout();
 }

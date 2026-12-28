@@ -24,6 +24,7 @@ EndScriptData */
 
 #include "ScriptMgr.h"
 #include "GameObject.h"
+#include "GameTime.h"
 #include "InstanceScript.h"
 #include "Log.h"
 #include "Map.h"
@@ -33,6 +34,9 @@ EndScriptData */
 namespace RazorfenKraul
 {
 #define WARD_KEEPERS_NR 2
+
+// spawn ids of the two Death's Head Ward Keepers, used for instances that were saved without their number
+static ObjectGuid::LowType constexpr WardKeeperSpawnIds[WARD_KEEPERS_NR] = { 87481, 87482 };
 
 class instance_razorfen_kraul : public InstanceMapScript
 {
@@ -66,26 +70,49 @@ public:
         {
             switch (go->GetEntry())
             {
-                case 21099: DoorWardGUID = go->GetGUID(); break;
+                case 21099:
+                    DoorWardGUID = go->GetGUID();
+                    if (WardKeeperDeath >= WARD_KEEPERS_NR)
+                        OpenWard(go);
+                    break;
                 case 20920: go->SetFaction(FACTION_NONE); break; // big fat fugly hack
             }
         }
 
-        void Update(uint32 /*diff*/) override
+        void OpenWard(GameObject* go)
         {
-            if (WardKeeperDeath == WARD_KEEPERS_NR)
-                if (GameObject* go = instance->GetGameObject(DoorWardGUID))
-                {
-                    go->SetUInt32Value(GAMEOBJECT_FLAGS, 33);
-                    go->SetGoState(GO_STATE_ACTIVE);
-                }
+            go->SetUInt32Value(GAMEOBJECT_FLAGS, 33);
+            go->SetGoState(GO_STATE_ACTIVE);
+        }
+
+        void WriteSaveDataMore(std::ostringstream& data) override
+        {
+            data << WardKeeperDeath;
+        }
+
+        void ReadSaveDataMore(std::istringstream& data) override
+        {
+            if (data >> WardKeeperDeath)
+                return;
+
+            WardKeeperDeath = 0;
+            for (ObjectGuid::LowType spawnId : WardKeeperSpawnIds)
+                if (instance->GetCreatureRespawnTime(spawnId) > GameTime::GetGameTime())
+                    ++WardKeeperDeath;
         }
 
         void SetData(uint32 type, uint32 /*data*/) override
         {
             switch (type)
             {
-                case EVENT_WARD_KEEPER: WardKeeperDeath++; break;
+                case EVENT_WARD_KEEPER:
+                    if (WardKeeperDeath >= WARD_KEEPERS_NR)
+                        break;
+                    if (++WardKeeperDeath == WARD_KEEPERS_NR)
+                        if (GameObject* go = instance->GetGameObject(DoorWardGUID))
+                            OpenWard(go);
+                    SaveToDB();
+                    break;
             }
         }
     };

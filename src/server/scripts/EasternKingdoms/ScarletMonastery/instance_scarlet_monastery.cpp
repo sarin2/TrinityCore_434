@@ -21,6 +21,7 @@
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "Map.h"
+#include "Random.h"
 #include "scarlet_monastery.h"
 
 namespace ScarletMonastery
@@ -44,8 +45,12 @@ ObjectData const gameObjectData[] =
 
 enum SpawnGroups
 {
-    SPAWN_GROUP_ID_WHITEMANE_AND_MOGRAINE = 451
+    SPAWN_GROUP_ID_WHITEMANE_AND_MOGRAINE = 451,
+    SPAWN_GROUP_ID_AZSHIR                 = 680
 };
+
+// Azshir the Sleepless does not walk in every Graveyard (estimated chance)
+static uint32 constexpr AzshirSpawnChance = 33;
 
 enum Events
 {
@@ -64,12 +69,17 @@ class instance_scarlet_monastery : public InstanceMapScript
                 SetHeaders(DataHeader);
                 SetBossNumber(EncounterCount);
                 LoadObjectData(creatureData, gameObjectData);
+                _azshirAppears = false;
             }
 
             void Create() override
             {
                 InstanceScript::Create();
                 instance->SpawnGroupSpawn(SPAWN_GROUP_ID_WHITEMANE_AND_MOGRAINE, true);
+
+                _azshirAppears = roll_chance_i(AzshirSpawnChance);
+                if (_azshirAppears)
+                    instance->SpawnGroupSpawn(SPAWN_GROUP_ID_AZSHIR);
             }
 
             void Load(char const* data) override
@@ -77,6 +87,21 @@ class instance_scarlet_monastery : public InstanceMapScript
                 InstanceScript::Load(data);
                 if (GetBossState(DATA_MOGRAINE_AND_WHITEMANE) != DONE)
                     instance->SpawnGroupSpawn(SPAWN_GROUP_ID_WHITEMANE_AND_MOGRAINE, true, true);
+                if (_azshirAppears) // when he is dead the saved respawn time keeps him away
+                    instance->SpawnGroupSpawn(SPAWN_GROUP_ID_AZSHIR);
+            }
+
+            void WriteSaveDataMore(std::ostringstream& data) override
+            {
+                data << uint32(_azshirAppears);
+            }
+
+            void ReadSaveDataMore(std::istringstream& data) override
+            {
+                // instances that were saved without the number have no Azshir
+                uint32 appears = 0;
+                data >> appears;
+                _azshirAppears = !data.fail() && appears != 0;
             }
 
             void OnGameObjectCreate(GameObject* go) override
@@ -201,6 +226,7 @@ class instance_scarlet_monastery : public InstanceMapScript
             ObjectGuid HeadGUID;
             ObjectGuid VorrelGUID;
             GuidSet HorsemanAdds;
+            bool _azshirAppears;
         };
 
         InstanceScript* GetInstanceScript(InstanceMap* map) const override

@@ -32,6 +32,7 @@ EndContentData */
 #include "InstanceScript.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "SpellScript.h"
 #include "sunken_temple.h"
 
 namespace SunkenTemple
@@ -88,6 +89,65 @@ class go_atalai_statue : public GameObjectScript
             return GetSunkenTempleAI<go_atalai_statueAI>(go);
         }
 };
+
+/*#####
+# go_shrine_of_the_soulflayer
+#####*/
+
+enum ShrineMisc
+{
+    ITEM_EGG_OF_HAKKAR                = 10465,
+    SPELL_AWAKEN_THE_SOULFLAYER       = 12346
+};
+
+// a player who carries the Egg of Hakkar calls the Avatar with a click on the shrine
+class go_shrine_of_the_soulflayer : public GameObjectScript
+{
+    public:
+        go_shrine_of_the_soulflayer() : GameObjectScript("go_shrine_of_the_soulflayer") { }
+
+        struct go_shrine_of_the_soulflayerAI : public GameObjectAI
+        {
+            go_shrine_of_the_soulflayerAI(GameObject* go) : GameObjectAI(go), _instance(go->GetInstanceScript()) { }
+
+            void OnLootStateChanged(uint32 state, Unit* unit) override
+            {
+                Player* player = unit ? unit->ToPlayer() : nullptr;
+                if (state != GO_ACTIVATED || !player || !player->HasItemCount(ITEM_EGG_OF_HAKKAR))
+                    return;
+
+                if (_instance->GetData(DATA_AVATAR) == NOT_STARTED)
+                    player->CastSpell(player, SPELL_AWAKEN_THE_SOULFLAYER, true);
+            }
+
+        private:
+            InstanceScript* _instance;
+        };
+
+        GameObjectAI* GetAI(GameObject* go) const override
+        {
+            return GetSunkenTempleAI<go_shrine_of_the_soulflayerAI>(go);
+        }
+};
+
+// 12346 - Awaken the Soulflayer (Egg of Hakkar, Yeh'kinya's Scroll and the shrine)
+// Only one Avatar at a time and none after his death, the items can be used without limit
+class spell_awaken_the_soulflayer : public SpellScript
+{
+    SpellCastResult CheckAvatar()
+    {
+        InstanceScript* instance = GetCaster()->GetInstanceScript();
+        if (GetCaster()->GetMapId() == 109 && instance && instance->GetData(DATA_AVATAR) != NOT_STARTED)
+            return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
+
+        return SPELL_CAST_OK;
+    }
+
+    void Register() override
+    {
+        OnCheckCast.Register(&spell_awaken_the_soulflayer::CheckAvatar);
+    }
+};
 }
 
 void AddSC_sunken_temple()
@@ -95,4 +155,6 @@ void AddSC_sunken_temple()
     using namespace SunkenTemple;
     new at_malfurion_stormrage();
     new go_atalai_statue();
+    new go_shrine_of_the_soulflayer();
+    RegisterSpellScript(spell_awaken_the_soulflayer);
 }

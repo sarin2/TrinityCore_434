@@ -56,7 +56,14 @@ enum blySpells
     SPELL_REVENGE              = 12170
 };
 
-#define GOSSIP_BLY                  "[PH] In that case, I will take my reward!"
+enum blyGossip
+{
+    GOSSIP_MENU_BLY             = 941,
+    GOSSIP_OPTION_BLY_ROD       = 0,    // Hey Bly!  Bilgewizzle wants his divino-matic rod back!
+    GOSSIP_OPTION_BLY_FIGHT     = 1,    // That's it!  I'm tired of helping you out. ...
+
+    QUEST_DIVINO_MATIC_ROD      = 2768
+};
 
 class npc_sergeant_bly : public CreatureScript
 {
@@ -71,6 +78,7 @@ public:
             instance = creature->GetInstanceScript();
             postGossipStep = 0;
             Text_Timer = 0;
+            betrayed = false;
         }
 
         void Initialize()
@@ -85,13 +93,14 @@ public:
         uint32 Text_Timer;
         uint32 ShieldBash_Timer;
         uint32 Revenge_Timer;                                   //this is wrong, spell should never be used unless me->GetVictim() dodge, parry or block attack. Trinity support required.
+        bool betrayed;
         ObjectGuid PlayerGUID;
 
         bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 gossipListId) override
         {
             uint32 const action = player->PlayerTalkClass->GetGossipOptionAction(gossipListId);
             ClearGossipMenuFor(player);
-            if (action == GOSSIP_ACTION_INFO_DEF + 1)
+            if (action == GOSSIP_ACTION_INFO_DEF + 1 && !postGossipStep)
             {
                 CloseGossipMenuFor(player);
                 PlayerGUID = player->GetGUID();
@@ -104,7 +113,12 @@ public:
         {
             if (instance->GetData(EVENT_PYRAMID) == PYRAMID_KILLED_ALL_TROLLS)
             {
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_BLY, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+                if (!postGossipStep)
+                {
+                    if (player->GetQuestStatus(QUEST_DIVINO_MATIC_ROD) == QUEST_STATUS_INCOMPLETE)
+                        AddGossipItemFor(player, GOSSIP_MENU_BLY, GOSSIP_OPTION_BLY_ROD, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+                    AddGossipItemFor(player, GOSSIP_MENU_BLY, GOSSIP_OPTION_BLY_FIGHT, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+                }
                 SendGossipMenuFor(player, 1517, me->GetGUID());
             }
             else
@@ -118,37 +132,59 @@ public:
         void Reset() override
         {
             Initialize();
+        }
 
-            me->SetFaction(FACTION_FRIENDLY);
+        void JustAppeared() override
+        {
+            postGossipStep = 0;
+            betrayed = false;
+            ScriptedAI::JustAppeared();
+        }
+
+        // The band fights together when it has turned on the players
+        void JustEngagedWith(Unit* who) override
+        {
+            if (!betrayed)
+                return;
+
+            for (uint32 entry : { ENTRY_RAVEN, ENTRY_ORO, ENTRY_MURTA })
+                if (Creature* crew = ObjectAccessor::GetCreature(*me, instance->GetGuidData(entry)))
+                    if (crew->IsAlive() && !crew->IsInCombat())
+                        crew->AI()->AttackStart(who);
         }
 
         void UpdateAI(uint32 diff) override
         {
-            if (postGossipStep>0 && postGossipStep<4)
+            if (postGossipStep>0 && postGossipStep<3)
             {
                 if (Text_Timer<diff)
                 {
                     switch (postGossipStep)
                     {
                         case 1:
-                            //weegli doesn't fight - he goes & blows up the door
-                            if (Creature* pWeegli = ObjectAccessor::GetCreature(*me, instance->GetGuidData(ENTRY_WEEGLI)))
-                                pWeegli->AI()->DoAction(0);
                             Talk(SAY_1);
                             Text_Timer = 5000;
                             break;
                         case 2:
+                        {
                             Talk(SAY_2);
-                            Text_Timer = 5000;
-                            break;
-                        case 3:
-                            me->SetFaction(FACTION_MONSTER);
-                            if (Player* target = ObjectAccessor::GetPlayer(*me, PlayerGUID))
-                                AttackStart(target);
+                            //weegli doesn't fight - he goes & blows up the door
+                            if (Creature* pWeegli = ObjectAccessor::GetCreature(*me, instance->GetGuidData(ENTRY_WEEGLI)))
+                                pWeegli->AI()->DoAction(0);
 
+                            betrayed = true;
+                            me->SetFaction(FACTION_MONSTER);
                             switchFactionIfAlive(ENTRY_RAVEN);
                             switchFactionIfAlive(ENTRY_ORO);
                             switchFactionIfAlive(ENTRY_MURTA);
+
+                            Player* target = ObjectAccessor::GetPlayer(*me, PlayerGUID);
+                            if (!target || !target->IsAlive())
+                                target = me->SelectNearestPlayer(60.0f);
+                            if (target)
+                                AttackStart(target);
+                            break;
+                        }
                     }
                     postGossipStep++;
                 }
@@ -218,27 +254,9 @@ public:
             if (instance->GetData(EVENT_PYRAMID) != PYRAMID_NOT_STARTED)
                 return false;
 
+            // Bly and his band go to the top of the stairs
             instance->SetData(EVENT_PYRAMID, PYRAMID_CAGES_OPEN);
-            //set bly & co to aggressive & start moving to top of stairs
-            initBlyCrewMember(ENTRY_BLY, 1884.99f, 1263, 41.52f);
-            initBlyCrewMember(ENTRY_RAVEN, 1882.5f, 1263, 41.52f);
-            initBlyCrewMember(ENTRY_ORO, 1886.47f, 1270.68f, 41.68f);
-            initBlyCrewMember(ENTRY_WEEGLI, 1890, 1263, 41.52f);
-            initBlyCrewMember(ENTRY_MURTA, 1891.19f, 1272.03f, 41.60f);
             return false;
-        }
-
-    private:
-        void initBlyCrewMember(uint32 entry, float x, float y, float z) const
-        {
-            if (Creature* crew = ObjectAccessor::GetCreature(*me, instance->GetGuidData(entry)))
-            {
-                crew->SetReactState(REACT_AGGRESSIVE);
-                crew->SetWalk(true);
-                crew->SetHomePosition(x, y, z, 0);
-                crew->GetMotionMaster()->MovePoint(1, x, y, z);
-                crew->SetFaction(FACTION_ESCORTEE_N_NEUTRAL_ACTIVE);
-            }
         }
     };
 
@@ -263,10 +281,18 @@ enum weegliSpells
 enum weegliSays
 {
     SAY_WEEGLI_OHNO             = 0,
-    SAY_WEEGLI_OK_I_GO          = 1
+    SAY_WEEGLI_OK_I_GO          = 1,
+    SAY_WEEGLI_OUT_OF_HERE      = 2
 };
 
-#define GOSSIP_WEEGLI               "[PH] Please blow up the door."
+enum weegliGossip
+{
+    GOSSIP_MENU_WEEGLI          = 940,
+    GOSSIP_OPTION_WEEGLI_DOOR   = 0     // Will you blow up that door now?
+};
+
+Position const WeegliStairPosition = { 1890.0f, 1263.0f, 41.52f };
+Position const WeegliDoorPosition  = { 1858.57f, 1146.35f, 14.745f };
 
 class npc_weegli_blastfuse : public CreatureScript
 {
@@ -296,7 +322,7 @@ public:
             {
                 CloseGossipMenuFor(player);
                 //here we make him run to door, set the charge and run away off to nowhere
-                DestroyDoor();
+                DestroyDoor(SAY_WEEGLI_OK_I_GO);
             }
             return true;
         }
@@ -308,7 +334,8 @@ public:
                 switch (instance->GetData(EVENT_PYRAMID))
                 {
                     case PYRAMID_KILLED_ALL_TROLLS:
-                        AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_WEEGLI, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+                        if (!destroyingDoor && instance->GetData(EVENT_END_DOOR) != DONE)
+                            AddGossipItemFor(player, GOSSIP_MENU_WEEGLI, GOSSIP_OPTION_WEEGLI_DOOR, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
                         SendGossipMenuFor(player, 1514, me->GetGUID());  //if event can proceed to end
                         break;
                     case PYRAMID_NOT_STARTED:
@@ -365,34 +392,54 @@ public:
         void MovementInform(uint32 type, uint32 /*id*/) override
         {
             // Only his own walks count, not a chase or a knockback
-            if (type != POINT_MOTION_TYPE)
-                return;
-
-            if (instance->GetData(EVENT_PYRAMID) == PYRAMID_CAGES_OPEN)
-            {
-                instance->SetData(EVENT_PYRAMID, PYRAMID_ARRIVED_AT_STAIR);
-                Talk(SAY_WEEGLI_OHNO);
-                me->SetHomePosition(1882.69f, 1272.28f, 41.87f, 0);
-            }
-            else
-                if (destroyingDoor)
-                {
-                    instance->DoUseDoorOrButton(instance->GetGuidData(GO_END_DOOR));
-                    /// @todo leave the area...
-                    me->DespawnOrUnsummon();
-                };
+            if (type == POINT_MOTION_TYPE)
+                PostReached();
         }
 
-        void DestroyDoor()
+        void JustReachedHome() override
         {
-            if (me->IsAlive())
+            PostReached();
+        }
+
+        void PostReached()
+        {
+            // The instance script sends him on when a fight has stopped him on the way
+            if (instance->GetData(EVENT_PYRAMID) == PYRAMID_CAGES_OPEN)
             {
-                me->SetFaction(FACTION_FRIENDLY);
-                me->GetMotionMaster()->MovePoint(0, 1858.57f, 1146.35f, 14.745f);
-                me->SetHomePosition(1858.57f, 1146.35f, 14.745f, 3.85f); // in case he gets interrupted
-                Talk(SAY_WEEGLI_OK_I_GO);
-                destroyingDoor=true;
+                if (me->GetExactDist(WeegliStairPosition) > 5.0f)
+                    return;
+
+                instance->SetData(EVENT_PYRAMID, PYRAMID_ARRIVED_AT_STAIR);
+                Talk(SAY_WEEGLI_OHNO);
             }
+            else if (destroyingDoor && me->GetExactDist(WeegliDoorPosition) <= 5.0f)
+            {
+                instance->SetData(EVENT_END_DOOR, DONE);
+                /// @todo leave the area...
+                me->DespawnOrUnsummon();
+            }
+        }
+
+        // Sergeant Bly turns on the players
+        void DoAction(int32 /*param*/) override
+        {
+            if (destroyingDoor)
+                return;
+
+            me->SetWalk(false);
+            DestroyDoor(SAY_WEEGLI_OUT_OF_HERE);
+        }
+
+        void DestroyDoor(uint8 text)
+        {
+            if (!me->IsAlive() || destroyingDoor)
+                return;
+
+            destroyingDoor = true;
+            me->SetFaction(FACTION_FRIENDLY);
+            me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+            Talk(text);
+            instance->SetData(EVENT_END_DOOR, IN_PROGRESS);
         }
     };
 

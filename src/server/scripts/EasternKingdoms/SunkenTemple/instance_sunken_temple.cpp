@@ -23,10 +23,13 @@ SDCategory: Sunken Temple
 EndScriptData */
 
 #include "ScriptMgr.h"
+#include "Creature.h"
 #include "GameObject.h"
+#include "GameTime.h"
 #include "InstanceScript.h"
 #include "Map.h"
 #include "sunken_temple.h"
+#include "TemporarySummon.h"
 
 namespace SunkenTemple
 {
@@ -39,12 +42,45 @@ enum Gameobject
     GO_ATALAI_STATUE5           = 148834,
     GO_ATALAI_STATUE6           = 148835,
     GO_ATALAI_LIGHT1            = 148883,
-    GO_ATALAI_LIGHT2            = 148937
+    GO_ATALAI_LIGHT2            = 148937,
+    GO_SANCTUM_GATE_1           = 149432,
+    GO_SANCTUM_GATE_2           = 149433
 };
 
 enum CreatureIds
 {
-    NPC_ATALALARION             = 8580
+    NPC_ATALALARION             = 8580,
+    NPC_JAMMALAN                = 5710,
+    NPC_WEAVER                  = 5720,
+    NPC_DREAMSCYTHE             = 5721,
+    NPC_SHADE_OF_ERANIKUS       = 5709,
+    NPC_AVATAR_OF_HAKKAR        = 8443
+};
+
+enum EncounterBits
+{
+    // DungeonEncounter.dbc, used for instances that were saved without the numbers of WriteSaveDataMore
+    ENCOUNTER_BIT_DREAMSCYTHE   = 1,
+    ENCOUNTER_BIT_WEAVER        = 2,
+    ENCOUNTER_BIT_JAMMALAN      = 3,
+    ENCOUNTER_BIT_AVATAR        = 7
+};
+
+enum Drakes
+{
+    DRAKE_DREAMSCYTHE,
+    DRAKE_WEAVER,
+    MAX_DRAKES
+};
+
+// Jammal'an, used for instances that were saved without the numbers
+static ObjectGuid::LowType constexpr JammalanSpawnId = 251320;
+
+static uint32 constexpr DrakeEntries[MAX_DRAKES] = { NPC_DREAMSCYTHE, NPC_WEAVER };
+static Position const DrakePositions[MAX_DRAKES] =
+{
+    { -472.0f, 106.0f, -95.0f, 0.0f },
+    { -467.0f,  85.0f, -95.0f, 4.0f }
 };
 
 static Position const atalalarianPos = { -466.5134f, 95.19822f, -189.6463f, 0.03490658f };
@@ -77,6 +113,11 @@ public:
             s4 = false;
             s5 = false;
             s6 = false;
+
+            _jammalanDead = false;
+            _avatarDead = false;
+            _drakeDead.fill(false);
+            _drakeTimer = 0;
         }
 
         ObjectGuid GOAtalaiStatue1;
@@ -95,10 +136,99 @@ public:
         bool s5;
         bool s6;
 
+        void OnCreatureCreate(Creature* creature) override
+        {
+            switch (creature->GetEntry())
+            {
+                case NPC_SHADE_OF_ERANIKUS:
+                    _eranikusGUID = creature->GetGUID();
+                    // he sleeps and nobody can wake him as long as Jammal'an lives
+                    if (!_jammalanDead)
+                        creature->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
+                    break;
+                case NPC_DREAMSCYTHE:
+                    _drakeGUIDs[DRAKE_DREAMSCYTHE] = creature->GetGUID();
+                    break;
+                case NPC_WEAVER:
+                    _drakeGUIDs[DRAKE_WEAVER] = creature->GetGUID();
+                    break;
+                case NPC_AVATAR_OF_HAKKAR:
+                    _avatarGUID = creature->GetGUID();
+                    OpenGates(false);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        void OnCreatureRemove(Creature* creature) override
+        {
+            if (creature->GetGUID() == _avatarGUID)
+            {
+                _avatarGUID.Clear();
+                OpenGates(true);
+            }
+
+            for (ObjectGuid& drakeGUID : _drakeGUIDs)
+                if (creature->GetGUID() == drakeGUID)
+                    drakeGUID.Clear();
+        }
+
+        void OnUnitDeath(Unit* unit) override
+        {
+            if (unit->GetTypeId() != TYPEID_UNIT)
+                return;
+
+            switch (unit->GetEntry())
+            {
+                case NPC_JAMMALAN:
+                    _jammalanDead = true;
+                    if (Creature* eranikus = instance->GetCreature(_eranikusGUID))
+                        eranikus->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_IMMUNE_TO_NPC);
+                    SaveToDB();
+                    break;
+                case NPC_DREAMSCYTHE:
+                    _drakeDead[DRAKE_DREAMSCYTHE] = true;
+                    SaveToDB();
+                    break;
+                case NPC_WEAVER:
+                    _drakeDead[DRAKE_WEAVER] = true;
+                    SaveToDB();
+                    break;
+                case NPC_AVATAR_OF_HAKKAR:
+                    _avatarDead = true;
+                    if (unit->GetGUID() == _avatarGUID)
+                        OpenGates(true);
+                    SaveToDB();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        // the gates at both sides of the sanctum are open except while the Avatar is there and nobody has lost against him
+        void OpenGates(bool open)
+        {
+            HandleGameObject(_gateGUIDs[0], open);
+            HandleGameObject(_gateGUIDs[1], open);
+        }
+
+        // Dreamscythe and Weaver come when Jammal'an is dead and stay until they are killed, also when the grid was unloaded or the instance was loaded in between
+        void SummonDrakes()
+        {
+            for (uint8 i = 0; i < MAX_DRAKES; ++i)
+                if (!_drakeDead[i] && _drakeGUIDs[i].IsEmpty() && instance->IsGridLoaded(DrakePositions[i].GetPositionX(), DrakePositions[i].GetPositionY()))
+                    instance->SummonCreature(DrakeEntries[i], DrakePositions[i]);
+        }
+
         void OnGameObjectCreate(GameObject* go) override
         {
             switch (go->GetEntry())
             {
+                case GO_SANCTUM_GATE_1:
+                case GO_SANCTUM_GATE_2:
+                    _gateGUIDs[go->GetEntry() == GO_SANCTUM_GATE_1 ? 0 : 1] = go->GetGUID();
+                    break;
                 case GO_ATALAI_STATUE1: GOAtalaiStatue1 = go->GetGUID();   break;
                 case GO_ATALAI_STATUE2: GOAtalaiStatue2 = go->GetGUID();   break;
                 case GO_ATALAI_STATUE3: GOAtalaiStatue3 = go->GetGUID();   break;
@@ -108,8 +238,19 @@ public:
             }
         }
 
-         virtual void Update(uint32 /*diff*/) override // correct order goes form 1-6
+         virtual void Update(uint32 diff) override // correct order goes form 1-6
          {
+             if (_jammalanDead)
+             {
+                 if (_drakeTimer <= diff)
+                 {
+                     _drakeTimer = 2 * IN_MILLISECONDS;
+                     SummonDrakes();
+                 }
+                 else
+                     _drakeTimer -= diff;
+             }
+
              switch (State)
              {
              case GO_ATALAI_STATUE1:
@@ -190,14 +331,58 @@ public:
          {
             if (type == EVENT_STATE)
                 State = data;
+            else if (type == DATA_AVATAR && !_avatarGUID.IsEmpty())
+                OpenGates(data != IN_PROGRESS);
          }
 
          uint32 GetData(uint32 type) const override
          {
             if (type == EVENT_STATE)
                 return State;
+            if (type == DATA_AVATAR)
+            {
+                if (_avatarDead)
+                    return DONE;
+                return _avatarGUID.IsEmpty() ? NOT_STARTED : IN_PROGRESS;
+            }
             return 0;
          }
+
+         void WriteSaveDataMore(std::ostringstream& data) override
+         {
+            data << uint32(_jammalanDead) << ' ' << uint32(_drakeDead[DRAKE_DREAMSCYTHE]) << ' ' << uint32(_drakeDead[DRAKE_WEAVER]) << ' ' << uint32(_avatarDead);
+         }
+
+         void ReadSaveDataMore(std::istringstream& data) override
+         {
+            uint32 jammalan = 0, dreamscythe = 0, weaver = 0, avatar = 0;
+            if (data >> jammalan >> dreamscythe >> weaver >> avatar)
+            {
+                _jammalanDead = jammalan != 0;
+                _drakeDead[DRAKE_DREAMSCYTHE] = dreamscythe != 0;
+                _drakeDead[DRAKE_WEAVER] = weaver != 0;
+                _avatarDead = avatar != 0;
+            }
+            else
+            {
+                uint32 const mask = GetCompletedEncounterMask();
+                // these instances were never saved after a kill, their mask can be too old
+                _jammalanDead = (mask & (1 << ENCOUNTER_BIT_JAMMALAN)) != 0 || instance->GetCreatureRespawnTime(JammalanSpawnId) > GameTime::GetGameTime();
+                _drakeDead[DRAKE_DREAMSCYTHE] = (mask & (1 << ENCOUNTER_BIT_DREAMSCYTHE)) != 0;
+                _drakeDead[DRAKE_WEAVER] = (mask & (1 << ENCOUNTER_BIT_WEAVER)) != 0;
+                _avatarDead = (mask & (1 << ENCOUNTER_BIT_AVATAR)) != 0;
+            }
+         }
+
+    private:
+        bool _jammalanDead;
+        bool _avatarDead;
+        std::array<bool, MAX_DRAKES> _drakeDead;
+        std::array<ObjectGuid, MAX_DRAKES> _drakeGUIDs;
+        std::array<ObjectGuid, 2> _gateGUIDs;
+        ObjectGuid _eranikusGUID;
+        ObjectGuid _avatarGUID;
+        uint32 _drakeTimer;
     };
 
     InstanceScript* GetInstanceScript(InstanceMap* map) const override

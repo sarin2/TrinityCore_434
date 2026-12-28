@@ -35,9 +35,15 @@ enum ZFEntries
     ENTRY_MURTA         = 7608,
 
     GO_END_DOOR         = 146084,
+    GO_TROLL_CAGE_1     = 141070,
+    GO_TROLL_CAGE_2     = 141071,
+    GO_TROLL_CAGE_3     = 141072,
+    GO_TROLL_CAGE_4     = 141073,
+    GO_TROLL_CAGE_5     = 141074,
 
     EVENT_PYRAMID       = 1,
-    EVENT_GAHZRILLA
+    EVENT_GAHZRILLA,
+    EVENT_END_DOOR
 };
 
 enum ZFDataTypes

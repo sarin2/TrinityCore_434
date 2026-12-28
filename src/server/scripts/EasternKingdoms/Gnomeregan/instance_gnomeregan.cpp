@@ -28,6 +28,11 @@ namespace Gnomeregan
 {
 #define    MAX_ENCOUNTER  1
 
+enum EncounterBits
+{
+    ENCOUNTER_BIT_GRUBBIS = 2 // DungeonEncounter.dbc
+};
+
 class instance_gnomeregan : public InstanceMapScript
 {
 public:
@@ -47,27 +52,21 @@ public:
         ObjectGuid uiCaveInRightGUID;
 
         ObjectGuid uiBastmasterEmiShortfuseGUID;
+        ObjectGuid uiMekgineerThermapluggGUID;
 
-        void Load(char const* in) override
+        void WriteSaveDataMore(std::ostringstream& data) override
         {
-            if (!in)
-            {
-                OUT_LOAD_INST_DATA_FAIL;
-                return;
-            }
+            data << m_auiEncounter[0];
+        }
 
-            OUT_LOAD_INST_DATA(in);
+        void ReadSaveDataMore(std::istringstream& data) override
+        {
+            // instances that were saved without the number: the encounter mask knows whether Grubbis is dead
+            if (!(data >> m_auiEncounter[0]))
+                m_auiEncounter[0] = (GetCompletedEncounterMask() & (1 << ENCOUNTER_BIT_GRUBBIS)) ? DONE : NOT_STARTED;
 
-            std::istringstream loadStream(in);
-            loadStream >> m_auiEncounter[0];
-
-            for (uint8 i = 0; i < MAX_ENCOUNTER; ++i)
-            {
-                if (m_auiEncounter[i] == IN_PROGRESS)
-                    m_auiEncounter[i] = NOT_STARTED;
-            }
-
-            OUT_LOAD_INST_DATA_COMPLETE;
+            if (m_auiEncounter[0] != DONE)
+                m_auiEncounter[0] = NOT_STARTED;
         }
 
         void OnCreatureCreate(Creature* creature) override
@@ -75,7 +74,15 @@ public:
             switch (creature->GetEntry())
             {
                 case NPC_BLASTMASTER_EMI_SHORTFUSE: uiBastmasterEmiShortfuseGUID = creature->GetGUID(); break;
+                case NPC_MEKGINEER_THERMAPLUGG:     uiMekgineerThermapluggGUID = creature->GetGUID();   break;
             }
+        }
+
+        void OnUnitDeath(Unit* unit) override
+        {
+            // Emi can be dead or gone when he dies: she must not call another one
+            if (unit->GetEntry() == NPC_GRUBBIS && m_auiEncounter[0] != DONE)
+                SetData(TYPE_EVENT, DONE);
         }
 
         void OnGameObjectCreate(GameObject* go) override
@@ -123,6 +130,7 @@ public:
                 case DATA_GO_CAVE_IN_LEFT:              return uiCaveInLeftGUID;
                 case DATA_GO_CAVE_IN_RIGHT:             return uiCaveInRightGUID;
                 case DATA_NPC_BASTMASTER_EMI_SHORTFUSE: return uiBastmasterEmiShortfuseGUID;
+                case DATA_NPC_MEKGINEER_THERMAPLUGG:    return uiMekgineerThermapluggGUID;
             }
 
             return ObjectGuid::Empty;

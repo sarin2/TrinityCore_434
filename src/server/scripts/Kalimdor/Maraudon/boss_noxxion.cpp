@@ -46,7 +46,7 @@ public:
 
     struct boss_noxxionAI : public ScriptedAI
     {
-        boss_noxxionAI(Creature* creature) : ScriptedAI(creature)
+        boss_noxxionAI(Creature* creature) : ScriptedAI(creature), summons(creature)
         {
             Initialize();
         }
@@ -67,10 +67,27 @@ public:
         uint32 AddsTimer;
         uint32 InvisibleTimer;
         bool Invisible;
+        SummonList summons;
 
         void Reset() override
         {
             Initialize();
+            summons.DespawnAll();
+        }
+
+        void JustSummoned(Creature* summon) override
+        {
+            summons.Summon(summon);
+        }
+
+        void SummonedCreatureDespawn(Creature* summon) override
+        {
+            summons.Despawn(summon);
+        }
+
+        void JustDied(Unit* /*killer*/) override
+        {
+            summons.DespawnAll();
         }
 
         void JustEngagedWith(Unit* /*who*/) override { }

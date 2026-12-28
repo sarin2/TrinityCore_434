@@ -50,6 +50,15 @@ enum Events
     EVENT_HEALING_WAVE          = 4
 };
 
+// They crumble when the fight is over, the corpses keep their loot
+uint32 const ZumRahDead[] =
+{
+    7276, // Zul'Farrak Dead Hero
+    7286, // Zul'Farrak Zombie
+    7785, // Ward of Zum'rah
+    7786  // Skeleton of Zum'rah
+};
+
 class boss_zum_rah : public CreatureScript
 {
 public:
@@ -74,6 +83,7 @@ public:
             me->SetFaction(FACTION_FRIENDLY); // areatrigger sets faction to enemy
             Initialize();
             events.Reset();
+            DespawnDead();
         }
 
         void JustEngagedWith(Unit* /*who*/) override
@@ -86,6 +96,8 @@ public:
         void JustDied(Unit* /*killer*/) override
         {
             instance->SetData(DATA_ZUM_RAH, DONE);
+            events.Reset();
+            DespawnDead();
         }
 
         void KilledUnit(Unit* /*victim*/) override
@@ -154,6 +166,18 @@ public:
         }
 
         private:
+            void DespawnDead()
+            {
+                for (uint32 entry : ZumRahDead)
+                {
+                    std::list<Creature*> dead;
+                    me->GetCreatureListWithEntryInGrid(dead, entry, 150.0f);
+                    for (Creature* creature : dead)
+                        if (creature->IsSummon() && creature->IsAlive())
+                            creature->DespawnOrUnsummon();
+                }
+            }
+
             bool _ward80;
             bool _ward40;
             bool _heal30;

@@ -27,7 +27,8 @@ constexpr char const* DataHeader = "ST";
 
 enum STEvents
 {
-    EVENT_STATE        = 1
+    EVENT_STATE        = 1,
+    DATA_AVATAR        = 2  // Avatar of Hakkar, also set by SmartAI: IN_PROGRESS while he fights, DONE = he can not be called again at the shrine
 };
 
 template <class AI, class T>

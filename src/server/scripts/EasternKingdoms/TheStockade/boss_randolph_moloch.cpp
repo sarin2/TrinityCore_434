@@ -92,6 +92,7 @@ struct boss_randolph_moloch : public BossAI
     void Reset() override
     {
         BossAI::Reset();
+        me->SetReactState(REACT_AGGRESSIVE); // the fight can end while he is vanished
         _vanishCount = 0;
     }
 
@@ -130,7 +131,8 @@ struct boss_randolph_moloch : public BossAI
                     me->RemoveAllAuras();
                     DoCastSelf(SPELL_VANISH);
                     me->SetReactState(REACT_PASSIVE);
-                    events.ScheduleEvent(EVENT_JUST_VANISHED, 2s);
+                    // the Vanish stuns himself for 2.5 s
+                    events.ScheduleEvent(EVENT_JUST_VANISHED, 2600ms);
                     break;
                 case EVENT_JUST_VANISHED:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))

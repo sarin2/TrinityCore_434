@@ -42,7 +42,8 @@ enum Says
     SAY_AGGRO                   = 0,
     SAY_SUMMON_GUARDIANS        = 1,
     SAY_SUMMON_VAULT_WALKERS    = 2,
-    SAY_KILL                    = 3
+    SAY_KILL                    = 3,
+    EMOTE_BREAKS_FREE           = 4
 };
 
 enum Spells
@@ -131,6 +132,7 @@ class boss_archaedas : public CreatureScript
                 // Being woken up from the altar, start the awaken sequence
                 if (spell->Id == SPELL_ARCHAEDAS_AWAKEN)
                 {
+                    Talk(EMOTE_BREAKS_FREE);
                     Talk(SAY_AGGRO);
                     iAwakenTimer = 4000;
                     bWakingUp = true;

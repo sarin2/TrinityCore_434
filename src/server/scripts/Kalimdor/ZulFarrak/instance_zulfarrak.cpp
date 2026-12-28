@@ -23,6 +23,9 @@
 #include "SharedDefines.h"
 #include "TemporarySummon.h"
 #include "zulfarrak.h"
+#include <algorithm>
+#include <sstream>
+#include <unordered_map>
 
 namespace Zulfarrak
 {
@@ -95,10 +98,52 @@ float pyramidSpawns [pyramidSpawnTotal][4] = {
     {3, 7796, 1879.77f, 1207.96f}
 };
 
-float Spawnsway[2][3] =
+// Sergeant Bly and his band
+enum Crew
 {
-    {1884.86f, 1228.62f, 9},
-    {1887.53f, 1263, 41}
+    CREW_BLY,
+    CREW_RAVEN,
+    CREW_ORO,
+    CREW_WEEGLI,
+    CREW_MURTA,
+    CREW_MAX
+};
+
+uint32 const CrewEntries[CREW_MAX] = { ENTRY_BLY, ENTRY_RAVEN, ENTRY_ORO, ENTRY_WEEGLI, ENTRY_MURTA };
+
+// Where they stand during the first two waves
+Position const CrewPostsTop[CREW_MAX] =
+{
+    { 1884.99f, 1263.0f,  41.52f, 0.0f },
+    { 1882.5f,  1263.0f,  41.52f, 0.0f },
+    { 1886.47f, 1270.68f, 41.68f, 0.0f },
+    { 1890.0f,  1263.0f,  41.52f, 0.0f },
+    { 1891.19f, 1272.03f, 41.60f, 0.0f }
+};
+
+// Weegli steps back when he has announced the trolls
+Position const WeegliPostTop = { 1882.69f, 1272.28f, 41.87f, 0.0f };
+// ... and leaves after the battle
+Position const WeegliPostDoor = { 1858.57f, 1146.35f, 14.745f, 3.85f };
+
+// ... during the third wave
+Position const CrewPostsBottom[CREW_MAX] =
+{
+    { 1887.92f, 1228.179f, 9.98f,  4.78f },
+    { 1883.68f, 1227.95f,  9.543f, 4.78f },
+    { 1897.23f, 1228.34f,  9.43f,  4.78f },
+    { 1878.02f, 1227.65f,  9.485f, 4.78f },
+    { 1891.57f, 1228.68f,  9.69f,  4.78f }
+};
+
+// ... and when all trolls are dead
+Position const CrewPostsEnd[CREW_MAX] =
+{
+    { 1883.82f, 1200.83f, 8.87f, 1.32f },
+    { 1874.11f, 1206.17f, 8.87f, 1.32f },
+    { 1894.50f, 1204.40f, 8.87f, 1.32f },
+    { 1877.52f, 1199.63f, 8.87f, 1.32f },
+    { 1891.83f, 1201.45f, 8.87f, 1.32f }
 };
 
 class instance_zulfarrak : public InstanceMapScript
@@ -111,16 +156,22 @@ public:
         instance_zulfarrak_InstanceMapScript(InstanceMap* map) : InstanceScript(map)
         {
             SetHeaders(DataHeader);
-            GahzRillaEncounter = NOT_STARTED;
-            PyramidPhase = 0;
+            GahzRillaKilled = false;
+            EndDoorOpen = false;
+            BattleLost = false;
+            PyramidPhase = PYRAMID_NOT_STARTED;
             major_wave_Timer = 0;
             minor_wave_Timer = 0;
             addGroupSize = 0;
             waypoint = 0;
-            crewCheckTimer = 3000;
+            crewCheckTimer = 2000;
+            DeadTrolls = 0;
         }
 
-        uint32 GahzRillaEncounter;
+        bool GahzRillaKilled;
+        bool EndDoorOpen;
+        bool BattleLost;
+        ObjectGuid GahzRillaGUID;
         ObjectGuid ZumrahGUID;
         ObjectGuid BlyGUID;
         ObjectGuid WeegliGUID;
@@ -128,6 +179,11 @@ public:
         ObjectGuid RavenGUID;
         ObjectGuid MurtaGUID;
         ObjectGuid EndDoorGUID;
+        GuidSet CageGUIDs;
+        GuidSet CrewToPlace;
+        std::unordered_map<ObjectGuid, uint8> WaveTrolls; // index in pyramidSpawns
+        uint64 DeadTrolls; // one bit for each row of pyramidSpawns: a troll which was killed does not come again when the battle has to be repeated
+        Position CrewPosts[CREW_MAX];
         uint32 PyramidPhase;
         uint32 major_wave_Timer;
         uint32 minor_wave_Timer;
@@ -163,11 +219,44 @@ public:
                     creature->SetReactState(REACT_PASSIVE);// starts out passive (in a cage)
                     break;
                 case NPC_GAHZRILLA:
-                    if (GahzRillaEncounter >= IN_PROGRESS)
-                        creature->DisappearAndDie();
+                    // The gong calls him again only if he is gone without a kill
+                    if (GahzRillaKilled || !GahzRillaGUID.IsEmpty())
+                        creature->DespawnOrUnsummon();
                     else
-                        GahzRillaEncounter = IN_PROGRESS;
+                        GahzRillaGUID = creature->GetGUID();
                     break;
+            }
+
+            // The battle is over: they do not go back into their cages after a restart or when the grid was unloaded
+            if (IsCrewMember(creature) && PyramidPhase == PYRAMID_KILLED_ALL_TROLLS)
+                CrewToPlace.insert(creature->GetGUID());
+        }
+
+        void OnCreatureRemove(Creature* creature) override
+        {
+            if (creature->GetGUID() == GahzRillaGUID)
+                GahzRillaGUID.Clear();
+
+            // Nobody of them leaves the battle alive, unless the grid is unloaded
+            if (creature->IsAlive() && PyramidPhase != PYRAMID_NOT_STARTED && PyramidPhase != PYRAMID_KILLED_ALL_TROLLS)
+                if (IsCrewMember(creature) || std::find(addsAtBase.begin(), addsAtBase.end(), creature->GetGUID()) != addsAtBase.end()
+                    || std::find(movedadds.begin(), movedadds.end(), creature->GetGUID()) != movedadds.end())
+                    BattleLost = true;
+        }
+
+        void OnUnitDeath(Unit* unit) override
+        {
+            if (unit->GetEntry() == NPC_GAHZRILLA && unit->GetGUID() == GahzRillaGUID)
+            {
+                GahzRillaKilled = true;
+                SaveToDB();
+            }
+
+            auto troll = WaveTrolls.find(unit->GetGUID());
+            if (troll != WaveTrolls.end())
+            {
+                DeadTrolls |= uint64(1) << troll->second;
+                SaveToDB();
             }
         }
 
@@ -177,8 +266,37 @@ public:
             {
                 case GO_END_DOOR:
                     EndDoorGUID = go->GetGUID();
+                    if (EndDoorOpen)
+                        HandleGameObject(ObjectGuid::Empty, true, go);
+                    break;
+                case GO_TROLL_CAGE_1:
+                case GO_TROLL_CAGE_2:
+                case GO_TROLL_CAGE_3:
+                case GO_TROLL_CAGE_4:
+                case GO_TROLL_CAGE_5:
+                    CageGUIDs.insert(go->GetGUID());
+                    if (PyramidPhase == PYRAMID_KILLED_ALL_TROLLS)
+                        HandleGameObject(ObjectGuid::Empty, true, go);
                     break;
             }
+        }
+
+        void WriteSaveDataMore(std::ostringstream& data) override
+        {
+            // The battle itself starts again after a restart
+            data << uint32(PyramidPhase == PYRAMID_KILLED_ALL_TROLLS ? PYRAMID_KILLED_ALL_TROLLS : PYRAMID_NOT_STARTED) << ' '
+                << uint32(EndDoorOpen) << ' ' << uint32(GahzRillaKilled) << ' ' << DeadTrolls;
+        }
+
+        void ReadSaveDataMore(std::istringstream& data) override
+        {
+            uint32 phase = 0, door = 0, gahzRilla = 0;
+            data >> phase >> door >> gahzRilla;
+            if (!(data >> DeadTrolls))
+                DeadTrolls = 0;
+            PyramidPhase = phase == PYRAMID_KILLED_ALL_TROLLS ? PYRAMID_KILLED_ALL_TROLLS : PYRAMID_NOT_STARTED;
+            EndDoorOpen = door != 0;
+            GahzRillaKilled = gahzRilla != 0;
         }
 
         uint32 GetData(uint32 type) const override
@@ -187,6 +305,8 @@ public:
             {
                 case EVENT_PYRAMID:
                     return PyramidPhase;
+                case EVENT_END_DOOR:
+                    return EndDoorOpen ? DONE : NOT_STARTED;
             }
             return 0;
         }
@@ -219,32 +339,82 @@ public:
             {
                 case EVENT_PYRAMID:
                     PyramidPhase=data;
+                    if (data == PYRAMID_CAGES_OPEN)
+                        OrderCrew(CrewPostsTop);
+                    else if (data == PYRAMID_KILLED_ALL_TROLLS)
+                    {
+                        OrderCrew(CrewPostsEnd);
+                        SaveToDB();
+                    }
+                    break;
+                case EVENT_END_DOOR:
+                    if (data == IN_PROGRESS)
+                    {
+                        CrewPosts[CREW_WEEGLI] = WeegliPostDoor;
+                        if (Creature* weegli = GetCrewMember(CREW_WEEGLI))
+                        {
+                            weegli->SetHomePosition(WeegliPostDoor);
+                            weegli->GetMotionMaster()->MovePoint(1, WeegliPostDoor);
+                        }
+                    }
+                    else if (data == DONE && !EndDoorOpen)
+                    {
+                        EndDoorOpen = true;
+                        DoUseDoorOrButton(EndDoorGUID);
+                        SaveToDB();
+                    }
                     break;
             };
         }
 
         virtual void Update(uint32 diff) override
         {
+            // Nothing goes on while the group is away
+            if (!instance->HavePlayers())
+                return;
+
+            if (BattleLost)
+                ResetBattle();
+
+            if (!CrewToPlace.empty())
+            {
+                for (uint8 i = 0; i < CREW_MAX; ++i)
+                {
+                    Creature* npc = GetCrewMember(Crew(i));
+                    if (npc && CrewToPlace.count(npc->GetGUID()))
+                    {
+                        CrewPosts[i] = CrewPostsEnd[i];
+                        PrepareCrewMember(npc, CrewPosts[i]);
+                        npc->NearTeleportTo(CrewPosts[i]);
+                    }
+                }
+                CrewToPlace.clear();
+            }
+
+            if (PyramidPhase != PYRAMID_NOT_STARTED)
+            {
+                if (crewCheckTimer <= diff)
+                {
+                    // A fight on the way ends the walk and they would stay there for ever
+                    SendCrewToPosts();
+                    CheckEndDoor();
+                    // Without Weegli nobody announces the trolls
+                    if (PyramidPhase == PYRAMID_CAGES_OPEN && !GetCrewMember(CREW_WEEGLI) && IsCrewAtPost())
+                        SetData(EVENT_PYRAMID, PYRAMID_ARRIVED_AT_STAIR);
+                    crewCheckTimer = 2000;
+                }
+                else
+                    crewCheckTimer -= diff;
+            }
+
             switch (PyramidPhase)
             {
                 case PYRAMID_NOT_STARTED:
                 case PYRAMID_KILLED_ALL_TROLLS:
-                    break;
                 case PYRAMID_CAGES_OPEN:
-                    // A fight beside the cages ends the walk to the stairs and the crew would stay there for ever
-                    if (crewCheckTimer <= diff)
-                    {
-                        SendCrewToStairs(ENTRY_BLY, 1884.99f, 1263.0f, 41.52f);
-                        SendCrewToStairs(ENTRY_RAVEN, 1882.5f, 1263.0f, 41.52f);
-                        SendCrewToStairs(ENTRY_ORO, 1886.47f, 1270.68f, 41.68f);
-                        SendCrewToStairs(ENTRY_WEEGLI, 1890.0f, 1263.0f, 41.52f);
-                        SendCrewToStairs(ENTRY_MURTA, 1891.19f, 1272.03f, 41.60f);
-                        crewCheckTimer = 3000;
-                    }
-                    else
-                        crewCheckTimer -= diff;
                     break;
                 case PYRAMID_ARRIVED_AT_STAIR:
+                    CrewPosts[CREW_WEEGLI] = WeegliPostTop;
                     SpawnPyramidWave(1);
                     SetData(EVENT_PYRAMID, PYRAMID_WAVE_1);
                     major_wave_Timer=120000;
@@ -298,68 +468,140 @@ public:
                     if (major_wave_Timer<diff)
                     {
                         // move NPCs to bottom of stair
-                        MoveNPCIfAlive(ENTRY_BLY, 1887.92f, 1228.179f, 9.98f, 4.78f);
-                        MoveNPCIfAlive(ENTRY_MURTA, 1891.57f, 1228.68f, 9.69f, 4.78f);
-                        MoveNPCIfAlive(ENTRY_ORO, 1897.23f, 1228.34f, 9.43f, 4.78f);
-                        MoveNPCIfAlive(ENTRY_RAVEN, 1883.68f, 1227.95f, 9.543f, 4.78f);
-                        MoveNPCIfAlive(ENTRY_WEEGLI, 1878.02f, 1227.65f, 9.485f, 4.78f);
+                        OrderCrew(CrewPostsBottom);
                         SetData(EVENT_PYRAMID, PYRAMID_WAVE_3);
                     }
                     else
                         major_wave_Timer -= diff;
                     break;
                 case PYRAMID_WAVE_3:
-                    if (IsWaveAllDead()) // move NPCS to their final positions
-                    {
-                        SetData(EVENT_PYRAMID, PYRAMID_KILLED_ALL_TROLLS);
-                        MoveNPCIfAlive(ENTRY_BLY, 1883.82f, 1200.83f, 8.87f, 1.32f);
-                        MoveNPCIfAlive(ENTRY_MURTA, 1891.83f, 1201.45f, 8.87f, 1.32f);
-                        MoveNPCIfAlive(ENTRY_ORO, 1894.50f, 1204.40f, 8.87f, 1.32f);
-                        MoveNPCIfAlive(ENTRY_RAVEN, 1874.11f, 1206.17f, 8.87f, 1.32f);
-                        MoveNPCIfAlive(ENTRY_WEEGLI, 1877.52f, 1199.63f, 8.87f, 1.32f);
-                    }
+                    if (IsWaveAllDead())
+                        SetData(EVENT_PYRAMID, PYRAMID_KILLED_ALL_TROLLS); // moves the NPCs to their final positions
                     break;
             };
         }
 
         GuidList addsAtBase, movedadds;
 
-        void MoveNPCIfAlive(uint32 entry, float x, float y, float z, float o)
+        bool IsCrewMember(Creature const* creature) const
         {
-           if (Creature* npc = instance->GetCreature(GetGuidData(entry)))
-           {
-               if (npc->IsAlive())
-               {
-                    npc->SetWalk(true);
-                    npc->GetMotionMaster()->MovePoint(1, x, y, z);
-                    npc->SetHomePosition(x, y, z, o);
-               }
+            return std::find(std::begin(CrewEntries), std::end(CrewEntries), creature->GetEntry()) != std::end(CrewEntries);
+        }
+
+        // Only a living member
+        Creature* GetCrewMember(Crew member) const
+        {
+            Creature* npc = instance->GetCreature(GetGuidData(CrewEntries[member]));
+            return npc && npc->IsAlive() ? npc : nullptr;
+        }
+
+        void PrepareCrewMember(Creature* npc, Position const& post) const
+        {
+            npc->SetReactState(REACT_AGGRESSIVE);
+            npc->SetFaction(FACTION_ESCORTEE_N_NEUTRAL_ACTIVE);
+            npc->SetWalk(true);
+            npc->SetHomePosition(post);
+        }
+
+        void OrderCrew(Position const (&posts)[CREW_MAX])
+        {
+            for (uint8 i = 0; i < CREW_MAX; ++i)
+            {
+                CrewPosts[i] = posts[i];
+                if (Creature* npc = GetCrewMember(Crew(i)))
+                {
+                    PrepareCrewMember(npc, posts[i]);
+                    if (!npc->IsInCombat() && !npc->IsInEvadeMode())
+                        npc->GetMotionMaster()->MovePoint(1, posts[i]);
+                }
             }
         }
 
-        // Sends a member of the crew on who stands around, the same way as the cage has done (go_troll_cage)
-        void SendCrewToStairs(uint32 entry, float x, float y, float z)
+        // Sends every member on who stands around away from his post. A fight on the way ends the walk and makes that place his home
+        void SendCrewToPosts() const
         {
-            Creature* npc = instance->GetCreature(GetGuidData(entry));
-            if (!npc || !npc->IsAlive() || npc->IsInCombat() || !npc->IsStopped() || npc->GetExactDist(x, y, z) < 3.0f)
+            for (uint8 i = 0; i < CREW_MAX; ++i)
+            {
+                Creature* npc = GetCrewMember(Crew(i));
+                if (!npc || npc->IsInCombat() || npc->IsInEvadeMode() || !npc->IsStopped() || npc->GetExactDist(CrewPosts[i]) < 2.0f)
+                    continue;
+
+                npc->SetHomePosition(CrewPosts[i]);
+                npc->GetMotionMaster()->MovePoint(1, CrewPosts[i]);
+            }
+        }
+
+        // True as well when nobody of them is alive
+        bool IsCrewAtPost() const
+        {
+            for (uint8 i = 0; i < CREW_MAX; ++i)
+                if (Creature* npc = GetCrewMember(Crew(i)))
+                    if (npc->IsInCombat() || npc->GetExactDist(CrewPosts[i]) > 2.0f)
+                        return false;
+
+            return true;
+        }
+
+        // Players can open the gate themselves when Weegli has not survived the battle
+        void CheckEndDoor()
+        {
+            if (PyramidPhase != PYRAMID_KILLED_ALL_TROLLS || EndDoorOpen)
                 return;
 
-            npc->SetWalk(true);
-            npc->SetHomePosition(x, y, z, 0.0f);
-            npc->GetMotionMaster()->MovePoint(1, x, y, z);
-            npc->SetFaction(FACTION_ESCORTEE_N_NEUTRAL_ACTIVE); // Sergeant Bly loses it when he resets
+            GameObject* door = instance->GetGameObject(EndDoorGUID);
+            if (!door)
+                return;
+
+            if (door->GetGoState() == GO_STATE_ACTIVE)
+            {
+                EndDoorOpen = true;
+                door->SetFaction(FACTION_MONSTER); // nobody closes it again
+                SaveToDB();
+            }
+            else
+                door->SetFaction(GetCrewMember(CREW_WEEGLI) ? FACTION_MONSTER : 0);
+        }
+
+        // The group was away so long that the grid was unloaded: everybody who lives is in his cage again
+        void ResetBattle()
+        {
+            BattleLost = false;
+            if (PyramidPhase == PYRAMID_NOT_STARTED || PyramidPhase == PYRAMID_KILLED_ALL_TROLLS)
+                return;
+
+            SetData(EVENT_PYRAMID, PYRAMID_NOT_STARTED);
+
+            for (GuidList* adds : { &addsAtBase, &movedadds })
+            {
+                for (ObjectGuid const& guid : *adds)
+                    if (Creature* add = instance->GetCreature(guid))
+                        add->DespawnOrUnsummon();
+                adds->clear();
+            }
+            WaveTrolls.clear();
+
+            for (uint8 i = 0; i < CREW_MAX; ++i)
+                if (Creature* npc = GetCrewMember(Crew(i)))
+                    if (npc->HasReactState(REACT_AGGRESSIVE))
+                        npc->DespawnOrUnsummon(0, 2s);
+
+            for (ObjectGuid const& guid : CageGUIDs)
+                if (GameObject* cage = instance->GetGameObject(guid))
+                    if (cage->GetGoState() == GO_STATE_ACTIVE)
+                        cage->ResetDoorOrButton();
         }
 
         void SpawnPyramidWave(uint32 wave)
         {
             for (int i = 0; i < pyramidSpawnTotal; i++)
             {
-                if (pyramidSpawns[i][0] == (float)wave)
+                if (pyramidSpawns[i][0] == (float)wave && !(DeadTrolls & (uint64(1) << i)))
                 {
                     Position pos = {pyramidSpawns[i][2], pyramidSpawns[i][3], 8.87f, 0};
                     TempSummon* ts = instance->SummonCreature(uint32(pyramidSpawns[i][1]), pos);
                     ts->GetMotionMaster()->MoveRandom(10);
                     addsAtBase.push_back(ts->GetGUID());
+                    WaveTrolls[ts->GetGUID()] = i;
                 }
             }
         }
