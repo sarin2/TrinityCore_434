@@ -180,6 +180,8 @@ struct boss_illidari_council : public BossAI
         _inCombat = false;
         events.Reset();
         instance->SetBossState(DATA_ILLIDARI_COUNCIL, DONE);
+        // He is only damaged by the members, a kill of that kind is not credited
+        instance->UpdateEncounterStateForKilledCreature(NPC_ILLIDARI_COUNCIL, me);
 
         for (uint32 bossData : CouncilData)
         {
@@ -304,12 +306,12 @@ private:
 
 struct boss_gathios_the_shatterer : public IllidariCouncilBossAI
 {
-    boss_gathios_the_shatterer(Creature* creature) : IllidariCouncilBossAI(creature, DATA_GATHIOS_THE_SHATTERER), _useDevotionAura(false) { }
+    boss_gathios_the_shatterer(Creature* creature) : IllidariCouncilBossAI(creature, DATA_GATHIOS_THE_SHATTERER), _useDevotionAura(false), _useSpellWarding(true) { }
 
     void ScheduleEvents() override
     {
         DoCastSelf(SPELL_SEAL_OF_BLOOD);
-        events.ScheduleEvent(EVENT_BLESS, 20s);
+        events.ScheduleEvent(EVENT_BLESS, 10s);
         events.ScheduleEvent(EVENT_CONSECRATION, 10s);
         events.ScheduleEvent(EVENT_HAMMER_OF_JUSTICE, 10s);
         events.ScheduleEvent(EVENT_JUDGEMENT, 15s);
@@ -321,10 +323,15 @@ struct boss_gathios_the_shatterer : public IllidariCouncilBossAI
         switch (eventId)
         {
             case EVENT_BLESS:
-                // Gathios cannot bless himself
-                if (Creature* target = instance->GetCreature(GetRandomBossExcept(DATA_GATHIOS_THE_SHATTERER)))
-                    DoCast(target, RAND(SPELL_BLESS_PROTECTION, SPELL_BLESS_SPELL_WARDING));
-                events.Repeat(Seconds(30), Seconds(45));
+                // Mostly Lady Malande, he cannot bless himself. Both blessings take turns and share a cooldown of 15 seconds
+                if (Creature* target = instance->GetCreature(roll_chance_i(70) ? DATA_LADY_MALANDE : RAND(DATA_HIGH_NETHERMANCER_ZEREVOR, DATA_VERAS_DARKSHADOW)))
+                    if (DoCast(target, _useSpellWarding ? SPELL_BLESS_SPELL_WARDING : SPELL_BLESS_PROTECTION) == SPELL_CAST_OK)
+                    {
+                        _useSpellWarding = !_useSpellWarding;
+                        events.Repeat(Seconds(15), Seconds(17));
+                        break;
+                    }
+                events.Repeat(1s);
                 break;
             case EVENT_AURA:
                 // Each aura has a cooldown of 60 seconds and both share one of 30 seconds
@@ -353,6 +360,7 @@ struct boss_gathios_the_shatterer : public IllidariCouncilBossAI
 
 private:
     bool _useDevotionAura;
+    bool _useSpellWarding;
 };
 
 struct boss_high_nethermancer_zerevor : public IllidariCouncilBossAI
@@ -454,7 +462,7 @@ struct boss_lady_malande : public IllidariCouncilBossAI
     void ScheduleEvents() override
     {
         events.ScheduleEvent(EVENT_CIRCLE_OF_HEALING, 20s);
-        events.ScheduleEvent(EVENT_REFLECTIVE_SHIELD, 25s);
+        events.ScheduleEvent(EVENT_REFLECTIVE_SHIELD, 27s, 52s);
         events.ScheduleEvent(EVENT_DIVINE_WRATH, 32s);
     }
 
@@ -470,7 +478,7 @@ struct boss_lady_malande : public IllidariCouncilBossAI
         {
             case EVENT_CIRCLE_OF_HEALING:
                 DoCastSelf(SPELL_CIRCLE_OF_HEALING);
-                events.Repeat(Seconds(20), Seconds(35));
+                events.Repeat(Seconds(16), Seconds(19));
                 break;
             case EVENT_REFLECTIVE_SHIELD:
                 DoCastSelf(SPELL_REFLECTIVE_SHIELD);
@@ -478,7 +486,8 @@ struct boss_lady_malande : public IllidariCouncilBossAI
                 events.Repeat(Seconds(40));
                 break;
             case EVENT_DIVINE_WRATH:
-                DoCastVictim(SPELL_DIVINE_WRATH);
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
+                    DoCast(target, SPELL_DIVINE_WRATH);
                 events.Repeat(Seconds(20));
                 break;
             default:
@@ -513,7 +522,7 @@ struct boss_veras_darkshadow : public IllidariCouncilBossAI
 
     void ScheduleEvents() override
     {
-        events.ScheduleEvent(EVENT_VANISH, 18s);
+        events.ScheduleEvent(EVENT_VANISH, 4s, 30s);
     }
 
     bool CanSeeAlways(WorldObject const* who) override
@@ -526,10 +535,11 @@ struct boss_veras_darkshadow : public IllidariCouncilBossAI
         switch (eventId)
         {
             case EVENT_VANISH:
-                Talk(SAY_COUNCIL_SPECIAL);
+                if (roll_chance_i(40))
+                    Talk(SAY_COUNCIL_ENRAGE);
                 DoCastSelf(SPELL_VANISH);
                 DoCastSelf(SPELL_DEADLY_STRIKE);
-                events.Repeat(Seconds(60));
+                events.Repeat(Seconds(56), Seconds(62));
                 break;
             default:
                 break;
@@ -723,7 +733,8 @@ class spell_illidari_council_judgement : public SpellScript
     void OnFinishCast()
     {
         if (Creature* caster = GetCaster()->ToCreature())
-            caster->AI()->Talk(SAY_COUNCIL_SPECIAL);
+            if (roll_chance_i(50))
+                caster->AI()->Talk(SAY_COUNCIL_SPECIAL);
     }
 
     void Register() override

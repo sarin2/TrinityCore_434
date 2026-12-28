@@ -35,6 +35,9 @@ enum Spells
     SPELL_GREATER_INVISIBILITY  = 41253,
     SPELL_ANGER                 = 41986,
 
+    // Hungering Soul Fragment
+    SPELL_CONSUMING_STRIKES     = 41249,
+
     // Illidari Nightlord
     SPELL_SHADOW_INFERNO_DAMAGE = 39646,
 
@@ -243,6 +246,49 @@ struct npc_angered_soul_fragment : public ScriptedAI
 
 private:
     TaskScheduler _scheduler;
+};
+
+// 39575 - Charge Frenzy
+class spell_ashtongue_feral_spirit_charge_frenzy : public AuraScript
+{
+    void OnPeriodic(AuraEffect const* aurEff)
+    {
+        PreventDefaultAction();
+        if (Creature* spirit = GetTarget()->ToCreature())
+            if (spirit->IsAIEnabled())
+                if (Unit* target = spirit->AI()->SelectTarget(SELECT_TARGET_RANDOM, 0, 50.0f, true))
+                    spirit->CastSpell(target, GetSpellInfo()->Effects[EFFECT_0].TriggerSpell, aurEff);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_ashtongue_feral_spirit_charge_frenzy::OnPeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
+// 41248 - Consuming Strikes
+class spell_soul_fragment_consuming_strikes : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_CONSUMING_STRIKES });
+    }
+
+    // The spell that the aura triggers does not exist in the client
+    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
+    {
+        PreventDefaultAction();
+        DamageInfo* damageInfo = eventInfo.GetDamageInfo();
+        if (!damageInfo || !damageInfo->GetDamage())
+            return;
+
+        GetTarget()->CastSpell(GetTarget(), SPELL_CONSUMING_STRIKES, CastSpellExtraArgs(aurEff).AddSpellBP0(damageInfo->GetDamage()));
+    }
+
+    void Register() override
+    {
+        OnEffectProc.Register(&spell_soul_fragment_consuming_strikes::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
+    }
 };
 
 // 41986 - Anger
@@ -454,6 +500,8 @@ void AddSC_black_temple()
     using namespace BlackTemple;
     RegisterBlackTempleCreatureAI(npc_wrathbone_flayer);
     RegisterBlackTempleCreatureAI(npc_angered_soul_fragment);
+    RegisterSpellScript(spell_ashtongue_feral_spirit_charge_frenzy);
+    RegisterSpellScript(spell_soul_fragment_consuming_strikes);
     RegisterSpellScript(spell_soul_fragment_anger);
     RegisterSpellScript(spell_illidari_nightlord_shadow_inferno);
     RegisterSpellScript(spell_black_temple_trigger_effect_value);

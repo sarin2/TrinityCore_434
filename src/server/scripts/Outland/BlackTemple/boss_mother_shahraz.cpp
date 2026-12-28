@@ -68,7 +68,6 @@ enum Events
     EVENT_PRISMATIC_SHIELD,
     EVENT_FATAL_ATTRACTION,
     EVENT_SILENCING_SHRIEK,
-    EVENT_TAUNT,
     EVENT_BERSERK
 };
 
@@ -112,12 +111,11 @@ struct boss_mother_shahraz : public BossAI
     {
         BossAI::JustEngagedWith(who);
         Talk(SAY_AGGRO);
-        events.ScheduleEvent(EVENT_SILENCING_SHRIEK, 22s);
+        events.ScheduleEvent(EVENT_SILENCING_SHRIEK, 16s);
         events.ScheduleEvent(EVENT_PRISMATIC_SHIELD, 15s);
-        events.ScheduleEvent(EVENT_FATAL_ATTRACTION, 35s);
-        events.ScheduleEvent(EVENT_RANDOM_BEAM, 6s);
+        events.ScheduleEvent(EVENT_FATAL_ATTRACTION, 25s);
+        events.ScheduleEvent(EVENT_RANDOM_BEAM, 3s);
         events.ScheduleEvent(EVENT_BERSERK, 10min);
-        events.ScheduleEvent(EVENT_TAUNT, 35s);
     }
 
     void KilledUnit(Unit* victim) override
@@ -153,6 +151,7 @@ struct boss_mother_shahraz : public BossAI
         switch (eventId)
         {
             case EVENT_RANDOM_BEAM:
+                Talk(SAY_SPELL);
                 DoCastSelf(BeamTriggers[urand(0, 3)]);
                 events.Repeat(Seconds(30));
                 break;
@@ -161,17 +160,13 @@ struct boss_mother_shahraz : public BossAI
                 events.Repeat(Seconds(15));
                 break;
             case EVENT_FATAL_ATTRACTION:
-                Talk(SAY_SPELL);
+                Talk(SAY_TAUNT);
                 DoCastSelf(SPELL_FATAL_ATTRACTION_TELEPORT, { SPELLVALUE_MAX_TARGETS, 3 });
-                events.Repeat(Seconds(30));
+                events.Repeat(Seconds(24), Seconds(32));
                 break;
             case EVENT_SILENCING_SHRIEK:
                 DoCastVictim(SPELL_SILENCING_SHRIEK);
-                events.Repeat(Seconds(18), Seconds(30));
-                break;
-            case EVENT_TAUNT:
-                Talk(SAY_TAUNT);
-                events.Repeat(Seconds(30), Seconds(40));
+                events.Repeat(Seconds(18), Seconds(27));
                 break;
             case EVENT_BERSERK:
                 Talk(EMOTE_BERSERK, me);
@@ -226,18 +221,44 @@ class spell_mother_shahraz_fatal_attraction_link : public SpellScript
 {
     bool Validate(SpellInfo const* /*spell*/) override
     {
-        return ValidateSpellInfo({ SPELL_FATAL_ATTRACTION_DAMAGE });
+        return ValidateSpellInfo({ SPELL_FATAL_ATTRACTION, SPELL_FATAL_ATTRACTION_DAMAGE });
     }
 
-    void HandleDummy(SpellEffIndex /*effIndex*/)
+    void FilterTargets(std::list<WorldObject*>& targets)
     {
-        GetCaster()->CastSpell(GetCaster(), SPELL_FATAL_ATTRACTION_DAMAGE, true);
+        targets.remove(GetCaster());
+        targets.remove_if(Trinity::UnitAuraCheck(false, SPELL_FATAL_ATTRACTION));
+        _isLinked = !targets.empty();
+    }
+
+    void HandleLink()
+    {
+        Unit* caster = GetCaster();
+        AuraEffect const* link = caster->GetAuraEffect(SPELL_FATAL_ATTRACTION, EFFECT_1);
+        if (!link)
+            return;
+
+        // The link breaks as soon as no other linked player is within range
+        if (!_isLinked)
+        {
+            caster->RemoveAurasDueToSpell(SPELL_FATAL_ATTRACTION);
+            return;
+        }
+
+        // 750 more with every second, 3000 at most
+        CastSpellExtraArgs args(TRIGGERED_FULL_MASK);
+        args.AddSpellBP0(750 * std::min<uint32>(link->GetTickNumber(), 4));
+        caster->CastSpell(caster, SPELL_FATAL_ATTRACTION_DAMAGE, args);
     }
 
     void Register() override
     {
-        OnEffectHitTarget.Register(&spell_mother_shahraz_fatal_attraction_link::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+        OnObjectAreaTargetSelect.Register(&spell_mother_shahraz_fatal_attraction_link::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ALLY);
+        AfterCast.Register(&spell_mother_shahraz_fatal_attraction_link::HandleLink);
     }
+
+private:
+    bool _isLinked = false;
 };
 
 // 40816 - Saber Lash
@@ -252,8 +273,9 @@ class spell_mother_shahraz_saber_lash : public AuraScript
     {
         PreventDefaultAction();
 
+        // The immunity belongs to the tanks who stand in front of her
         uint32 triggerSpell = GetSpellInfo()->Effects[aurEff->GetEffIndex()].TriggerSpell;
-        if (Unit* target = GetUnitOwner()->GetAI()->SelectTarget(SELECT_TARGET_RANDOM, 0))
+        if (Unit* target = GetUnitOwner()->GetVictim())
             GetUnitOwner()->CastSpell(target, triggerSpell, true);
     }
 

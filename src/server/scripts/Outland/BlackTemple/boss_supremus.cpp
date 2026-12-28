@@ -88,13 +88,16 @@ struct boss_supremus : public BossAI
         BossAI::JustEngagedWith(who);
         ChangePhase();
         events.ScheduleEvent(EVENT_BERSERK, 15min);
-        events.ScheduleEvent(EVENT_FLAME, 20s);
+        events.ScheduleEvent(EVENT_FLAME, 12s);
     }
 
     void ChangePhase()
     {
         if (events.IsInPhase(PHASE_INITIAL) || events.IsInPhase(PHASE_CHASE))
         {
+            if (events.IsInPhase(PHASE_CHASE))
+                Talk(EMOTE_PUNCH_GROUND);
+
             events.SetPhase(PHASE_STRIKE);
             DummyEntryCheckPredicate pred;
             summons.DoAction(ACTION_DISABLE_VULCANO, pred);
@@ -105,6 +108,7 @@ struct boss_supremus : public BossAI
         }
         else
         {
+            Talk(EMOTE_GROUND_CRACK);
             events.SetPhase(PHASE_CHASE);
             events.ScheduleEvent(EVENT_VOLCANO, Seconds(5), 0, PHASE_CHASE);
             events.ScheduleEvent(EVENT_SWITCH_TARGET, Seconds(10), 0, PHASE_CHASE);
@@ -162,11 +166,10 @@ struct boss_supremus : public BossAI
                     DoCast(target, SPELL_CHARGE);
                     Talk(EMOTE_NEW_TARGET);
                 }
-                events.Repeat(Seconds(10));
+                events.Repeat(Seconds(12), Seconds(17));
                 break;
             case EVENT_VOLCANO:
                 DoCastAOE(SPELL_VOLCANIC_SUMMON, true);
-                Talk(EMOTE_GROUND_CRACK);
                 events.Repeat(Seconds(10));
                 break;
             case EVENT_SWITCH_PHASE:

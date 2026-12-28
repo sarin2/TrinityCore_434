@@ -132,7 +132,7 @@ struct boss_teron_gorefiend : public BossAI
         events.ScheduleEvent(EVENT_INCINERATE, 12s);
         events.ScheduleEvent(EVENT_SUMMON_DOOM_BLOSSOM, 8s);
         events.ScheduleEvent(EVENT_SHADOW_DEATH, 8s);
-        events.ScheduleEvent(EVENT_CRUSHING_SHADOWS, 18s);
+        events.ScheduleEvent(EVENT_CRUSHING_SHADOWS, 15s);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
@@ -186,7 +186,8 @@ struct boss_teron_gorefiend : public BossAI
                 case EVENT_INCINERATE:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
                         DoCast(target, SPELL_INCINERATE);
-                    Talk(SAY_INCINERATE);
+                    if (roll_chance_i(30))
+                        Talk(SAY_INCINERATE);
                     events.Repeat(Seconds(12), Seconds(20));
                     break;
                 case EVENT_SUMMON_DOOM_BLOSSOM:
@@ -196,13 +197,17 @@ struct boss_teron_gorefiend : public BossAI
                     break;
                 case EVENT_SHADOW_DEATH:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 100.0f, true, true, -SPELL_SPIRITUAL_VENGEANCE))
+                    {
                         DoCast(target, SPELL_SHADOW_OF_DEATH);
+                        Talk(SAY_SLAY);
+                    }
                     events.Repeat(Seconds(30), Seconds(35));
                     break;
                 case EVENT_CRUSHING_SHADOWS:
                     DoCastSelf(SPELL_CRUSHING_SHADOWS, { SPELLVALUE_MAX_TARGETS, 5 });
-                    Talk(SAY_CRUSHING);
-                    events.Repeat(Seconds(18), Seconds(30));
+                    if (roll_chance_i(30))
+                        Talk(SAY_CRUSHING);
+                    events.Repeat(Seconds(15), Seconds(24));
                     break;
                 case EVENT_FINISH_INTRO:
                     me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);

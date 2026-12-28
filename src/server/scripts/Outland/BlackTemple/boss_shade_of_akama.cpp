@@ -397,6 +397,8 @@ struct npc_akama_shade : public ScriptedAI
             {
                 shade->RemoveAurasDueToSpell(SPELL_AKAMA_SOUL_CHANNEL);
                 AttackStart(shade);
+                // Fixate has a range of 5 yards
+                _events.ScheduleEvent(EVENT_FIXATE, 1s);
                 _events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 2s);
                 _events.ScheduleEvent(EVENT_DESTRUCTIVE_POISON, 5s);
             }
@@ -473,7 +475,6 @@ struct npc_akama_shade : public ScriptedAI
                     me->SetFacingTo(FACE_THE_PLATFORM);
                     DoCastSelf(SPELL_AKAMA_SOUL_CHANNEL);
                     me->SetFaction(FACTION_MONSTER_SPAR_BUDDY);
-                    _events.ScheduleEvent(EVENT_FIXATE, 5s);
                     break;
                 case EVENT_FIXATE:
                     DoCast(SPELL_FIXATE);
@@ -531,6 +532,8 @@ struct npc_akama_shade : public ScriptedAI
 
     void JustDied(Unit* /*killer*/) override
     {
+        // The raid has failed, the next Akama comes with the respawn of the Shade
+        _events.Reset();
         _summons.DespawnAll();
         Talk(SAY_DEAD);
         if (Creature* shade = _instance->GetCreature(DATA_SHADE_OF_AKAMA))
@@ -662,11 +665,11 @@ struct npc_creature_generator_akama : public ScriptedAI
                     break;
                 case EVENT_SUMMON_ASHTONGUE_SORCERER: // left
                     DoCastSelf(SPELL_SUMMON_ASHTONGUE_SORCERER);
-                    _events.Repeat(Seconds(30), Seconds(35));
+                    _events.Repeat(Seconds(25), Seconds(26));
                     break;
                 case EVENT_SUMMON_ASHTONGUE_DEFENDER: // right
                     DoCastSelf(SPELL_SUMMON_ASHTONGUE_DEFENDER);
-                    _events.Repeat(Seconds(30), Seconds(40));
+                    _events.Repeat(Seconds(30), Seconds(31));
                     break;
                 default:
                     break;

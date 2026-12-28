@@ -99,7 +99,8 @@ struct boss_najentus : public BossAI
         {
             me->RemoveAurasDueToSpell(SPELL_TIDAL_SHIELD);
             DoCastSelf(SPELL_TIDAL_BURST, true);
-            events.RescheduleEvent(EVENT_SPINE, Seconds(2));
+            Talk(SAY_SPECIAL);
+            events.RescheduleEvent(EVENT_SPINE, 11s, 18s);
         }
     }
 
@@ -109,9 +110,9 @@ struct boss_najentus : public BossAI
         Talk(SAY_AGGRO);
         events.ScheduleEvent(EVENT_NEEDLE, 2s);
         events.ScheduleEvent(EVENT_SHIELD, 1min);
-        events.ScheduleEvent(EVENT_SPINE, 30s);
+        events.ScheduleEvent(EVENT_SPINE, 20s);
         events.ScheduleEvent(EVENT_BERSERK, 480s);
-        events.ScheduleEvent(EVENT_YELL, 45s, 100s);
+        events.ScheduleEvent(EVENT_YELL, 90s);
     }
 
     uint32 GetData(uint32 data) const override
@@ -144,6 +145,7 @@ struct boss_najentus : public BossAI
         {
             case EVENT_SHIELD:
                 DoCastSelf(SPELL_TIDAL_SHIELD, true);
+                // No spines while the shield is up. Breaking it brings the next one forward
                 events.RescheduleEvent(EVENT_SPINE, Seconds(50));
                 events.Repeat(Seconds(55), Seconds(60));
                 break;
@@ -160,15 +162,15 @@ struct boss_najentus : public BossAI
                     target->SummonGameObject(GO_NAJENTUS_SPINE, target->GetPosition(), QuaternionData(), 30 * IN_MILLISECONDS);
                     Talk(SAY_NEEDLE);
                 }
-                events.Repeat(Seconds(20), Seconds(25));
+                events.Repeat(Seconds(17), Seconds(25));
                 break;
             case EVENT_NEEDLE:
                 DoCastSelf(SPELL_NEEDLE_SPINE_TARGETING, true);
                 events.Repeat(Seconds(2));
                 break;
             case EVENT_YELL:
-                Talk(SAY_SPECIAL);
-                events.Repeat(Seconds(25), Seconds(100));
+                Talk(SAY_ENRAGE);
+                events.Repeat(90s);
                 break;
             default:
                 break;

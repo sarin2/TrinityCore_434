@@ -121,7 +121,8 @@ enum Events
     EVENT_SPITE,
     EVENT_CHECK_TANKER,
     EVENT_START_CHECK_TANKER,
-    EVENT_FREED_2
+    EVENT_FREED_2,
+    EVENT_EVADE_CHECK
 };
 
 Position const DespawnPoint = { 497.4939f, 183.2081f, 94.53341f };
@@ -193,8 +194,10 @@ struct boss_reliquary_of_souls : public BossAI
                 break;
             case ACTION_START_COMBAT:
                 _inCombat = true;
+                instance->SetBossState(DATA_RELIQUARY_OF_SOULS, IN_PROGRESS);
                 me->SetByteValue(UNIT_FIELD_BYTES_1, UNIT_BYTES_1_OFFSET_STAND_STATE, UNIT_STAND_STATE_STAND);
                 events.ScheduleEvent(EVENT_SUBMERGE, 10s);
+                events.ScheduleEvent(EVENT_EVADE_CHECK, 10s);
                 break;
             default:
                 break;
@@ -253,6 +256,20 @@ struct boss_reliquary_of_souls : public BossAI
         _DespawnAtEvade();
     }
 
+    // The combat trigger stays in combat with every living player of the instance, also when all of them have left the room
+    void EnterEvadeModeIfNeeded()
+    {
+        for (MapReference const& ref : me->GetMap()->GetPlayers())
+            if (Player* player = ref.GetSource())
+                if (player->IsAlive() && !player->IsGameMaster() && CheckBoundary(player))
+                    return;
+
+        if (Creature* combatTrigger = instance->GetCreature(DATA_RELIQUARY_COMBAT_TRIGGER))
+            combatTrigger->AI()->EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+        else
+            EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+    }
+
     void JustDied(Unit* /*killer*/) override
     {
         events.Reset();
@@ -277,6 +294,11 @@ struct boss_reliquary_of_souls : public BossAI
                 EntryCheckPredicate pred(NPC_ENSLAVED_SOUL);
                 summons.DoAction(ACTION_KILL_SELF, pred);
                 DoCastSelf(GetSummonSpell());
+            }
+            else if (eventId == EVENT_EVADE_CHECK)
+            {
+                events.Repeat(10s);
+                EnterEvadeModeIfNeeded();
             }
         }
     }
@@ -363,12 +385,13 @@ struct boss_essence_of_suffering : public BossAI
             {
                 case EVENT_SOUL_DRAIN:
                     DoCastSelf(SPELL_SOUL_DRAIN, { SPELLVALUE_MAX_TARGETS, 5 });
-                    events.Repeat(Seconds(30), Seconds(35));
+                    events.Repeat(Seconds(19), Seconds(21));
                     break;
                 case EVENT_FRENZY:
                     Talk(SUFF_SAY_ENRAGE);
                     DoCastSelf(SPELL_FRENZY);
-                    events.Repeat(Seconds(45), Seconds(50));
+                    // Every 48 seconds, the events do not advance during his casts
+                    events.Repeat(43s);
                     break;
                 default:
                     break;
@@ -401,7 +424,7 @@ struct boss_essence_of_desire : public BossAI
     void JustEngagedWith(Unit* /*who*/) override
     {
         events.ScheduleEvent(EVENT_SPIRIT_SHOCK, 11s);
-        events.ScheduleEvent(EVENT_RUNE_SHIELD, 16s);
+        events.ScheduleEvent(EVENT_RUNE_SHIELD, 12s);
         events.ScheduleEvent(EVENT_DEADEN, 31s);
 
         me->setActive(true);
@@ -467,7 +490,7 @@ struct boss_essence_of_desire : public BossAI
                     break;
                 case EVENT_RUNE_SHIELD:
                     DoCastSelf(SPELL_RUNE_SHIELD);
-                    events.Repeat(Seconds(16));
+                    events.Repeat(14500ms);
                     break;
                 case EVENT_DEADEN:
                     Talk(DESI_SAY_SPEC);
@@ -536,20 +559,18 @@ struct boss_essence_of_anger : public BossAI
             switch (eventId)
             {
                 case EVENT_CHECK_TANKER:
-                {
-                    Unit* target = me->GetVictim();
-                    if (!_targetGUID || !target)
-                        return;
-
-                    if (target->GetGUID() != _targetGUID)
+                    if (Unit* target = me->GetVictim())
                     {
-                        Talk(ANGER_SAY_SEETHE);
-                        Talk(ANGER_EMOTE_SEETHE, me);
-                        _targetGUID = target->GetGUID();
-                        DoCastSelf(SPELL_SEETHE, true);
+                        if (target->GetGUID() != _targetGUID)
+                        {
+                            Talk(ANGER_SAY_SEETHE);
+                            Talk(ANGER_EMOTE_SEETHE, me);
+                            _targetGUID = target->GetGUID();
+                            DoCastSelf(SPELL_SEETHE, true);
+                        }
                     }
+                    events.Repeat(1s);
                     break;
-                }
                 case EVENT_SOUL_SCREAM:
                     DoCastSelf(SPELL_SOUL_SCREAM);
                     events.Repeat(Seconds(11));

@@ -116,6 +116,11 @@ class instance_black_temple : public InstanceMapScript
                 if (go->GetEntry() == GO_DEN_OF_MORTAL_DOOR)
                     if (CheckDenOfMortalDoor())
                         HandleGameObject(ObjectGuid::Empty, true, go);
+
+                // Akama has already opened it, but its grid was unloaded in the meantime
+                if (go->GetEntry() == GO_ILLIDAN_GATE)
+                    if (!AkamaIllidanIntro)
+                        HandleGameObject(ObjectGuid::Empty, true, go);
             }
 
             void OnCreatureCreate(Creature* creature) override

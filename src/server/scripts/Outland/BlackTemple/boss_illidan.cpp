@@ -76,13 +76,12 @@ enum IllidanSay
     SAY_AKAMA_MINIONS                       = 6,
     SAY_AKAMA_LIGHT                         = 7,
     SAY_AKAMA_FINISH                        = 8,
+    SAY_AKAMA_DEFEATED                      = 9,
 
     // Spirits
     SAY_SPIRIT_ALONE                        = 0,
 
     // Direct Sounds
-    ILLIDAN_TAKEOFF_SOUND_ID                = 11479,
-    ILLIDAN_WARGLAIVE_SOUND_ID              = 11480,
     WARGLAIVE_SPAWN_SOUND_ID                = 11689,
     EVENT_BT_SUMMIT_WALK_SOUND_ID           = 11717,
     EVENT_BT_SUMMIT_WALK_3_SOUND_ID         = 11725,
@@ -274,6 +273,7 @@ enum IllidanEventGroup
     GROUP_PHASE_ALL = 0,
     GROUP_PHASE_1,
     GROUP_PHASE_2,
+    GROUP_PHASE_2_BEAMS,
     GROUP_PHASE_3,
     GROUP_PHASE_DEMON,
     GROUP_PHASE_4
@@ -311,6 +311,7 @@ enum IllidanEvents
     EVENT_FINAL_SALUTE,
     EVENT_AKAMA_DESPAWN,
     EVENT_AKAMA_START_SOUND,
+    EVENT_AKAMA_FINISH_TEXT,
 
     // Illidan Stormrage
     EVENT_START_INTRO,
@@ -511,10 +512,37 @@ struct boss_illidan_stormrage : public BossAI
             BossAI::JustSummoned(summon);
     }
 
+    bool CanAIAttack(Unit const* who) const override
+    {
+        return who->GetEntry() != NPC_MAIEV_SHADOWSONG && BossAI::CanAIAttack(who);
+    }
+
     void ChangeOrientation(float orientation)
     {
         _orientation = orientation;
         events.ScheduleEvent(EVENT_CHANGE_ORIENTATION, Milliseconds(1), GROUP_PHASE_ALL);
+    }
+
+    // Shear, Flame Crash, Draw Soul and Agonizing Flames share a cooldown of 2 seconds
+    void RepeatAfterCast(SpellCastResult result, Milliseconds time)
+    {
+        events.Repeat(result == SPELL_FAILED_NOT_READY ? 500ms : time);
+    }
+
+    // Turns him back into an elf at once, also in the middle of a change of forms
+    void LeaveDemonForm()
+    {
+        if (!_isDemon)
+            return;
+
+        _isDemon = false;
+        specialEvents.CancelEvent(EVENT_CANCEL_DEMON_FORM);
+        events.CancelEventGroup(GROUP_PHASE_DEMON);
+        me->InterruptNonMeleeSpells(false);
+        me->SetControlled(false, UNIT_STATE_ROOT);
+        for (uint32 spellId : { SPELL_DEMON_TRANSFORM_1, SPELL_DEMON_TRANSFORM_2, SPELL_DEMON_TRANSFORM_3, SPELL_DEMON_FORM })
+            me->RemoveAurasDueToSpell(spellId);
+        me->LoadEquipment(1, true);
     }
 
     void KilledUnit(Unit* victim) override
@@ -535,9 +563,6 @@ struct boss_illidan_stormrage : public BossAI
                 break;
             case GROUP_PHASE_2:
                 events.ScheduleEvent(EVENT_FIREBALL, Seconds(1), Seconds(8), group);
-                events.ScheduleEvent(EVENT_EYE_BLAST, Seconds(1), Seconds(30), group);
-                if (roll_chance_i(50))
-                    events.ScheduleEvent(EVENT_DARK_BARRAGE, Seconds(1), Seconds(20), group);
                 break;
             case GROUP_PHASE_3:
                 ScheduleEvents(GROUP_PHASE_1, group);
@@ -546,8 +571,8 @@ struct boss_illidan_stormrage : public BossAI
                 break;
             case GROUP_PHASE_DEMON:
                 events.ScheduleEvent(EVENT_SHADOW_BLAST, Seconds(1), group);
-                events.ScheduleEvent(EVENT_FLAME_BURST, Seconds(6), group);
-                events.ScheduleEvent(EVENT_SHADOW_DEMON, Seconds(18), Seconds(30), group);
+                events.ScheduleEvent(EVENT_FLAME_BURST, Seconds(8), group);
+                events.ScheduleEvent(EVENT_SHADOW_DEMON, Seconds(20), group);
                 break;
             case GROUP_PHASE_4:
                 ScheduleEvents(GROUP_PHASE_3, group);
@@ -566,6 +591,10 @@ struct boss_illidan_stormrage : public BossAI
 
     void EnterEvadeMode(EvadeReason /*why*/) override
     {
+        // He is beaten, even if nobody lives to hear his last words
+        if (_dead)
+            return;
+
         summons.DespawnAll();
         specialEvents.Reset();
         _DespawnAtEvade();
@@ -601,7 +630,6 @@ struct boss_illidan_stormrage : public BossAI
                 me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                 me->HandleEmoteCommand(EMOTE_ONESHOT_LIFTOFF);
                 me->SetDisableGravity(true);
-                DoPlaySoundToSet(me, ILLIDAN_TAKEOFF_SOUND_ID);
                 events.ScheduleEvent(EVENT_FLY, Seconds(1), GROUP_PHASE_ALL);
                 events.CancelEventGroup(GROUP_PHASE_1);
                 break;
@@ -618,6 +646,7 @@ struct boss_illidan_stormrage : public BossAI
                 me->InterruptNonMeleeSpells(false);
                 me->GetMotionMaster()->Clear();
                 events.CancelEventGroup(GROUP_PHASE_2);
+                events.CancelEventGroup(GROUP_PHASE_2_BEAMS);
                 _phase = PHASE_3;
                 events.CancelEvent(EVENT_FLY_TO_RANDOM_PILLAR);
                 me->GetMotionMaster()->MovePoint(POINT_ILLIDAN_MIDDLE, IllidanMiddlePoint);
@@ -664,7 +693,6 @@ struct boss_illidan_stormrage : public BossAI
         switch (pointId)
         {
             case POINT_THROW_GLAIVE:
-                DoPlaySoundToSet(me, ILLIDAN_WARGLAIVE_SOUND_ID);
                 events.ScheduleEvent(EVENT_THROW_WARGLAIVE, Seconds(2), GROUP_PHASE_ALL);
                 events.ScheduleEvent(EVENT_FACE_MIDDLE, Milliseconds(1), GROUP_PHASE_ALL);
                 break;
@@ -721,15 +749,10 @@ struct boss_illidan_stormrage : public BossAI
             damage = me->GetHealth() - 1;
             if (!_dead)
             {
-                if (_isDemon)
-                {
-                    events.Reset();
-                    specialEvents.Reset();
-                    DoCastSelf(SPELL_DEMON_TRANSFORM_1);
-                    return;
-                }
                 _dead = true;
+                LeaveDemonForm();
                 summons.DespawnEntry(NPC_PARASITIC_SHADOWFIEND);
+                summons.DespawnEntry(NPC_SHADOW_DEMON);
                 DoCastSelf(SPELL_REMOVE_PARASITIC_SHADOWFIEND, true);
                 DoAction(ACTION_START_OUTRO);
                 if (Creature* maiev = instance->GetCreature(DATA_MAIEV))
@@ -752,12 +775,9 @@ struct boss_illidan_stormrage : public BossAI
 
             if (_isDemon)
             {
-                _isDemon = false;
-                me->SetControlled(false, UNIT_STATE_ROOT);
-                events.CancelEventGroup(GROUP_PHASE_DEMON);
-                me->InterruptNonMeleeSpells(false);
-                DoCastSelf(SPELL_DEMON_TRANSFORM_1, true);
-                events.ScheduleEvent(EVENT_PHASE_4_DELAYED, Seconds(12), GROUP_PHASE_ALL);
+                // He fights as an elf until the prison
+                LeaveDemonForm();
+                events.ScheduleEvent(EVENT_PHASE_4_DELAYED, Seconds(14), GROUP_PHASE_ALL);
             }
             else
                 DoAction(ACTION_START_PHASE_4);
@@ -779,8 +799,7 @@ struct boss_illidan_stormrage : public BossAI
                     me->SetControlled(false, UNIT_STATE_ROOT);
                     events.CancelEventGroup(GROUP_PHASE_DEMON);
                     DoCastSelf(SPELL_DEMON_TRANSFORM_1, true);
-                    events.ScheduleEvent(EVENT_RESUME_COMBAT_DEMON, Seconds(12), GROUP_PHASE_ALL);
-                    _isDemon = false;
+                    events.ScheduleEvent(EVENT_RESUME_COMBAT_DEMON, Seconds(12), GROUP_PHASE_DEMON);
                     break;
                 case EVENT_EVADE_CHECK:
                     EnterEvadeModeIfNeeded();
@@ -794,17 +813,16 @@ struct boss_illidan_stormrage : public BossAI
 
     void UpdateAI(uint32 diff) override
     {
-        if (!UpdateVictim() && !events.IsInPhase(PHASE_INTRO))
+        if (!UpdateVictim() && !_dead && !events.IsInPhase(PHASE_INTRO))
             return;
 
         specialEvents.Update(diff);
+        events.Update(diff);
 
         ExecuteSpecialEvents();
 
         if (me->HasUnitState(UNIT_STATE_CASTING))
             return;
-
-        events.Update(diff);
 
         while (uint32 eventId = events.ExecuteEvent())
         {
@@ -829,16 +847,13 @@ struct boss_illidan_stormrage : public BossAI
                         akama->AI()->DoAction(ACTION_START_ENCOUNTER);
                     break;
                 case EVENT_FLAME_CRASH:
-                    DoCastVictim(SPELL_FLAME_CRASH);
-                    events.Repeat(Seconds(30));
+                    RepeatAfterCast(DoCastVictim(SPELL_FLAME_CRASH), 30s);
                     break;
                 case EVENT_DRAW_SOUL:
-                    DoCastAOE(SPELL_DRAW_SOUL);
-                    events.Repeat(Seconds(34));
+                    RepeatAfterCast(DoCastAOE(SPELL_DRAW_SOUL), 34s);
                     break;
                 case EVENT_SHEAR:
-                    DoCastVictim(SPELL_SHEAR);
-                    events.Repeat(Seconds(12));
+                    RepeatAfterCast(DoCastVictim(SPELL_SHEAR), 12s);
                     break;
                 case EVENT_PARASITIC_SHADOWFIEND:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
@@ -875,6 +890,8 @@ struct boss_illidan_stormrage : public BossAI
                 case EVENT_THROW_WARGLAIVE:
                     DoCastAOE(SPELL_THROW_GLAIVE);
                     events.ScheduleEvent(EVENT_THROW_WARGLAIVE_2, Seconds(1), GROUP_PHASE_ALL);
+                    events.ScheduleEvent(EVENT_EYE_BLAST, Seconds(20), Seconds(45), GROUP_PHASE_2_BEAMS);
+                    events.ScheduleEvent(EVENT_DARK_BARRAGE, Seconds(85), GROUP_PHASE_2_BEAMS);
                     break;
                 case EVENT_THROW_WARGLAIVE_2:
                     DoCastAOE(SPELL_THROW_GLAIVE2);
@@ -904,7 +921,13 @@ struct boss_illidan_stormrage : public BossAI
                 }
                 case EVENT_EYE_BLAST:
                 {
-                    events.CancelEvent(EVENT_DARK_BARRAGE);
+                    // Only from a pillar, not on the way to the next one
+                    if (me->isMoving())
+                    {
+                        events.Repeat(1s);
+                        break;
+                    }
+
                     Position pos = IllidanDBTargetSpawnPositions[_pillarIndex];
                     if (TempSummon* dbTarget = me->SummonCreature(NPC_ILLIDAN_DB_TARGET, pos, TEMPSUMMON_MANUAL_DESPAWN))
                     {
@@ -912,21 +935,24 @@ struct boss_illidan_stormrage : public BossAI
                         DoCast(dbTarget, SPELL_EYE_BLAST);
                         dbTarget->GetMotionMaster()->MovePoint(POINT_DB_TARGET, IllidanDBTargetPoints[_pillarIndex]);
                     }
+                    events.Repeat(Seconds(45), Seconds(70));
                     break;
                 }
                 case EVENT_DARK_BARRAGE:
-                {
+                    if (me->isMoving())
+                    {
+                        events.Repeat(1s);
+                        break;
+                    }
+
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 150.0f, true))
                         DoCast(target, SPELL_DARK_BARRAGE);
-                    events.RescheduleEvent(EVENT_EYE_BLAST, Seconds(5), GROUP_PHASE_2);
-                    Milliseconds currentTime = Milliseconds(events.GetTimeUntilEvent(EVENT_FLY_TO_RANDOM_PILLAR));
-                    events.RescheduleEvent(EVENT_FLY_TO_RANDOM_PILLAR, currentTime + 30s, GROUP_PHASE_2);
+                    events.Repeat(Seconds(50), Seconds(60));
                     break;
-                }
                 case EVENT_FIREBALL:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 150.0f, true))
                         DoCast(target, SPELL_FIREBALL);
-                    events.Repeat(Seconds(2), Seconds(4));
+                    events.Repeat(Seconds(4), Seconds(6));
                     break;
                 case EVENT_GLAIVE_EMOTE:
                     me->SetDisableGravity(false);
@@ -942,8 +968,7 @@ struct boss_illidan_stormrage : public BossAI
                         musicController->PlayDirectMusic(EVENT_BT_STORM_WALK_UNI_3_SOUND_ID);
                     break;
                 case EVENT_AGONIZING_FLAMES:
-                    DoCastSelf(SPELL_AGONIZING_FLAMES_SELECTOR);
-                    events.Repeat(Seconds(53));
+                    RepeatAfterCast(DoCastSelf(SPELL_AGONIZING_FLAMES_SELECTOR), 53s);
                     break;
                 case EVENT_DEMON:
                     me->SetControlled(true, UNIT_STATE_ROOT);
@@ -951,9 +976,9 @@ struct boss_illidan_stormrage : public BossAI
                     events.CancelEventGroup(_phase == PHASE_3 ? GROUP_PHASE_3 : GROUP_PHASE_4);
                     me->LoadEquipment(0, true);
                     DoCastSelf(SPELL_DEMON_TRANSFORM_1, true);
-                    events.ScheduleEvent(EVENT_DEMON_TEXT, Seconds(2), GROUP_PHASE_ALL);
+                    events.ScheduleEvent(EVENT_DEMON_TEXT, Seconds(2), GROUP_PHASE_DEMON);
                     specialEvents.ScheduleEvent(EVENT_CANCEL_DEMON_FORM, Minutes(1) + Seconds(12));
-                    events.ScheduleEvent(EVENT_SCHEDULE_DEMON_SPELLS, 15s);
+                    events.ScheduleEvent(EVENT_SCHEDULE_DEMON_SPELLS, Seconds(12), GROUP_PHASE_DEMON);
                     break;
                 case EVENT_SCHEDULE_DEMON_SPELLS:
                     ResetThreatList();
@@ -965,21 +990,23 @@ struct boss_illidan_stormrage : public BossAI
                 case EVENT_RESUME_COMBAT_DEMON:
                 {
                     uint8 group = _phase == PHASE_3 ? GROUP_PHASE_3 : GROUP_PHASE_4;
+                    _isDemon = false;
                     ResetThreatList();
                     ScheduleEvents(group, group);
+                    events.RescheduleEvent(EVENT_DEMON, Seconds(52), group);
                     me->LoadEquipment(1, true);
                     break;
                 }
                 case EVENT_FLAME_BURST:
                     DoCastSelf(SPELL_FLAME_BURST);
-                    events.Repeat(Seconds(22));
+                    events.Repeat(Seconds(19), Seconds(21));
                     break;
                 case EVENT_SHADOW_DEMON:
                     DoCastSelf(SPELL_SUMMON_SHADOWDEMON);
                     break;
                 case EVENT_SHADOW_BLAST:
                     DoCastVictim(SPELL_SHADOW_BLAST);
-                    events.Repeat(Seconds(2));
+                    events.Repeat(Seconds(2), Seconds(3));
                     break;
                 case EVENT_PHASE_4_DELAYED:
                     DoAction(ACTION_START_PHASE_4);
@@ -1065,6 +1092,10 @@ struct npc_akama_illidan : public ScriptedAI
         _spiritOfUdaloGUID.Clear();
         _spiritOfOlumGUID.Clear();
         _isTeleportToMinions = false;
+
+        // The way to Illidan is open since an earlier try
+        if (!_instance->GetData(DATA_AKAMA_ILLIDAN_INTRO) && _instance->GetBossState(DATA_ILLIDAN_STORMRAGE) != DONE)
+            me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
     }
 
     bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 gossipListId) override
@@ -1140,12 +1171,13 @@ struct npc_akama_illidan : public ScriptedAI
                 _events.ScheduleEvent(EVENT_HEALING_POTION, 1s);
                 break;
             case ACTION_START_MINIONS:
-                _events.ScheduleEvent(EVENT_AKAMA_MINIONS, 8s);
+                _events.ScheduleEvent(EVENT_AKAMA_MINIONS, 5s);
                 break;
             case ACTION_START_OUTRO:
                 me->SetReactState(REACT_PASSIVE);
                 me->AttackStop();
                 _events.Reset();
+                _events.SetPhase(PHASE_OUTRO);
                 _events.ScheduleEvent(EVENT_AKAMA_MOVE_BACK, 2s);
                 break;
             default:
@@ -1167,8 +1199,8 @@ struct npc_akama_illidan : public ScriptedAI
         switch (pointId)
         {
             case POINT_ILLIDARI_COUNCIL:
-                Talk(SAY_AKAMA_FINISH);
-                me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                Talk(SAY_AKAMA_DEFEATED);
+                _events.ScheduleEvent(EVENT_AKAMA_FINISH_TEXT, 9s);
                 break;
             case POINT_STAIRS:
                 ChangeOrientation(6.265732f);
@@ -1214,7 +1246,7 @@ struct npc_akama_illidan : public ScriptedAI
 
     void UpdateAI(uint32 diff) override
     {
-        if (!UpdateVictim() && !_events.IsInPhase(PHASE_INTRO))
+        if (!UpdateVictim() && !_events.IsInPhase(PHASE_INTRO) && !_events.IsInPhase(PHASE_OUTRO))
             return;
 
         _events.Update(diff);
@@ -1231,6 +1263,10 @@ struct npc_akama_illidan : public ScriptedAI
                     break;
                 case EVENT_MOVE_TO_ILLIDARI_ROOM:
                     me->GetMotionMaster()->MoveAlongSplineChain(POINT_ILLIDARI_COUNCIL, SPLINE_ILLIDARI_COUNCIL, false);
+                    break;
+                case EVENT_AKAMA_FINISH_TEXT:
+                    Talk(SAY_AKAMA_FINISH);
+                    me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
                     break;
                 case EVENT_AKAMA_SAY_DOOR:
                     Talk(SAY_AKAMA_DOOR);
@@ -1607,7 +1643,10 @@ struct npc_shadow_demon : public PassiveAI
     {
         _targetGUID = guid;
         if (Unit* target = ObjectAccessor::GetUnit(*me, _targetGUID))
+        {
+            me->Attack(target, false); // Only the current victim can be chased
             me->GetMotionMaster()->MoveChase(target);
+        }
     }
 
     void JustDied(Unit* /*killer*/) override
@@ -1714,6 +1753,12 @@ struct npc_maiev : public ScriptedAI
                         AttackStart(illidan);
                     break;
                 case EVENT_CAGE_TRAP:
+                    // She can not place a trap while she lies on the floor
+                    if (me->HasAura(SPELL_MAIEV_DOWN))
+                    {
+                        _events.Repeat(Seconds(1));
+                        break;
+                    }
                     if (Creature* illidan = _instance->GetCreature(DATA_ILLIDAN_STORMRAGE))
                         illidan->CastSpell(illidan, SPELL_CAGED_TRAP_TELEPORT, true);
                     DoCastSelf(SPELL_CAGE_TRAP_SUMMON);
@@ -2189,6 +2234,7 @@ class spell_illidan_find_target : public SpellScript
         if (Creature* caster = GetCaster()->ToCreature())
         {
             caster->CastSpell(target, SPELL_PARALYZE, true);
+            caster->ClearUnitState(UNIT_STATE_CASTING); // He walks to his victim during the channel
             caster->AI()->SetGUID(target->GetGUID(), 0);
         }
     }
