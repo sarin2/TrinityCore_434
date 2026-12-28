@@ -19,6 +19,7 @@
 #define SUNWELL_PLATEAU_H
 
 #include "CreatureAIImpl.h"
+#include "Position.h"
 
 namespace SunwellPlateau
 {
@@ -52,10 +53,27 @@ enum SWPDataTypes
     DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_2,
     DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_3,
     DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_4,
+    DATA_ICE_BARRIER,
+    DATA_DEATH_CLOUD,
 
     // Misc
-    DATA_PLAYER_GUID
+    DATA_PLAYER_GUID,
+    DATA_GAUNTLET_IMP_TRIGGER,
+
+    DATA_GAUNTLET                            = 100 // SetData from the SmartAI of the guards on the ramp
 };
+
+enum SWPSharedActions
+{
+    ACTION_START_GAUNTLET                    = 1
+};
+
+// The Shadowsword Commander sends his imps down from here
+Position const GauntletTop = { 1697.0f, 512.0f, 85.3f, 2.09f };
+
+// Felmyst circles above the garden until she is attacked
+Position const FelmystFlightCenter = { 1480.0f, 610.0f, 60.0f, 0.0f };
+Position const FelmystFlightStart  = { 1480.0f, 575.0f, 60.0f, 0.0f };
 
 enum SWPCreatureIds
 {
@@ -75,6 +93,10 @@ enum SWPCreatureIds
     NPC_VAPOR                                = 25265,
     NPC_VAPOR_TRAIL                          = 25267,
 
+    NPC_SHADOWSWORD_COMMANDER                = 25837,
+    NPC_GAUNTLET_IMP_TRIGGER                 = 25848,
+    NPC_VOLATILE_FIEND                       = 25851,
+
     NPC_GRAND_WARLOCK_ALYTHESS               = 25166,
     NPC_SHADOW_IMAGE                         = 25214,
     NPC_LADY_SACROLASH                       = 25165,
@@ -82,6 +104,9 @@ enum SWPCreatureIds
     NPC_ANVEENA                              = 26046, // Embodiment of the Sunwell
     NPC_KALECGOS_KJ                          = 25319, // Helps the raid throughout the fight
     NPC_PROPHET                              = 26246, // Outro
+    NPC_LIADRIN                              = 26247, // Outro
+    NPC_SHATTRATH_PORTAL                     = 26255, // Outro
+    NPC_SHATTERED_SUN_SOLDIER                = 26259, // Outro
     NPC_KILJAEDEN                            = 25315, // Give it to 'em KJ!
     NPC_KILJAEDEN_CONTROLLER                 = 25608,
     NPC_HAND_OF_THE_DECEIVER                 = 25588, // Adds found before KJ emerges
@@ -89,7 +114,7 @@ enum SWPCreatureIds
     NPC_VOLATILE_FELFIRE_FIEND               = 25598, // Fiends spawned by the above portal
     NPC_ARMAGEDDON_TARGET                    = 25735, // This mob casts meteor on itself.. I think
     NPC_SHIELD_ORB                           = 25502, // Shield orbs circle the room raining shadow bolts on raid
-    NPC_THE_CORE_OF_ENTROPIUS                = 26262, // Used in the ending cinematic?
+    NPC_THE_CORE_OF_ENTROPIUS                = 26262, // Outro
     NPC_POWER_OF_THE_BLUE_DRAGONFLIGHT       = 25653, // NPC that players possess when using the Orb of the Blue Dragonflight
     NPC_SPIKE_TARGET1                        = 30598, // Should summon these under Shadow Spike Channel on targets place
     NPC_SPIKE_TARGET2                        = 30614,
@@ -115,6 +140,7 @@ enum SWPGameObjectIds
     GO_BOSS_COLLISION_1                      = 188523,
     GO_BOSS_COLLISION_2                      = 188524,
     GO_FIRE_BARRIER                          = 188075,
+    GO_ICE_BARRIER                           = 188119,
     GO_MURUS_GATE_1                          = 187990,
     GO_MURUS_GATE_2                          = 188118,
     GO_SPECTRAL_RIFT                         = 187055

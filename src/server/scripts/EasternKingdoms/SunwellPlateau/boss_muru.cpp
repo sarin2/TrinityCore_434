@@ -17,8 +17,11 @@
 
 #include "ScriptMgr.h"
 #include "Containers.h"
+#include "GameTime.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "ObjectAccessor.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
@@ -95,7 +98,7 @@ enum Phases
 enum Misc
 {
     MAX_VOID_SPAWNS                             = 6,
-    MAX_SUMMON_BLOOD_ELVES                      = 4,
+    MAX_SUMMON_BLOOD_ELVES                      = 6,
     MAX_SUMMON_DARK_FIEND                       = 8
 };
 
@@ -111,12 +114,15 @@ uint32 const SummonDarkFiendSpells[MAX_SUMMON_DARK_FIEND] =
     SPELL_SUMMON_DARK_FIEND_7
 };
 
+// two Berserkers and a Fury Mage on both sides of the room
 uint32 const SummonBloodElvesSpells[MAX_SUMMON_BLOOD_ELVES] =
 {
     SPELL_SUMMON_BERSERKER,
+    SPELL_SUMMON_BERSERKER,
+    SPELL_SUMMON_FURY_MAGE_2,
     SPELL_SUMMON_BERSERKER_2,
-    SPELL_SUMMON_FURY_MAGE,
-    SPELL_SUMMON_FURY_MAGE_2
+    SPELL_SUMMON_BERSERKER_2,
+    SPELL_SUMMON_FURY_MAGE
 };
 
 class VoidSpawnSummon : public BasicEvent
@@ -303,7 +309,8 @@ public:
                 DoCast(me, SPELL_OPEN_ALL_PORTALS, true);
                 me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
 
-                scheduler.Schedule(Seconds(6), [this](TaskContext /*context*/)
+                // six seconds and the cast time of the summon
+                scheduler.Schedule(Seconds(8), [this](TaskContext /*context*/)
                 {
                     DoCast(me, SPELL_SUMMON_ENTROPIUS, true);
                 });
@@ -612,8 +619,8 @@ class spell_summon_blood_elves_script : SpellScriptLoader
 
             void HandleScript(SpellEffIndex /*effIndex*/)
             {
-                for (uint8 i = 0; i < MAX_SUMMON_BLOOD_ELVES; ++i)
-                    GetCaster()->CastSpell(nullptr, SummonBloodElvesSpells[urand(0,3)], true);
+                for (uint32 spellId : SummonBloodElvesSpells)
+                    GetCaster()->CastSpell(nullptr, spellId, true);
             }
 
             void Register() override
@@ -682,6 +689,35 @@ class spell_entropius_negative_energy : public SpellScript
     {
         OnObjectAreaTargetSelect.Register(&spell_entropius_negative_energy::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
         OnEffectHitTarget.Register(&spell_entropius_negative_energy::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 46285 - Negative Energy
+class spell_entropius_negative_energy_damage : public SpellScript
+{
+    // Hits more and more players the longer he lives
+    void AddTargets(std::list<WorldObject*>& targets)
+    {
+        Unit* caster = GetCaster();
+        Aura const* periodic = caster->GetAura(SPELL_NEGATIVE_ENERGY_PERIODIC_E);
+        if (!periodic)
+            return;
+
+        std::list<WorldObject*> players;
+        for (MapReference const& ref : caster->GetMap()->GetPlayers())
+            if (Player* player = ref.GetSource())
+                if (player != GetExplTargetUnit() && caster->IsWithinDist(player, 100.0f) && caster->IsValidAttackTarget(player) && std::find(targets.begin(), targets.end(), player) == targets.end())
+                    players.push_back(player);
+
+        std::size_t const count = (GameTime::GetGameTime() - periodic->GetApplyTime()) / 13;
+        if (players.size() > count)
+            Trinity::Containers::RandomResize(players, count);
+        targets.splice(targets.end(), players);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_entropius_negative_energy_damage::AddTargets, EFFECT_0, TARGET_UNIT_TARGET_ENEMY);
     }
 };
 
@@ -781,6 +817,7 @@ void AddSC_boss_muru()
     new spell_summon_blood_elves_script();
     new spell_muru_darkness();
     RegisterSpellScript(spell_entropius_negative_energy);
+    RegisterSpellScript(spell_entropius_negative_energy_damage);
     new spell_dark_fiend_skin();
     new spell_transform_visual_missile_periodic();
     new spell_summon_blood_elves_periodic();

@@ -73,7 +73,21 @@ enum Yells
     SAY_ANVEENA_IMPRISONED                      = 0,
     SAY_ANVEENA_LOST                            = 1,
     SAY_ANVEENA_KALEC                           = 2,
-    SAY_ANVEENA_GOODBYE                         = 3
+    SAY_ANVEENA_GOODBYE                         = 3,
+
+    SAY_VELEN_1                                 = 0,
+    SAY_VELEN_2                                 = 1,
+    SAY_VELEN_3                                 = 2,
+    SAY_VELEN_4                                 = 3,
+    SAY_VELEN_5                                 = 4,
+    SAY_VELEN_6                                 = 5,
+    SAY_VELEN_7                                 = 6,
+    SAY_VELEN_8                                 = 7,
+    SAY_VELEN_9                                 = 8,
+
+    SAY_LIADRIN_1                               = 0,
+    SAY_LIADRIN_2                               = 1,
+    SAY_LIADRIN_3                               = 2
 };
 
 /*** Spells used during the encounter ***/
@@ -152,7 +166,10 @@ enum Spells
 
     /*** Other Spells (used by players, etc) ***/
     SPELL_VENGEANCE_OF_THE_BLUE_FLIGHT          = 45839, // Possess the blue dragon from the orb to help the raid.
+    SPELL_CALL_ENTROPIUS                        = 46818, // Velen's beam at the Epilogue
     SPELL_ENTROPIUS_BODY                        = 46819, // Visual for Entropius at the Epilogue
+    SPELL_ENTROPIUS_PURIFIED                    = 46821, // The heart of M'uru lights up
+    SPELL_SUNWELL_IGNITION                      = 46822,
     SPELL_POSSESS_DRAKE_IMMUNE                  = 45838, // Protects the player while the dragon is controlled
     SPELL_RING_OF_BLUE_FLAMES                   = 45825, //Cast this spell when the go is activated
     SPELL_SHADOW_SPIKE_MISSILE                  = 46589
@@ -182,25 +199,41 @@ enum Phase
     PHASE_SACRIFICE     = 5  // At 25%, Anveena sacrifices herself into the Sunwell; at this point he becomes enraged and has *significally* shorter cooldowns.
 };
 
-//Timers
-enum KilJaedenTimers
+enum KilJaedenEvents
 {
-    TIMER_SPEECH           = 0,
+    EVENT_SPEECH            = 1,
 
-    //Phase 2 Timer
-    TIMER_SOUL_FLAY        = 1,
-    TIMER_LEGION_LIGHTNING = 2,
-    TIMER_FIRE_BLOOM       = 3,
-    TIMER_SUMMON_SHILEDORB = 4,
+    // Phase 2
+    EVENT_SOUL_FLAY,
+    EVENT_LEGION_LIGHTNING,
+    EVENT_FIRE_BLOOM,
+    EVENT_SHIELD_ORBS,
 
-    //Phase 3 Timer
-    TIMER_SHADOW_SPIKE     = 5,
-    TIMER_FLAME_DART       = 6,
-    TIMER_DARKNESS         = 7,
-    TIMER_ORBS_EMPOWER     = 8,
+    // Phase 3
+    EVENT_SHADOW_SPIKE,
+    EVENT_FLAME_DART,
+    EVENT_DARKNESS,
+    EVENT_DARKNESS_END,
+    EVENT_EMPOWER_ORBS,
 
-    //Phase 4 Timer
-    TIMER_ARMAGEDDON       = 9
+    // Phase 4
+    EVENT_ARMAGEDDON
+};
+
+enum EpilogueEvents
+{
+    EVENT_EPILOGUE_KALECGOS = 1,
+    EVENT_EPILOGUE_PORTAL,
+    EVENT_EPILOGUE_SOLDIERS,
+    EVENT_EPILOGUE_LEADERS,
+    EVENT_EPILOGUE_SPEECH,
+    EVENT_EPILOGUE_CORE,
+    EVENT_EPILOGUE_BEAM,
+    EVENT_EPILOGUE_BEAM_END,
+    EVENT_EPILOGUE_CORE_FALL,
+    EVENT_EPILOGUE_IGNITION,
+    EVENT_EPILOGUE_LEAVE,
+    EVENT_EPILOGUE_END
 };
 
 // Locations of the Hand of Deceiver adds
@@ -223,35 +256,64 @@ float ShieldOrbLocations[4][2]=
     {12, 3.14f*3.8f}          // Third one spawns (?)
 };
 
-struct Speech
+// Epilogue, the places are estimates
+Position const EpiloguePortal     = { 1727.0f, 657.0f, 28.4f, 3.927f };
+Position const EpilogueVelen      = { 1717.6f, 647.2f, 28.2f, 3.927f };
+Position const EpilogueLiadrin    = { 1721.3f, 645.1f, 28.2f, 3.927f };
+Position const EpilogueCore       = { 1698.9f, 627.9f, 95.0f, 0.0f };
+float const EpilogueCoreHoverZ    = 43.0f;
+float const EpilogueCoreWellZ     = 27.0f;
+
+struct EpilogueSpeech
 {
-    int32 textid;
-    uint32 creature, timer;
+    uint32 creature;
+    uint8 textid;
+    Milliseconds next;
 };
 
-// Timers
-static Speech Speeches[]=
+EpilogueSpeech const EpilogueSpeeches[] =
+{
+    { NPC_PROPHET,   SAY_VELEN_1,   24s     },
+    { NPC_PROPHET,   SAY_VELEN_2,   15s     },
+    { NPC_PROPHET,   SAY_VELEN_3,   22s     },
+    { NPC_PROPHET,   SAY_VELEN_4,   26500ms },
+    { NPC_LIADRIN, SAY_LIADRIN_1, 10s     },
+    { NPC_PROPHET,   SAY_VELEN_5,   14500ms },
+    { NPC_LIADRIN, SAY_LIADRIN_2, 1800ms  },
+    { NPC_PROPHET,   SAY_VELEN_6,   17s     },
+    { NPC_PROPHET,   SAY_VELEN_7,   13500ms },
+    { NPC_LIADRIN, SAY_LIADRIN_3, 20s     },
+    { NPC_PROPHET,   SAY_VELEN_8,   9s      },
+    { NPC_PROPHET,   SAY_VELEN_9,   0s      }
+};
+
+struct Speech
+{
+    uint8 textid;
+    uint32 creature;
+    Milliseconds timer; // after the line before
+};
+
+Speech const Speeches[] =
 {
     //Kil Phase 1 -> Phase 2
-    {SAY_KJ_EMERGE,             DATA_KILJAEDEN,     0},
-    {SAY_KALECGOS_JOIN,         DATA_KALECGOS_KJ,   26000},
+    {SAY_KJ_EMERGE,             DATA_KILJAEDEN,     0ms},
+    {SAY_KALECGOS_JOIN,         DATA_KALECGOS_KJ,   26s},
     //Kil Phase 2 -> Phase 3
-    {SAY_KALECGOS_AWAKEN,       DATA_KALECGOS_KJ,   10000},
-    {SAY_ANVEENA_IMPRISONED,    DATA_ANVEENA,       5000},
-    {SAY_KJ_PHASE3,             DATA_KILJAEDEN,     5000},
+    {SAY_KALECGOS_AWAKEN,       DATA_KALECGOS_KJ,   21s},
+    {SAY_ANVEENA_IMPRISONED,    DATA_ANVEENA,       7s},
+    {SAY_KJ_PHASE3,             DATA_KILJAEDEN,     5s},
     //Kil Phase 3 -> Phase 4
-    {SAY_KALECGOS_LETGO,        DATA_KALECGOS_KJ,   10000},
-    {SAY_ANVEENA_LOST,          DATA_ANVEENA,       8000},
-    {SAY_KJ_PHASE4,             DATA_KILJAEDEN,     7000},
+    {SAY_KALECGOS_LETGO,        DATA_KALECGOS_KJ,   18500ms},
+    {SAY_ANVEENA_LOST,          DATA_ANVEENA,       6s},
+    {SAY_KJ_PHASE4,             DATA_KILJAEDEN,     8s},
     //Kil Phase 4 -> Phase 5
-    {SAY_KALECGOS_FOCUS,        DATA_KALECGOS_KJ,   4000},
-    {SAY_ANVEENA_KALEC,         DATA_ANVEENA,       11000},
-    {SAY_KALECGOS_FATE,         DATA_KALECGOS_KJ,   2000},
-    {SAY_ANVEENA_GOODBYE,       DATA_ANVEENA,       6000},
-    {SAY_KJ_PHASE5,             DATA_KILJAEDEN,     5500},
-
-    // use in End sequence?
-    {SAY_KALECGOS_GOODBYE,      DATA_KALECGOS_KJ,   12000}
+    {SAY_KALECGOS_FOCUS,        DATA_KALECGOS_KJ,   8s},
+    {SAY_ANVEENA_KALEC,         DATA_ANVEENA,       11s},
+    {SAY_KALECGOS_FATE,         DATA_KALECGOS_KJ,   1500ms},
+    {SAY_ANVEENA_GOODBYE,       DATA_ANVEENA,       9s},
+    {SAY_KJ_PHASE5,             DATA_KILJAEDEN,     5500ms},
+    {SAY_KALECGOS_ENCOURAGE,    DATA_KALECGOS_KJ,   16500ms} // after he has empowered the orbs
 };
 
 //AI for Kalecgos
@@ -308,7 +370,7 @@ public:
 
             if (all)
             {
-                Talk(SAY_KALECGOS_ENCOURAGE);
+                Talk(SAY_KALECGOS_READY4);
                 return;
             }
 
@@ -318,7 +380,6 @@ public:
                 case 1: Talk(SAY_KALECGOS_READY1); break;
                 case 2: Talk(SAY_KALECGOS_READY2); break;
                 case 3: Talk(SAY_KALECGOS_READY3); break;
-                case 4: Talk(SAY_KALECGOS_READY4); break;
                 default: break;
             }
         }
@@ -341,7 +402,7 @@ class go_orb_of_the_blue_flight : public GameObjectScript
 
         struct go_orb_of_the_blue_flightAI : public GameObjectAI
         {
-            go_orb_of_the_blue_flightAI(GameObject* go) : GameObjectAI(go) { }
+            go_orb_of_the_blue_flightAI(GameObject* go) : GameObjectAI(go), _checkTimer(0) { }
 
             bool GossipHello(Player* player) override
             {
@@ -353,20 +414,46 @@ class go_orb_of_the_blue_flight : public GameObjectScript
                     dragon->SetReactState(REACT_PASSIVE);
                     player->CastSpell(player, SPELL_VENGEANCE_OF_THE_BLUE_FLIGHT, true);
 
-                    // The orb stays usable when the dragon could not be controlled
-                    if (player->GetCharmed() != dragon)
-                    {
-                        dragon->DespawnOrUnsummon();
-                        return true;
-                    }
-
-                    player->CastSpell(player, SPELL_POSSESS_DRAKE_IMMUNE, true);
+                    // The channel starts in the next update
                     me->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
-                    if (Creature* flames = me->FindNearestCreature(NPC_RING_OF_BLUE_FLAMES_TRIGGER, 5.0f))
-                        flames->DespawnOrUnsummon();
+                    _dragonGUID = dragon->GetGUID();
+                    _checkTimer = 500;
                 }
                 return true;
             }
+
+            void UpdateAI(uint32 diff) override
+            {
+                if (!_checkTimer)
+                    return;
+
+                if (_checkTimer > diff)
+                {
+                    _checkTimer -= diff;
+                    return;
+                }
+
+                _checkTimer = 0;
+                Creature* dragon = ObjectAccessor::GetCreature(*me, _dragonGUID);
+                if (!dragon)
+                    return;
+
+                if (dragon->GetCharmerGUID().IsPlayer())
+                {
+                    if (Creature* flames = me->FindNearestCreature(NPC_RING_OF_BLUE_FLAMES_TRIGGER, 5.0f))
+                        flames->DespawnOrUnsummon();
+                }
+                else
+                {
+                    // The orb stays usable when the dragon could not be controlled
+                    dragon->DespawnOrUnsummon();
+                    me->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+                }
+            }
+
+        private:
+            ObjectGuid _dragonGUID;
+            uint32 _checkTimer;
         };
 
         GameObjectAI* GetAI(GameObject* go) const override
@@ -396,23 +483,24 @@ public:
             phase = PHASE_DECEIVERS;
             deceiverDeathCount = 0;
             bSummonedDeceivers = false;
-            bKiljaedenDeath = false;
             bResetRequested = false;
-            uiGoodbyeTimer = 0;
-            uiRandomSayTimer = 30000;
+            uiRandomSayTimer = urand(300000, 900000); // estimate
         }
 
         InstanceScript* instance;
         SummonList summons;
 
         bool bSummonedDeceivers;
-        bool bKiljaedenDeath;
         bool bResetRequested;
-        uint32 uiGoodbyeTimer;
 
         uint32 uiRandomSayTimer;
         uint32 phase;
         uint8 deceiverDeathCount;
+
+        EventMap epilogue;
+        uint8 epilogueSoldiers = 0;
+        uint8 epilogueSpeech = 0;
+        ObjectGuid epilogueCoreGUID;
 
         void InitializeAI() override
         {
@@ -447,10 +535,10 @@ public:
                     bResetRequested = true;
                     break;
                 case ACTION_KILJAEDEN_DIED:
-                    ResetOrbs();
+                    // Players keep the dragon they are steering
+                    ResetOrbs(false);
                     summons.DespawnEntry(NPC_ANVEENA);
-                    bKiljaedenDeath = true;
-                    uiGoodbyeTimer = 12000;
+                    epilogue.ScheduleEvent(EVENT_EPILOGUE_KALECGOS, 12s);
                     break;
                 default:
                     break;
@@ -485,7 +573,7 @@ public:
             }
         }
 
-        void ResetOrbs()
+        void ResetOrbs(bool dragons = true)
         {
             for (uint32 data = DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_1; data <= DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_4; ++data)
                 if (GameObject* orb = instance->GetGameObject(data))
@@ -493,6 +581,9 @@ public:
 
             for (uint32 entry : { uint32(NPC_POWER_OF_THE_BLUE_DRAGONFLIGHT), uint32(NPC_RING_OF_BLUE_FLAMES_TRIGGER) })
             {
+                if (!dragons && entry == NPC_POWER_OF_THE_BLUE_DRAGONFLIGHT)
+                    continue;
+
                 std::vector<Creature*> creatures;
                 GetCreatureListWithEntryInGrid(creatures, me, entry, 150.0f);
                 for (Creature* creature : creatures)
@@ -515,28 +606,167 @@ public:
                 case NPC_KILJAEDEN:
                     summoned->CastSpell(summoned, SPELL_REBIRTH, false);
                     break;
+                case NPC_THE_CORE_OF_ENTROPIUS:
+                    summoned->SetDisableGravity(true);
+                    summoned->CastSpell(summoned, SPELL_ENTROPIUS_BODY, true);
+                    epilogueCoreGUID = summoned->GetGUID();
+                    break;
             }
             summons.Summon(summoned);
+        }
+
+        // Two groups of eight on both sides of the portal, the numbers are an estimate
+        void SummonSoldier()
+        {
+            float const side = epilogueSoldiers % 2 ? 1.0f : -1.0f;
+            float const lateral = side * (7.0f + 2.5f * ((epilogueSoldiers / 2) % 4));
+            float const forward = epilogueSoldiers < 8 ? 3.0f : 0.5f;
+            float const o = EpiloguePortal.GetOrientation();
+            Position dest(EpiloguePortal.GetPositionX() + std::cos(o) * forward - std::sin(o) * lateral, EpiloguePortal.GetPositionY() + std::sin(o) * forward + std::cos(o) * lateral, EpiloguePortal.GetPositionZ(), o);
+            dest.m_positionZ = me->GetMap()->GetHeight(me->GetPhaseShift(), dest.GetPositionX(), dest.GetPositionY(), dest.GetPositionZ() + 5.0f, true, 12.0f);
+
+            if (Creature* soldier = me->SummonCreature(NPC_SHATTERED_SUN_SOLDIER, EpiloguePortal, TEMPSUMMON_MANUAL_DESPAWN, 0))
+            {
+                soldier->SetWalk(true);
+                soldier->GetMotionMaster()->MovePoint(0, dest);
+            }
+        }
+
+        static bool IsEpilogueGuest(Creature const* creature)
+        {
+            return creature->GetEntry() == NPC_PROPHET || creature->GetEntry() == NPC_LIADRIN || creature->GetEntry() == NPC_SHATTERED_SUN_SOLDIER;
+        }
+
+        void UpdateEpilogue(uint32 diff)
+        {
+            epilogue.Update(diff);
+
+            while (uint32 eventId = epilogue.ExecuteEvent())
+            {
+                switch (eventId)
+                {
+                    case EVENT_EPILOGUE_KALECGOS:
+                        if (Creature* kalecgos = instance->GetCreature(DATA_KALECGOS_KJ))
+                        {
+                            kalecgos->AI()->Talk(SAY_KALECGOS_GOODBYE);
+                            kalecgos->DespawnOrUnsummon(20s);
+                        }
+                        epilogue.ScheduleEvent(EVENT_EPILOGUE_PORTAL, 43s);
+                        epilogue.ScheduleEvent(EVENT_EPILOGUE_SOLDIERS, 45s);
+                        epilogue.ScheduleEvent(EVENT_EPILOGUE_LEADERS, 67s);
+                        epilogue.ScheduleEvent(EVENT_EPILOGUE_SPEECH, 72s);
+                        break;
+                    case EVENT_EPILOGUE_PORTAL:
+                        me->SummonCreature(NPC_SHATTRATH_PORTAL, EpiloguePortal, TEMPSUMMON_MANUAL_DESPAWN, 0);
+                        break;
+                    case EVENT_EPILOGUE_SOLDIERS:
+                        SummonSoldier();
+                        if (++epilogueSoldiers < 16)
+                            epilogue.Repeat(1s);
+                        break;
+                    case EVENT_EPILOGUE_LEADERS:
+                        if (Creature* velen = me->SummonCreature(NPC_PROPHET, EpiloguePortal, TEMPSUMMON_MANUAL_DESPAWN, 0))
+                        {
+                            velen->SetWalk(true);
+                            velen->GetMotionMaster()->MovePoint(0, EpilogueVelen);
+                        }
+                        if (Creature* liadrin = me->SummonCreature(NPC_LIADRIN, EpiloguePortal, TEMPSUMMON_MANUAL_DESPAWN, 0))
+                        {
+                            liadrin->SetWalk(true);
+                            liadrin->GetMotionMaster()->MovePoint(0, EpilogueLiadrin);
+                        }
+                        break;
+                    case EVENT_EPILOGUE_SPEECH:
+                    {
+                        // All have reached their places and look at the Sunwell
+                        if (!epilogueSpeech)
+                            for (ObjectGuid const& guid : summons)
+                                if (Creature* creature = ObjectAccessor::GetCreature(*me, guid))
+                                    if (IsEpilogueGuest(creature))
+                                        creature->SetFacingTo(EpiloguePortal.GetOrientation());
+
+                        EpilogueSpeech const& speech = EpilogueSpeeches[epilogueSpeech];
+                        if (Creature* speaker = me->FindNearestCreature(speech.creature, 100.0f))
+                            speaker->AI()->Talk(speech.textid);
+
+                        if (speech.creature == NPC_PROPHET)
+                        {
+                            switch (speech.textid)
+                            {
+                                case SAY_VELEN_3:
+                                    epilogue.ScheduleEvent(EVENT_EPILOGUE_CORE, 13s);
+                                    epilogue.ScheduleEvent(EVENT_EPILOGUE_BEAM, 14s);
+                                    epilogue.ScheduleEvent(EVENT_EPILOGUE_BEAM_END, 21s);
+                                    break;
+                                case SAY_VELEN_6:
+                                    epilogue.ScheduleEvent(EVENT_EPILOGUE_CORE_FALL, 4500ms);
+                                    epilogue.ScheduleEvent(EVENT_EPILOGUE_IGNITION, 14500ms);
+                                    break;
+                                case SAY_VELEN_9:
+                                    epilogue.ScheduleEvent(EVENT_EPILOGUE_LEAVE, 5s);
+                                    break;
+                                default:
+                                    break;
+                            }
+                        }
+
+                        if (++epilogueSpeech < std::size(EpilogueSpeeches))
+                            epilogue.Repeat(speech.next);
+                        break;
+                    }
+                    case EVENT_EPILOGUE_CORE:
+                        if (Creature* core = me->SummonCreature(NPC_THE_CORE_OF_ENTROPIUS, EpilogueCore, TEMPSUMMON_MANUAL_DESPAWN, 0))
+                            core->GetMotionMaster()->MovePoint(0, EpilogueCore.GetPositionX(), EpilogueCore.GetPositionY(), EpilogueCoreHoverZ, false);
+                        break;
+                    case EVENT_EPILOGUE_BEAM:
+                        if (Creature* velen = me->FindNearestCreature(NPC_PROPHET, 100.0f))
+                            velen->CastSpell(nullptr, SPELL_CALL_ENTROPIUS, true);
+                        break;
+                    case EVENT_EPILOGUE_BEAM_END:
+                        if (Creature* velen = me->FindNearestCreature(NPC_PROPHET, 100.0f))
+                            velen->InterruptNonMeleeSpells(true);
+                        break;
+                    case EVENT_EPILOGUE_CORE_FALL:
+                        if (Creature* core = ObjectAccessor::GetCreature(*me, epilogueCoreGUID))
+                        {
+                            core->CastSpell(core, SPELL_ENTROPIUS_PURIFIED, true);
+                            core->GetMotionMaster()->MovePoint(0, EpilogueCore.GetPositionX(), EpilogueCore.GetPositionY(), EpilogueCoreWellZ, false);
+                        }
+                        break;
+                    case EVENT_EPILOGUE_IGNITION:
+                        // The light stays, and the core with it
+                        if (Creature* core = ObjectAccessor::GetCreature(*me, epilogueCoreGUID))
+                        {
+                            core->RemoveAurasDueToSpell(SPELL_ENTROPIUS_BODY);
+                            core->CastSpell(core, SPELL_SUNWELL_IGNITION, true);
+                        }
+                        break;
+                    case EVENT_EPILOGUE_LEAVE:
+                        for (ObjectGuid const& guid : summons)
+                        {
+                            Creature* creature = ObjectAccessor::GetCreature(*me, guid);
+                            if (!creature || !IsEpilogueGuest(creature))
+                                continue;
+
+                            creature->GetMotionMaster()->MovePoint(1, EpiloguePortal);
+                            creature->DespawnOrUnsummon(Milliseconds(uint32(creature->GetExactDist2d(EpiloguePortal) / 2.5f * 1000.0f) + 200));
+                        }
+                        epilogue.ScheduleEvent(EVENT_EPILOGUE_END, 12s);
+                        break;
+                    case EVENT_EPILOGUE_END:
+                        summons.DespawnEntry(NPC_SHATTRATH_PORTAL);
+                        break;
+                    default:
+                        break;
+                }
+            }
         }
 
         void UpdateAI(uint32 diff) override
         {
             if (instance->GetBossState(DATA_KILJAEDEN) == DONE)
             {
-                if (!bKiljaedenDeath)
-                    return;
-
-                if (uiGoodbyeTimer <= diff)
-                {
-                    bKiljaedenDeath = false;
-                    if (Creature* kalecgos = instance->GetCreature(DATA_KALECGOS_KJ))
-                    {
-                        kalecgos->AI()->Talk(SAY_KALECGOS_GOODBYE);
-                        kalecgos->DespawnOrUnsummon(20s);
-                    }
-                }
-                else
-                    uiGoodbyeTimer -= diff;
+                UpdateEpilogue(diff);
                 return;
             }
 
@@ -547,7 +777,7 @@ public:
             {
                 if (instance->GetBossState(DATA_MURU) != DONE && instance->GetBossState(DATA_KILJAEDEN) == NOT_STARTED)
                     Talk(SAY_KJ_OFFCOMBAT);
-                uiRandomSayTimer = 30000;
+                uiRandomSayTimer = urand(300000, 900000);
             } else uiRandomSayTimer -= diff;
 
             if (!bSummonedDeceivers)
@@ -589,7 +819,6 @@ public:
         {
             Initialize();
             instance = creature->GetInstanceScript();
-            speechPhaseEnd = 0;
             EmergeTimer = 6000;
 
             SetCombatMovement(false);
@@ -597,58 +826,26 @@ public:
 
         void Initialize()
         {
-            TimerIsDeactivated[TIMER_SPEECH] = false;
-            Timer[TIMER_SPEECH] = 0;
-
-            //Phase 2 Timer
-            Timer[TIMER_SOUL_FLAY] = 11000;
-            Timer[TIMER_LEGION_LIGHTNING] = 30000;
-            Timer[TIMER_FIRE_BLOOM] = 20000;
-            Timer[TIMER_SUMMON_SHILEDORB] = 35000;
-
-            //Phase 3 Timer
-            Timer[TIMER_SHADOW_SPIKE] = 4000;
-            Timer[TIMER_FLAME_DART] = 3000;
-            Timer[TIMER_DARKNESS] = 45000;
-            Timer[TIMER_ORBS_EMPOWER] = 35000;
-
-            //Phase 4 Timer
-            Timer[TIMER_ARMAGEDDON] = 2000;
-
-            ActiveTimers = 5;
-            WaitTimer = 0;
-            speechCount = 0;
-            SpeechTimer = 0;
-
+            events.Reset();
             Phase = PHASE_NORMAL;
-
+            Speech = 0;
+            LastSpeech = 0;
             IsInDarkness = false;
-            IsWaiting = false;
-            OrbActivated = false;
-            SpeechBegins = true;
-
-            ChangeTimers(false, 0);
+            WaitsForSpikes = false;
         }
 
         InstanceScript* instance;
         SummonList summons;
+        EventMap events;
 
         uint8 Phase;
-        uint8 ActiveTimers;
-        uint32 SpeechTimer;
-
-        uint32 Timer[10];
-        uint32 WaitTimer;
+        uint8 Speech;
+        uint8 LastSpeech;
         uint32 EmergeTimer;
-        uint8 speechCount;
-        uint8 speechPhaseEnd;
 
         /* Boolean */
         bool IsInDarkness;
-        bool TimerIsDeactivated[10];
-        bool IsWaiting;
-        bool OrbActivated;
-        bool SpeechBegins;
+        bool WaitsForSpikes;
 
         void InitializeAI() override
         {
@@ -662,25 +859,6 @@ public:
 
             me->SetFloatValue(UNIT_FIELD_COMBATREACH, 12);
             summons.DespawnAll();
-        }
-
-        void ChangeTimers(bool status, uint32 WTimer)
-        {
-            for (uint8 i = 1; i < ActiveTimers; ++i)
-                TimerIsDeactivated[i] = status;
-
-            if (WTimer > 0)
-            {
-                IsWaiting = true;
-                WaitTimer = WTimer;
-            }
-
-            if (OrbActivated)
-                TimerIsDeactivated[TIMER_ORBS_EMPOWER] = true;
-            if (Timer[TIMER_SHADOW_SPIKE] == 0)
-                TimerIsDeactivated[TIMER_SHADOW_SPIKE] = true;
-            if (Phase == PHASE_SACRIFICE)
-                TimerIsDeactivated[TIMER_SUMMON_SHILEDORB] = true;
         }
 
         void JustSummoned(Creature* summoned) override
@@ -700,6 +878,7 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
+            events.Reset();
             Talk(SAY_KJ_DEATH);
             summons.DespawnAll();
             instance->SetBossState(DATA_KILJAEDEN, DONE);
@@ -708,9 +887,10 @@ public:
                 controller->AI()->DoAction(ACTION_KILJAEDEN_DIED);
         }
 
-        void KilledUnit(Unit* /*victim*/) override
+        void KilledUnit(Unit* victim) override
         {
-            Talk(SAY_KJ_SLAY);
+            if (victim->GetTypeId() == TYPEID_PLAYER)
+                Talk(SAY_KJ_SLAY);
         }
 
         void EnterEvadeMode(EvadeReason why) override
@@ -727,36 +907,197 @@ public:
         void JustEngagedWith(Unit* /*who*/) override
         {
             DoZoneInCombat();
+
+            StartSpeech(0, 1);
+            events.ScheduleEvent(EVENT_SOUL_FLAY, 6s);
+            events.ScheduleEvent(EVENT_LEGION_LIGHTNING, 9s); // estimate
+            events.ScheduleEvent(EVENT_FIRE_BLOOM, 13500ms);
+            events.ScheduleEvent(EVENT_SHIELD_ORBS, 35s);
+        }
+
+        void StartSpeech(uint8 first, uint8 last)
+        {
+            Speech = first;
+            LastSpeech = last;
+            events.RescheduleEvent(EVENT_SPEECH, Speeches[Speech].timer);
         }
 
         void EnterNextPhase()
         {
-            SpeechBegins  = true;
-            OrbActivated  = false;
-            ChangeTimers(true, 0);//stop every cast Shadow spike will reactivate em all
-            TimerIsDeactivated[TIMER_SHADOW_SPIKE] = false;
-            Timer[TIMER_SHADOW_SPIKE]     = 100;
-            // empowered orbs before darkness
-            Timer[TIMER_DARKNESS] = (Phase == PHASE_SACRIFICE) ? 15000 : urand(10000, 40000);
-            Timer[TIMER_ORBS_EMPOWER] = (Phase == PHASE_SACRIFICE) ? 10000 : 5000;
+            ++Phase;
+            bool const lastPhase = Phase == PHASE_SACRIFICE;
+
+            // Everything starts again after the Shadow Spikes
+            WaitsForSpikes = true;
+            events.Reset();
+            events.ScheduleEvent(EVENT_SHADOW_SPIKE, 3s);
+            events.ScheduleEvent(EVENT_SOUL_FLAY, lastPhase ? 39s : 34s);
+            events.ScheduleEvent(EVENT_EMPOWER_ORBS, lastPhase ? 48s : 39s);
+            events.ScheduleEvent(EVENT_LEGION_LIGHTNING, lastPhase ? 49s : 47500ms);
+            events.ScheduleEvent(EVENT_FLAME_DART, lastPhase ? 69s : 54s);
+            events.ScheduleEvent(EVENT_FIRE_BLOOM, lastPhase ? 74s : 58500ms);
+            events.ScheduleEvent(EVENT_DARKNESS, lastPhase ? 55500ms : 79s);
+            if (!lastPhase)
+                events.ScheduleEvent(EVENT_SHIELD_ORBS, 35s);
+            if (Phase >= PHASE_ARMAGEDDON)
+                events.ScheduleEvent(EVENT_ARMAGEDDON, 30s);
+
+            switch (Phase)
+            {
+                case PHASE_DARKNESS:
+                    StartSpeech(2, 4);
+                    break;
+                case PHASE_ARMAGEDDON:
+                    StartSpeech(5, 7);
+                    break;
+                default:
+                    StartSpeech(8, 13);
+                    break;
+            }
+
+            CastSinisterReflection();
+        }
+
+        // A limit that is reached during the Darkness or the Shadow Spikes waits for their end
+        void CheckPhase()
+        {
+            if (IsInDarkness || WaitsForSpikes || me->HasAura(SPELL_SHADOW_SPIKE))
+                return;
+
+            if ((Phase == PHASE_NORMAL && HealthBelowPct(85)) || (Phase == PHASE_DARKNESS && HealthBelowPct(55)) || (Phase == PHASE_ARMAGEDDON && HealthBelowPct(25)))
+                EnterNextPhase();
         }
 
         void CastSinisterReflection()
         {
             Talk(SAY_KJ_REFLECTION);
+
+            // Four copies of the same player
+            Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true, true, -SPELL_VENGEANCE_OF_THE_BLUE_FLIGHT);
+            if (!target)
+                return;
+
             for (uint8 i = 0; i < 4; ++i)
             {
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true, true, -SPELL_VENGEANCE_OF_THE_BLUE_FLIGHT))
+                if (Creature* pSinisterReflection = me->SummonCreature(NPC_SINISTER_REFLECTION, target->GetPosition(), TEMPSUMMON_CORPSE_DESPAWN, 0))
                 {
-                    float x, y, z;
-                    target->GetPosition(x, y, z);
-                    if (Creature* pSinisterReflection = me->SummonCreature(NPC_SINISTER_REFLECTION, x, y, z, 0, TEMPSUMMON_CORPSE_DESPAWN, 0))
-                    {
-                        pSinisterReflection->SetDisplayId(target->GetDisplayId());
-                        pSinisterReflection->AI()->AttackStart(target);
-                    }
+                    pSinisterReflection->SetDisplayId(target->GetDisplayId());
+                    pSinisterReflection->AI()->AttackStart(target);
                 }
             }
+        }
+
+        void ExecuteEvent(uint32 eventId)
+        {
+            bool const lastPhase = Phase == PHASE_SACRIFICE;
+
+            switch (eventId)
+            {
+                case EVENT_SPEECH:
+                {
+                    if (Creature* speaker = ObjectAccessor::GetCreature(*me, instance->GetGuidData(Speeches[Speech].creature)))
+                        speaker->AI()->Talk(Speeches[Speech].textid);
+
+                    if (Speeches[Speech].creature == DATA_KILJAEDEN && Speeches[Speech].textid == SAY_KJ_PHASE5)
+                        if (Creature* anveena = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_ANVEENA)))
+                        {
+                            anveena->CastSpell(me, SPELL_SACRIFICE_OF_ANVEENA, true);
+                            anveena->DespawnOrUnsummon(3s);
+                        }
+
+                    if (Speech < LastSpeech)
+                    {
+                        ++Speech;
+                        events.ScheduleEvent(EVENT_SPEECH, Speeches[Speech].timer);
+                    }
+                    return;
+                }
+                case EVENT_SHIELD_ORBS:
+                    for (uint8 i = 1; i < Phase; ++i)
+                    {
+                        float sx, sy;
+                        sx = ShieldOrbLocations[0][0] + std::sin(ShieldOrbLocations[i][0]);
+                        sy = ShieldOrbLocations[0][1] + std::sin(ShieldOrbLocations[i][1]);
+                        me->SummonCreature(NPC_SHIELD_ORB, sx, sy, SHIELD_ORB_Z, 0, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 45000);
+                    }
+                    events.Repeat(30s, 60s);
+                    return;
+                case EVENT_EMPOWER_ORBS:
+                    if (Creature* pKalec = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_KALECGOS_KJ)))
+                        ENSURE_AI(boss_kalecgos_kj::boss_kalecgos_kjAI, pKalec->AI())->EmpowerOrb(lastPhase);
+                    return;
+                case EVENT_ARMAGEDDON:
+                    // Goes on during the Darkness in the last phase only
+                    if (!IsInDarkness || lastPhase)
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true, true, -SPELL_VENGEANCE_OF_THE_BLUE_FLIGHT))
+                            me->SummonCreature(NPC_ARMAGEDDON_TARGET, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), 0, TEMPSUMMON_TIMED_DESPAWN, 15000);
+                    events.Repeat(2s);
+                    return;
+                case EVENT_DARKNESS_END:
+                    IsInDarkness = false;
+                    DoCastAOE(SPELL_DARKNESS_OF_A_THOUSAND_SOULS_DAMAGE);
+                    Talk(SAY_KJ_DARKNESS);
+                    return;
+                default:
+                    break;
+            }
+
+            // The great spells break off the Soul Flay, the others have to wait for the end of his current spell
+            if (eventId == EVENT_SHADOW_SPIKE || eventId == EVENT_DARKNESS)
+                me->InterruptSpell(CURRENT_CHANNELED_SPELL);
+            if (me->IsNonMeleeSpellCast(false))
+            {
+                events.Repeat(250ms);
+                return;
+            }
+
+            SpellCastResult result = SPELL_CAST_OK;
+            Milliseconds next = 0ms;
+            switch (eventId)
+            {
+                case EVENT_SOUL_FLAY:
+                    DoCastVictim(SPELL_SOUL_FLAY_SLOW, false);
+                    result = DoCastVictim(SPELL_SOUL_FLAY, false);
+                    next = 3500ms;
+                    break;
+                case EVENT_LEGION_LIGHTNING:
+                    result = SPELL_FAILED_BAD_TARGETS;
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 50, true, true, -SPELL_VENGEANCE_OF_THE_BLUE_FLIGHT))
+                        result = DoCast(target, SPELL_LEGION_LIGHTNING, false);
+                    next = lastPhase ? 24s : 15s;
+                    break;
+                case EVENT_FIRE_BLOOM:
+                    result = DoCastAOE(SPELL_FIRE_BLOOM, false);
+                    next = lastPhase ? 25s : 18s;
+                    break;
+                case EVENT_FLAME_DART:
+                    result = DoCastAOE(SPELL_FLAME_DART, false);
+                    next = lastPhase ? 25s : 18500ms;
+                    break;
+                case EVENT_SHADOW_SPIKE:
+                    result = DoCastAOE(SPELL_SHADOW_SPIKE, false);
+                    if (result == SPELL_CAST_OK)
+                    {
+                        WaitsForSpikes = false;
+                        return;
+                    }
+                    break;
+                case EVENT_DARKNESS:
+                    result = DoCastAOE(SPELL_DARKNESS_OF_A_THOUSAND_SOULS, false);
+                    if (result == SPELL_CAST_OK)
+                    {
+                        Talk(EMOTE_KJ_DARKNESS);
+                        IsInDarkness = true;
+                        events.ScheduleEvent(EVENT_DARKNESS_END, 8750ms);
+                    }
+                    next = lastPhase ? 25s : 45s;
+                    break;
+                default:
+                    return;
+            }
+
+            // The spells share a short category cooldown
+            events.Repeat(result == SPELL_CAST_OK ? next : 500ms);
         }
 
         void UpdateAI(uint32 diff) override
@@ -780,228 +1121,16 @@ public:
                 }
             }
 
-            if (!UpdateVictim() || Phase < PHASE_NORMAL)
+            if (!UpdateVictim())
                 return;
 
-            if (IsWaiting)
-            {
-                if (WaitTimer <= diff)
-                {
-                    IsWaiting = false;
-                    ChangeTimers(false, 0);
-                } else WaitTimer -= diff;
-            }
+            CheckPhase();
+            events.Update(diff);
 
-            for (uint8 t = 0; t < ActiveTimers; ++t)
-            {
-                if (Timer[t] < diff && !TimerIsDeactivated[t])
-                {
-                    switch (t)
-                    {
-                        case TIMER_SPEECH:
-                            if (SpeechBegins)
-                            {
-                                SpeechBegins=false;
-                                switch (Phase)
-                                {
-                                    case PHASE_NORMAL:
-                                        speechPhaseEnd=1;
-                                        break;
-                                    case PHASE_DARKNESS:
-                                        speechPhaseEnd=4;
-                                        break;
-                                    case PHASE_ARMAGEDDON:
-                                        speechPhaseEnd=7;
-                                        break;
-                                    case PHASE_SACRIFICE:
-                                        speechPhaseEnd=12;
-                                        break;
-                                }
-                            }
-                            if (Speeches[speechCount].timer < SpeechTimer)
-                            {
-                                SpeechTimer = 0;
-                                if (Creature* speechCreature = ObjectAccessor::GetCreature(*me, instance->GetGuidData(Speeches[speechCount].creature)))
-                                    speechCreature->AI()->Talk(Speeches[speechCount].textid);
-                                if (speechCount == 12)
-                                    if (Creature* pAnveena =  ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_ANVEENA)))
-                                    {
-                                        pAnveena->CastSpell(me, SPELL_SACRIFICE_OF_ANVEENA, true);
-                                        pAnveena->DespawnOrUnsummon(3s);
-                                    }
-                                //   ChangeTimers(true, 10000); // Kil should do an emote while screaming without attacking for 10 seconds
-                                if (speechCount == speechPhaseEnd)
-                                    TimerIsDeactivated[TIMER_SPEECH]=true;
-                                speechCount++;
-                            }
-                            SpeechTimer += diff;
-                            break;
-                        case TIMER_SOUL_FLAY:
-                            if (!me->IsNonMeleeSpellCast(false))
-                            {
-                                DoCastVictim(SPELL_SOUL_FLAY_SLOW, false);
-                                DoCastVictim(SPELL_SOUL_FLAY, false);
-                                Timer[TIMER_SOUL_FLAY] = 3500;
-                            }
-                            break;
-                        case TIMER_LEGION_LIGHTNING:
-                            if (!me->IsNonMeleeSpellCast(false))
-                            {
-                                Unit* pRandomPlayer = nullptr;
+            while (uint32 eventId = events.ExecuteEvent())
+                ExecuteEvent(eventId);
 
-                                me->RemoveAurasDueToSpell(SPELL_SOUL_FLAY);
-                                for (uint8 z = 0; z < 6; ++z)
-                                {
-                                    pRandomPlayer = SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true);
-                                    if (!pRandomPlayer || !pRandomPlayer->HasAura(SPELL_VENGEANCE_OF_THE_BLUE_FLIGHT))
-                                        break;
-                                }
-
-                                if (pRandomPlayer)
-                                    DoCast(pRandomPlayer, SPELL_LEGION_LIGHTNING, false);
-                                else
-                                    TC_LOG_ERROR("scripts", "try to cast SPELL_LEGION_LIGHTNING on invalid target");
-
-                                Timer[TIMER_LEGION_LIGHTNING] = (Phase == PHASE_SACRIFICE) ? 18000 : 30000; // 18 seconds in PHASE_SACRIFICE
-                                Timer[TIMER_SOUL_FLAY] = 2500;
-                            }
-                            break;
-                        case TIMER_FIRE_BLOOM:
-                            if (!me->IsNonMeleeSpellCast(false))
-                            {
-                                me->RemoveAurasDueToSpell(SPELL_SOUL_FLAY);
-                                DoCastAOE(SPELL_FIRE_BLOOM, false);
-                                Timer[TIMER_FIRE_BLOOM] = (Phase == PHASE_SACRIFICE) ? 25000 : 40000; // 25 seconds in PHASE_SACRIFICE
-                                Timer[TIMER_SOUL_FLAY] = 1000;
-                            }
-                            break;
-                        case TIMER_SUMMON_SHILEDORB:
-                            for (uint8 i = 1; i < Phase; ++i)
-                            {
-                                float sx, sy;
-                                sx = ShieldOrbLocations[0][0] + std::sin(ShieldOrbLocations[i][0]);
-                                sy = ShieldOrbLocations[0][1] + std::sin(ShieldOrbLocations[i][1]);
-                                me->SummonCreature(NPC_SHIELD_ORB, sx, sy, SHIELD_ORB_Z, 0, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 45000);
-                            }
-                            Timer[TIMER_SUMMON_SHILEDORB] = urand(30000, 60000); // 30-60seconds cooldown
-                            Timer[TIMER_SOUL_FLAY] = 2000;
-                            break;
-                        case TIMER_SHADOW_SPIKE: //Phase 3
-                            if (!me->IsNonMeleeSpellCast(false))
-                            {
-                                CastSinisterReflection();
-                                DoCastAOE(SPELL_SHADOW_SPIKE, false);
-                                ChangeTimers(true, 30000);
-                                Timer[TIMER_SHADOW_SPIKE] = 0;
-                                TimerIsDeactivated[TIMER_SPEECH] = false;
-                            }
-                            break;
-                        case TIMER_FLAME_DART: //Phase 3
-                            DoCastAOE(SPELL_FLAME_DART, false);
-                            Timer[TIMER_FLAME_DART] = 3000; /// @todo Timer
-                            break;
-                        case TIMER_DARKNESS: //Phase 3
-                            if (!me->IsNonMeleeSpellCast(false))
-                            {
-                                // Begins to channel for 8 seconds, then deals 50'000 damage to all raid members.
-                                if (!IsInDarkness)
-                                {
-                                    Talk(EMOTE_KJ_DARKNESS);
-                                    DoCastAOE(SPELL_DARKNESS_OF_A_THOUSAND_SOULS, false);
-                                    ChangeTimers(true, 9000);
-                                    Timer[TIMER_DARKNESS] = 8750;
-                                    TimerIsDeactivated[TIMER_DARKNESS] = false;
-                                    if (Phase == PHASE_SACRIFICE)
-                                        TimerIsDeactivated[TIMER_ARMAGEDDON] = false;
-                                    IsInDarkness = true;
-                                }
-                                else
-                                {
-                                    Timer[TIMER_DARKNESS] = (Phase == PHASE_SACRIFICE) ? 15000 : urand(40000, 70000);
-                                    IsInDarkness = false;
-                                    DoCastAOE(SPELL_DARKNESS_OF_A_THOUSAND_SOULS_DAMAGE);
-                                    Talk(SAY_KJ_DARKNESS);
-                                }
-                                Timer[TIMER_SOUL_FLAY] = 9000;
-                            }
-                            break;
-                        case TIMER_ORBS_EMPOWER: //Phase 3
-                            if (Creature* pKalec = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_KALECGOS_KJ)))
-                            {
-                                switch (Phase)
-                                {
-                                    case PHASE_SACRIFICE:
-                                        ENSURE_AI(boss_kalecgos_kj::boss_kalecgos_kjAI, pKalec->AI())->EmpowerOrb(true);
-                                        break;
-                                    default:
-                                        ENSURE_AI(boss_kalecgos_kj::boss_kalecgos_kjAI, pKalec->AI())->EmpowerOrb(false);
-                                        break;
-                                }
-                            }
-                            OrbActivated = true;
-                            TimerIsDeactivated[TIMER_ORBS_EMPOWER] = true;
-                            break;
-                        case TIMER_ARMAGEDDON: //Phase 4
-                            Unit* target = nullptr;
-                            for (uint8 z = 0; z < 6; ++z)
-                            {
-                                target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true);
-                                if (!target || !target->HasAura(SPELL_VENGEANCE_OF_THE_BLUE_FLIGHT)) break;
-                            }
-                            if (target)
-                            {
-                                float x, y, z;
-                                target->GetPosition(x, y, z);
-                                me->SummonCreature(NPC_ARMAGEDDON_TARGET, x, y, z, 0, TEMPSUMMON_TIMED_DESPAWN, 15000);
-                            }
-                            Timer[TIMER_ARMAGEDDON] = 2000; // No, I'm not kidding
-                            break;
-                     }
-                }
-            }
             DoMeleeAttackIfReady();
-            //Time runs over!
-            for (uint8 i = 0; i < ActiveTimers; ++i)
-                if (!TimerIsDeactivated[i])
-                {
-                    Timer[i] -= diff;
-                    if (((int32)Timer[i]) < 0) Timer[i] = 0;
-                }
-
-            //Phase 3
-            if (Phase <= PHASE_NORMAL && !IsInDarkness)
-            {
-                if (Phase == PHASE_NORMAL && HealthBelowPct(85))
-                {
-                    Phase = PHASE_DARKNESS;
-                    ActiveTimers = 9;
-                    EnterNextPhase();
-                }
-                else return;
-            }
-
-            //Phase 4
-            if (Phase <= PHASE_DARKNESS && !IsInDarkness)
-            {
-                if (Phase == PHASE_DARKNESS && HealthBelowPct(55))
-                {
-                    Phase = PHASE_ARMAGEDDON;
-                    ActiveTimers = 10;
-                    EnterNextPhase();
-                }
-                else return;
-            }
-
-            //Phase 5 specific spells all we can
-            if (Phase <= PHASE_ARMAGEDDON && !IsInDarkness)
-            {
-                if (Phase == PHASE_ARMAGEDDON && HealthBelowPct(25))
-                {
-                    Phase = PHASE_SACRIFICE;
-                    EnterNextPhase();
-                }
-                else return;
-            }
         }
     };
 
@@ -1431,6 +1560,8 @@ public:
                     case CLASS_DRUID:
                         break;
                     case CLASS_HUNTER:
+                        // Their shots need some distance
+                        me->GetMotionMaster()->MoveChase(me->GetVictim(), 12.0f);
                         break;
                     case CLASS_MAGE:
                         break;
@@ -1463,6 +1594,16 @@ public:
                     DoMeleeAttackIfReady();
                     break;
                 case CLASS_HUNTER:
+                    if (me->IsWithinMeleeRange(me->GetVictim()))
+                    {
+                        if (uiTimer[0] <= diff)
+                        {
+                            DoCastVictim(SPELL_SR_WING_CLIP, false);
+                            uiTimer[0] = urand(6000, 8000);
+                        }
+                        DoMeleeAttackIfReady();
+                        break;
+                    }
                     if (uiTimer[1] <= diff)
                     {
                         DoCastVictim(SPELL_SR_MULTI_SHOT, false);
@@ -1472,15 +1613,6 @@ public:
                     {
                         DoCastVictim(SPELL_SR_SHOOT, false);
                         uiTimer[2] = urand(4000, 6000);
-                    }
-                    if (me->IsWithinMeleeRange(me->GetVictim()))
-                    {
-                        if (uiTimer[0] <= diff)
-                        {
-                            DoCastVictim(SPELL_SR_MULTI_SHOT, false);
-                            uiTimer[0] = urand(6000, 8000);
-                        }
-                        DoMeleeAttackIfReady();
                     }
                     break;
                 case CLASS_MAGE:
@@ -1555,9 +1687,9 @@ public:
                     DoMeleeAttackIfReady();
                     break;
             }
-            TC_LOG_DEBUG("scripts", "Sinister-Timer");
+            // The timers of spells that wait for a better distance must not wrap around
             for (uint8 i = 0; i < 3; ++i)
-                uiTimer[i] -= diff;
+                uiTimer[i] = uiTimer[i] > diff ? uiTimer[i] - diff : 0;
         }
     };
 
@@ -1632,6 +1764,17 @@ class spell_kiljaeden_shadow_spike : public AuraScript
 // 45839 - Vengeance of the Blue Flight
 class spell_kiljaeden_vengeance_of_the_blue_flight : public AuraScript
 {
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_POSSESS_DRAKE_IMMUNE });
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(caster, SPELL_POSSESS_DRAKE_IMMUNE, true);
+    }
+
     void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
         if (Unit* caster = GetCaster())
@@ -1646,6 +1789,7 @@ class spell_kiljaeden_vengeance_of_the_blue_flight : public AuraScript
 
     void Register() override
     {
+        AfterEffectApply.Register(&spell_kiljaeden_vengeance_of_the_blue_flight::HandleApply, EFFECT_0, SPELL_AURA_MOD_POSSESS, AURA_EFFECT_HANDLE_REAL);
         AfterEffectRemove.Register(&spell_kiljaeden_vengeance_of_the_blue_flight::HandleRemove, EFFECT_0, SPELL_AURA_MOD_POSSESS, AURA_EFFECT_HANDLE_REAL);
     }
 };

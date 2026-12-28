@@ -28,6 +28,11 @@ EndContentData */
 
 #include "ScriptMgr.h"
 #include "Containers.h"
+#include "EventMap.h"
+#include "Map.h"
+#include "MotionMaster.h"
+#include "ObjectAccessor.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
 #include "sunwell_plateau.h"
@@ -70,6 +75,100 @@ enum SunwellTrashSpells
 {
     // Sunblade Arch Mage
     SPELL_BLINK_TELEPORT        = 46571
+};
+
+enum Gauntlet
+{
+    SAY_BRING_FORTH_THE_IMPS    = 0,
+    SPELL_BURNING_WINDS         = 46308,
+    EVENT_SEND_IMP              = 1,
+    POINT_GAUNTLET_FOOT         = 1
+};
+
+// From the top of the ramp down into the Dead Scar, read off the navigation mesh
+Position const GauntletPath[] =
+{
+    { 1685.1f, 524.9f, 85.3f },
+    { 1671.5f, 544.5f, 85.2f },
+    { 1645.9f, 563.7f, 85.7f },
+    { 1626.3f, 577.4f, 84.9f },
+    { 1611.8f, 582.0f, 84.9f },
+    { 1602.5f, 576.9f, 83.1f },
+    { 1612.7f, 564.6f, 75.6f },
+    { 1628.0f, 546.0f, 64.2f },
+    { 1643.2f, 527.5f, 54.7f },
+    { 1648.3f, 521.3f, 51.7f },
+    { 1645.0f, 516.5f, 50.6f },
+    { 1616.3f, 532.7f, 50.6f },
+    { 1581.8f, 552.9f, 50.6f },
+    { 1573.0f, 561.5f, 50.6f },
+    { 1569.0f, 558.0f, 48.0f },
+    { 1574.9f, 543.1f, 40.7f },
+    { 1580.0f, 530.0f, 33.2f },
+    { 1580.8f, 512.0f, 32.5f }
+};
+
+// 25848 - Gauntlet Imp Trigger
+struct npc_sunwell_gauntlet_imp_trigger : public ScriptedAI
+{
+    npc_sunwell_gauntlet_imp_trigger(Creature* creature) : ScriptedAI(creature) { }
+
+    void DoAction(int32 action) override
+    {
+        if (action != ACTION_START_GAUNTLET || !_events.Empty())
+            return;
+
+        Creature* commander = me->FindNearestCreature(NPC_SHADOWSWORD_COMMANDER, 40.0f);
+        if (!commander)
+            return;
+
+        _commanderGUID = commander->GetGUID();
+        commander->AI()->Talk(SAY_BRING_FORTH_THE_IMPS);
+        me->setActive(true);
+        _events.ScheduleEvent(EVENT_SEND_IMP, 2s);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        // They leave the sight of the raid on their way
+        summon->setActive(true);
+        summon->SetDisableReputationGain(true);
+        summon->CastSpell(summon, SPELL_BURNING_WINDS, true);
+        summon->GetMotionMaster()->MoveSmoothPath(POINT_GAUNTLET_FOOT, GauntletPath, std::size(GauntletPath));
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        if (_events.ExecuteEvent() != EVENT_SEND_IMP)
+            return;
+
+        // Ends with the commander, and after a wipe until the next fight
+        Creature* commander = ObjectAccessor::GetCreature(*me, _commanderGUID);
+        if (!commander || !commander->IsAlive() || !IsRaidNear())
+        {
+            me->setActive(false);
+            return;
+        }
+
+        me->SummonCreature(NPC_VOLATILE_FIEND, me->GetPosition(), TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 90000);
+        _events.Repeat(8s); // estimate
+    }
+
+private:
+    bool IsRaidNear() const
+    {
+        for (MapReference const& ref : me->GetMap()->GetPlayers())
+            if (Player const* player = ref.GetSource())
+                if (player->IsAlive() && !player->IsGameMaster() && me->IsWithinDist2d(player, 250.0f))
+                    return true;
+
+        return false;
+    }
+
+    EventMap _events;
+    ObjectGuid _commanderGUID;
 };
 
 uint32 const CataclysmBreathSpells[] =
@@ -135,6 +234,7 @@ class spell_cataclysm_hound_cataclysm_breath : public SpellScript
 void AddSC_sunwell_plateau()
 {
     using namespace SunwellPlateau;
+    RegisterSunwellPlateauCreatureAI(npc_sunwell_gauntlet_imp_trigger);
     RegisterSpellScript(spell_sunblade_arch_mage_blink);
     RegisterSpellScript(spell_cataclysm_hound_cataclysm_breath);
 }

@@ -22,9 +22,12 @@ SDComment: Find a way to start the intro, best code for the intro
 EndScriptData */
 
 #include "ScriptMgr.h"
+#include "GameObject.h"
 #include "InstanceScript.h"
 #include "Log.h"
+#include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
 #include "sunwell_plateau.h"
@@ -62,8 +65,12 @@ enum Spells
 
     SPELL_INTRO_FROST_BLAST             = 45203,
     SPELL_INTRO_FROSTBOLT               = 44843,
-    SPELL_INTRO_ENCAPSULATE             = 45665,
-    SPELL_INTRO_ENCAPSULATE_CHANELLING  = 45661
+    SPELL_INTRO_ENCAPSULATE             = 44883
+};
+
+enum Misc
+{
+    ACTION_START_INTRO                  = 1
 };
 
 class boss_brutallus : public CreatureScript
@@ -90,6 +97,7 @@ public:
             IntroPhase = 0;
             IntroPhaseTimer = 0;
             IntroFrostBoltTimer = 0;
+            IntroFrostBolts = false;
 
             IsIntro = false;
             Enraged = false;
@@ -106,6 +114,7 @@ public:
         uint32 IntroPhaseTimer;
         uint32 IntroFrostBoltTimer;
 
+        bool IntroFrostBolts;
         bool Intro;
         bool IsIntro;
         bool Enraged;
@@ -137,9 +146,10 @@ public:
                 damage = me->GetHealth() - 1;
         }
 
-        void KilledUnit(Unit* /*victim*/) override
+        void KilledUnit(Unit* victim) override
         {
-            Talk(YELL_KILL);
+            if (victim->GetTypeId() == TYPEID_PLAYER)
+                Talk(YELL_KILL);
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -147,9 +157,7 @@ public:
             Talk(YELL_DEATH);
 
             instance->SetBossState(DATA_BRUTALLUS, DONE);
-            float x, y, z;
-            me->GetPosition(x, y, z);
-            me->SummonCreature(NPC_FELMYST, x, y, z + 30, me->GetOrientation(), TEMPSUMMON_MANUAL_DESPAWN, 0);
+            me->SummonCreature(NPC_DEATH_CLOUD, me->GetPosition(), TEMPSUMMON_MANUAL_DESPAWN); // brings Felmyst
         }
 
         void EnterEvadeMode(EvadeReason why) override
@@ -162,6 +170,8 @@ public:
         {
             if (!Intro || IsIntro)
                 return;
+
+            instance->SetBossState(DATA_BRUTALLUS, SPECIAL);
 
             if (Creature* Madrigosa = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_MADRIGOSA)))
             {
@@ -185,8 +195,15 @@ public:
             }
         }
 
+        void SetIceBarrier(bool open)
+        {
+            if (GameObject* barrier = instance->GetGameObject(DATA_ICE_BARRIER))
+                barrier->SetGoState(open ? GO_STATE_ACTIVE : GO_STATE_READY);
+        }
+
         void EndIntro()
         {
+            SetIceBarrier(true);
             me->SetImmuneToPC(false);
             Intro = false;
             IsIntro = false;
@@ -203,87 +220,136 @@ public:
         {
             Creature* Madrigosa = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_MADRIGOSA));
             if (!Madrigosa)
+            {
+                // Never leave him immune behind the closed barrier
+                EndIntro();
                 return;
+            }
 
             switch (IntroPhase)
             {
                 case 0:
+                    SetIceBarrier(false);
+                    Madrigosa->SetStandState(UNIT_STAND_STATE_STAND);
+                    Fly(Madrigosa, 14.0f);
                     Madrigosa->AI()->Talk(YELL_MADR_ICE_BARRIER);
-                    IntroPhaseTimer = 7000;
-                    ++IntroPhase;
+                    IntroPhaseTimer = 10800;
                     break;
                 case 1:
                     me->SetOrientationTowards(Madrigosa);
                     Madrigosa->SetOrientationTowards(me);
                     Madrigosa->AI()->Talk(YELL_MADR_INTRO, me);
-                    IntroPhaseTimer = 9000;
-                    ++IntroPhase;
+                    IntroPhaseTimer = 4200;
                     break;
                 case 2:
                     Talk(YELL_INTRO, Madrigosa);
-                    IntroPhaseTimer = 13000;
-                    ++IntroPhase;
+                    IntroFrostBolts = true;
+                    IntroFrostBoltTimer = 2000;
+                    IntroPhaseTimer = 17000;
                     break;
                 case 3:
-                    DoCast(me, SPELL_INTRO_FROST_BLAST);
-                    Madrigosa->SetDisableGravity(true);
-                    me->AttackStop();
-                    Madrigosa->AttackStop();
-                    IntroFrostBoltTimer = 3000;
-                    IntroPhaseTimer = 28000;
-                    ++IntroPhase;
+                    Madrigosa->AI()->Talk(YELL_MADR_ICE_BLOCK, me);
+                    IntroPhaseTimer = 4000;
                     break;
                 case 4:
-                    Talk(YELL_INTRO_BREAK_ICE);
-                    IntroPhaseTimer = 6000;
-                    ++IntroPhase;
+                    IntroFrostBolts = false;
+                    me->AttackStop();
+                    Madrigosa->AttackStop();
+                    Madrigosa->CastSpell(me, SPELL_INTRO_FROST_BLAST, true);
+                    Fly(Madrigosa, 8.0f);
+                    IntroPhaseTimer = 12000;
                     break;
                 case 5:
-                    Madrigosa->CastSpell(me, SPELL_INTRO_ENCAPSULATE_CHANELLING, false);
-                    Madrigosa->AI()->Talk(YELL_MADR_TRAP);
-                    DoCast(me, SPELL_INTRO_ENCAPSULATE);
-                    IntroPhaseTimer = 11000;
-                    ++IntroPhase;
+                    me->RemoveAurasDueToSpell(SPELL_INTRO_FROST_BLAST);
+                    Talk(YELL_INTRO_BREAK_ICE);
+                    IntroFrostBolts = true;
+                    IntroFrostBoltTimer = 2000;
+                    IntroPhaseTimer = 8000;
                     break;
                 case 6:
-                    Talk(YELL_INTRO_CHARGE);
-                    IntroPhaseTimer = 5000;
-                    ++IntroPhase;
+                    IntroFrostBolts = false;
+                    Madrigosa->CastSpell(me, SPELL_INTRO_ENCAPSULATE, false);
+                    Fly(me, 12.0f);
+                    IntroPhaseTimer = 1000;
                     break;
                 case 7:
-                    Unit::Kill(me, Madrigosa);
-                    Madrigosa->AI()->Talk(YELL_MADR_DEATH);
-                    me->SetFullHealth();
-                    me->AttackStop();
-                    IntroPhaseTimer = 4000;
-                    ++IntroPhase;
+                    Madrigosa->AI()->Talk(YELL_MADR_TRAP, me);
+                    IntroPhaseTimer = 9000;
                     break;
                 case 8:
-                    Talk(YELL_INTRO_KILL_MADRIGOSA);
-                    me->SetOrientation(0.14f);
-                    me->StopMoving();
-                    Madrigosa->setDeathState(CORPSE);
-                    IntroPhaseTimer = 8000;
-                    ++IntroPhase;
+                    Talk(YELL_INTRO_CHARGE);
+                    IntroPhaseTimer = 2000;
                     break;
                 case 9:
-                    Talk(YELL_INTRO_TAUNT);
-                    IntroPhaseTimer = 5000;
-                    ++IntroPhase;
+                    Madrigosa->InterruptNonMeleeSpells(false);
+                    me->RemoveAurasDueToSpell(SPELL_INTRO_ENCAPSULATE);
+                    Fall(me);
+                    Fall(Madrigosa);
+                    IntroPhaseTimer = 2500;
                     break;
                 case 10:
+                {
+                    Position pos = Madrigosa->GetNearPosition(8.0f, Madrigosa->GetRelativeAngle(me));
+                    me->GetMotionMaster()->MoveCharge(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), 70.0f);
+                    IntroPhaseTimer = 1500;
+                    break;
+                }
+                case 11:
+                    Madrigosa->AI()->Talk(YELL_MADR_DEATH);
+                    Unit::Kill(me, Madrigosa);
+                    me->SetFullHealth();
+                    me->AttackStop();
+                    IntroPhaseTimer = 7500;
+                    break;
+                case 12:
+                    Talk(YELL_INTRO_KILL_MADRIGOSA);
+                    me->SetFacingTo(0.14f);
+                    IntroPhaseTimer = 7500;
+                    break;
+                case 13:
+                    Talk(YELL_INTRO_TAUNT);
+                    IntroPhaseTimer = 1000;
+                    break;
+                case 14:
+                    me->HandleEmoteCommand(EMOTE_ONESHOT_ROAR);
+                    IntroPhaseTimer = 1300;
+                    break;
+                case 15:
+                    SetIceBarrier(true); // his roar shatters it
+                    IntroPhaseTimer = 2000;
+                    break;
+                case 16:
                     EndIntro();
                     break;
             }
+            ++IntroPhase;
+        }
+
+        void Fly(Creature* who, float height)
+        {
+            who->SetDisableGravity(true);
+            Position pos = who->GetPosition();
+            pos.m_positionZ += height;
+            who->GetMotionMaster()->MoveTakeoff(0, pos);
+        }
+
+        void Fall(Creature* who)
+        {
+            who->GetMotionMaster()->Clear();
+            who->SetDisableGravity(false);
+            who->GetMotionMaster()->MoveFall();
+        }
+
+        void DoAction(int32 action) override
+        {
+            if (action == ACTION_START_INTRO && me->IsAlive())
+                StartIntro();
         }
 
         void MoveInLineOfSight(Unit* who) override
         {
             if (!me->IsValidAttackTarget(who))
                 return;
-
-            if (Intro)
-                instance->SetBossState(DATA_BRUTALLUS, SPECIAL);
 
             if (Intro && !IsIntro)
                 StartIntro();
@@ -300,14 +366,14 @@ public:
                     DoIntro();
                 else IntroPhaseTimer -= diff;
 
-                if (IntroPhase == 3 + 1)
+                if (IntroFrostBolts)
                 {
                     if (IntroFrostBoltTimer <= diff)
                     {
                         if (Creature* Madrigosa = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_MADRIGOSA)))
                         {
                             Madrigosa->CastSpell(me, SPELL_INTRO_FROSTBOLT, true);
-                            IntroFrostBoltTimer = 2000;
+                            IntroFrostBoltTimer = 3000;
                         }
                     }
                     else
@@ -405,6 +471,26 @@ class spell_brutallus_stomp : public SpellScript
         OnEffectHitTarget.Register(&spell_brutallus_stomp::HandleScript, EFFECT_2, SPELL_EFFECT_SCRIPT_EFFECT);
     }
 };
+
+// 4853
+class at_sunwell_madrigosa : public AreaTriggerScript
+{
+public:
+    at_sunwell_madrigosa() : AreaTriggerScript("at_sunwell_madrigosa") { }
+
+    bool OnTrigger(Player* player, AreaTriggerEntry const* /*trigger*/) override
+    {
+        if (player->IsGameMaster())
+            return true;
+
+        if (InstanceScript* instance = player->GetInstanceScript())
+            if (Creature* brutallus = instance->GetCreature(DATA_BRUTALLUS))
+                if (brutallus->IsAIEnabled())
+                    brutallus->AI()->DoAction(ACTION_START_INTRO);
+
+        return true;
+    }
+};
 }
 
 void AddSC_boss_brutallus()
@@ -414,4 +500,5 @@ void AddSC_boss_brutallus()
     new boss_brutallus();
     RegisterSpellScript(spell_brutallus_burn_spread);
     RegisterSpellScript(spell_brutallus_stomp);
+    new at_sunwell_madrigosa();
 }

@@ -193,9 +193,13 @@ struct boss_kalecgos : public BossAI
         switch (action)
         {
             case ACTION_START_OUTRO:
+                events.CancelEvent(EVENT_SPECTRAL_BLAST);
                 events.ScheduleEvent(EVENT_OUTRO_START, Seconds(1));
                 break;
             case ACTION_ENRAGE:
+                // Both of them ask for it below 10%
+                if (_isEnraged)
+                    break;
                 _isEnraged = true;
                 Talk(EMOTE_ENRAGE);
                 DoCastSelf(SPELL_ENRAGE, true);
@@ -519,11 +523,13 @@ struct boss_sathrovarr : public BossAI
         switch (eventId)
         {
             case EVENT_SHADOWBOLT:
-                if (roll_chance_i(20))
-                    Talk(SAY_SATH_SPELL1);
                 // can only be cast on players, the victim is often the human Kalecgos
                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40.0f, true))
+                {
+                    if (roll_chance_i(20))
+                        Talk(SAY_SATH_SPELL1);
                     DoCast(target, SPELL_SHADOW_BOLT);
+                }
                 events.Repeat(Seconds(7), Seconds(10));
                 break;
             case EVENT_AGONY_CURSE:

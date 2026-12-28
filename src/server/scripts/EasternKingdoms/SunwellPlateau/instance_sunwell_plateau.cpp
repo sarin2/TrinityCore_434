@@ -62,6 +62,8 @@ ObjectData const creatureData[] =
     { NPC_KILJAEDEN_CONTROLLER,    DATA_KILJAEDEN_CONTROLLER },
     { NPC_ANVEENA,                 DATA_ANVEENA              },
     { NPC_KALECGOS_KJ,             DATA_KALECGOS_KJ          },
+    { NPC_DEATH_CLOUD,             DATA_DEATH_CLOUD          },
+    { NPC_GAUNTLET_IMP_TRIGGER,    DATA_GAUNTLET_IMP_TRIGGER },
     { 0,                           0                         } // END
 };
 
@@ -71,6 +73,7 @@ ObjectData const gameobjectData[] =
     { GO_ORB_OF_THE_BLUE_DRAGONFLIGHT_2, DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_2 },
     { GO_ORB_OF_THE_BLUE_DRAGONFLIGHT_3, DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_3 },
     { GO_ORB_OF_THE_BLUE_DRAGONFLIGHT_4, DATA_ORB_OF_THE_BLUE_DRAGONFLIGHT_4 },
+    { GO_ICE_BARRIER,                    DATA_ICE_BARRIER                    },
     { 0,                                 0                                   } // END
 };
 
@@ -114,6 +117,24 @@ class instance_sunwell_plateau : public InstanceMapScript
                     TC_LOG_DEBUG("scripts", "Instance Sunwell Plateau: GetPlayerInMap, but PlayerList is empty!");
 
                 return nullptr;
+            }
+
+            void OnPlayerEnter(Player* /*player*/) override
+            {
+                // Brutallus' death brings Felmyst, she has no spawn of her own and is missing after a restart
+                if (GetBossState(DATA_BRUTALLUS) == DONE && GetBossState(DATA_FELMYST) != DONE && !GetCreature(DATA_FELMYST) && !GetCreature(DATA_DEATH_CLOUD))
+                    instance->SummonCreature(NPC_FELMYST, FelmystFlightStart);
+            }
+
+            void SetData(uint32 type, uint32 /*data*/) override
+            {
+                if (type != DATA_GAUNTLET)
+                    return;
+
+                // The raid is still at the foot of the ramp, the top may not be loaded yet
+                instance->LoadGrid(GauntletTop.GetPositionX(), GauntletTop.GetPositionY());
+                if (Creature* trigger = GetCreature(DATA_GAUNTLET_IMP_TRIGGER))
+                    trigger->AI()->DoAction(ACTION_START_GAUNTLET);
             }
 
             void OnCreatureCreate(Creature* creature) override

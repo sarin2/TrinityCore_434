@@ -18,6 +18,7 @@
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
 #include "ObjectAccessor.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "sunwell_plateau.h"
 #include "SpellInfo.h"
@@ -26,27 +27,23 @@ namespace SunwellPlateau::EredarTwins
 {
 enum Quotes
 {
-    YELL_INTRO_SAC_1            = 0,
-    YELL_INTRO_SAC_3            = 1,
-    YELL_INTRO_SAC_5            = 2,
-    YELL_INTRO_SAC_7            = 3,
+    SAY_INTRO_SACROLASH         = 0,
     YELL_SAC_DEAD               = 4,
     EMOTE_SHADOW_NOVA           = 5,
     YELL_ENRAGE                 = 6,
     YELL_SISTER_ALYTHESS_DEAD   = 7,
     YELL_SAC_KILL               = 8,
     YELL_SHADOW_NOVA            = 9,
+    EMOTE_CONFLAGRATION_SAC     = 10,
 
-    YELL_INTRO_ALY_2            = 0,
-    YELL_INTRO_ALY_4            = 1,
-    YELL_INTRO_ALY_6            = 2,
-    YELL_INTRO_ALY_8            = 3,
+    SAY_INTRO_ALYTHESS          = 0,
     EMOTE_CONFLAGRATION         = 4,
     YELL_ALY_KILL               = 5,
     YELL_ALY_DEAD               = 6,
     YELL_SISTER_SACROLASH_DEAD  = 7,
     YELL_CANFLAGRATION          = 8,
-    YELL_BERSERK                = 9
+    YELL_BERSERK                = 9,
+    EMOTE_SHADOW_NOVA_ALY       = 10
 };
 
 enum Spells
@@ -66,6 +63,7 @@ enum Spells
     SPELL_ENRAGE                = 46587,
     SPELL_EMPOWER               = 45366,
     SPELL_DARK_FLAME            = 45345,
+    SPELL_KILL_CREDIT           = 61100, // key of the encounter in instance_encounters, never cast
 
     //Grand Warlock Alythess spells
     SPELL_PYROGENICS            = 45230, //15secs
@@ -73,6 +71,11 @@ enum Spells
     SPELL_CONFLAGRATION         = 45342, //30-35 secs
     SPELL_BLAZE                 = 45235, //on main target every 3 secs
     SPELL_FLAME_SEAR            = 46771
+};
+
+enum Misc
+{
+    ACTION_INTRO                = 1
 };
 
 class boss_sacrolash : public CreatureScript
@@ -114,19 +117,18 @@ public:
 
         void Reset() override
         {
-            Enraged = false;
+            Initialize();
 
-            if (Creature* temp =  ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_ALYTHESS)))
+            if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_ALYTHESS)))
             {
                 if (temp->isDead())
-                    temp->Respawn();
+                    temp->DespawnOrUnsummon(0, 5s); // comes back as a new creature
                 else if (temp->GetVictim())
+                {
+                    // The fight goes on as long as one of them fights
                     AddThreat(temp->GetVictim(), 0.0f);
-            }
-
-            if (!me->IsInCombat())
-            {
-                Initialize();
+                    return;
+                }
             }
 
             instance->SetBossState(DATA_EREDAR_TWINS, NOT_STARTED);
@@ -143,20 +145,22 @@ public:
             instance->SetBossState(DATA_EREDAR_TWINS, IN_PROGRESS);
         }
 
-        void KilledUnit(Unit* /*victim*/) override
+        void KilledUnit(Unit* victim) override
         {
-            if (rand32() % 4 == 0)
+            if (victim->GetTypeId() == TYPEID_PLAYER && rand32() % 4 == 0)
                 Talk(YELL_SAC_KILL);
         }
 
         void JustDied(Unit* /*killer*/) override
         {
             // only if ALY death
-            if (SisterDeath)
+            Creature* sister = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_ALYTHESS));
+            if (!sister || !sister->IsAlive())
             {
                 Talk(YELL_SAC_DEAD);
 
                 instance->SetBossState(DATA_EREDAR_TWINS, DONE);
+                instance->UpdateEncounterStateForSpellCast(SPELL_KILL_CREDIT, me);
             }
             else
                 me->RemoveFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
@@ -220,7 +224,7 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
-            if (!SisterDeath)
+            if (!SisterDeath && me->IsInCombat())
             {
                 Unit* Temp = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_ALYTHESS));
                 if (Temp && Temp->isDead())
@@ -230,6 +234,14 @@ public:
                     DoCast(me, SPELL_EMPOWER, true);
                     SisterDeath = true;
                 }
+            }
+
+            // She helps when she comes back while her sister already fights again
+            if (!me->GetVictim() && !me->IsInEvadeMode())
+            {
+                Creature* sister = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_ALYTHESS));
+                if (sister && sister->IsAlive() && sister->GetVictim())
+                    AttackStart(sister->GetVictim());
             }
 
             if (!UpdateVictim())
@@ -243,7 +255,10 @@ public:
                     {
                         me->InterruptSpell(CURRENT_GENERIC_SPELL);
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                        {
                             DoCast(target, SPELL_CONFLAGRATION);
+                            Talk(EMOTE_CONFLAGRATION_SAC, target);
+                        }
                         ConflagrationTimer = 30000 + (rand32() % 5000);
                     }
                 } else ConflagrationTimer -= diff;
@@ -345,18 +360,18 @@ public:
             SetCombatMovement(false);
 
             instance = creature->GetInstanceScript();
-            IntroStepCounter = 10;
+            IntroDone = false;
+            IntroTimer = 0;
         }
 
         void Initialize()
         {
-            ConflagrationTimer = 45000;
+            ConflagrationTimer = 15000;
             BlazeTimer = 100;
             PyrogenicsTimer = 15000;
-            ShadownovaTimer = 40000;
+            ShadownovaTimer = 25000; // runs from the death of her sister
             EnrageTimer = 360000;
             FlamesearTimer = 15000;
-            IntroYellTimer = 10000;
 
             SisterDeath = false;
             Enraged = false;
@@ -367,8 +382,8 @@ public:
         bool SisterDeath;
         bool Enraged;
 
-        uint32 IntroStepCounter;
-        uint32 IntroYellTimer;
+        bool IntroDone;
+        uint32 IntroTimer;
 
         uint32 ConflagrationTimer;
         uint32 BlazeTimer;
@@ -379,19 +394,18 @@ public:
 
         void Reset() override
         {
-            Enraged = false;
+            Initialize();
 
             if (Creature* temp = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_SACROLASH)))
             {
                 if (temp->isDead())
-                    temp->Respawn();
+                    temp->DespawnOrUnsummon(0, 5s); // comes back as a new creature
                 else if (temp->GetVictim())
+                {
+                    // The fight goes on as long as one of them fights
                     AddThreat(temp->GetVictim(), 0.0f);
-            }
-
-            if (!me->IsInCombat())
-            {
-                Initialize();
+                    return;
+                }
             }
 
             instance->SetBossState(DATA_EREDAR_TWINS, NOT_STARTED);
@@ -406,12 +420,6 @@ public:
                 temp->AI()->AttackStart(who);
 
             instance->SetBossState(DATA_EREDAR_TWINS, IN_PROGRESS);
-        }
-
-        void AttackStart(Unit* who) override
-        {
-            if (!me->IsInCombat())
-                ScriptedAI::AttackStart(who);
         }
 
         void MoveInLineOfSight(Unit* who) override
@@ -430,22 +438,22 @@ public:
                     }
                 }
             }
-            else if (IntroStepCounter == 10 && me->IsWithinLOSInMap(who)&& me->IsWithinDistInMap(who, 30))
-                IntroStepCounter = 0;
         }
 
-        void KilledUnit(Unit* /*victim*/) override
+        void KilledUnit(Unit* victim) override
         {
-            if (rand32() % 4 == 0)
+            if (victim->GetTypeId() == TYPEID_PLAYER && rand32() % 4 == 0)
                 Talk(YELL_ALY_KILL);
         }
 
         void JustDied(Unit* /*killer*/) override
         {
-            if (SisterDeath)
+            Creature* sister = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_SACROLASH));
+            if (!sister || !sister->IsAlive())
             {
                 Talk(YELL_ALY_DEAD);
                 instance->SetBossState(DATA_EREDAR_TWINS, DONE);
+                instance->UpdateEncounterStateForSpellCast(SPELL_KILL_CREDIT, me);
             }
             else
                 me->RemoveFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
@@ -507,56 +515,29 @@ public:
             }
         }
 
-        uint32 IntroStep(uint32 step)
+        void DoAction(int32 action) override
         {
-            Creature* Sacrolash = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_SACROLASH));
-            switch (step)
-            {
-                case 0:
-                    return 0;
-                case 1:
-                    if (Sacrolash)
-                        Sacrolash->AI()->Talk(YELL_INTRO_SAC_1);
-                    return 1000;
-                case 2:
-                    Talk(YELL_INTRO_ALY_2);
-                    return 1000;
-                case 3:
-                    if (Sacrolash)
-                        Sacrolash->AI()->Talk(YELL_INTRO_SAC_3);
-                    return 2000;
-                case 4:
-                    Talk(YELL_INTRO_ALY_4);
-                    return 1000;
-                case 5:
-                    if (Sacrolash)
-                        Sacrolash->AI()->Talk(YELL_INTRO_SAC_5);
-                    return 2000;
-                case 6:
-                    Talk(YELL_INTRO_ALY_6);
-                    return 1000;
-                case 7:
-                    if (Sacrolash)
-                        Sacrolash->AI()->Talk(YELL_INTRO_SAC_7);
-                    return 3000;
-                case 8:
-                    Talk(YELL_INTRO_ALY_8);
-                    return 900000;
-            }
-            return 10000;
+            if (action != ACTION_INTRO || IntroDone || !me->IsAlive() || me->IsInCombat())
+                return;
+
+            IntroDone = true;
+            IntroTimer = 2000;
+            if (Creature* sacrolash = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_SACROLASH)))
+                sacrolash->AI()->Talk(SAY_INTRO_SACROLASH);
         }
 
         void UpdateAI(uint32 diff) override
         {
-            if (IntroStepCounter < 9)
+            if (IntroTimer)
             {
-                if (IntroYellTimer <= diff)
+                if (IntroTimer <= diff)
                 {
-                    IntroYellTimer = IntroStep(++IntroStepCounter);
-                } else IntroYellTimer -= diff;
+                    IntroTimer = 0;
+                    Talk(SAY_INTRO_ALYTHESS);
+                } else IntroTimer -= diff;
             }
 
-            if (!SisterDeath)
+            if (!SisterDeath && me->IsInCombat())
             {
                 Unit* Temp = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_SACROLASH));
                 if (Temp && Temp->isDead())
@@ -588,8 +569,11 @@ public:
                     if (!me->IsNonMeleeSpellCast(false))
                     {
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                        {
                             DoCast(target, SPELL_SHADOW_NOVA);
-                        ShadownovaTimer = 30000 + (rand32() % 5000);
+                            Talk(EMOTE_SHADOW_NOVA_ALY, target);
+                        }
+                        ShadownovaTimer = 20000 + (rand32() % 10000);
                     }
                 } else ShadownovaTimer -=diff;
             }
@@ -603,7 +587,7 @@ public:
                         Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0);
                         if (target)
                             DoCast(target, SPELL_CONFLAGRATION);
-                        ConflagrationTimer = 30000 + (rand32() % 5000);
+                        ConflagrationTimer = 31000 + (rand32() % 2000);
 
                         if (!SisterDeath)
                         {
@@ -754,6 +738,26 @@ public:
         }
     };
 };
+
+// 4937
+class at_sunwell_eredar_twins : public AreaTriggerScript
+{
+public:
+    at_sunwell_eredar_twins() : AreaTriggerScript("at_sunwell_eredar_twins") { }
+
+    bool OnTrigger(Player* player, AreaTriggerEntry const* /*trigger*/) override
+    {
+        if (player->IsGameMaster())
+            return true;
+
+        if (InstanceScript* instance = player->GetInstanceScript())
+            if (Creature* alythess = instance->GetCreature(DATA_ALYTHESS))
+                if (alythess->IsAIEnabled())
+                    alythess->AI()->DoAction(ACTION_INTRO);
+
+        return true;
+    }
+};
 }
 
 void AddSC_boss_eredar_twins()
@@ -763,4 +767,5 @@ void AddSC_boss_eredar_twins()
     new boss_sacrolash();
     new boss_alythess();
     new npc_shadow_image();
+    new at_sunwell_eredar_twins();
 }
