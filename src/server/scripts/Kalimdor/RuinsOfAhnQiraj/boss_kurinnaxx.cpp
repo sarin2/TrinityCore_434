@@ -41,7 +41,8 @@ enum Events
     EVENT_SANDTRAP          = 2,
     EVENT_TRASH             = 3,
     EVENT_WIDE_SLASH        = 4,
-    EVENT_TRIGGER_SANDTRAP  = 5
+    EVENT_TRIGGER_SANDTRAP  = 5,
+    EVENT_SUMMON_PLAYER     = 6
 };
 
 enum Texts
@@ -71,7 +72,8 @@ class boss_kurinnaxx : public CreatureScript
                 _Reset();
                 Initialize();
                 events.ScheduleEvent(EVENT_MORTAL_WOUND, 8000);
-                events.ScheduleEvent(EVENT_SANDTRAP, urand(5000, 15000));
+                events.ScheduleEvent(EVENT_SANDTRAP, 8000);
+                events.ScheduleEvent(EVENT_SUMMON_PLAYER, 10000);
                 events.ScheduleEvent(EVENT_TRASH, 1000);
                 events.ScheduleEvent(EVENT_WIDE_SLASH, 11000);
             }
@@ -85,9 +87,16 @@ class boss_kurinnaxx : public CreatureScript
                 }
             }
 
+            void JustReachedHome() override
+            {
+                _JustReachedHome();
+                RemoveSandTraps();
+            }
+
             void JustDied(Unit* /*killer*/) override
             {
                 _JustDied();
+                RemoveSandTraps();
                 if (Creature* Ossirian = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_OSSIRIAN)))
                     sCreatureTextMgr->SendChat(Ossirian, SAY_KURINAXX_DEATH, nullptr, CHAT_MSG_ADDON, LANG_ADDON, TEXT_RANGE_ZONE);
             }
@@ -116,7 +125,12 @@ class boss_kurinnaxx : public CreatureScript
                             else if (Unit* victim = me->GetVictim())
                                 victim->CastSpell(victim, SPELL_SANDTRAP, true);
                             events.ScheduleEvent(EVENT_TRIGGER_SANDTRAP, 3000); // estimate
-                            events.ScheduleEvent(EVENT_SANDTRAP, urand(5000, 15000));
+                            events.ScheduleEvent(EVENT_SANDTRAP, 8000);
+                            break;
+                        case EVENT_SUMMON_PLAYER:
+                            if (!me->IsWithinMeleeRange(me->GetVictim()))
+                                DoCastVictim(SPELL_SUMMON_PLAYER);
+                            events.ScheduleEvent(EVENT_SUMMON_PLAYER, 5000);
                             break;
                         case EVENT_TRIGGER_SANDTRAP:
                         {
@@ -147,6 +161,14 @@ class boss_kurinnaxx : public CreatureScript
                 DoMeleeAttackIfReady();
             }
             private:
+                void RemoveSandTraps()
+                {
+                    std::vector<GameObject*> traps;
+                    me->GetGameObjectListWithEntryInGrid(traps, GO_SAND_TRAP, 150.0f);
+                    for (GameObject* trap : traps)
+                        trap->Delete();
+                }
+
                 bool _enraged;
         };
 

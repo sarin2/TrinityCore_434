@@ -50,11 +50,13 @@ enum Spells
 enum Sound
 {
     SOUND_VL_AGGRO                = 8657,                    //8657 - Aggro - To Late
-    SOUND_VL_KILL                 = 8658,                    //8658 - Kill - You will not
-    SOUND_VL_DEATH                = 8659,                    //8659 - Death
-    SOUND_VN_DEATH                = 8660,                    //8660 - Death - Feel
     SOUND_VN_AGGRO                = 8661,                    //8661 - Aggro - Let none
-    SOUND_VN_KILL                 = 8662,                    //8661 - Kill - your fate
+};
+
+enum Texts
+{
+    SAY_SLAY                      = 0,
+    SAY_DEATH                     = 1,
 };
 
 enum Misc
@@ -62,7 +64,8 @@ enum Misc
     PULL_RANGE                    = 50,
     ABUSE_BUG_RANGE               = 20,
     VEKLOR_DIST                   = 20,                      // VL will not come to melee when attacking
-    TELEPORTTIME                  = 30000
+    TELEPORTTIME                  = 30000,
+    TELEPORTTIME_MAX              = 40000                    // from the second one on
 };
 
 struct boss_twinemperorsAI : public BossAI
@@ -119,33 +122,35 @@ struct boss_twinemperorsAI : public BossAI
             float dPercent = ((float)damage) / ((float)me->GetMaxHealth());
             int odmg = (int)(dPercent * ((float)pOtherBoss->GetMaxHealth()));
             int ohealth = pOtherBoss->GetHealth()-odmg;
-            pOtherBoss->SetHealth(ohealth > 0 ? ohealth : 0);
-            if (ohealth <= 0)
+            pOtherBoss->SetHealth(ohealth > 1 ? ohealth : 1); // he dies in JustDied
+        }
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        if (!DontYellWhenDead)
+            Talk(SAY_DEATH);
+
+        _JustDied();
+
+        // His brother falls with him, a real kill for the same raid
+        if (Creature* brother = GetOtherBoss())
+        {
+            if (brother->IsAlive())
             {
-                pOtherBoss->setDeathState(JUST_DIED);
-                pOtherBoss->SetFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
+                ENSURE_AI(boss_twinemperorsAI, brother->AI())->DontYellWhenDead = true;
+                if (!brother->hasLootRecipient())
+                    brother->SetLootRecipient(me->GetLootRecipient());
+                brother->LowerPlayerDamageReq(brother->GetMaxHealth());
+                Unit::Kill(killer ? killer : me, brother);
             }
         }
     }
 
-    void JustDied(Unit* /*killer*/) override
+    void KilledUnit(Unit* victim) override
     {
-        Creature* pOtherBoss = GetOtherBoss();
-        if (pOtherBoss)
-        {
-            pOtherBoss->SetHealth(0);
-            pOtherBoss->setDeathState(JUST_DIED);
-            pOtherBoss->SetFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
-            ENSURE_AI(boss_twinemperorsAI, pOtherBoss->AI())->DontYellWhenDead = true;
-        }
-        if (!DontYellWhenDead)                              // I hope AI is not threaded
-            DoPlaySoundToSet(me, IAmVeklor() ? SOUND_VL_DEATH : SOUND_VN_DEATH);
-        _JustDied();
-    }
-
-    void KilledUnit(Unit* /*victim*/) override
-    {
-        DoPlaySoundToSet(me, IAmVeklor() ? SOUND_VL_KILL : SOUND_VN_KILL);
+        if (victim->GetTypeId() == TYPEID_PLAYER)
+            Talk(SAY_SLAY);
     }
 
     void JustEngagedWith(Unit* who) override
@@ -206,14 +211,14 @@ struct boss_twinemperorsAI : public BossAI
             if (pOtherBoss && pOtherBoss->IsWithinDist(me, 60))
             {
                 DoCast(pOtherBoss, SPELL_HEAL_BROTHER);
-                Heal_Timer = 1000;
+                Heal_Timer = 2000;
             }
         } else Heal_Timer -= diff;
     }
 
     void TeleportToMyBrother()
     {
-        Teleport_Timer = TELEPORTTIME;
+        Teleport_Timer = urand(TELEPORTTIME, TELEPORTTIME_MAX);
 
         if (IAmVeklor())
             return;                                         // mechanics handled by veknilash so they teleport exactly at the same time and to correct coordinates
@@ -404,7 +409,7 @@ public:
         void Initialize()
         {
             UpperCut_Timer = urand(14000, 29000);
-            UnbalancingStrike_Timer = urand(8000, 18000);
+            UnbalancingStrike_Timer = urand(11000, 20000);
             Scarabs_Timer = urand(7000, 14000);
         }
 

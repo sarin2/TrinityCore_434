@@ -79,9 +79,8 @@ class boss_buru : public CreatureScript
             {
                 BossAI::EnterEvadeMode(why);
 
-                for (ObjectGuid eggGuid : Eggs)
-                    if (Creature* egg = ObjectAccessor::GetCreature(*me, eggGuid))
-                        egg->Respawn();
+                for (ObjectGuid::LowType eggSpawnId : Eggs)
+                    RespawnEgg(eggSpawnId);
 
                 Eggs.clear();
             }
@@ -130,10 +129,27 @@ class boss_buru : public CreatureScript
                 }
             }
 
-            void ManageRespawn(ObjectGuid EggGUID)
+            void RespawnEgg(ObjectGuid::LowType spawnId)
+            {
+                // The broken egg would stay beside the new one
+                auto const bounds = me->GetMap()->GetCreatureBySpawnIdStore().equal_range(spawnId);
+                for (auto itr = bounds.first; itr != bounds.second; ++itr)
+                    if (!itr->second->IsAlive())
+                        itr->second->AddObjectToRemoveList();
+
+                me->GetMap()->Respawn(SPAWN_TYPE_CREATURE, spawnId);
+            }
+
+            // It does not outlast the battle
+            void AddHatchling(Creature* hatchling)
+            {
+                summons.Summon(hatchling);
+            }
+
+            void ManageRespawn(ObjectGuid::LowType eggSpawnId)
             {
                 ChaseNewVictim();
-                Eggs.push_back(EggGUID);
+                Eggs.push_back(eggSpawnId);
                 events.ScheduleEvent(EVENT_RESPAWN_EGG, 100000);
             }
 
@@ -166,8 +182,7 @@ class boss_buru : public CreatureScript
                         case EVENT_RESPAWN_EGG:
                             if (!Eggs.empty())
                             {
-                                if (Creature* egg = ObjectAccessor::GetCreature(*me, Eggs.front()))
-                                    egg->Respawn();
+                                RespawnEgg(Eggs.front());
                                 Eggs.pop_front();
                             }
                             break;
@@ -190,7 +205,7 @@ class boss_buru : public CreatureScript
                 DoMeleeAttackIfReady();
             }
         private:
-            GuidList Eggs;
+            std::list<ObjectGuid::LowType> Eggs;
             uint8 _phase;
         };
 
@@ -224,8 +239,13 @@ class npc_buru_egg : public CreatureScript
             {
                 if (who->GetEntry() == NPC_HATCHLING)
                     if (Creature* buru = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_BURU)))
+                    {
+                        if (boss_buru::boss_buruAI* buruAI = dynamic_cast<boss_buru::boss_buruAI*>(buru->AI()))
+                            buruAI->AddHatchling(who);
+
                         if (Unit* target = buru->AI()->SelectTarget(SELECT_TARGET_RANDOM))
                             who->AI()->AttackStart(target);
+                    }
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -236,7 +256,7 @@ class npc_buru_egg : public CreatureScript
 
                 if (Creature* buru = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_BURU)))
                     if (boss_buru::boss_buruAI* buruAI = dynamic_cast<boss_buru::boss_buruAI*>(buru->AI()))
-                        buruAI->ManageRespawn(me->GetGUID());
+                        buruAI->ManageRespawn(me->GetSpawnId());
             }
         private:
             InstanceScript* _instance;

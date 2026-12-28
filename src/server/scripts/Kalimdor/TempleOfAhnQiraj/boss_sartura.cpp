@@ -35,7 +35,7 @@ enum Sartura
     SAY_DEATH           = 2,
 
     SPELL_WHIRLWIND     = 26083,
-    SPELL_ENRAGE        = 28747,            //Not sure if right ID.
+    SPELL_ENRAGE        = 8269,
     SPELL_ENRAGEHARD    = 28798,
     SPELL_SUNDERING_CLEAVE = 25174,
 

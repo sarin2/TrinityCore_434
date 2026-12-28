@@ -34,8 +34,6 @@ namespace RuinsOfAhnQiraj::Ossirian
 {
 enum Texts
 {
-    SAY_SUPREME             = 0,
-    SAY_INTRO               = 1,
     SAY_AGGRO               = 2,
     SAY_SLAY                = 3,
     SAY_DEATH               = 4
@@ -54,7 +52,8 @@ enum Spells
 
 enum Actions
 {
-    ACTION_TRIGGER_WEAKNESS = 1
+    ACTION_TRIGGER_WEAKNESS = 1,
+    ACTION_WASTE_CRYSTAL    = 2
 };
 
 enum Events
@@ -64,25 +63,27 @@ enum Events
     EVENT_STOMP             = 3
 };
 
-uint8 const NUM_CRYSTALS = 9;
+uint8 const NUM_CRYSTALS = 12;
 
-// You spin me right round, baby
-// right round like a record, baby
-// right round round round
-Position CrystalCoordinates[NUM_CRYSTALS] =
+// The first one lies in front of him
+Position const CrystalCoordinates[NUM_CRYSTALS] =
 {
-    { -9394.230469f, 1951.808594f, 85.97733f, 0.0f },
-    { -9357.931641f, 1930.596802f, 85.556198f, 0.0f },
-    { -9383.113281f, 2011.042725f, 85.556389f, 0.0f },
-    { -9243.36f, 1979.04f, 85.556f, 0.0f },
-    { -9281.68f, 1886.66f, 85.5558f, 0.0f },
-    { -9241.8f, 1806.39f, 85.5557f, 0.0f },
-    { -9366.78f, 1781.76f, 85.5561f, 0.0f },
-    { -9430.37f, 1786.86f, 85.557f, 0.0f },
-    { -9406.73f, 1863.13f, 85.5558f, 0.0f }
+    { -9407.72f, 1960.21f, 85.56f, 0.0f },
+    { -9188.44f, 1940.21f, 85.56f, 0.0f },
+    { -9244.41f, 1808.98f, 85.56f, 0.0f },
+    { -9248.41f, 1974.83f, 85.56f, 0.0f },
+    { -9282.08f, 1887.34f, 85.56f, 0.0f },
+    { -9299.73f, 1748.45f, 85.56f, 0.0f },
+    { -9357.86f, 1929.08f, 85.56f, 0.0f },
+    { -9367.17f, 1780.89f, 85.56f, 0.0f },
+    { -9383.29f, 2012.68f, 85.56f, 0.0f },
+    { -9406.10f, 1862.38f, 85.56f, 0.0f },
+    { -9432.40f, 1782.53f, 85.56f, 0.0f },
+    { -9506.19f, 1865.57f, 85.56f, 0.0f }
 };
 
 float RoomRadius = 165.0f;
+float const TornadoWanderDistance = 80.0f;
 uint8 const NUM_TORNADOS = 5; /// @todo This number is completly random!
 uint8 const NUM_WEAKNESS = 5;
 uint32 const SpellWeakness[NUM_WEAKNESS] = { 25177, 25178, 25180, 25181, 25183 };
@@ -98,7 +99,6 @@ class boss_ossirian : public CreatureScript
             boss_ossirianAI(Creature* creature) : BossAI(creature, DATA_OSSIRIAN)
             {
                 Initialize();
-                SaidIntro = false;
             }
 
             void Initialize()
@@ -111,7 +111,6 @@ class boss_ossirian : public CreatureScript
             ObjectGuid TriggerGUID;
             ObjectGuid CrystalGUID;
             uint8 CrystalIterator;
-            bool SaidIntro;
 
             void Reset() override
             {
@@ -137,10 +136,17 @@ class boss_ossirian : public CreatureScript
 
             void DoAction(int32 action) override
             {
+                Creature* Trigger = ObjectAccessor::GetCreature(*me, TriggerGUID);
+                if (!Trigger || Trigger->HasUnitState(UNIT_STATE_CASTING))
+                    return;
+
                 if (action == ACTION_TRIGGER_WEAKNESS)
-                    if (Creature* Trigger = ObjectAccessor::GetCreature(*me, TriggerGUID))
-                        if (!Trigger->HasUnitState(UNIT_STATE_CASTING))
-                            Trigger->CastSpell(Trigger, SpellWeakness[urand(0, 4)], false);
+                    Trigger->CastSpell(Trigger, SpellWeakness[urand(0, 4)], false);
+                else if (action == ACTION_WASTE_CRYSTAL)
+                {
+                    Trigger->ToTempSummon()->UnSummon();
+                    SpawnNextCrystal();
+                }
             }
 
             void JustEngagedWith(Unit* who) override
@@ -167,15 +173,17 @@ class boss_ossirian : public CreatureScript
                     {
                         summons.Summon(Tornado);
                         Tornado->CastSpell(Tornado, SPELL_SAND_STORM, true);
+                        Tornado->GetMotionMaster()->MoveRandom(TornadoWanderDistance);
                     }
                 }
 
                 SpawnNextCrystal();
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                Talk(SAY_SLAY);
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_SLAY);
             }
 
             void EnterEvadeMode(EvadeReason why) override
@@ -189,6 +197,7 @@ class boss_ossirian : public CreatureScript
             {
                 Cleanup();
                 _JustDied();
+                Talk(SAY_DEATH);
             }
 
             void Cleanup()
@@ -199,9 +208,6 @@ class boss_ossirian : public CreatureScript
 
             void SpawnNextCrystal()
             {
-                if (CrystalIterator == NUM_CRYSTALS)
-                    CrystalIterator = 0;
-
                 if (Creature* Trigger = me->GetMap()->SummonCreature(NPC_OSSIRIAN_TRIGGER, CrystalCoordinates[CrystalIterator]))
                 {
                     summons.Summon(Trigger);
@@ -209,20 +215,9 @@ class boss_ossirian : public CreatureScript
                     if (GameObject* Crystal = Trigger->SummonGameObject(GO_OSSIRIAN_CRYSTAL, CrystalCoordinates[CrystalIterator], QuaternionData(), uint32(-1)))
                     {
                         CrystalGUID = Crystal->GetGUID();
-                        ++CrystalIterator;
+                        CrystalIterator = (CrystalIterator + urand(1, NUM_CRYSTALS - 1)) % NUM_CRYSTALS;
                     }
                 }
-            }
-
-            void MoveInLineOfSight(Unit* who) override
-
-            {
-                if (!SaidIntro)
-                {
-                    Talk(SAY_INTRO);
-                    SaidIntro = true;
-                }
-                BossAI::MoveInLineOfSight(who);
             }
 
             void UpdateAI(uint32 diff) override
@@ -253,10 +248,7 @@ class boss_ossirian : public CreatureScript
                 }
 
                 if (ApplySupreme)
-                {
                     DoCast(me, SPELL_SUPREME);
-                    Talk(SAY_SUPREME);
-                }
 
                 while (uint32 eventId = events.ExecuteEvent())
                 {
@@ -302,11 +294,12 @@ class go_ossirian_crystal : public GameObjectScript
 
             bool GossipHello(Player* player) override
             {
-                Creature* Ossirian = player->FindNearestCreature(NPC_OSSIRIAN, 30.0f);
+                Creature* Ossirian = ObjectAccessor::GetCreature(*player, instance->GetGuidData(DATA_OSSIRIAN));
                 if (!Ossirian || instance->GetBossState(DATA_OSSIRIAN) != IN_PROGRESS)
                     return false;
 
-                Ossirian->AI()->DoAction(ACTION_TRIGGER_WEAKNESS);
+                // It is used up without him, but the next one has to appear
+                Ossirian->AI()->DoAction(player->IsWithinDistInMap(Ossirian, 30.0f) ? ACTION_TRIGGER_WEAKNESS : ACTION_WASTE_CRYSTAL);
                 return true;
             }
         };

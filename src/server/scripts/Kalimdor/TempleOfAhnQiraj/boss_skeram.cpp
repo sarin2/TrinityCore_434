@@ -26,8 +26,9 @@ enum Yells
 {
     SAY_AGGRO                   = 0,
     SAY_SLAY                    = 1,
-    SAY_SPLIT                   = 2,
-    SAY_DEATH                   = 3
+    SAY_DEATH                   = 3,
+
+    SOUND_PROCLAMATION          = 8649  // one of five lines, heard before the battle
 };
 
 enum Spells
@@ -61,6 +62,8 @@ class boss_skeram : public CreatureScript
             boss_skeramAI(Creature* creature) : BossAI(creature, DATA_SKERAM)
             {
                 Initialize();
+                _proclamationTimer = urand(20000, 60000);
+                me->SetRestoreStateOnEvade(true); // he is healthy again after a failed try
             }
 
             void Initialize()
@@ -73,11 +76,14 @@ class boss_skeram : public CreatureScript
             {
                 Initialize();
                 me->SetVisible(true);
+                if (!me->IsSummon())
+                    _Reset();
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                Talk(SAY_SLAY);
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_SLAY);
             }
 
             void EnterEvadeMode(EvadeReason why) override
@@ -89,6 +95,8 @@ class boss_skeram : public CreatureScript
 
             void JustSummoned(Creature* creature) override
             {
+                summons.Summon(creature);
+
                 // Shift the boss and images (Get it? *Shift*?)
                 uint8 rand = 0;
                 if (_flag != 0)
@@ -130,6 +138,7 @@ class boss_skeram : public CreatureScript
                 {
                     _JustDied();
                     Talk(SAY_DEATH);
+                    me->SetVisible(true);
                 }
                 else
                     me->DespawnOrUnsummon();
@@ -137,21 +146,26 @@ class boss_skeram : public CreatureScript
 
             void JustEngagedWith(Unit* who) override
             {
-                BossAI::JustEngagedWith(who);
+                if (!me->IsSummon())
+                {
+                    BossAI::JustEngagedWith(who);
+                    Talk(SAY_AGGRO);
+                }
                 events.Reset();
 
                 events.ScheduleEvent(EVENT_ARCANE_EXPLOSION, urand(6000, 12000));
                 events.ScheduleEvent(EVENT_FULLFILMENT, 15000);
                 events.ScheduleEvent(EVENT_BLINK, urand(30000, 45000));
                 events.ScheduleEvent(EVENT_EARTH_SHOCK, 2000);
-
-                Talk(SAY_AGGRO);
             }
 
             void UpdateAI(uint32 diff) override
             {
                 if (!UpdateVictim())
+                {
+                    Proclaim(diff);
                     return;
+                }
 
                 events.Update(diff);
 
@@ -184,7 +198,6 @@ class boss_skeram : public CreatureScript
                 if (!me->IsSummon() && me->GetHealthPct() < _hpct)
                 {
                     DoCast(me, SPELL_SUMMON_IMAGES);
-                    Talk(SAY_SPLIT);
                     _hpct -= 25.0f;
                     me->SetVisible(false);
                     events.RescheduleEvent(EVENT_BLINK, 2000);
@@ -198,6 +211,22 @@ class boss_skeram : public CreatureScript
             }
 
         private:
+            // The interval is estimated
+            void Proclaim(uint32 diff)
+            {
+                if (me->IsSummon() || me->IsInEvadeMode())
+                    return;
+
+                if (_proclamationTimer <= diff)
+                {
+                    me->PlayDirectSound(SOUND_PROCLAMATION);
+                    _proclamationTimer = urand(60000, 120000);
+                }
+                else
+                    _proclamationTimer -= diff;
+            }
+
+            uint32 _proclamationTimer;
             float _hpct;
             uint8 _flag;
         };

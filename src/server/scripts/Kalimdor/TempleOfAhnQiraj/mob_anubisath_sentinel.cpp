@@ -55,6 +55,11 @@ enum Spells
     SPELL_STORM            = 26546
 };
 
+enum Texts
+{
+    EMOTE_SHARES_POWERS    = 0
+};
+
 class npc_anubisath_sentinel : public CreatureScript
 {
 public:
@@ -245,6 +250,7 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
+            bool shared = false;
             for (int ni = 0; ni < 3; ++ni)
             {
                 Creature* sent = ObjectAccessor::GetCreature(*me, NearbyGUID[ni]);
@@ -254,7 +260,11 @@ public:
                     continue;
                 sent->ModifyHealth(int32(sent->CountPctFromMaxHealth(50)));
                 ENSURE_AI(aqsentinelAI, sent->AI())->GainSentinelAbility(ability);
+                shared = true;
             }
+
+            if (shared)
+                Talk(EMOTE_SHARES_POWERS);
         }
     };
 
@@ -302,7 +312,7 @@ class spell_anubisath_sentinel_mana_burn_area : public SpellScript
     }
 };
 
-// 26546 - Shadow Storm
+// 14297, 26546, 26555 - Shadow Storm
 class spell_anubisath_sentinel_shadow_storm : public SpellScript
 {
     void FilterTargets(std::list<WorldObject*>& targets)

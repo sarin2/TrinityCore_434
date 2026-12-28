@@ -35,13 +35,47 @@ enum AQRDataTypes
     DATA_OSSIRIAN           = 5,
     NUM_ENCOUNTER           = 6,
 
-    DATA_PARALYZED          = 7
+    DATA_PARALYZED          = 7,
+    DATA_RAJAXX_EVENT       = 8
+};
+
+enum AQRRajaxxEventPhases
+{
+    RAJAXX_EVENT_NONE       = 0,
+    RAJAXX_EVENT_TALK       = 1,    // Andorov leads his men to the hall
+    RAJAXX_EVENT_WAVES      = 2
+};
+
+enum AQRActions
+{
+    ACTION_ANDOROV_FIGHT    = 1,
+    ACTION_ANDOROV_RETURN   = 2,
+    ACTION_ANDOROV_VICTORY  = 3
+};
+
+enum AQRSpawnGroups
+{
+    SPAWN_GROUP_ANDOROV         = 670,
+    SPAWN_GROUP_RAJAXX_SOLDIERS = 671
 };
 
 enum AQRCreatures
 {
     NPC_KURINAXX                = 15348,
     NPC_RAJAXX                  = 15341,
+    NPC_SWARMGUARD_NEEDLER      = 15344,
+    NPC_COLONEL_ZERRAN          = 15385,
+    NPC_MAJOR_YEGGETH           = 15386,
+    NPC_QIRAJI_WARRIOR          = 15387,
+    NPC_MAJOR_PAKKON            = 15388,
+    NPC_CAPTAIN_DRENN           = 15389,
+    NPC_CAPTAIN_XURREM          = 15390,
+    NPC_CAPTAIN_QEEZ            = 15391,
+    NPC_CAPTAIN_TUUBID          = 15392,
+    NPC_ANDOROV                 = 15471,
+    NPC_KALDOREI_ELITE          = 15473,
+    NPC_ANUBISATH_WARRIOR       = 15537,
+    NPC_ANUBISATH_SWARMGUARD    = 15538,
     NPC_MOAM                    = 15340,
     NPC_BURU                    = 15370,
     NPC_AYAMISS                 = 15369,
@@ -68,6 +102,8 @@ inline AI* GetAQ20AI(T* obj)
 {
     return GetInstanceAI<AI>(obj, AQ20ScriptName);
 }
+
+#define RegisterRuinsOfAhnQirajCreatureAI(ai_name) RegisterCreatureAIWithFactory(ai_name, GetAQ20AI)
 }
 
 #endif

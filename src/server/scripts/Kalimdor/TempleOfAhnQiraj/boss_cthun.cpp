@@ -187,7 +187,7 @@ public:
             //Eye beam phase 50 seconds
             BeamTimer = 3000;
             EyeTentacleTimer = 45000;                           //Always spawns 5 seconds before Dark Beam
-            ClawTentacleTimer = 12500;                          //4 per Eye beam phase (unsure if they spawn during Dark beam)
+            ClawTentacleTimer = 8000;                           //Not during the Dark beam
 
             //Dark Beam phase 35 seconds (each tick = 1 second, 35 ticks)
             DarkGlareTick = 0;
@@ -228,6 +228,9 @@ public:
 
             //Reset Phase
             instance->SetData(DATA_CTHUN_PHASE, PHASE_NOT_STARTED);
+            if (instance->GetBossState(DATA_CTHUN) != DONE)
+                instance->SetBossState(DATA_CTHUN, NOT_STARTED);
+            me->setActive(false);
 
             //to avoid having a following void zone
             Creature* pPortal= me->FindNearestCreature(NPC_CTHUN_PORTAL, 10);
@@ -237,7 +240,9 @@ public:
 
         void JustEngagedWith(Unit* /*who*/) override
         {
+            me->setActive(true); // it has to notice when the raid is gone
             DoZoneInCombat();
+            instance->SetBossState(DATA_CTHUN, IN_PROGRESS);
             instance->SetData(DATA_CTHUN_PHASE, PHASE_EYE_GREEN_BEAM);
         }
 
@@ -320,8 +325,8 @@ public:
                                 Spawned->AI()->AttackStart(target);
                         }
 
-                        //One claw tentacle every 12.5 seconds
-                        ClawTentacleTimer = 12500;
+                        //One claw tentacle every 8 seconds
+                        ClawTentacleTimer = 8000;
                     } else ClawTentacleTimer -= diff;
 
                     //PhaseTimer
@@ -391,7 +396,7 @@ public:
                         instance->SetData(DATA_CTHUN_PHASE, PHASE_EYE_GREEN_BEAM);
 
                         BeamTimer = 3000;
-                        ClawTentacleTimer = 12500;              //4 per Eye beam phase (unsure if they spawn during Dark beam)
+                        ClawTentacleTimer = 8000;
 
                         me->InterruptNonMeleeSpells(false);
 
@@ -509,8 +514,8 @@ public:
             //Body Phase
             EyeTentacleTimer = 30000;
             FleshTentaclesKilled = 0;
-            GiantClawTentacleTimer = 15000;                     //15 seconds into body phase (1 min repeat)
-            GiantEyeTentacleTimer = 45000;                      //15 seconds into body phase (1 min repeat)
+            GiantClawTentacleTimer = 1000;                      //Right with the body (1 min repeat)
+            GiantEyeTentacleTimer = 32000;                      //32 seconds into body phase (1 min repeat)
             StomachAcidTimer = 4000;                            //Every 4 seconds
             StomachEnterTimer = 10000;                          //Every 10 seconds
             StomachEnterVisTimer = 0;                           //Always 3.5 seconds after Stomach Enter Timer
@@ -718,6 +723,11 @@ public:
                         Talk(EMOTE_WEAKENED);
                         PhaseTimer = 45000;
 
+                        //The tentacles come 52, 82 and 83 seconds after the begin of the weakness, the giant ones do not count during it
+                        EyeTentacleTimer = 82000;
+                        GiantClawTentacleTimer = 52000 - PhaseTimer;
+                        GiantEyeTentacleTimer = 83000 - PhaseTimer;
+
                         DoCast(me, SPELL_PURPLE_COLORATION, true);
 
                         //A player who is still being swallowed stays outside
@@ -785,7 +795,7 @@ public:
                             StomachEnterVisTimer = 3800;
                         }
 
-                        StomachEnterTimer = 13800;
+                        StomachEnterTimer = 10000;
                     } else StomachEnterTimer -= diff;
 
                     if (StomachEnterVisTimer && StomachEnterTarget)

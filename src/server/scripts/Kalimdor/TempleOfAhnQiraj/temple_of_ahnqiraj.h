@@ -43,16 +43,18 @@ enum AQTDataTypes
     // Others
     DATA_KRI                = 9,
     DATA_VEM                = 10,
-    DATA_VEMISDEAD          = 11,
-    DATA_VEM_DEATH          = 12,
+    DATA_YAUJ               = 11,
     DATA_VEKLOR             = 13,
-    DATA_VEKLORISDEAD       = 14,
-    DATA_VEKLOR_DEATH       = 15,
     DATA_VEKNILASH          = 16,
-    DATA_VEKNILASHISDEAD    = 17,
-    DATA_VEKNILASH_DEATH    = 18,
-    DATA_BUG_TRIO_DEATH     = 19,
+    DATA_MASTERS_EYE        = 17,
+    DATA_TWINS_INTRO        = 18,
     DATA_CTHUN_PHASE        = 20
+};
+
+enum AQTSpawnGroups
+{
+    SPAWN_GROUP_BUG_TRIO    = 672,
+    SPAWN_GROUP_OURO        = 673
 };
 
 enum AQTCreatures
@@ -63,6 +65,7 @@ enum AQTCreatures
     BOSS_SKERAM             = 15263,
     BOSS_VEM                = 15544,
     BOSS_KRI                = 15511,
+    BOSS_YAUJ               = 15543,
     BOSS_VEKLOR             = 15276,
     BOSS_VEKNILASH          = 15275,
     BOSS_SARTURA            = 15516,
@@ -70,6 +73,18 @@ enum AQTCreatures
     BOSS_VISCIDUS           = 15299,
 
     // Encounter Related Creatures
+    /*Bug Trio*/
+    NPC_YAUJ_BROOD          = 15621,
+
+    /*Twin Emperors*/
+    NPC_MASTERS_EYE         = 15963,
+    NPC_QIRAJI_SCARAB       = 15316,
+    NPC_QIRAJI_SCORPION     = 15317,
+
+    /*Helpers of the Anubisath Defenders*/
+    NPC_ANUBISATH_WARRIOR   = 15537,
+    NPC_ANUBISATH_SWARMGUARD = 15538,
+
     /*C'Thun*/
     NPC_CTHUN_PORTAL        = 15896,
     NPC_CLAW_TENTACLE       = 15725,

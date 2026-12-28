@@ -23,6 +23,7 @@ SDCategory: Temple of Ahn'Qiraj
 EndScriptData */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "InstanceScript.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
@@ -35,7 +36,7 @@ enum Spells
 {
     SPELL_CLEAVE       = 26350,
     SPELL_TOXIC_VOLLEY = 25812,
-    SPELL_POISON_CLOUD = 38718, //Only Spell with right dmg.
+    SPELL_TOXIC_VAPORS = 25786,
     SPELL_ENRAGE       = 34624, // Vem after two minutes, the right spell is not known
     SPELL_VENGEANCE    = 25790, // Kri and Yauj when Vem dies, targets are limited by conditions
 
@@ -49,14 +50,73 @@ enum Spells
     SPELL_RAVAGE       = 3242
 };
 
+uint32 const TrioData[3] = { DATA_KRI, DATA_VEM, DATA_YAUJ };
+
+struct boss_bug_trioAI : public BossAI
+{
+    boss_bug_trioAI(Creature* creature) : BossAI(creature, DATA_BUG_TRIO) { }
+
+    bool IsAnotherOneAlive() const
+    {
+        for (uint32 data : TrioData)
+            if (Creature* bug = instance->GetCreature(data))
+                if (bug != me && bug->IsAlive())
+                    return true;
+
+        return false;
+    }
+
+    bool IsVemDead() const
+    {
+        Creature* vem = instance->GetCreature(DATA_VEM);
+        return !vem || !vem->IsAlive();
+    }
+
+    void JustEngagedWith(Unit* who) override
+    {
+        BossAI::JustEngagedWith(who);
+
+        for (uint32 data : TrioData)
+            if (Creature* bug = instance->GetCreature(data))
+                if (bug != me && bug->IsAlive() && !bug->IsEngaged() && !bug->IsInEvadeMode() && bug->IsAIEnabled())
+                    bug->AI()->DoZoneInCombat();
+    }
+
+    // They fail together, the dead ones are brought back by the instance
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        if (me->IsInEvadeMode())
+            return;
+
+        BossAI::EnterEvadeMode(why);
+
+        for (uint32 data : TrioData)
+            if (Creature* bug = instance->GetCreature(data))
+                if (bug != me && bug->IsAlive() && bug->IsEngaged() && !bug->IsInEvadeMode() && bug->IsAIEnabled())
+                    bug->AI()->EnterEvadeMode(why);
+    }
+
+    // Only the last one carries the loot and ends the battle
+    void JustDied(Unit* /*killer*/) override
+    {
+        if (IsAnotherOneAlive())
+        {
+            me->RemoveFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
+            events.Reset();
+        }
+        else
+            _JustDied();
+    }
+};
+
 class boss_kri : public CreatureScript
 {
 public:
     boss_kri() : CreatureScript("boss_kri") { }
 
-    struct boss_kriAI : public BossAI
+    struct boss_kriAI : public boss_bug_trioAI
     {
-        boss_kriAI(Creature* creature) : BossAI(creature, DATA_BUG_TRIO)
+        boss_kriAI(Creature* creature) : boss_bug_trioAI(creature)
         {
             Initialize();
         }
@@ -67,8 +127,7 @@ public:
             ToxicVolley_Timer = urand(6000, 12000);
             Check_Timer = 2000;
 
-            VemDead = instance->GetData(DATA_VEMISDEAD) != 0; // no Vengeance if he died in an earlier attempt
-            Death = false;
+            VemDead = false;
         }
 
         uint32 Cleave_Timer;
@@ -76,7 +135,6 @@ public:
         uint32 Check_Timer;
 
         bool VemDead;
-        bool Death;
 
         void Reset() override
         {
@@ -84,15 +142,10 @@ public:
             _Reset();
         }
 
-
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit* killer) override
         {
-            if (instance->GetData(DATA_BUG_TRIO_DEATH) < 2)// Unlootable if death
-                me->RemoveFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
-
-            instance->SetData(DATA_BUG_TRIO_DEATH, 1);
-            if (instance->GetData(DATA_BUG_TRIO_DEATH) >= 3) // the encounter is over once all three are dead
-                _JustDied();
+            DoCastSelf(SPELL_TOXIC_VAPORS, true);
+            boss_bug_trioAI::JustDied(killer);
         }
 
         void UpdateAI(uint32 diff) override
@@ -115,18 +168,12 @@ public:
                 ToxicVolley_Timer = urand(10000, 15000);
             } else ToxicVolley_Timer -= diff;
 
-            if (!HealthAbovePct(5) && !Death)
-            {
-                DoCastVictim(SPELL_POISON_CLOUD);
-                Death = true;
-            }
-
             if (!VemDead)
             {
                 //Checking if Vem is dead. If yes we will enrage.
                 if (Check_Timer <= diff)
                 {
-                    if (instance->GetData(DATA_VEMISDEAD))
+                    if (IsVemDead())
                     {
                         DoCast(me, SPELL_VENGEANCE, true);
                         VemDead = true;
@@ -150,9 +197,9 @@ class boss_vem : public CreatureScript
 public:
     boss_vem() : CreatureScript("boss_vem") { }
 
-    struct boss_vemAI : public BossAI
+    struct boss_vemAI : public boss_bug_trioAI
     {
-        boss_vemAI(Creature* creature) : BossAI(creature, DATA_BUG_TRIO)
+        boss_vemAI(Creature* creature) : boss_bug_trioAI(creature)
         {
             Initialize();
         }
@@ -178,16 +225,6 @@ public:
         {
             Initialize();
             _Reset();
-        }
-
-        void JustDied(Unit* /*killer*/) override
-        {
-            instance->SetData(DATA_VEM_DEATH, 0);
-            if (instance->GetData(DATA_BUG_TRIO_DEATH) < 2)// Unlootable if death
-                me->RemoveFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
-            instance->SetData(DATA_BUG_TRIO_DEATH, 1);
-            if (instance->GetData(DATA_BUG_TRIO_DEATH) >= 3)
-                _JustDied();
         }
 
         void UpdateAI(uint32 diff) override
@@ -247,22 +284,22 @@ class boss_yauj : public CreatureScript
 public:
     boss_yauj() : CreatureScript("boss_yauj") { }
 
-    struct boss_yaujAI : public BossAI
+    struct boss_yaujAI : public boss_bug_trioAI
     {
-        boss_yaujAI(Creature* creature) : BossAI(creature, DATA_BUG_TRIO)
+        boss_yaujAI(Creature* creature) : boss_bug_trioAI(creature)
         {
             Initialize();
         }
 
         void Initialize()
         {
-            Heal_Timer = urand(25000, 40000);
-            Fear_Timer = urand(12000, 24000);
+            Heal_Timer = 8000;
+            Fear_Timer = urand(11000, 18000);
             Dispel_Timer = urand(10000, 15000);
             Ravage_Timer = urand(8000, 9000);
             Check_Timer = 2000;
 
-            VemDead = instance->GetData(DATA_VEMISDEAD) != 0; // no Vengeance if he died in an earlier attempt
+            VemDead = false;
         }
 
         uint32 Heal_Timer;
@@ -279,23 +316,16 @@ public:
             _Reset();
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void JustDied(Unit* killer) override
         {
-            if (instance->GetData(DATA_BUG_TRIO_DEATH) < 2)// Unlootable if death
-                me->RemoveFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
-            instance->SetData(DATA_BUG_TRIO_DEATH, 1);
-            if (instance->GetData(DATA_BUG_TRIO_DEATH) >= 3)
-                _JustDied();
+            boss_bug_trioAI::JustDied(killer);
 
             for (uint8 i = 0; i < 10; ++i)
-            {
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                {
-                    if (Creature* Summoned = me->SummonCreature(15621, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), 0, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 90000))
-                        Summoned->AI()->AttackStart(target);
-                }
-            }
+                if (Creature* brood = me->SummonCreature(NPC_YAUJ_BROOD, me->GetRandomNearPosition(5.0f), TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 90000))
+                    DoZoneInCombat(brood);
         }
+
+        void JustSummoned(Creature* /*summon*/) override { }
 
         void UpdateAI(uint32 diff) override
         {
@@ -314,30 +344,24 @@ public:
             //Casting Heal to other twins or herself.
             if (Heal_Timer <= diff)
             {
-                switch (urand(0, 2))
-                {
-                    case 0:
-                        if (Creature* kri = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_KRI)))
-                            DoCast(kri, SPELL_HEAL);
-                        break;
-                    case 1:
-                        if (Creature* vem = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_VEM)))
-                            DoCast(vem, SPELL_HEAL);
-                        break;
-                    case 2:
-                        DoCast(me, SPELL_HEAL);
-                        break;
-                }
+                std::vector<Creature*> living;
+                for (uint32 data : TrioData)
+                    if (Creature* bug = instance->GetCreature(data))
+                        if (bug->IsAlive())
+                            living.push_back(bug);
 
-                Heal_Timer = 15000 + rand32() % 15000;
+                if (!living.empty())
+                    DoCast(Trinity::Containers::SelectRandomContainerElement(living), SPELL_HEAL);
+
+                Heal_Timer = 13000;
             } else Heal_Timer -= diff;
 
             // Dispel for the first of the three who needs it
             if (Dispel_Timer <= diff)
             {
-                for (uint32 data : { DATA_KRI, DATA_VEM, DATA_BUG_TRIO })
+                for (uint32 data : TrioData)
                 {
-                    Creature* bug = data == DATA_BUG_TRIO ? me : ObjectAccessor::GetCreature(*me, instance->GetGuidData(data));
+                    Creature* bug = instance->GetCreature(data);
                     if (!bug || !bug->IsAlive())
                         continue;
 
@@ -364,7 +388,7 @@ public:
             {
                 if (!VemDead)
                 {
-                    if (instance->GetData(DATA_VEMISDEAD))
+                    if (IsVemDead())
                     {
                         DoCast(me, SPELL_VENGEANCE, true);
                         VemDead = true;

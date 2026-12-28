@@ -25,7 +25,8 @@ namespace RuinsOfAhnQiraj::Moam
 enum Texts
 {
     EMOTE_AGGRO             = 0,
-    EMOTE_MANA_FULL         = 1
+    EMOTE_MANA_FULL         = 1,
+    EMOTE_STONE_FORM        = 2
 };
 
 enum Spells
@@ -76,10 +77,19 @@ class boss_moam : public CreatureScript
             {
                 _Reset();
                 me->SetPower(POWER_MANA, 0);
+                me->RemoveFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_REGENERATE_POWER);
                 Initialize();
                 events.ScheduleEvent(EVENT_STONE_PHASE, 90000);
                 events.ScheduleEvent(EVENT_TRAMPLE, 9000);
                 events.ScheduleEvent(EVENT_DRAIN_MANA, urand(5000, 15000));
+            }
+
+            void JustEngagedWith(Unit* who) override
+            {
+                BossAI::JustEngagedWith(who);
+                me->SetPower(POWER_MANA, 0);
+                me->SetFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_REGENERATE_POWER);
+                Talk(EMOTE_AGGRO);
             }
 
             void DamageTaken(Unit* /*attacker*/, uint32& /*damage*/) override
@@ -107,6 +117,7 @@ class boss_moam : public CreatureScript
                     {
                         _isStonePhase = true;
                         events.CancelEvent(EVENT_STONE_PHASE);
+                        Talk(EMOTE_STONE_FORM);
                         DoCast(me, SPELL_SUMMON_MANA_FIEND_1);
                         DoCast(me, SPELL_SUMMON_MANA_FIEND_2);
                         DoCast(me, SPELL_SUMMON_MANA_FIEND_3);
@@ -130,6 +141,7 @@ class boss_moam : public CreatureScript
                 {
                     if (_isStonePhase)
                         DoAction(ACTION_STONE_PHASE_END);
+                    Talk(EMOTE_MANA_FULL);
                     DoCastAOE(SPELL_ARCANE_ERUPTION);
                     me->SetPower(POWER_MANA, 0);
                 }
@@ -174,7 +186,7 @@ class boss_moam : public CreatureScript
                                         targetList.push_back(ref->GetVictim());
                             }
 
-                            Trinity::Containers::RandomResize(targetList, 5);
+                            Trinity::Containers::RandomResize(targetList, 6);
 
                             for (std::list<Unit*>::iterator itr = targetList.begin(); itr != targetList.end(); ++itr)
                                 DoCast(*itr, SPELL_DRAIN_MANA, true);

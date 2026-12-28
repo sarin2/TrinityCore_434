@@ -82,6 +82,11 @@ enum HitCounter
     HITCOUNTER_EXPLODE          = 150,
 };
 
+enum Actions
+{
+    ACTION_PHYSICAL_HIT         = 1     // while he is frozen
+};
+
 enum MovePoints
 {
     ROOM_CENTER                 = 1
@@ -106,6 +111,7 @@ class boss_viscidus : public CreatureScript
             {
                 _hitcounter = 0;
                 _phase = PHASE_FROST;
+                _explode = false;
             }
 
             void Reset() override
@@ -115,48 +121,67 @@ class boss_viscidus : public CreatureScript
                 me->SetVisible(true); // the raid may have died while he was split up
             }
 
-            void DamageTaken(Unit* attacker, uint32& /*damage*/) override
+            // Only a burst with hardly any health left kills him
+            void DamageTaken(Unit* /*attacker*/, uint32& damage) override
             {
-                if (_phase != PHASE_MELEE)
+                if (damage >= me->GetHealth())
+                    damage = me->GetHealth() - 1;
+            }
+
+            void DoAction(int32 action) override
+            {
+                if (action != ACTION_PHYSICAL_HIT || _phase != PHASE_MELEE)
                     return;
 
                 ++_hitcounter;
 
-                if (attacker && attacker->HasUnitState(UNIT_STATE_MELEE_ATTACKING) && _hitcounter >= HITCOUNTER_EXPLODE)
-                {
-                    Talk(EMOTE_EXPLODE);
-                    events.Reset();
-                    _phase = PHASE_GLOB;
-                    me->RemoveAura(SPELL_TOXIN);
-                    me->RemoveAura(SPELL_VISCIDUS_FREEZE); // he can not cast while he is frozen
-                    DoCast(me, SPELL_VISCIDUS_EXPLODE);
-                    me->SetVisible(false);
-
-                    uint8 NumGlobes = me->GetHealthPct() / 5.0f;
-                    for (uint8 i = 0; i < NumGlobes; ++i)
-                    {
-                        float Angle = i * 2 * float(M_PI) / NumGlobes;
-                        float X = ViscidusCoord.GetPositionX() + std::cos(Angle) * RoomRadius;
-                        float Y = ViscidusCoord.GetPositionY() + std::sin(Angle) * RoomRadius;
-                        float Z = -35.0f;
-
-                        if (TempSummon* Glob = me->SummonCreature(NPC_GLOB_OF_VISCIDUS, X, Y, Z))
-                        {
-                            Glob->UpdateAllowedPositionZ(X, Y, Z);
-                            Glob->NearTeleportTo(X, Y, Z, 0.0f);
-                            Glob->GetMotionMaster()->MovePoint(ROOM_CENTER, ViscidusCoord);
-                        }
-                    }
-                }
+                if (_hitcounter >= HITCOUNTER_EXPLODE)
+                    _explode = true;
                 else if (_hitcounter == HITCOUNTER_SHATTER)
                     Talk(EMOTE_SHATTER);
                 else if (_hitcounter == HITCOUNTER_CRACK)
                     Talk(EMOTE_CRACK);
             }
 
+            void Explode()
+            {
+                _explode = false;
+                Talk(EMOTE_EXPLODE);
+                events.Reset();
+                _phase = PHASE_GLOB;
+                me->RemoveAura(SPELL_TOXIN);
+                me->RemoveAura(SPELL_VISCIDUS_FREEZE); // he can not cast while he is frozen
+
+                uint8 NumGlobes = me->GetHealthPct() / 5.0f;
+                if (!NumGlobes)
+                {
+                    me->LowerPlayerDamageReq(me->GetMaxHealth()); // the health lost by the globs counts for the raid
+                    Unit::Kill(me->EnsureVictim(), me);
+                    return;
+                }
+
+                DoCast(me, SPELL_VISCIDUS_EXPLODE);
+                me->SetVisible(false);
+
+                for (uint8 i = 0; i < NumGlobes; ++i)
+                {
+                    float Angle = i * 2 * float(M_PI) / NumGlobes;
+                    float X = ViscidusCoord.GetPositionX() + std::cos(Angle) * RoomRadius;
+                    float Y = ViscidusCoord.GetPositionY() + std::sin(Angle) * RoomRadius;
+                    float Z = -35.0f;
+
+                    if (TempSummon* Glob = me->SummonCreature(NPC_GLOB_OF_VISCIDUS, X, Y, Z))
+                    {
+                        Glob->UpdateAllowedPositionZ(X, Y, Z);
+                        Glob->NearTeleportTo(X, Y, Z, 0.0f);
+                        Glob->GetMotionMaster()->MovePoint(ROOM_CENTER, ViscidusCoord);
+                    }
+                }
+            }
+
             void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
             {
-                if ((spell->GetSchoolMask() & SPELL_SCHOOL_MASK_FROST) && _phase == PHASE_FROST && me->GetHealthPct() > 5.0f)
+                if ((spell->GetSchoolMask() & SPELL_SCHOOL_MASK_FROST) && _phase == PHASE_FROST)
                 {
                     ++_hitcounter;
 
@@ -193,7 +218,7 @@ class boss_viscidus : public CreatureScript
             void InitSpells()
             {
                 DoCast(me, SPELL_TOXIN);
-                events.ScheduleEvent(EVENT_POISONBOLT_VOLLEY, urand(10000, 15000));
+                events.ScheduleEvent(EVENT_POISONBOLT_VOLLEY, urand(9000, 13000));
                 events.ScheduleEvent(EVENT_POISON_SHOCK, urand(7000, 12000));
             }
 
@@ -214,6 +239,13 @@ class boss_viscidus : public CreatureScript
             {
                 if (!UpdateVictim())
                     return;
+
+                if (_explode)
+                {
+                    Explode();
+                    if (!me->IsAlive())
+                        return;
+                }
 
                 if (_phase == PHASE_GLOB && summons.empty())
                 {
@@ -237,7 +269,7 @@ class boss_viscidus : public CreatureScript
                     {
                         case EVENT_POISONBOLT_VOLLEY:
                             DoCast(me, SPELL_POISONBOLT_VOLLEY);
-                            events.ScheduleEvent(EVENT_POISONBOLT_VOLLEY, urand(10000, 15000));
+                            events.ScheduleEvent(EVENT_POISONBOLT_VOLLEY, urand(10000, 11500));
                             break;
                         case EVENT_POISON_SHOCK:
                             DoCast(me, SPELL_POISON_SHOCK);
@@ -259,6 +291,7 @@ class boss_viscidus : public CreatureScript
         private:
             uint8 _hitcounter;
             Phases _phase;
+            bool _explode;
         };
 
         CreatureAI* GetAI(Creature* creature) const override
@@ -274,9 +307,21 @@ class npc_glob_of_viscidus : public CreatureScript
 
         struct npc_glob_of_viscidusAI : public ScriptedAI
         {
-            npc_glob_of_viscidusAI(Creature* creature) : ScriptedAI(creature)
+            npc_glob_of_viscidusAI(Creature* creature) : ScriptedAI(creature), _speedTimer(0), _speed(1.0f)
             {
                 me->SetReactState(REACT_PASSIVE); // they only walk back to the center
+            }
+
+            // They start slowly, become faster all the time and rejoin after about 16.5 seconds
+            void UpdateAI(uint32 diff) override
+            {
+                _speedTimer += diff;
+                if (_speedTimer < 1000)
+                    return;
+
+                _speedTimer -= 1000;
+                _speed += 0.16f;
+                me->SetSpeed(MOVE_RUN, _speed);
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -288,11 +333,14 @@ class npc_glob_of_viscidus : public CreatureScript
                     if (BossAI* ViscidusAI = dynamic_cast<BossAI*>(Viscidus->GetAI()))
                         ViscidusAI->SummonedCreatureDespawn(me);
 
-                    if (Viscidus->IsAlive() && Viscidus->GetHealthPct() < 5.0f)
+                    if (Viscidus->IsAlive() && Viscidus->GetHealth() <= Viscidus->GetMaxHealth() / 20)
                     {
                         Viscidus->SetVisible(true);
                         if (Viscidus->GetVictim())
+                        {
+                            Viscidus->LowerPlayerDamageReq(Viscidus->GetMaxHealth());
                             Unit::Kill(Viscidus->EnsureVictim(), Viscidus);
+                        }
                     }
                     else
                     {
@@ -315,12 +363,32 @@ class npc_glob_of_viscidus : public CreatureScript
                         summon->UnSummon();
                 }
             }
+
+        private:
+            uint32 _speedTimer;
+            float _speed;
         };
 
         CreatureAI* GetAI(Creature* creature) const override
         {
             return GetAQ40AI<npc_glob_of_viscidusAI>(creature);
         }
+};
+
+// 25937 - Viscidus Freeze
+class spell_viscidus_freeze : public AuraScript
+{
+    void HandleProc(ProcEventInfo& /*eventInfo*/)
+    {
+        if (Creature* viscidus = GetTarget()->ToCreature())
+            if (viscidus->IsAIEnabled())
+                viscidus->AI()->DoAction(ACTION_PHYSICAL_HIT);
+    }
+
+    void Register() override
+    {
+        OnProc.Register(&spell_viscidus_freeze::HandleProc);
+    }
 };
 }
 
@@ -330,4 +398,5 @@ void AddSC_boss_viscidus()
     using namespace TempleOfAhnqiraj::Viscidus;
     new boss_viscidus();
     new npc_glob_of_viscidus();
+    RegisterSpellScript(spell_viscidus_freeze);
 }

@@ -59,10 +59,11 @@ public:
 
         void Initialize()
         {
-            Frenzy_Timer = urand(25000, 35000);
+            Frenzy_Timer = urand(12000, 20000);
             Wyvern_Timer = urand(18000, 28000);
             Spit_Timer = 8000;
             NoxiousPoison_Timer = urand(10000, 20000);
+            Berserk_Timer = 300000;
 
             Berserk = false;
         }
@@ -71,6 +72,7 @@ public:
         uint32 Wyvern_Timer;
         uint32 Spit_Timer;
         uint32 NoxiousPoison_Timer;
+        uint32 Berserk_Timer;
 
         bool Berserk;
 
@@ -94,7 +96,7 @@ public:
                     DoCast(me, SPELL_FRENZY);
                     Talk(EMOTE_FRENZY_KILL);
                 }
-                Frenzy_Timer = urand(25000, 35000);
+                Frenzy_Timer = urand(12000, 25000);
             } else Frenzy_Timer -= diff;
 
             // Wyvern Timer
@@ -102,14 +104,14 @@ public:
             {
                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
                     DoCast(target, SPELL_WYVERNSTING);
-                Wyvern_Timer = urand(15000, 32000);
+                Wyvern_Timer = urand(26000, 45000);
             } else Wyvern_Timer -= diff;
 
             //Spit Timer
             if (Spit_Timer <= diff)
             {
                 DoCastVictim(SPELL_ACIDSPIT);
-                Spit_Timer = urand(5000, 10000);
+                Spit_Timer = urand(2000, 4000);
             } else Spit_Timer -= diff;
 
             //NoxiousPoison_Timer
@@ -119,7 +121,9 @@ public:
                 NoxiousPoison_Timer = urand(12000, 24000);
             } else NoxiousPoison_Timer -= diff;
 
-            if (!Berserk && HealthBelowPct(31))
+            Berserk_Timer = Berserk_Timer > diff ? Berserk_Timer - diff : 0;
+
+            if (!Berserk && (HealthBelowPct(31) || !Berserk_Timer))
             {
                 me->InterruptNonMeleeSpells(false);
                 Talk(EMOTE_BERSERK);

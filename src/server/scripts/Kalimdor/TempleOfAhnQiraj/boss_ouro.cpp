@@ -54,7 +54,8 @@ enum Events
     EVENT_GROUND_RUPTURE    = 1,
     EVENT_SWEEP,
     EVENT_SAND_BLAST,
-    EVENT_BOULDER,
+    EVENT_CHECK_MELEE,
+    EVENT_MOUND_TARGETS,
     EVENT_SUBMERGE,
     EVENT_SUBMERGED,
     EVENT_EMERGE
@@ -62,14 +63,16 @@ enum Events
 
 enum Misc
 {
-    CUSTOM_ANIM_CREATE = 0
+    CUSTOM_ANIM_CREATE      = 0,
+
+    MAX_CHECKS_WITHOUT_MELEE = 3    // one per second
 };
 
 QuaternionData sandwormBaseRotation = { 0.f, 0.f, -0.3987484f, 0.9170604f };
 
 struct boss_ouro : public BossAI
 {
-    boss_ouro(Creature* creature) : BossAI(creature, DATA_OURO), _submerged(false), _berserk(false)
+    boss_ouro(Creature* creature) : BossAI(creature, DATA_OURO), _checksWithoutMelee(0), _submerged(false), _berserk(false)
     {
         SetCombatMovement(false);
     }
@@ -83,6 +86,7 @@ struct boss_ouro : public BossAI
     void Emerge()
     {
         _submerged = false;
+        _checksWithoutMelee = 0;
         if (GameObject* sandwormBase = me->SummonGameObject(GO_SANDWORM_BASE, me->GetPosition(), sandwormBaseRotation, 0, GO_SUMMON_TIMED_OR_CORPSE_DESPAWN))
         {
             sandwormBase->SendCustomAnim(CUSTOM_ANIM_CREATE);
@@ -91,10 +95,10 @@ struct boss_ouro : public BossAI
         DoCastSelf(SPELL_BIRTH);
 
         events.ScheduleEvent(EVENT_GROUND_RUPTURE, 2s);
-        events.ScheduleEvent(EVENT_SWEEP, 15s, 25s);
-        events.ScheduleEvent(EVENT_SAND_BLAST, 20s, 35s);
-        events.ScheduleEvent(EVENT_BOULDER, 5s);
-        events.ScheduleEvent(EVENT_SUBMERGE, 90s);
+        events.ScheduleEvent(EVENT_SWEEP, 22500ms, 26s);
+        events.ScheduleEvent(EVENT_SAND_BLAST, 20s, 26s);
+        events.ScheduleEvent(EVENT_CHECK_MELEE, 8s); // the tanks have ten seconds to reach him
+        events.ScheduleEvent(EVENT_SUBMERGE, 180s, 185s);
     }
 
     void JustEngagedWith(Unit* who) override
@@ -113,9 +117,26 @@ struct boss_ouro : public BossAI
         summons.Summon(summon);
         summon->SetReactState(REACT_PASSIVE);
         summon->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-        summon->SetWanderDistance(40.0f);
-        summon->GetMotionMaster()->MoveRandom(40.0f);
+        summon->SetWalk(true); // slower than the players, the speed is estimated
+        SelectMoundTarget(summon);
         summon->CastSpell(summon, SPELL_QUAKE_PERIODIC, true);
+        events.RescheduleEvent(EVENT_MOUND_TARGETS, 8s);
+    }
+
+    void SelectMoundTarget(Creature* mound)
+    {
+        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
+            mound->GetMotionMaster()->MoveFollow(target, 0.0f, 0.0f);
+    }
+
+    bool IsAnyoneInMeleeRange() const
+    {
+        for (ThreatReference const* ref : me->GetThreatManager().GetUnsortedThreatList())
+            if (Unit* target = ref->GetVictim())
+                if (target->IsAlive() && me->IsWithinMeleeRange(target))
+                    return true;
+
+        return false;
     }
 
     void EnterEvadeMode(EvadeReason why) override
@@ -171,19 +192,46 @@ struct boss_ouro : public BossAI
                     break;
                 case EVENT_SWEEP:
                     DoCastSelf(SPELL_SWEEP);
-                    events.Repeat(15s, 30s);
+                    events.Repeat(20500ms, 22500ms);
                     break;
                 case EVENT_SAND_BLAST:
                     DoCastVictim(SPELL_SAND_BLAST);
-                    events.Repeat(20s, 35s);
+                    events.Repeat(22s, 27s);
                     break;
-                case EVENT_BOULDER:
-                    // he cannot move, without somebody in melee range he throws boulders
-                    if (!me->IsWithinMeleeRange(me->GetVictim()))
+                case EVENT_CHECK_MELEE:
+                    // he cannot move, without somebody in melee range he submerges early or throws boulders in the last part
+                    if (IsAnyoneInMeleeRange())
+                        _checksWithoutMelee = 0;
+                    else if (_berserk)
+                    {
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
                             DoCast(target, SPELL_BOULDER);
-                    events.Repeat(3s);
+                        events.Repeat(3s);
+                        break;
+                    }
+                    else if (++_checksWithoutMelee >= MAX_CHECKS_WITHOUT_MELEE)
+                    {
+                        events.RescheduleEvent(EVENT_SUBMERGE, 1ms);
+                        break;
+                    }
+                    events.Repeat(1s);
                     break;
+                case EVENT_MOUND_TARGETS:
+                {
+                    bool mounds = false;
+                    for (ObjectGuid const& guid : summons)
+                    {
+                        Creature* summon = ObjectAccessor::GetCreature(*me, guid);
+                        if (summon && summon->GetEntry() == NPC_DIRT_MOUND)
+                        {
+                            SelectMoundTarget(summon);
+                            mounds = true;
+                        }
+                    }
+                    if (mounds)
+                        events.Repeat(8s);
+                    break;
+                }
                 case EVENT_SUBMERGE:
                     if (_berserk)
                         break;
@@ -221,6 +269,7 @@ struct boss_ouro : public BossAI
 
 private:
     ObjectGuid _sandwormBaseGUID;
+    uint8 _checksWithoutMelee;
     bool _submerged;
     bool _berserk;
 };
@@ -231,7 +280,8 @@ struct npc_ouro_spawner : public ScriptedAI
 
     void JustEngagedWith(Unit* /*who*/) override
     {
-        DoSummon(BOSS_OURO, me->GetPosition());
+        // his body has to stay for the loot
+        DoSummon(BOSS_OURO, me->GetPosition(), 0, TEMPSUMMON_DEAD_DESPAWN);
         me->DespawnOrUnsummon();
     }
 

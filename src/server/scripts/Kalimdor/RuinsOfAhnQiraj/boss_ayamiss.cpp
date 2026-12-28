@@ -210,7 +210,12 @@ class boss_ayamiss : public CreatureScript
                             events.ScheduleEvent(EVENT_POISON_STINGER, urand(2000, 3000));
                             break;
                         case EVENT_PARALYZE:
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0, true))
+                        {
+                            // Nobody is sacrificed when only one player is left
+                            std::list<Unit*> targets;
+                            SelectTargetList(targets, 2, SELECT_TARGET_RANDOM, 0, 0.0f, true);
+                            Unit* target = targets.size() > 1 ? SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true) : nullptr;
+                            if (target)
                             {
                                 DoCast(target, SPELL_PARALYZE);
                                 instance->SetGuidData(DATA_PARALYZED, target->GetGUID());
@@ -219,6 +224,7 @@ class boss_ayamiss : public CreatureScript
                             }
                             events.ScheduleEvent(EVENT_PARALYZE, 15000);
                             break;
+                        }
                         case EVENT_SWARMER_ATTACK:
                             for (GuidList::iterator i = _swarmers.begin(); i != _swarmers.end(); ++i)
                                 if (Creature* swarmer = ObjectAccessor::GetCreature(*me, *i))

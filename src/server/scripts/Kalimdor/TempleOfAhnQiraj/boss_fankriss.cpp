@@ -23,7 +23,9 @@ SDCategory: Temple of Ahn'Qiraj
 EndScriptData */
 
 #include "ScriptMgr.h"
+#include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
+#include "SpellMgr.h"
 #include "temple_of_ahnqiraj.h"
 #include "TemporarySummon.h"
 
@@ -37,12 +39,27 @@ namespace TempleOfAhnqiraj::Fankriss
 
 enum Spells
 {
-    SPELL_MORTAL_WOUND      = 28467,
-    SPELL_ROOT              = 28858,
+    SPELL_MORTAL_WOUND      = 25646,
 
-    // Enrage for his spawns
-    SPELL_ENRAGE            = 28798
+    // One of each for the three tunnels, all with fixed places
+    SPELL_SUMMON_WORM_1     = 518,
+    SPELL_SUMMON_WORM_2     = 25831,
+    SPELL_SUMMON_WORM_3     = 25832,
+    SPELL_ENTANGLE_1        = 720,
+    SPELL_ENTANGLE_2        = 731,
+    SPELL_ENTANGLE_3        = 1121
 };
+
+enum Creatures
+{
+    NPC_SPAWN_OF_FANKRISS   = 15630,
+    NPC_VEKNISS_HATCHLING   = 15962
+};
+
+uint32 const SummonWormSpells[3] = { SPELL_SUMMON_WORM_1, SPELL_SUMMON_WORM_2, SPELL_SUMMON_WORM_3 };
+uint32 const EntangleSpells[3] = { SPELL_ENTANGLE_1, SPELL_ENTANGLE_2, SPELL_ENTANGLE_3 };
+float const HatchlingOffsets[4][2] = { { -3.0f, -3.0f }, { -3.0f, 3.0f }, { -5.0f, -5.0f }, { -5.0f, 5.0f } };
+uint32 const MaxHatchlings = 30;
 
 class boss_fankriss : public CreatureScript
 {
@@ -73,31 +90,51 @@ public:
             _Reset();
         }
 
-        void SummonSpawn(Unit* victim)
+        void JustSummoned(Creature* summon) override
         {
-            if (!victim)
-                return;
+            BossAI::JustSummoned(summon);
 
-            int Rand = 10 + (rand32() % 10);
-            float RandX = 0.f;
-            float RandY = 0.f;
+            if (summon->GetEntry() == NPC_SPAWN_OF_FANKRISS)
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                    summon->AI()->AttackStart(target);
+        }
 
-            switch (rand32() % 2)
+        // Up to three players are drawn into the tunnels, one into each of them, where four hatchlings wait for everybody
+        void SummonHatchlings()
+        {
+            uint32 hatchlings = 0;
+            for (ObjectGuid const& guid : summons)
+                if (Creature* summon = ObjectAccessor::GetCreature(*me, guid))
+                    if (summon->GetEntry() == NPC_VEKNISS_HATCHLING && summon->IsAlive())
+                        ++hatchlings;
+
+            std::list<Unit*> targets;
+            SelectTargetList(targets, 3, SELECT_TARGET_RANDOM, 0, 0.0f, true);
+
+            uint8 tunnel = urand(0, 2);
+            for (Unit* target : targets)
             {
-                case 0: RandX = 0.0f - Rand; break;
-                case 1: RandX = 0.0f + Rand; break;
-            }
+                uint32 const spellId = EntangleSpells[tunnel];
+                tunnel = (tunnel + 1) % 3;
 
-            Rand = 10 + (rand32() % 10);
-            switch (rand32() % 2)
-            {
-                case 0: RandY = 0.0f - Rand; break;
-                case 1: RandY = 0.0f + Rand; break;
+                DoCast(target, spellId, true);
+                if (GetThreat(target))
+                    ModifyThreatByPercent(target, -100);
+
+                SpellTargetPosition const* place = sSpellMgr->GetSpellTargetPosition(spellId, EFFECT_0);
+                if (!place)
+                    continue;
+
+                for (uint8 i = 0; i < 4 && hatchlings < MaxHatchlings; ++i, ++hatchlings)
+                {
+                    float const x = place->target_X + HatchlingOffsets[i][0];
+                    float const y = place->target_Y + HatchlingOffsets[i][1];
+                    float z = place->target_Z;
+                    me->UpdateGroundPositionZ(x, y, z);
+                    if (Creature* hatchling = me->SummonCreature(NPC_VEKNISS_HATCHLING, x, y, z, 0.0f, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 15000))
+                        hatchling->AI()->AttackStart(target);
+                }
             }
-            Rand = 0;
-            Creature* Spawn = DoSpawnCreature(15630, RandX, RandY, 0, 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 30000);
-            if (Spawn)
-                Spawn->AI()->AttackStart(victim);
         }
 
         void UpdateAI(uint32 diff) override
@@ -116,87 +153,17 @@ public:
             //Summon 1-3 Spawns of Fankriss at random time.
             if (SpawnSpawns_Timer <= diff)
             {
-                switch (urand(0, 2))
-                {
-                    case 0:
-                        SummonSpawn(SelectTarget(SELECT_TARGET_RANDOM, 0));
-                        break;
-                    case 1:
-                        SummonSpawn(SelectTarget(SELECT_TARGET_RANDOM, 0));
-                        SummonSpawn(SelectTarget(SELECT_TARGET_RANDOM, 0));
-                        break;
-                    case 2:
-                        SummonSpawn(SelectTarget(SELECT_TARGET_RANDOM, 0));
-                        SummonSpawn(SelectTarget(SELECT_TARGET_RANDOM, 0));
-                        SummonSpawn(SelectTarget(SELECT_TARGET_RANDOM, 0));
-                        break;
-                }
+                for (uint8 i = urand(1, 3); i > 0; --i)
+                    DoCastSelf(SummonWormSpells[urand(0, 2)], true);
                 SpawnSpawns_Timer = urand(30000, 60000);
             } else SpawnSpawns_Timer -= diff;
 
-            // Teleporting Random Target to one of the three tunnels and spawn 4 hatchlings near the gamer.
-            //We will only telport if fankriss has more than 3% of hp so teleported gamers can always loot.
+            // Not at the end of the battle, so that nobody has to come back for the loot
             if (HealthAbovePct(3))
             {
                 if (SpawnHatchlings_Timer <= diff)
                 {
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
-                    {
-                        DoCast(target, SPELL_ROOT);
-
-                        if (GetThreat(target))
-                            ModifyThreatByPercent(target, -100);
-
-                        Creature* Hatchling = nullptr;
-                        switch (urand(0, 2))
-                        {
-                            case 0:
-                                DoTeleportPlayer(target, -8106.0142f, 1289.2900f, -74.419533f, 5.112f);
-                                Hatchling = me->SummonCreature(15962, target->GetPositionX()-3, target->GetPositionY()-3, target->GetPositionZ(), 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 15000);
-                                if (Hatchling)
-                                    Hatchling->AI()->AttackStart(target);
-                                Hatchling = me->SummonCreature(15962, target->GetPositionX()-3, target->GetPositionY()+3, target->GetPositionZ(), 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 15000);
-                                if (Hatchling)
-                                    Hatchling->AI()->AttackStart(target);
-                                Hatchling = me->SummonCreature(15962, target->GetPositionX()-5, target->GetPositionY()-5, target->GetPositionZ(), 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 15000);
-                                if (Hatchling)
-                                    Hatchling->AI()->AttackStart(target);
-                                Hatchling = me->SummonCreature(15962, target->GetPositionX()-5, target->GetPositionY()+5, target->GetPositionZ(), 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 15000);
-                                if (Hatchling)
-                                    Hatchling->AI()->AttackStart(target);
-                                break;
-                            case 1:
-                                DoTeleportPlayer(target, -7990.135354f, 1155.1907f, -78.849319f, 2.608f);
-                                Hatchling = me->SummonCreature(15962, target->GetPositionX() - 3, target->GetPositionY() - 3, target->GetPositionZ(), 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 15000);
-                                if (Hatchling)
-                                    Hatchling->AI()->AttackStart(target);
-                                Hatchling = me->SummonCreature(15962, target->GetPositionX()-3, target->GetPositionY()+3, target->GetPositionZ(), 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 15000);
-                                if (Hatchling)
-                                    Hatchling->AI()->AttackStart(target);
-                                Hatchling = me->SummonCreature(15962, target->GetPositionX()-5, target->GetPositionY()-5, target->GetPositionZ(), 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 15000);
-                                if (Hatchling)
-                                    Hatchling->AI()->AttackStart(target);
-                                Hatchling = me->SummonCreature(15962, target->GetPositionX()-5, target->GetPositionY()+5, target->GetPositionZ(), 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 15000);
-                                if (Hatchling)
-                                    Hatchling->AI()->AttackStart(target);
-                                break;
-                            case 2:
-                                DoTeleportPlayer(target, -8159.7753f, 1127.9064f, -76.868660f, 0.675f);
-                                Hatchling = me->SummonCreature(15962, target->GetPositionX() - 3, target->GetPositionY() - 3, target->GetPositionZ(), 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 15000);
-                                if (Hatchling)
-                                    Hatchling->AI()->AttackStart(target);
-                                Hatchling = me->SummonCreature(15962, target->GetPositionX()-3, target->GetPositionY()+3, target->GetPositionZ(), 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 15000);
-                                if (Hatchling)
-                                    Hatchling->AI()->AttackStart(target);
-                                Hatchling = me->SummonCreature(15962, target->GetPositionX()-5, target->GetPositionY()-5, target->GetPositionZ(), 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 15000);
-                                if (Hatchling)
-                                    Hatchling->AI()->AttackStart(target);
-                                Hatchling = me->SummonCreature(15962, target->GetPositionX()-5, target->GetPositionY()+5, target->GetPositionZ(), 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 15000);
-                                if (Hatchling)
-                                    Hatchling->AI()->AttackStart(target);
-                                break;
-                        }
-                    }
+                    SummonHatchlings();
                     SpawnHatchlings_Timer = urand(45000, 60000);
                 } else SpawnHatchlings_Timer -= diff;
             }
