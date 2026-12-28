@@ -544,6 +544,13 @@ class boss_voice_of_yogg_saron : public CreatureScript
 
             void UpdateAI(uint32 diff) override
             {
+                // The voice is passive and in combat with Sara and the keepers too, they alone must not keep the fight going after a wipe
+                if (me->IsEngaged() && !me->GetCombatManager().HasPvECombatWithPlayers())
+                {
+                    EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+                    return;
+                }
+
                 if (!UpdateVictim())
                     return;
 

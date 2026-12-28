@@ -454,6 +454,13 @@ class boss_razorscale : public CreatureScript
 
             void UpdateAI(uint32 Diff) override
             {
+                // She is passive in the air and the commander is in combat with her too, he alone must not keep the fight going after a wipe
+                if (me->IsEngaged() && !me->GetCombatManager().HasPvECombatWithPlayers())
+                {
+                    EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+                    return;
+                }
+
                 if (!UpdateVictim())
                     return;
 
