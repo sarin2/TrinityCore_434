@@ -83,6 +83,10 @@ bool CyclicMovementGenerator<Creature>::DoUpdate(Creature* creature, uint32 diff
         return true;
     }
 
+    // Set home position to current position, as on a waypoint path. Otherwise the creature ignores everybody who is too far away from its spawn point
+    if (!creature->movespline->Finalized() && creature->GetTransGUID().IsEmpty())
+        creature->SetHomePosition(creature->GetPosition());
+
     // dont update wait timer while moving
     if (creature->movespline->Finalized())
     {
