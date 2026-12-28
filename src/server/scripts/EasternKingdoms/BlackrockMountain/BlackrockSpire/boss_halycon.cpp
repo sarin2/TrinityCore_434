@@ -38,8 +38,6 @@ enum Events
     EVENT_THRASH                    = 2,
 };
 
-const Position SummonLocation = { -167.9561f, -411.7844f, 76.23057f, 1.53589f };
-
 class boss_halycon : public CreatureScript
 {
 public:
@@ -47,20 +45,11 @@ public:
 
     struct boss_halyconAI : public BossAI
     {
-        boss_halyconAI(Creature* creature) : BossAI(creature, DATA_HALYCON)
-        {
-            Initialize();
-        }
-
-        void Initialize()
-        {
-            Summoned = false;
-        }
+        boss_halyconAI(Creature* creature) : BossAI(creature, DATA_HALYCON) { }
 
         void Reset() override
         {
             _Reset();
-            Initialize();
         }
 
         void JustEngagedWith(Unit* who) override
@@ -72,10 +61,9 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
-            me->SummonCreature(NPC_GIZRUL_THE_SLAVENER, SummonLocation, TEMPSUMMON_TIMED_DESPAWN, 300000);
+            // the state calls Gizrul the Slavener
+            _JustDied();
             Talk(EMOTE_DEATH);
-
-            Summoned = true;
         }
 
         void UpdateAI(uint32 diff) override
@@ -108,8 +96,6 @@ public:
             }
             DoMeleeAttackIfReady();
         }
-        private:
-            bool Summoned;
     };
 
     CreatureAI* GetAI(Creature* creature) const override

@@ -68,6 +68,11 @@ enum BRDDataTypes
     DATA_COREN              = 28
 };
 
+enum BRDActions
+{
+    ACTION_RING_OF_LAW_FAILED   = 1
+};
+
 template <class AI, class T>
 inline AI* GetBlackrockDepthsAI(T* obj)
 {

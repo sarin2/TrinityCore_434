@@ -18,11 +18,15 @@
 #include "ScriptMgr.h"
 #include "blackrock_spire.h"
 #include "CellImpl.h"
+#include "GameObject.h"
+#include "GameObjectAI.h"
 #include "GridNotifiersImpl.h"
 #include "InstanceScript.h"
+#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "TemporarySummon.h"
 
 namespace BlackrockSpire
 {
@@ -39,8 +43,27 @@ enum EventIds
     EVENT_UROK_DOOMHOWL_SPAWNS_3           = 5,
     EVENT_UROK_DOOMHOWL_SPAWNS_4           = 6,
     EVENT_UROK_DOOMHOWL_SPAWNS_5           = 7,
-    EVENT_UROK_DOOMHOWL_SPAWN_IN           = 8
+    EVENT_UROK_DOOMHOWL_SPAWN_IN           = 8,
+    EVENT_CHECK_WIPE                       = 9,
+    EVENT_ROOKERY_WAVE                     = 10,
+    EVENT_ROOKERY_CHECK                    = 11
 };
+
+enum RookeryTexts
+{
+    SAY_HATCHER_INTRUDERS                  = 0,
+    SAY_SOLAKAR_SPAWN                      = 0
+};
+
+Position const StadiumCenter = { 155.0f, -420.0f, 110.5f };
+float const StadiumEntranceX = 109.0f;
+Position const RookeryCenter = { 88.0f, -297.0f, 91.5f };
+Position const RookerySpawnLoc[2] =
+{
+    { 119.0f, -257.4f, 91.56f, 3.14159f },
+    { 119.0f, -260.6f, 91.56f, 3.14159f }
+};
+uint8 const MAX_ROOKERY_WAVES = 5;
 
 class instance_blackrock_spire : public InstanceMapScript
 {
@@ -53,6 +76,7 @@ public:
         {
             SetHeaders(DataHeader);
             SetBossNumber(EncounterCount);
+            Events.ScheduleEvent(EVENT_CHECK_WIPE, 2000);
         }
 
         void OnCreatureCreate(Creature* creature) override
@@ -93,7 +117,7 @@ public:
                     break;
                 case NPC_WARCHIEF_REND_BLACKHAND:
                     WarchiefRendBlackhand = creature->GetGUID();
-                    if (GetBossState(DATA_GYTH) == DONE)
+                    if (GetBossState(DATA_WARCHIEF_REND_BLACKHAND) == DONE)
                         creature->DespawnOrUnsummon(0, 24h * 7);
                     break;
                 case NPC_GYTH:
@@ -107,11 +131,15 @@ public:
                     break;
                 case NPC_LORD_VICTOR_NEFARIUS:
                     LordVictorNefarius = creature->GetGUID();
-                    if (GetBossState(DATA_GYTH) == DONE)
+                    if (GetBossState(DATA_WARCHIEF_REND_BLACKHAND) == DONE)
                         creature->DespawnOrUnsummon(0, 24h * 7);
                     break;
                 case NPC_SCARSHIELD_INFILTRATOR:
                     ScarshieldInfiltrator = creature->GetGUID();
+                    break;
+                case NPC_ROOKERY_WHELP:
+                    if (GetBossState(DATA_SOLAKAR_FLAMEWREATH) == IN_PROGRESS)
+                        RookeryWhelps.push_back(creature->GetGUID());
                     break;
              }
          }
@@ -210,12 +238,11 @@ public:
                     break;
                 case GO_PORTCULLIS_ACTIVE:
                     go_portcullis_active = go->GetGUID();
-                    if (GetBossState(DATA_GYTH) == DONE)
-                        HandleGameObject(ObjectGuid::Empty, true, go);
+                    HandleGameObject(ObjectGuid::Empty, IsStadiumEntranceOpen(), go);
                     break;
                 case GO_PORTCULLIS_TOBOSSROOMS:
                     go_portcullis_tobossrooms = go->GetGUID();
-                    if (GetBossState(DATA_GYTH) == DONE)
+                    if (GetBossState(DATA_WARCHIEF_REND_BLACKHAND) == DONE)
                         HandleGameObject(ObjectGuid::Empty, true, go);
                     break;
                 default:
@@ -240,17 +267,160 @@ public:
                 case DATA_HALYCON:
                 case DATA_OVERLORD_WYRMTHALAK:
                 case DATA_PYROGAURD_EMBERSEER:
-                case DATA_WARCHIEF_REND_BLACKHAND:
-                case DATA_GYTH:
                 case DATA_THE_BEAST:
                 case DATA_GENERAL_DRAKKISATH:
                 case DATA_DRAGONSPIRE_ROOM:
+                    break;
+                case DATA_WARCHIEF_REND_BLACKHAND:
+                case DATA_GYTH:
+                    HandleGameObject(go_portcullis_active, IsStadiumEntranceOpen());
+                    HandleGameObject(go_portcullis_tobossrooms, GetBossState(DATA_WARCHIEF_REND_BLACKHAND) == DONE);
                     break;
                 default:
                     break;
             }
 
              return true;
+        }
+
+        // The way into the arena is closed as long as there is a fight
+        bool IsStadiumEntranceOpen() const
+        {
+            return GetBossState(DATA_GYTH) != IN_PROGRESS && GetBossState(DATA_WARCHIEF_REND_BLACKHAND) != IN_PROGRESS;
+        }
+
+        void StartStadium()
+        {
+            if (GetBossState(DATA_GYTH) == IN_PROGRESS || GetBossState(DATA_GYTH) == DONE || GetBossState(DATA_WARCHIEF_REND_BLACKHAND) == DONE)
+                return;
+
+            Creature* victor = instance->GetCreature(LordVictorNefarius);
+            if (!victor || !SetBossState(DATA_GYTH, IN_PROGRESS))
+                return;
+
+            victor->AI()->DoAction(ACTION_START_STADIUM);
+        }
+
+        // Nobody is left in the arena: Rend and Nefarius wait for the next challengers
+        void StadiumFailed()
+        {
+            SetBossState(DATA_GYTH, FAIL);
+            // Rend is dead already: Gyth stays in the arena for the next try
+            if (GetBossState(DATA_WARCHIEF_REND_BLACKHAND) == DONE)
+            {
+                SetBossState(DATA_GYTH, NOT_STARTED);
+                return;
+            }
+
+            if (Creature* victor = instance->GetCreature(LordVictorNefarius))
+                victor->AI()->DoAction(ACTION_STADIUM_FAILED);
+            if (Creature* rend = instance->GetCreature(WarchiefRendBlackhand))
+                rend->AI()->DoAction(ACTION_STADIUM_FAILED);
+            SetBossState(DATA_GYTH, NOT_STARTED);
+        }
+
+        // Father Flame was opened
+        void StartRookery()
+        {
+            if (GetBossState(DATA_SOLAKAR_FLAMEWREATH) == IN_PROGRESS || GetBossState(DATA_SOLAKAR_FLAMEWREATH) == DONE)
+                return;
+
+            SetBossState(DATA_SOLAKAR_FLAMEWREATH, IN_PROGRESS);
+            RookeryDefenders.clear();
+            RookeryWhelps.clear();
+            RookeryWave = 0;
+            Events.ScheduleEvent(EVENT_ROOKERY_WAVE, 3000);
+            Events.ScheduleEvent(EVENT_ROOKERY_CHECK, 5000);
+        }
+
+        void SendRookeryWave()
+        {
+            if (RookeryWave == MAX_ROOKERY_WAVES)
+            {
+                if (Creature* solakar = SummonRookeryDefender(NPC_SOLAKAR_FLAMEWREATH, 0))
+                    solakar->AI()->Talk(SAY_SOLAKAR_SPAWN);
+                return;
+            }
+
+            SummonRookeryDefender(NPC_ROOKERY_GUARDIAN, 0);
+            if (Creature* hatcher = SummonRookeryDefender(NPC_ROOKERY_HATCHER, 1))
+                if (!RookeryWave)
+                    hatcher->AI()->Talk(SAY_HATCHER_INTRUDERS);
+
+            ++RookeryWave;
+            Events.ScheduleEvent(EVENT_ROOKERY_WAVE, 30000);
+        }
+
+        Creature* SummonRookeryDefender(uint32 entry, uint8 position)
+        {
+            Creature* defender = instance->SummonCreature(entry, RookerySpawnLoc[position]);
+            if (!defender)
+                return nullptr;
+
+            RookeryDefenders.push_back(defender->GetGUID());
+            if (Player* player = defender->SelectNearestPlayer(150.0f))
+                defender->AI()->AttackStart(player);
+            return defender;
+        }
+
+        uint32 CountRookeryDefenders() const
+        {
+            return std::count_if(RookeryDefenders.begin(), RookeryDefenders.end(), [this](ObjectGuid const& guid)
+            {
+                Creature* defender = instance->GetCreature(guid);
+                return defender && defender->IsAlive();
+            });
+        }
+
+        // Nobody stands idle while there are intruders
+        void UpdateRookeryDefenders()
+        {
+            for (ObjectGuid const& guid : RookeryDefenders)
+            {
+                Creature* defender = instance->GetCreature(guid);
+                if (!defender || !defender->IsAlive() || defender->IsInCombat() || defender->IsInEvadeMode())
+                    continue;
+
+                if (Player* player = defender->SelectNearestPlayer(150.0f))
+                    defender->AI()->AttackStart(player);
+            }
+        }
+
+        // Nobody is left in the rookery: Father Flame can be opened again
+        void RookeryFailed()
+        {
+            Events.CancelEvent(EVENT_ROOKERY_WAVE);
+            Events.CancelEvent(EVENT_ROOKERY_CHECK);
+            for (GuidVector* list : { &RookeryDefenders, &RookeryWhelps })
+            {
+                for (ObjectGuid const& guid : *list)
+                    if (Creature* defender = instance->GetCreature(guid))
+                        if (defender->IsAlive())
+                            defender->DespawnOrUnsummon();
+                list->clear();
+            }
+            SetBossState(DATA_SOLAKAR_FLAMEWREATH, FAIL);
+            SetBossState(DATA_SOLAKAR_FLAMEWREATH, NOT_STARTED);
+        }
+
+        bool HasAlivePlayerNear(Position const& center, float distance, float minX = 0.0f) const
+        {
+            for (MapReference const& ref : instance->GetPlayers())
+                if (Player* player = ref.GetSource())
+                    if (player->IsAlive() && player->GetPositionX() > minX && player->IsWithinDist3d(&center, distance))
+                        return true;
+
+            return false;
+        }
+
+        void OnUnitDeath(Unit* unit) override
+        {
+            if (unit->GetTypeId() == TYPEID_PLAYER && GetBossState(DATA_GYTH) == IN_PROGRESS)
+                if (Creature* victor = instance->GetCreature(LordVictorNefarius))
+                    victor->AI()->DoAction(ACTION_PLAYER_DIED);
+
+            if (unit->GetEntry() == NPC_SOLAKAR_FLAMEWREATH)
+                SetBossState(DATA_SOLAKAR_FLAMEWREATH, DONE);
         }
 
         void ProcessEvent(WorldObject* /*obj*/, uint32 eventId, WorldObject* /*invoker*/) override
@@ -285,6 +455,12 @@ public:
                         if (GetBossState(DATA_DRAGONSPIRE_ROOM) != DONE)
                             Events.ScheduleEvent(EVENT_DARGONSPIRE_ROOM_STORE, 1000);
                     }
+                    else if (data == AREATRIGGER_BLACKROCK_STADIUM)
+                        StartStadium();
+                    break;
+                case DATA_SOLAKAR_FLAMEWREATH:
+                    if (data == IN_PROGRESS)
+                        StartRookery();
                     break;
                 default:
                     break;
@@ -377,6 +553,26 @@ public:
             {
                 switch (eventId)
                 {
+                    case EVENT_CHECK_WIPE:
+                        if (GetBossState(DATA_GYTH) == IN_PROGRESS && !HasAlivePlayerNear(StadiumCenter, 70.0f, StadiumEntranceX))
+                            StadiumFailed();
+                        if (GetBossState(DATA_SOLAKAR_FLAMEWREATH) == IN_PROGRESS && !HasAlivePlayerNear(RookeryCenter, 75.0f))
+                            RookeryFailed();
+                        Events.ScheduleEvent(EVENT_CHECK_WIPE, 2000);
+                        break;
+                    case EVENT_ROOKERY_WAVE:
+                        // the next ones have to wait if the rookery is full
+                        if (CountRookeryDefenders() >= 6)
+                            Events.ScheduleEvent(EVENT_ROOKERY_WAVE, 5000);
+                        else
+                            SendRookeryWave();
+                        break;
+                    case EVENT_ROOKERY_CHECK:
+                        if (GetBossState(DATA_SOLAKAR_FLAMEWREATH) != IN_PROGRESS)
+                            break;
+                        UpdateRookeryDefenders();
+                        Events.ScheduleEvent(EVENT_ROOKERY_CHECK, 3000);
+                        break;
                     case EVENT_DARGONSPIRE_ROOM_STORE:
                         Dragonspireroomstore();
                         Events.ScheduleEvent(EVENT_DARGONSPIRE_ROOM_CHECK, 3000);
@@ -500,6 +696,9 @@ public:
             ObjectGuid TheBeast;
             ObjectGuid GeneralDrakkisath;
             ObjectGuid ScarshieldInfiltrator;
+            GuidVector RookeryDefenders;
+            GuidVector RookeryWhelps;
+            uint8 RookeryWave = 0;
             ObjectGuid go_emberseerin;
             ObjectGuid go_doors;
             ObjectGuid go_emberseerout;
@@ -558,14 +757,150 @@ public:
             if (!instance)
                 return false;
 
-            if (Creature* rend = player->FindNearestCreature(NPC_WARCHIEF_REND_BLACKHAND, 50.0f))
-            {
-                rend->AI()->SetData(AREATRIGGER, AREATRIGGER_BLACKROCK_STADIUM);
-                return true;
-            }
+            instance->SetData(AREATRIGGER, AREATRIGGER_BLACKROCK_STADIUM);
+            return true;
         }
 
         return false;
+    }
+};
+
+// 175245 - Father Flame
+class go_father_flame : public GameObjectScript
+{
+public:
+    go_father_flame() : GameObjectScript("go_father_flame") { }
+
+    struct go_father_flameAI : public GameObjectAI
+    {
+        go_father_flameAI(GameObject* go) : GameObjectAI(go) { }
+
+        bool GossipHello(Player* /*player*/) override
+        {
+            if (InstanceScript* instance = me->GetInstanceScript())
+                instance->SetData(DATA_SOLAKAR_FLAMEWREATH, IN_PROGRESS);
+            return false;
+        }
+    };
+
+    GameObjectAI* GetAI(GameObject* go) const override
+    {
+        return GetBlackrockSpireAI<go_father_flameAI>(go);
+    }
+};
+
+enum RookeryHatcher
+{
+    SPELL_SUNDER_ARMOR                     = 15572,
+    SPELL_STRIKE                           = 15580,
+    SPELL_HATCH_ROOKERY_EGG                = 15746,
+
+    EVENT_SUNDER_ARMOR                     = 1,
+    EVENT_STRIKE                           = 2,
+    EVENT_SEARCH_EGG                       = 3,
+    EVENT_RETURN_TO_FIGHT                  = 4,
+
+    POINT_EGG                              = 1,
+    MAX_ROOKERY_WHELPS                     = 10
+};
+
+// 10683 - Rookery Hatcher
+class npc_rookery_hatcher : public CreatureScript
+{
+public:
+    npc_rookery_hatcher() : CreatureScript("npc_rookery_hatcher") { }
+
+    struct npc_rookery_hatcherAI : public ScriptedAI
+    {
+        npc_rookery_hatcherAI(Creature* creature) : ScriptedAI(creature) { }
+
+        void Reset() override
+        {
+            _events.Reset();
+        }
+
+        void JustEngagedWith(Unit* /*who*/) override
+        {
+            _events.ScheduleEvent(EVENT_SUNDER_ARMOR, urand(10000, 12000));
+            _events.ScheduleEvent(EVENT_STRIKE, urand(5000, 7000));
+            _events.ScheduleEvent(EVENT_SEARCH_EGG, urand(5000, 8000));
+        }
+
+        void MovementInform(uint32 type, uint32 id) override
+        {
+            if (type != POINT_MOTION_TYPE || id != POINT_EGG)
+                return;
+
+            DoCastSelf(SPELL_HATCH_ROOKERY_EGG);
+            _events.RescheduleEvent(EVENT_RETURN_TO_FIGHT, 1500);
+        }
+
+        // He runs from egg to egg, but the room must not overflow with whelps
+        void SearchEgg()
+        {
+            std::list<Creature*> whelps;
+            GetCreatureListWithEntryInGrid(whelps, me, NPC_ROOKERY_WHELP, 80.0f);
+            if (whelps.size() >= MAX_ROOKERY_WHELPS)
+                return;
+
+            std::list<GameObject*> eggs;
+            GetGameObjectListWithEntryInGrid(eggs, me, GO_ROOKERY_EGG, 30.0f);
+            eggs.remove_if([](GameObject* egg) { return !egg->isSpawned() || egg->getLootState() != GO_READY; });
+            if (eggs.empty())
+                return;
+
+            eggs.sort(Trinity::ObjectDistanceOrderPred(me));
+            me->GetMotionMaster()->MovePoint(POINT_EGG, eggs.front()->GetPosition());
+            _events.ScheduleEvent(EVENT_RETURN_TO_FIGHT, 10000);
+        }
+
+        void UpdateAI(uint32 diff) override
+        {
+            if (!UpdateVictim())
+                return;
+
+            _events.Update(diff);
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+
+            while (uint32 eventId = _events.ExecuteEvent())
+            {
+                switch (eventId)
+                {
+                    case EVENT_SUNDER_ARMOR:
+                        DoCastVictim(SPELL_SUNDER_ARMOR);
+                        _events.ScheduleEvent(EVENT_SUNDER_ARMOR, urand(10000, 15000));
+                        break;
+                    case EVENT_STRIKE:
+                        DoCastVictim(SPELL_STRIKE);
+                        _events.ScheduleEvent(EVENT_STRIKE, urand(4000, 6000));
+                        break;
+                    case EVENT_SEARCH_EGG:
+                        SearchEgg();
+                        _events.ScheduleEvent(EVENT_SEARCH_EGG, 12000);
+                        break;
+                    case EVENT_RETURN_TO_FIGHT:
+                        me->GetMotionMaster()->MoveChase(me->GetVictim());
+                        break;
+                    default:
+                        break;
+                }
+
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
+            }
+
+            DoMeleeAttackIfReady();
+        }
+
+    private:
+        EventMap _events;
+    };
+
+    CreatureAI* GetAI(Creature* creature) const override
+    {
+        return GetBlackrockSpireAI<npc_rookery_hatcherAI>(creature);
     }
 };
 
@@ -600,4 +935,6 @@ void AddSC_instance_blackrock_spire()
     new at_dragonspire_hall();
     new at_blackrock_stadium();
     new at_nearby_scarshield_infiltrator();
+    new go_father_flame();
+    new npc_rookery_hatcher();
 }

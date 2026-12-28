@@ -20,6 +20,7 @@
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "MotionMaster.h"
+#include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 
 namespace BlackrockSpire::Gyth
@@ -30,15 +31,12 @@ enum Spells
     SPELL_CORROSIVE_ACID            = 16359, // Combat (self cast)
     SPELL_FLAMEBREATH               = 16390, // Combat (Self cast)
     SPELL_FREEZE                    = 16350, // Combat (Self cast)
-    SPELL_KNOCK_AWAY                = 10101, // Combat
-    SPELL_SUMMON_REND               = 16328  // Summons Rend near death
+    SPELL_KNOCK_AWAY                = 10101  // Combat
 };
 
 enum Misc
 {
-    NEFARIUS_PATH_2                 = 1379671,
-    NEFARIUS_PATH_3                 = 1379672,
-    GYTH_PATH_1                     = 1379681,
+    GYTH_PATH_1                     = 1379681
 };
 
 enum Events
@@ -58,26 +56,14 @@ public:
 
     struct boss_gythAI : public BossAI
     {
-        boss_gythAI(Creature* creature) : BossAI(creature, DATA_GYTH)
-        {
-            Initialize();
-        }
+        boss_gythAI(Creature* creature) : BossAI(creature, DATA_GYTH), DismountedRend(false) { }
 
-        void Initialize()
-        {
-            SummonedRend = false;
-        }
-
-        bool SummonedRend;
+        bool DismountedRend;
 
         void Reset() override
         {
-            Initialize();
-            if (instance->GetBossState(DATA_GYTH) == IN_PROGRESS)
-            {
-                instance->SetBossState(DATA_GYTH, DONE);
-                me->DespawnOrUnsummon();
-            }
+            // the state of the event belongs to the instance script
+            events.Reset();
         }
 
         void JustEngagedWith(Unit* who) override
@@ -92,7 +78,20 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
+            DismountRend();
+            events.Reset();
             instance->SetBossState(DATA_GYTH, DONE);
+        }
+
+        void DismountRend()
+        {
+            if (DismountedRend)
+                return;
+
+            DismountedRend = true;
+            me->RemoveAura(SPELL_REND_MOUNTS);
+            if (Creature* rend = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_WARCHIEF_REND_BLACKHAND)))
+                rend->AI()->DoAction(ACTION_REND_DISMOUNT);
         }
 
         void SetData(uint32 /*type*/, uint32 data) override
@@ -109,13 +108,8 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
-
-            if (!SummonedRend && HealthBelowPct(5))
-            {
-                DoCast(me, SPELL_SUMMON_REND);
-                me->RemoveAura(SPELL_REND_MOUNTS);
-                SummonedRend = true;
-            }
+            if (HealthBelowPct(5))
+                DismountRend();
 
             if (!UpdateVictim())
             {
@@ -130,7 +124,7 @@ public:
                             if (GameObject* portcullis = me->FindNearestGameObject(GO_DR_PORTCULLIS, 40.0f))
                                 portcullis->UseDoorOrButton();
                             if (Creature* victor = me->FindNearestCreature(NPC_LORD_VICTOR_NEFARIUS, 75.0f, true))
-                                victor->AI()->SetData(1, 1);
+                                victor->AI()->DoAction(ACTION_GYTH_MOUNTED);
                             events.ScheduleEvent(EVENT_SUMMONED_2, 2000);
                             break;
                         case EVENT_SUMMONED_2:

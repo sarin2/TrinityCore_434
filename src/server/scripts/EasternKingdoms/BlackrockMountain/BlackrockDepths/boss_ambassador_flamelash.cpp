@@ -38,11 +38,22 @@ class boss_ambassador_flamelash : public CreatureScript
 
         struct boss_ambassador_flamelashAI : public ScriptedAI
         {
-            boss_ambassador_flamelashAI(Creature* creature) : ScriptedAI(creature) { }
+            boss_ambassador_flamelashAI(Creature* creature) : ScriptedAI(creature), _summons(me) { }
 
             void Reset() override
             {
                 _events.Reset();
+                _summons.DespawnAll();
+            }
+
+            void JustSummoned(Creature* summon) override
+            {
+                _summons.Summon(summon);
+            }
+
+            void SummonedCreatureDespawn(Creature* summon) override
+            {
+                _summons.Despawn(summon);
             }
 
             void JustEngagedWith(Unit* /*who*/) override
@@ -87,6 +98,7 @@ class boss_ambassador_flamelash : public CreatureScript
 
         private:
             EventMap _events;
+            SummonList _summons;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

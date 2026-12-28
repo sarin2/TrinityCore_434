@@ -70,9 +70,13 @@ enum Events
     EVENT_PYROBLAST                 = 6,
     // Hack due to trigger spell not in dbc
     EVENT_FIRE_SHIELD               = 7,
-    // Make sure all players have aura from altar
-    EVENT_PLAYER_CHECK              = 8,
+    EVENT_YELL_FREE                 = 8,
     EVENT_ENTER_COMBAT              = 9
+};
+
+enum Misc
+{
+    SPAWN_GROUP_INCARCERATORS       = 676
 };
 
 class boss_pyroguard_emberseer : public CreatureScript
@@ -108,7 +112,10 @@ public:
             switch (data)
             {
                 case 1:
-                    events.ScheduleEvent(EVENT_PLAYER_CHECK, 5000);
+                    // one player at the altar is enough
+                    instance->SetBossState(DATA_PYROGAURD_EMBERSEER, IN_PROGRESS);
+                    events.CancelEvent(EVENT_RESPAWN);
+                    events.ScheduleEvent(EVENT_PRE_FIGHT_1, 1000);
                     break;
                 case 2:
                    // Close these two doors on Blackhand Incarcerators aggro
@@ -164,10 +171,8 @@ public:
                     me->RemoveAura(SPELL_FREEZE_ANIM);
                     me->CastSpell(me, SPELL_EMBERSEER_FULL_STRENGTH);
                     Talk(EMOTE_FREE_OF_BONDS);
-                    Talk(YELL_FREE_OF_BONDS);
-                    me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
-                    me->SetImmuneToPC(false);
-                    events.ScheduleEvent(EVENT_ENTER_COMBAT, 2000);
+                    events.ScheduleEvent(EVENT_YELL_FREE, 1700);
+                    events.ScheduleEvent(EVENT_ENTER_COMBAT, 4700);
                 }
             }
         }
@@ -218,16 +223,12 @@ public:
                         case EVENT_RESPAWN:
                         {
                             // Respawn all Blackhand Incarcerators
+                            me->GetMap()->SpawnGroupSpawn(SPAWN_GROUP_INCARCERATORS, true);
                             std::list<Creature*> creatureList;
                             GetCreatureListWithEntryInGrid(creatureList, me, NPC_BLACKHAND_INCARCERATOR, 35.0f);
-                            for (std::list<Creature*>::iterator itr = creatureList.begin(); itr != creatureList.end(); ++itr)
-                                if (Creature* creature = *itr)
-                                {
-                                    if (!creature->IsAlive())
-                                        creature->Respawn();
-
+                            for (Creature* creature : creatureList)
+                                if (creature->IsAlive())
                                     creature->AI()->SetData(1, 2);
-                                }
                             me->AddAura(SPELL_ENCAGED_EMBERSEER, me);
                             instance->SetBossState(DATA_PYROGAURD_EMBERSEER, NOT_STARTED);
                             break;
@@ -255,25 +256,16 @@ public:
                             DoCast(me, SPELL_FIRE_SHIELD);
                             events.ScheduleEvent(EVENT_FIRE_SHIELD, 3000);
                             break;
-                        case EVENT_PLAYER_CHECK:
-                        {
-                            // Check to see if all players in instance have aura SPELL_EMBERSEER_START before starting event
-                            bool _hasAura = true;
-                            Map::PlayerList const& players = me->GetMap()->GetPlayers();
-                            for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
-                                if (Player* player = itr->GetSource()->ToPlayer())
-                                    if (!player->HasAura(SPELL_EMBERSEER_OBJECT_VISUAL))
-                                        _hasAura = false;
-
-                            if (_hasAura)
-                            {
-                                events.ScheduleEvent(EVENT_PRE_FIGHT_1, 1000);
-                                instance->SetBossState(DATA_PYROGAURD_EMBERSEER, IN_PROGRESS);
-                            }
+                        case EVENT_YELL_FREE:
+                            Talk(YELL_FREE_OF_BONDS);
                             break;
-                        }
                         case EVENT_ENTER_COMBAT:
-                            AttackStart(me->SelectNearestPlayer(30.0f));
+                            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+                            me->SetImmuneToPC(false);
+                            if (Player* player = me->SelectNearestPlayer(60.0f))
+                                AttackStart(player);
+                            else
+                                Reset(); // nobody is left in the room
                             break;
                         default:
                             break;
@@ -366,6 +358,7 @@ public:
                 me->SetImmuneToAll(false);
                 me->InterruptSpell(CURRENT_CHANNELED_SPELL);
                 _events.CancelEvent(EVENT_ENCAGED_EMBERSEER);
+                DoZoneInCombat();
             }
 
             if (data == 1 && value == 2)

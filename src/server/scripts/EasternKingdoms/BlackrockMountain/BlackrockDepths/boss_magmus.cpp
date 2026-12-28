@@ -47,7 +47,7 @@ class boss_magmus : public CreatureScript
 
         struct boss_magmusAI : public ScriptedAI
         {
-            boss_magmusAI(Creature* creature) : ScriptedAI(creature) { }
+            boss_magmusAI(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()) { }
 
             void Reset() override
             {
@@ -58,6 +58,13 @@ class boss_magmus : public CreatureScript
             {
                 _events.SetPhase(PHASE_ONE);
                 _events.ScheduleEvent(EVENT_FIERY_BURST, 5000);
+                _instance->SetData(TYPE_IRON_HALL, IN_PROGRESS);
+            }
+
+            void EnterEvadeMode(EvadeReason why) override
+            {
+                ScriptedAI::EnterEvadeMode(why);
+                _instance->SetData(TYPE_IRON_HALL, NOT_STARTED);
             }
 
             void DamageTaken(Unit* /*attacker*/, uint32& damage) override
@@ -98,11 +105,11 @@ class boss_magmus : public CreatureScript
 
             void JustDied(Unit* /*killer*/) override
             {
-                if (InstanceScript* instance = me->GetInstanceScript())
-                    instance->HandleGameObject(instance->GetGuidData(DATA_THRONE_DOOR), true);
+                _instance->SetData(TYPE_IRON_HALL, DONE);
             }
 
         private:
+            InstanceScript* _instance;
             EventMap _events;
         };
 

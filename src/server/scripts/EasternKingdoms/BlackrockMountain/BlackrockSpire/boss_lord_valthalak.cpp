@@ -75,7 +75,7 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
-            instance->SetData(DATA_LORD_VALTHALAK, DONE);
+            _JustDied();
         }
 
         void UpdateAI(uint32 diff) override

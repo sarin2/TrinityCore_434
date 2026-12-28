@@ -46,10 +46,22 @@ enum Phases
     PHASE_TWO                   = 2
 };
 
-#define GOSSIP_ITEM_TEACH_1 "Teach me the art of smelting dark iron"
-#define GOSSIP_ITEM_TEACH_2 "Continue..."
-#define GOSSIP_ITEM_TEACH_3 "[PH] Continue..."
-#define GOSSIP_ITEM_TRIBUTE "I want to pay tribute"
+enum Gossips
+{
+    GOSSIP_MENU_GLOOMREL        = 1945,
+    GOSSIP_OPTION_TRIBUTE       = 0,
+    GOSSIP_OPTION_TEACH         = 1,
+    GOSSIP_TEXT_TRIBUTE         = 2604,
+    GOSSIP_TEXT_TEACH           = 2606,
+
+    GOSSIP_MENU_DOOMREL         = 1947,
+    GOSSIP_OPTION_CHALLENGE     = 0
+};
+
+enum Texts
+{
+    SAY_CHALLENGED              = 0     // Doom'rel
+};
 
 class boss_gloomrel : public CreatureScript
 {
@@ -63,10 +75,10 @@ public:
         bool GossipHello(Player* player) override
         {
             if (player->GetQuestRewardStatus(QUEST_SPECTRAL_CHALICE) == 1 && player->GetSkillValue(SKILL_MINING) >= DATA_SKILLPOINT_MIN && !player->HasSpell(SPELL_SMELT_DARK_IRON))
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_TEACH_1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+                AddGossipItemFor(player, GOSSIP_MENU_GLOOMREL, GOSSIP_OPTION_TEACH, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
 
             if (player->GetQuestRewardStatus(QUEST_SPECTRAL_CHALICE) == 0 && player->GetSkillValue(SKILL_MINING) >= DATA_SKILLPOINT_MIN)
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_TRIBUTE, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
+                AddGossipItemFor(player, GOSSIP_MENU_GLOOMREL, GOSSIP_OPTION_TRIBUTE, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
 
             SendGossipMenuFor(player, player->GetGossipTextId(me), me->GetGUID());
             return true;
@@ -79,19 +91,11 @@ public:
             switch (action)
             {
                 case GOSSIP_ACTION_INFO_DEF + 1:
-                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_TEACH_2, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 11);
-                    SendGossipMenuFor(player, 2606, me->GetGUID());
-                    break;
-                case GOSSIP_ACTION_INFO_DEF + 11:
-                    CloseGossipMenuFor(player);
+                    SendGossipMenuFor(player, GOSSIP_TEXT_TEACH, me->GetGUID());
                     player->CastSpell(player, SPELL_LEARN_SMELT, false);
                     break;
                 case GOSSIP_ACTION_INFO_DEF + 2:
-                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_TEACH_3, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 22);
-                    SendGossipMenuFor(player, 2604, me->GetGUID());
-                    break;
-                case GOSSIP_ACTION_INFO_DEF + 22:
-                    CloseGossipMenuFor(player);
+                    SendGossipMenuFor(player, GOSSIP_TEXT_TRIBUTE, me->GetGUID());
                     if (InstanceScript* instance = me->GetInstanceScript())
                     {
                         //are 5 minutes expected? go template may have data to despawn when used at quest
@@ -127,9 +131,6 @@ enum DoomrelEvents
     EVENT_SUMMON_VOIDWALKERS                               = 5
 };
 
-#define GOSSIP_ITEM_CHALLENGE   "Your bondage is at an end, Doom'rel. I challenge you!"
-#define GOSSIP_SELECT_DOOMREL   "[PH] Continue..."
-
 class boss_doomrel : public CreatureScript
 {
     public:
@@ -143,36 +144,19 @@ class boss_doomrel : public CreatureScript
                 _instance = creature->GetInstanceScript();
             }
 
-            bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 gossipListId) override
+            // He only starts the event, he himself fights as the last one
+            bool GossipSelect(Player* player, uint32 menuId, uint32 gossipListId) override
             {
-                uint32 const action = player->PlayerTalkClass->GetGossipOptionAction(gossipListId);
-                ClearGossipMenuFor(player);
+                if (menuId != GOSSIP_MENU_DOOMREL || gossipListId != GOSSIP_OPTION_CHALLENGE)
+                    return false;
 
-                switch (action)
-                {
-                    case GOSSIP_ACTION_INFO_DEF + 1:
-                        AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_SELECT_DOOMREL, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
-                        SendGossipMenuFor(player, 2605, me->GetGUID());
-                        break;
-                    case GOSSIP_ACTION_INFO_DEF + 2:
-                        CloseGossipMenuFor(player);
-                        //start event here
-                        me->SetFaction(FACTION_DARK_IRON_DWARVES);
-                        me->SetImmuneToPC(false);
-                        me->AI()->AttackStart(player);
-                        InstanceScript* instance = me->GetInstanceScript();
-                        if (instance)
-                            instance->SetGuidData(DATA_EVENSTARTER, player->GetGUID());
-                        break;
-                }
-                return true;
-            }
+                CloseGossipMenuFor(player);
+                if (_instance->GetData(TYPE_TOMB_OF_SEVEN) == IN_PROGRESS || _instance->GetData(TYPE_TOMB_OF_SEVEN) == DONE)
+                    return true;
 
-            bool GossipHello(Player* player) override
-            {
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_CHALLENGE, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-                SendGossipMenuFor(player, 2601, me->GetGUID());
-
+                me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                Talk(SAY_CHALLENGED);
+                _instance->SetGuidData(DATA_EVENSTARTER, player->GetGUID());
                 return true;
             }
 

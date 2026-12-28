@@ -22,7 +22,7 @@
 
 namespace BlackrockSpire
 {
-uint32 const EncounterCount         = 23;
+uint32 const EncounterCount         = 24;
 
 #define BRSScriptName "instance_blackrock_spire"
 constexpr char const* DataHeader =    "BRS";
@@ -53,7 +53,21 @@ enum BRSDataTypes
     DATA_HALL_RUNE_5                = 20,
     DATA_HALL_RUNE_6                = 21,
     DATA_HALL_RUNE_7                = 22,
-    DATA_SCARSHIELD_INFILTRATOR     = 23
+    DATA_SOLAKAR_FLAMEWREATH        = 23,
+    DATA_SCARSHIELD_INFILTRATOR     = 24
+};
+
+enum BRSActions
+{
+    // Blackrock Stadium
+    ACTION_START_STADIUM            = 1,
+    ACTION_STADIUM_FAILED           = 2,
+    ACTION_PLAYER_DIED              = 3,
+    ACTION_REND_MOUNT               = 4,
+    ACTION_SUMMON_GYTH              = 5,
+    ACTION_GYTH_MOUNTED             = 6,
+    ACTION_REND_DISMOUNT            = 7,
+    ACTION_REND_DEAD                = 8
 };
 
 enum BRSCreaturesIds
@@ -77,7 +91,11 @@ enum BRSCreaturesIds
     NPC_BLACKHAND_VETERAN           = 9819,
     NPC_BLACKHAND_INCARCERATOR      = 10316,
     NPC_LORD_VICTOR_NEFARIUS        = 10162,
-    NPC_SCARSHIELD_INFILTRATOR      = 10299
+    NPC_SCARSHIELD_INFILTRATOR      = 10299,
+    NPC_ROOKERY_GUARDIAN            = 10258,
+    NPC_ROOKERY_HATCHER             = 10683,
+    NPC_ROOKERY_WHELP               = 10161,
+    NPC_SOLAKAR_FLAMEWREATH         = 10264
 };
 
 enum BRSAdditionalData
@@ -93,6 +111,7 @@ enum BRSAdditionalData
 enum BRSGameObjectsIds
 {
     GO_WHELP_SPAWNER                = 175622, // trap spawned by go id 175124
+    GO_ROOKERY_EGG                  = 175124,
     // Doors
     GO_EMBERSEER_IN                 = 175244, // First door to Pyroguard Emberseer
     GO_DOORS                        = 175705, // Second door to Pyroguard Emberseer

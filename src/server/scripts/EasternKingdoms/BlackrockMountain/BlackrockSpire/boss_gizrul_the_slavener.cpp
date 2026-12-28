@@ -18,6 +18,7 @@
 #include "ScriptMgr.h"
 #include "blackrock_spire.h"
 #include "MotionMaster.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "TemporarySummon.h"
 
@@ -32,7 +33,8 @@ enum Spells
 
 enum Paths
 {
-    GIZRUL_PATH                     = 402450
+    GIZRUL_PATH                     = 402450,
+    GIZRUL_LAST_POINT               = 5
 };
 
 enum Events
@@ -56,9 +58,19 @@ public:
             _Reset();
         }
 
-        void IsSummonedBy(Unit* /*summoner*/) override
+        // His spawn group is active after the death of Halycon
+        void JustAppeared() override
         {
+            BossAI::JustAppeared();
             me->GetMotionMaster()->MovePath(GIZRUL_PATH, false);
+        }
+
+        void MovementInform(uint32 type, uint32 id) override
+        {
+            // He comes for the killers of Halycon
+            if (type == WAYPOINT_MOTION_TYPE && id == GIZRUL_LAST_POINT && !me->IsInCombat())
+                if (Player* player = me->SelectNearestPlayer(50.0f))
+                    AttackStart(player);
         }
 
         void JustEngagedWith(Unit* who) override

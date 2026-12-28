@@ -46,15 +46,17 @@ public:
 
         bool GossipHello(Player* /*player*/) override
         {
+            uint32 const door = me->GetGUID() == instance->GetGuidData(DATA_SF_BRAZIER_N) ? DATA_GOLEM_DOOR_N : DATA_GOLEM_DOOR_S;
+            // It burns already
+            if (instance->GetData(door) == DONE || instance->GetData(TYPE_LYCEUM) == DONE)
+                return true;
+
+            // If used brazier open linked doors (North or South)
+            instance->SetData(door, DONE);
             if (instance->GetData(TYPE_LYCEUM) == IN_PROGRESS)
                 instance->SetData(TYPE_LYCEUM, DONE);
             else
                 instance->SetData(TYPE_LYCEUM, IN_PROGRESS);
-            // If used brazier open linked doors (North or South)
-            if (me->GetGUID() == instance->GetGuidData(DATA_SF_BRAZIER_N))
-                instance->HandleGameObject(instance->GetGuidData(DATA_GOLEM_DOOR_N), true);
-            else if (me->GetGUID() == instance->GetGuidData(DATA_SF_BRAZIER_S))
-                instance->HandleGameObject(instance->GetGuidData(DATA_GOLEM_DOOR_S), true);
             return false;
         }
     };
@@ -71,8 +73,16 @@ enum Grimstone
     NPC_GRIMSTONE                                          = 10096,
     NPC_THELDREN                                           = 16059,
 
-    //4 or 6 in total? 1+2+1 / 2+2+2 / 3+3. Depending on this, code should be changed.
-    MAX_NPC_AMOUNT                                         = 4
+    MAX_GROUPS                                             = 2
+};
+
+// Four animals of one kind come at once
+Position const RingMobPositions[] =
+{
+    { 608.960f, -235.322f, -53.907f, 1.857f },
+    { 606.660f, -234.644f, -53.907f, 1.857f },
+    { 609.640f, -237.620f, -53.907f, 1.857f },
+    { 607.340f, -236.945f, -53.907f, 1.857f }
 };
 
 uint32 RingMob[]=
@@ -104,7 +114,7 @@ public:
     {
         if (InstanceScript* instance = player->GetInstanceScript())
         {
-            if (instance->GetData(TYPE_RING_OF_LAW) == IN_PROGRESS || instance->GetData(TYPE_RING_OF_LAW) == DONE)
+            if (!player->IsAlive() || instance->GetData(TYPE_RING_OF_LAW) == IN_PROGRESS || instance->GetData(TYPE_RING_OF_LAW) == DONE)
                 return false;
 
             instance->SetData(TYPE_RING_OF_LAW, IN_PROGRESS);
@@ -135,69 +145,56 @@ public:
 
     struct npc_grimstoneAI : public EscortAI
     {
-        npc_grimstoneAI(Creature* creature) : EscortAI(creature)
-        {
-            Initialize();
-            instance = creature->GetInstanceScript();
-            MobSpawnId = rand32() % 6;
-        }
-
-        void Initialize()
-        {
-            EventPhase = 0;
-            Event_Timer = 1000;
-
-            MobCount = 0;
-            MobDeath_Timer = 0;
-
-            for (uint8 i = 0; i < MAX_NPC_AMOUNT; ++i)
-                RingMobGUID[i].Clear();
-
-            RingBossGUID.Clear();
-
-            CanWalk = false;
-        }
-
-        InstanceScript* instance;
-
-        uint8 EventPhase;
-        uint32 Event_Timer;
-
-        uint8 MobSpawnId;
-        uint8 MobCount;
-        uint32 MobDeath_Timer;
-
-        ObjectGuid RingMobGUID[4];
-        ObjectGuid RingBossGUID;
-
-        bool CanWalk;
+        npc_grimstoneAI(Creature* creature) : EscortAI(creature), _instance(creature->GetInstanceScript()), _opponents(me),
+            _eventPhase(0), _eventTimer(1), _ringMob(RingMob[urand(0, 5)]), _groupCount(0) { }
 
         void Reset() override
         {
-            Initialize();
-
             me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
         }
 
-        /// @todo move them to center
-        void SummonRingMob()
+        // Nobody is left in the ring
+        void DoAction(int32 action) override
         {
-            if (Creature* tmp = me->SummonCreature(RingMob[MobSpawnId], 608.960f, -235.322f, -53.907f, 1.857f, TEMPSUMMON_DEAD_DESPAWN, 0))
-                RingMobGUID[MobCount] = tmp->GetGUID();
+            if (action != ACTION_RING_OF_LAW_FAILED)
+                return;
 
-            ++MobCount;
-
-            if (MobCount == MAX_NPC_AMOUNT)
-                MobDeath_Timer = 2500;
+            _opponents.DespawnAll();
+            me->DespawnOrUnsummon();
         }
 
-        /// @todo move them to center
-        void SummonRingBoss()
+        void JustSummoned(Creature* summon) override
         {
-            if (Creature* tmp = me->SummonCreature(RingBoss[rand32() % 6], 644.300f, -175.989f, -53.739f, 3.418f, TEMPSUMMON_DEAD_DESPAWN, 0))
-                RingBossGUID = tmp->GetGUID();
+            _opponents.Summon(summon);
+        }
 
-            MobDeath_Timer = 2500;
+        // Opponents that are taken away after a wipe do not count
+        void SummonedCreatureDespawn(Creature* summon) override
+        {
+            _opponents.Despawn(summon);
+        }
+
+        void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
+        {
+            _opponents.Despawn(summon);
+            if (_eventTimer || !_opponents.empty())
+                return;
+
+            if (_eventPhase == 6 && _groupCount == MAX_GROUPS)
+                _eventTimer = 1500;
+            else if (_eventPhase == 9 && _instance->GetData(TYPE_RING_OF_LAW) == IN_PROGRESS)
+            {
+                _instance->UpdateEncounterStateForKilledCreature(NPC_GRIMSTONE, me);
+                _instance->SetData(TYPE_RING_OF_LAW, DONE);
+                me->DespawnOrUnsummon(1000);
+            }
+        }
+
+        void SummonRingMobs()
+        {
+            ++_groupCount;
+            for (Position const& pos : RingMobPositions)
+                me->SummonCreature(_ringMob, pos, TEMPSUMMON_DEAD_DESPAWN, 0);
         }
 
         void WaypointReached(uint32 waypointId, uint32 /*pathId*/) override
@@ -206,149 +203,99 @@ public:
             {
                 case 0:
                     Talk(SAY_TEXT1);
-                    CanWalk = false;
-                    Event_Timer = 5000;
+                    SetEscortPaused(true);
+                    _eventTimer = 4000;
                     break;
                 case 1:
                     Talk(SAY_TEXT2);
-                    CanWalk = false;
-                    Event_Timer = 5000;
+                    SetEscortPaused(true);
+                    _eventTimer = 4000;
                     break;
                 case 2:
-                    CanWalk = false;
+                    // hidden in the corner until the animals are dead
+                    SetEscortPaused(true);
                     break;
                 case 3:
                     Talk(SAY_TEXT3);
                     break;
                 case 4:
                     Talk(SAY_TEXT4);
-                    CanWalk = false;
-                    Event_Timer = 5000;
-                    break;
-                case 5:
-                    instance->UpdateEncounterStateForKilledCreature(NPC_GRIMSTONE, me);
-                    instance->SetData(TYPE_RING_OF_LAW, DONE);
-                    TC_LOG_DEBUG("scripts", "npc_grimstone: event reached end and set complete.");
+                    SetEscortPaused(true);
+                    _eventTimer = 4500;
                     break;
             }
         }
 
         void HandleGameObject(uint32 id, bool open)
         {
-            instance->HandleGameObject(instance->GetGuidData(id), open);
+            _instance->HandleGameObject(_instance->GetGuidData(id), open);
         }
 
         void UpdateAI(uint32 diff) override
         {
-            if (MobDeath_Timer)
+            if (_eventTimer)
             {
-                if (MobDeath_Timer <= diff)
+                if (_eventTimer <= diff)
                 {
-                    MobDeath_Timer = 2500;
-
-                    if (RingBossGUID)
+                    _eventTimer = 0;
+                    switch (_eventPhase++)
                     {
-                        Creature* boss = ObjectAccessor::GetCreature(*me, RingBossGUID);
-                        if (boss && !boss->IsAlive() && boss->isDead())
-                        {
-                            RingBossGUID.Clear();
-                            Event_Timer = 5000;
-                            MobDeath_Timer = 0;
-                            return;
-                        }
-                        return;
+                        case 0:
+                            // he sets off two seconds later
+                            Start(false, false);
+                            _eventTimer = 2000;
+                            break;
+                        case 1:
+                            Talk(SAY_TEXT5);
+                            break;
+                        case 2:
+                            SetEscortPaused(false);
+                            break;
+                        case 3:
+                            HandleGameObject(DATA_ARENA1, true);
+                            _eventTimer = 1000;
+                            break;
+                        case 4:
+                            SetEscortPaused(false);
+                            me->SetVisible(false);
+                            SummonRingMobs();
+                            _eventTimer = 16000;
+                            break;
+                        case 5:
+                            SummonRingMobs();
+                            break;
+                        case 6:
+                            me->SetVisible(true);
+                            HandleGameObject(DATA_ARENA1, false);
+                            Talk(SAY_TEXT6);
+                            SetEscortPaused(false);
+                            break;
+                        case 7:
+                            HandleGameObject(DATA_ARENA2, true);
+                            _eventTimer = 2000;
+                            break;
+                        case 8:
+                            me->SetVisible(false);
+                            me->SummonCreature(RingBoss[urand(0, 5)], 644.300f, -175.989f, -53.739f, 3.418f, TEMPSUMMON_DEAD_DESPAWN, 0);
+                            break;
+                        default:
+                            break;
                     }
-
-                    for (uint8 i = 0; i < MAX_NPC_AMOUNT; ++i)
-                    {
-                        Creature* mob = ObjectAccessor::GetCreature(*me, RingMobGUID[i]);
-                        if (mob && !mob->IsAlive() && mob->isDead())
-                        {
-                            RingMobGUID[i].Clear();
-                            --MobCount;
-
-                            //seems all are gone, so set timer to continue and discontinue this
-                            if (!MobCount)
-                            {
-                                Event_Timer = 5000;
-                                MobDeath_Timer = 0;
-                            }
-                        }
-                    }
-                } else MobDeath_Timer -= diff;
+                }
+                else
+                    _eventTimer -= diff;
             }
 
-            if (Event_Timer)
-            {
-                if (Event_Timer <= diff)
-                {
-                    switch (EventPhase)
-                    {
-                    case 0:
-                        Talk(SAY_TEXT5);
-                        HandleGameObject(DATA_ARENA4, false);
-                        Start(false, false);
-                        CanWalk = true;
-                        Event_Timer = 0;
-                        break;
-                    case 1:
-                        CanWalk = true;
-                        Event_Timer = 0;
-                        break;
-                    case 2:
-                        Event_Timer = 2000;
-                        break;
-                    case 3:
-                        HandleGameObject(DATA_ARENA1, true);
-                        Event_Timer = 3000;
-                        break;
-                    case 4:
-                        CanWalk = true;
-                        me->SetVisible(false);
-                        SummonRingMob();
-                        Event_Timer = 8000;
-                        break;
-                    case 5:
-                        SummonRingMob();
-                        SummonRingMob();
-                        Event_Timer = 8000;
-                        break;
-                    case 6:
-                        SummonRingMob();
-                        Event_Timer = 0;
-                        break;
-                    case 7:
-                        me->SetVisible(true);
-                        HandleGameObject(DATA_ARENA1, false);
-                        Talk(SAY_TEXT6);
-                        CanWalk = true;
-                        Event_Timer = 0;
-                        break;
-                    case 8:
-                        HandleGameObject(DATA_ARENA2, true);
-                        Event_Timer = 5000;
-                        break;
-                    case 9:
-                        me->SetVisible(false);
-                        SummonRingBoss();
-                        Event_Timer = 0;
-                        break;
-                    case 10:
-                        //if quest, complete
-                        HandleGameObject(DATA_ARENA2, false);
-                        HandleGameObject(DATA_ARENA3, true);
-                        HandleGameObject(DATA_ARENA4, true);
-                        CanWalk = true;
-                        Event_Timer = 0;
-                        break;
-                    }
-                    ++EventPhase;
-                } else Event_Timer -= diff;
-            }
+            EscortAI::UpdateAI(diff);
+        }
 
-            if (CanWalk)
-                EscortAI::UpdateAI(diff);
-           }
+    private:
+        InstanceScript* _instance;
+        SummonList _opponents;
+        uint8 _eventPhase;
+        uint32 _eventTimer;
+        uint32 _ringMob;
+        uint8 _groupCount;
     };
 
     CreatureAI* GetAI(Creature* creature) const override

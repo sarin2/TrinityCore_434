@@ -80,7 +80,8 @@ public:
                 switch (eventId)
                 {
                     case EVENT_SHOOT:
-                        DoCastVictim(SPELL_SHOOT);
+                        if (!me->IsWithinMeleeRange(me->GetVictim()))
+                            DoCastVictim(SPELL_SHOOT);
                         events.ScheduleEvent(EVENT_SHOOT, 500);
                         break;
                     case EVENT_STUN_BOMB:
