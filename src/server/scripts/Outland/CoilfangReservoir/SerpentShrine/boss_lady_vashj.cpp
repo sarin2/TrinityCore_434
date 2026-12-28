@@ -33,6 +33,7 @@ EndScriptData */
 #include "ScriptedCreature.h"
 #include "serpent_shrine.h"
 #include "Spell.h"
+#include "SpellAuras.h"
 #include "TemporarySummon.h"
 #include "WorldSession.h"
 
@@ -82,6 +83,10 @@ enum LadyVashj
 #define SPOREBAT_O                  5.223932f
 
 
+
+// her opening speech: a player has come up to the platform (its edge is about 60 yards away from her)
+constexpr float INTRO_DISTANCE = 70.0f;
+constexpr float INTRO_HEIGHT = 15.0f;
 
 #define TEXT_NOT_INITIALIZED          "Instance script not initialized"
 #define TEXT_ALREADY_DEACTIVATED      "Already deactivated"
@@ -171,7 +176,7 @@ public:
             AggroTimer = 19000;
             ShockBlastTimer = 1 + rand32() % 60000;
             EntangleTimer = 30000;
-            StaticChargeTimer = 10000 + rand32() % 15000;
+            StaticChargeTimer = urand(8000, 19000);
             ForkedLightningTimer = 2000;
             CheckTimer = 15000;
             EnchantedElementalTimer = 5000;
@@ -233,9 +238,32 @@ public:
             }
 
             instance->SetData(DATA_LADYVASHJEVENT, NOT_STARTED);
-            instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_PARALYZE);
+            RemoveTaintedCores();
 
             me->SetCorpseDelay(1000*60*60);
+        }
+
+        void RemoveTaintedCores()
+        {
+            for (MapReference const& ref : me->GetMap()->GetPlayers())
+            {
+                if (Player* player = ref.GetSource())
+                {
+                    player->DestroyItemCount(ITEM_TAINTED_CORE, 1, true);
+                    player->RemoveAurasDueToSpell(SPELL_PARALYZE);
+                }
+            }
+        }
+
+        // Every shield generator that is switched off costs her 5 percent of her health
+        void ShieldGeneratorDeactivated(uint8 index)
+        {
+            if (Creature* channel = ObjectAccessor::GetCreature(*me, ShieldGeneratorChannel[index]))
+                channel->setDeathState(JUST_DIED); // call Unsummon()
+
+            uint64 const loss = me->CountPctFromMaxHealth(5);
+            if (me->GetHealth() > loss)
+                me->SetHealth(me->GetHealth() - loss);
         }
 
         // The bearer of a tainted core can not move, the core has to be passed on
@@ -249,21 +277,33 @@ public:
 
                 if (!player->HasItemCount(ITEM_TAINTED_CORE))
                     player->RemoveAurasDueToSpell(SPELL_PARALYZE);
-                else if (player->IsAlive() && !player->HasAura(SPELL_PARALYZE))
-                    player->CastSpell(player, SPELL_PARALYZE, true);
+                else if (player->IsAlive())
+                {
+                    if (!player->HasAura(SPELL_PARALYZE))
+                        player->CastSpell(player, SPELL_PARALYZE, true);
+
+                    // renewed as long as he holds the core, a player who leaves or logs out gets free by himself
+                    if (Aura* paralyze = player->GetAura(SPELL_PARALYZE))
+                        if (paralyze->IsPermanent() || paralyze->GetDuration() < 5000)
+                        {
+                            paralyze->SetMaxDuration(10000);
+                            paralyze->SetDuration(10000);
+                        }
+                }
             }
         }
 
-        // Called when a tainted elemental dies
-        void EventTaintedElementalDeath()
+        // Called when a tainted elemental dies or leaves
+        void EventTaintedElementalGone()
         {
-            // the next will spawn 50 seconds after the previous one's death
+            // the next will spawn 50 seconds after the previous one is gone
             if (TaintedElementalTimer > 50000)
                 TaintedElementalTimer = 50000;
         }
-        void KilledUnit(Unit* /*victim*/) override
+        void KilledUnit(Unit* victim) override
         {
-            Talk(SAY_SLAY);
+            if (victim->GetTypeId() == TYPEID_PLAYER)
+                Talk(SAY_SLAY);
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -285,10 +325,7 @@ public:
         void JustEngagedWith(Unit* who) override
         {
             // remove old tainted cores to prevent cheating in phase 2
-            Map::PlayerList const& PlayerList = me->GetMap()->GetPlayers();
-            for (Map::PlayerList::const_iterator itr = PlayerList.begin(); itr != PlayerList.end(); ++itr)
-                if (Player* player = itr->GetSource())
-                    player->DestroyItemCount(31088, 1, true);
+            RemoveTaintedCores();
             StartEvent(); // this is JustEngagedWith(), so were are 100% in combat, start the event
 
             if (Phase != 2)
@@ -298,7 +335,9 @@ public:
         void MoveInLineOfSight(Unit* who) override
 
         {
-            if (!Intro)
+            // she speaks to the raid that comes onto her platform
+            if (!Intro && who->GetTypeId() == TYPEID_PLAYER && who->IsAlive() && !who->ToPlayer()->IsGameMaster()
+                && me->IsWithinDist2d(who, INTRO_DISTANCE) && me->GetDistanceZ(who) < INTRO_HEIGHT)
             {
                 Intro = true;
                 Talk(SAY_INTRO);
@@ -313,9 +352,6 @@ public:
                 float attackRadius = me->GetAttackDistance(who);
                 if (me->IsWithinDistInMap(who, attackRadius) && me->GetDistanceZ(who) <= CREATURE_Z_ATTACK_RANGE && me->IsWithinLOSInMap(who))
                 {
-                    if (!me->IsInCombat()) // AttackStart() sets UNIT_FLAG_IN_COMBAT, so this msut be before attacking
-                        StartEvent();
-
                     if (Phase != 2)
                         AttackStart(who);
                 }
@@ -390,7 +426,7 @@ public:
                     if (target && !target->HasAura(SPELL_STATIC_CHARGE_TRIGGER))
                         DoCast(target, SPELL_STATIC_CHARGE_TRIGGER); // cast Static Charge every 2 seconds for 20 seconds
 
-                    StaticChargeTimer = 10000 + rand32() % 20000;
+                    StaticChargeTimer = urand(8000, 19000);
                 } else StaticChargeTimer -= diff;
 
                 // EntangleTimer
@@ -552,11 +588,8 @@ public:
                     // Start Phase 3
                     if (instance->GetData(DATA_CANSTARTPHASE3))
                     {
-                        // set life 50%
-                        me->SetHealth(me->CountPctFromMaxHealth(50));
-
                         me->RemoveAurasDueToSpell(SPELL_MAGIC_BARRIER);
-                        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_PARALYZE);
+                        RemoveTaintedCores();
 
                         Talk(SAY_PHASE3);
 
@@ -694,7 +727,7 @@ public:
         void Initialize()
         {
             PoisonBoltTimer = 5000 + rand32() % 5000;
-            DespawnTimer = 30000;
+            DespawnTimer = 15000;
         }
 
         InstanceScript* instance;
@@ -707,10 +740,15 @@ public:
             Initialize();
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void InformVashj()
         {
             if (Creature* vashj = ObjectAccessor::GetCreature((*me), instance->GetGuidData(DATA_LADYVASHJ)))
-                ENSURE_AI(boss_lady_vashj::boss_lady_vashjAI, vashj->AI())->EventTaintedElementalDeath();
+                ENSURE_AI(boss_lady_vashj::boss_lady_vashjAI, vashj->AI())->EventTaintedElementalGone();
+        }
+
+        void JustDied(Unit* /*killer*/) override
+        {
+            InformVashj();
         }
 
         void JustEngagedWith(Unit* who) override
@@ -734,10 +772,9 @@ public:
             // DespawnTimer
             if (DespawnTimer <= diff)
             {
-                // call Unsummon()
-                me->setDeathState(DEAD);
-
-                // to prevent crashes
+                // nobody killed it in time
+                InformVashj();
+                me->DespawnOrUnsummon();
                 DespawnTimer = 1000;
             } else DespawnTimer -= diff;
         }
@@ -963,10 +1000,7 @@ static void DeactivateShieldGenerator(Player* player, GameObject* generator)
         return;
     }
 
-    // get and remove channel
-    if (Unit* channel = ObjectAccessor::GetCreature(*vashj, vashjAI->ShieldGeneratorChannel[channelIdentifier]))
-        channel->setDeathState(JUST_DIED); // call Unsummon()
-
+    vashjAI->ShieldGeneratorDeactivated(channelIdentifier);
     instance->SetData(identifier, 1);
 
     player->DestroyItemCount(ITEM_TAINTED_CORE, 1, true);
@@ -986,22 +1020,16 @@ public:
             return true;
         }
 
-        Unit* target = targets.GetUnitTarget();
-        if (!target)
-            return true;
-
-        if (target->GetTypeId() != TYPEID_PLAYER)
-            return false;
-
-        if (target != player)
-        {
-            player->DestroyItemCount(ITEM_TAINTED_CORE, 1, true);
-            player->RemoveAurasDueToSpell(SPELL_PARALYZE);
-            player->CastSpell(target, 38134, true);
-        }
-        return true;
+        // the normal cast of the item throws it, that costs nothing when the target can not catch it (dead, too far away, bags full, has a core already)
+        return false;
     }
 
+    // Thrown, used up or expired: the bearer is free again
+    bool OnRemove(Player* player, Item* /*item*/) override
+    {
+        player->RemoveAurasDueToSpell(SPELL_PARALYZE);
+        return false;
+    }
 };
 
 // 185051, 185052, 185053, 185054 - Shield Generator

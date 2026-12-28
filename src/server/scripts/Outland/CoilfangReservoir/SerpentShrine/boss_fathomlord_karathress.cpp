@@ -36,11 +36,9 @@ enum FathomlordKarathress
 {
     SAY_AGGRO                       = 0,
     SAY_GAIN_BLESSING               = 1,
-    SAY_GAIN_ABILITY1               = 2,
-    SAY_GAIN_ABILITY2               = 3,
-    SAY_GAIN_ABILITY3               = 4,
-    SAY_SLAY                        = 5,
-    SAY_DEATH                       = 6,
+    SAY_GAIN_ABILITY                = 2,
+    SAY_SLAY                        = 3,
+    SAY_DEATH                       = 4,
 
     //Karathress spells
     SPELL_CATACLYSMIC_BOLT          = 38441,
@@ -76,10 +74,6 @@ enum FathomlordKarathress
     SPELL_SUMMON_CYCLONE            = 38337,
     SPELL_CYCLONE_CYCLONE           = 29538,
 
-    //Yells and Quotes
-    SOUND_GAIN_BLESSING_OF_TIDES    = 11278,
-    SOUND_MISC                      = 11283,
-
     //Summoned Unit GUIDs
     CREATURE_CYCLONE                = 22104,
     CREATURE_FATHOM_SPOREBAT        = 22120,
@@ -95,9 +89,6 @@ enum FathomlordKarathress
 #define OLUM_Y                     -542.76f
 #define OLUM_Z                     -7.54773f
 #define OLUM_O                     0.401581f
-
-#define SAY_GAIN_BLESSING_OF_TIDES      "Your overconfidence will be your undoing! Guards, lend me your strength!"
-#define SAY_MISC                        "Alana be'lendor!" //don't know what use this
 
 #define MAX_ADVISORS 3
 //Fathom-Lord Karathress AI
@@ -141,6 +132,7 @@ public:
         void Reset() override
         {
             Initialize();
+            me->UnsummonAllTotems();
 
             ObjectGuid RAdvisors[MAX_ADVISORS];
             RAdvisors[0] = instance->GetGuidData(DATA_SHARKKIS);
@@ -164,20 +156,32 @@ public:
 
         void EventSharkkisDeath()
         {
-            Talk(SAY_GAIN_ABILITY1);
-            DoCast(me, SPELL_POWER_OF_SHARKKIS);
+            if (!me->IsAlive())
+                return;
+
+            // also in the middle of another cast
+            Talk(SAY_GAIN_ABILITY);
+            DoCast(me, SPELL_POWER_OF_SHARKKIS, true);
         }
 
         void EventTidalvessDeath()
         {
-            Talk(SAY_GAIN_ABILITY2);
-            DoCast(me, SPELL_POWER_OF_TIDALVESS);
+            if (!me->IsAlive())
+                return;
+
+            // also in the middle of another cast
+            Talk(SAY_GAIN_ABILITY);
+            DoCast(me, SPELL_POWER_OF_TIDALVESS, true);
         }
 
         void EventCaribdisDeath()
         {
-            Talk(SAY_GAIN_ABILITY3);
-            DoCast(me, SPELL_POWER_OF_CARIBDIS);
+            if (!me->IsAlive())
+                return;
+
+            // also in the middle of another cast
+            Talk(SAY_GAIN_ABILITY);
+            DoCast(me, SPELL_POWER_OF_CARIBDIS, true);
         }
 
         void GetAdvisors()
@@ -198,9 +202,10 @@ public:
             instance->SetData(DATA_KARATHRESSEVENT, IN_PROGRESS);
         }
 
-        void KilledUnit(Unit* /*victim*/) override
+        void KilledUnit(Unit* victim) override
         {
-            Talk(SAY_SLAY);
+            if (victim->GetTypeId() == TYPEID_PLAYER)
+                Talk(SAY_SLAY);
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -208,6 +213,11 @@ public:
             Talk(SAY_DEATH);
 
             instance->SetData(DATA_KARATHRESSEVENT, DONE);
+
+            std::list<Creature*> cyclones;
+            me->GetCreatureListWithEntryInGrid(cyclones, CREATURE_CYCLONE, 200.0f);
+            for (Creature* cyclone : cyclones)
+                cyclone->DespawnOrUnsummon();
 
             //support for quest 10944
             me->SummonCreature(SEER_OLUM, OLUM_X, OLUM_Y, OLUM_Z, OLUM_O, TEMPSUMMON_TIMED_DESPAWN, 3600000);
@@ -221,7 +231,7 @@ public:
         void UpdateAI(uint32 diff) override
         {
             //Only if not incombat check if the event is started
-            if (!me->IsInCombat() && instance->GetData(DATA_KARATHRESSEVENT))
+            if (!me->IsInCombat() && instance->GetData(DATA_KARATHRESSEVENT) == IN_PROGRESS)
             {
                 if (Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_KARATHRESSEVENT_STARTER)))
                 {
@@ -273,24 +283,20 @@ public:
             //Blessing of Tides Trigger
             if (!HealthAbovePct(75) && !BlessingOfTides)
             {
+                // every guard who is still alive lends him his strength, one application each
                 BlessingOfTides = true;
-                bool continueTriggering = false;
-                for (uint8 i = 0; i < MAX_ADVISORS; ++i)
-                    if (Advisors[i])
-                    {
-                        Creature* advisor = ObjectAccessor::GetCreature(*me, Advisors[i]);
-                        if (advisor && advisor->IsAlive())
-                        {
-                            continueTriggering = true;
-                            break;
-                        }
-                    }
-                if (continueTriggering)
+                bool blessed = false;
+                for (ObjectGuid const& guid : Advisors)
                 {
-                    DoCast(me, SPELL_BLESSING_OF_THE_TIDES);
-                    me->Yell(SAY_GAIN_BLESSING_OF_TIDES, LANG_UNIVERSAL);
-                    DoPlaySoundToSet(me, SOUND_GAIN_BLESSING_OF_TIDES);
+                    Creature* advisor = ObjectAccessor::GetCreature(*me, guid);
+                    if (advisor && advisor->IsAlive())
+                    {
+                        advisor->CastSpell(me, SPELL_BLESSING_OF_THE_TIDES, true);
+                        blessed = true;
+                    }
                 }
+                if (blessed)
+                    Talk(SAY_GAIN_BLESSING);
             }
 
             DoMeleeAttackIfReady();
@@ -369,7 +375,7 @@ public:
         void UpdateAI(uint32 diff) override
         {
             //Only if not incombat check if the event is started
-            if (!me->IsInCombat() && instance->GetData(DATA_KARATHRESSEVENT))
+            if (!me->IsInCombat() && instance->GetData(DATA_KARATHRESSEVENT) == IN_PROGRESS)
             {
                 if (Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_KARATHRESSEVENT_STARTER)))
                     AttackStart(target);
@@ -478,7 +484,7 @@ public:
         void Initialize()
         {
             FrostShock_Timer = 25000;
-            Spitfire_Timer = 60000;
+            Spitfire_Timer = 15000;
             PoisonCleansing_Timer = 30000;
             Earthbind_Timer = 45000;
         }
@@ -493,6 +499,7 @@ public:
         void Reset() override
         {
             Initialize();
+            me->UnsummonAllTotems();
 
             instance->SetData(DATA_KARATHRESSEVENT, NOT_STARTED);
         }
@@ -513,7 +520,7 @@ public:
         void UpdateAI(uint32 diff) override
         {
             //Only if not incombat check if the event is started
-            if (!me->IsInCombat() && instance->GetData(DATA_KARATHRESSEVENT))
+            if (!me->IsInCombat() && instance->GetData(DATA_KARATHRESSEVENT) == IN_PROGRESS)
             {
                 if (Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_KARATHRESSEVENT_STARTER)))
                     AttackStart(target);
@@ -549,7 +556,7 @@ public:
                 if (Unit* SpitfireTotem = me->FindNearestCreature(CREATURE_SPITFIRE_TOTEM, 100.0f))
                     SpitfireTotem->ToCreature()->AI()->AttackStart(me->GetVictim());
 
-                Spitfire_Timer = 60000;
+                Spitfire_Timer = urand(16000, 26000);
             }
             else
                 Spitfire_Timer -= diff;
@@ -591,7 +598,7 @@ public:
 
     struct boss_fathomguard_caribdisAI : public ScriptedAI
     {
-        boss_fathomguard_caribdisAI(Creature* creature) : ScriptedAI(creature)
+        boss_fathomguard_caribdisAI(Creature* creature) : ScriptedAI(creature), summons(creature)
         {
             Initialize();
             instance = creature->GetInstanceScript();
@@ -611,10 +618,22 @@ public:
         uint32 TidalSurge_Timer;
         uint32 Heal_Timer;
         uint32 Cyclone_Timer;
+        SummonList summons;
+
+        void JustSummoned(Creature* summon) override
+        {
+            summons.Summon(summon);
+        }
+
+        void SummonedCreatureDespawn(Creature* summon) override
+        {
+            summons.Despawn(summon);
+        }
 
         void Reset() override
         {
             Initialize();
+            summons.DespawnAll();
 
             instance->SetData(DATA_KARATHRESSEVENT, NOT_STARTED);
         }
@@ -634,7 +653,7 @@ public:
         void UpdateAI(uint32 diff) override
         {
             //Only if not incombat check if the event is started
-            if (!me->IsInCombat() && instance->GetData(DATA_KARATHRESSEVENT))
+            if (!me->IsInCombat() && instance->GetData(DATA_KARATHRESSEVENT) == IN_PROGRESS)
             {
                 if (Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_KARATHRESSEVENT_STARTER)))
                     AttackStart(target);
@@ -671,7 +690,7 @@ public:
                 //DoCast(me, SPELL_SUMMON_CYCLONE); // Doesn't work
                 Cyclone_Timer = 30000 + rand32() % 10000;
 
-                if (Creature* Cyclone = me->SummonCreature(CREATURE_CYCLONE, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), float(rand32() % 5), TEMPSUMMON_TIMED_DESPAWN, 15000))
+                if (Creature* Cyclone = me->SummonCreature(CREATURE_CYCLONE, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), float(rand32() % 5), TEMPSUMMON_TIMED_DESPAWN, 45000))
                 {
                     Cyclone->SetObjectScale(3.0f);
                     Cyclone->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
@@ -695,7 +714,7 @@ public:
 
                 if (unit && unit->IsAlive())
                     DoCast(unit, SPELL_HEAL);
-                Heal_Timer = 60000;
+                Heal_Timer = urand(20000, 55000);
             }
             else
                 Heal_Timer -= diff;

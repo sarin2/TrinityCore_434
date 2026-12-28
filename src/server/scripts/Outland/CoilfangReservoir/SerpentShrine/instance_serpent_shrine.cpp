@@ -29,12 +29,14 @@ EndScriptData */
 #include "InstanceScript.h"
 #include "Log.h"
 #include "Map.h"
+#include "ObjectMgr.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellScript.h"
 #include "Player.h"
 #include "serpent_shrine.h"
 #include "TemporarySummon.h"
+#include <algorithm>
 
 namespace SerpentShrine
 {
@@ -49,15 +51,24 @@ enum Misc
     NPC_COILFANG_FRENZY             = 21508,
     NPC_COILFANG_PRIESTESS          = 21220,
     NPC_COILFANG_SHATTERER          = 21301,
+    NPC_VASHJIR_HONOR_GUARD         = 21218,
+    NPC_GREYHEART_TECHNICIAN        = 21263,
 
     // Misc
-    MIN_KILLS                       = 30
+    MAX_FRENZIES                    = 25
 };
 
-
-//NOTE: there are 6 platforms
-//there should be 3 shatterers and 2 priestess on all platforms, total of 30 elites, else it won't work!
-//delete all other elites not on platforms! these mobs should only be on those platforms nowhere else.
+// The six platforms around The Lurker Below. The water boils only while the packs of all six are dead
+static constexpr float PlatformRadius = 45.0f;
+static Position const PlatformPositions[] =
+{
+    {  42.0f, -303.0f, 0.75f },
+    { 143.0f, -354.0f, 0.75f },
+    { -56.0f, -371.0f, 0.75f },
+    { -58.0f, -482.0f, 0.75f },
+    { 142.0f, -511.0f, 0.75f },
+    {  40.0f, -555.0f, 0.75f }
+};
 
 /* Serpentshrine cavern encounters:
 0 - Hydross The Unstable event
@@ -116,7 +127,92 @@ class instance_serpent_shrine : public InstanceMapScript
                 WaterCheckTimer = 500;
                 FrenzySpawnTimer = 2000;
                 DoSpawnFrenzy = false;
-                TrashCount = 0;
+                LoadPlatformPacks();
+            }
+
+            // The spawns are known before their grids are loaded
+            void LoadPlatformPacks()
+            {
+                CellObjectGuidsMap const* cells = sObjectMgr->GetMapObjectGuids(instance->GetId(), instance->GetDifficulty());
+                if (!cells)
+                    return;
+
+                for (auto const& cell : *cells)
+                {
+                    for (ObjectGuid::LowType spawnId : cell.second.creatures)
+                    {
+                        CreatureData const* data = sObjectMgr->GetCreatureData(spawnId);
+                        if (!data)
+                            continue;
+
+                        switch (data->id)
+                        {
+                            case NPC_COILFANG_PRIESTESS:
+                            case NPC_COILFANG_SHATTERER:
+                            case NPC_VASHJIR_HONOR_GUARD:
+                            case NPC_GREYHEART_TECHNICIAN:
+                                break;
+                            default:
+                                continue;
+                        }
+
+                        for (Position const& platform : PlatformPositions)
+                        {
+                            if (data->spawnPoint.IsInDist2d(&platform, PlatformRadius))
+                            {
+                                PlatformSpawnIds.push_back(spawnId);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            bool ArePlatformPacksDead() const
+            {
+                for (ObjectGuid::LowType spawnId : PlatformSpawnIds)
+                    if (!instance->GetCreatureRespawnTime(spawnId))
+                        return false;
+
+                return !PlatformSpawnIds.empty();
+            }
+
+            // The Lurker's death ends both the heat and the hunt
+            uint32 GetWaterState() const
+            {
+                if (m_auiEncounter[2] == DONE)
+                    return WATERSTATE_NONE;
+
+                return ArePlatformPacksDead() ? WATERSTATE_SCALDING : WATERSTATE_FRENZY;
+            }
+
+            void SetWaterState(uint32 state)
+            {
+                if (Water == state)
+                    return;
+
+                Water = state;
+
+                // boiling water and the Lurker's death kill the frenzies
+                if (Water != WATERSTATE_FRENZY)
+                {
+                    for (ObjectGuid guid : Frenzies)
+                        if (Creature* frenzy = instance->GetCreature(guid))
+                            frenzy->KillSelf();
+
+                    Frenzies.clear();
+                }
+            }
+
+            bool CanSpawnFrenzy()
+            {
+                Frenzies.erase(std::remove_if(Frenzies.begin(), Frenzies.end(), [this](ObjectGuid guid)
+                {
+                    Creature* frenzy = instance->GetCreature(guid);
+                    return !frenzy || !frenzy->IsAlive();
+                }), Frenzies.end());
+
+                return Frenzies.size() < MAX_FRENZIES;
             }
 
             bool IsEncounterInProgress() const override
@@ -133,10 +229,7 @@ class instance_serpent_shrine : public InstanceMapScript
                 //Water checks
                 if (WaterCheckTimer <= diff)
                 {
-                    if (TrashCount >= MIN_KILLS)
-                        Water = WATERSTATE_SCALDING;
-                    else
-                        Water = WATERSTATE_FRENZY;
+                    SetWaterState(GetWaterState());
 
                     Map::PlayerList const& PlayerList = instance->GetPlayers();
                     if (PlayerList.isEmpty())
@@ -153,22 +246,23 @@ class instance_serpent_shrine : public InstanceMapScript
                                         player->CastSpell(player, SPELL_SCALDINGWATER, true);
 
                                 }
-                                else
+                                else if (Water == WATERSTATE_FRENZY)
                                 {
                                     //spawn frenzy
-                                    if (DoSpawnFrenzy)
+                                    if (DoSpawnFrenzy && CanSpawnFrenzy())
                                     {
                                         if (Creature* frenzy = player->SummonCreature(NPC_COILFANG_FRENZY, player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), player->GetOrientation(), TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 2000))
                                         {
                                             frenzy->Attack(player, false);
                                             frenzy->SetSwim(true);
                                             frenzy->SetDisableGravity(true);
+                                            Frenzies.push_back(frenzy->GetGUID());
                                         }
                                         DoSpawnFrenzy = false;
                                     }
                                 }
                             }
-                            if (!player->IsInWater())
+                            if (Water != WATERSTATE_SCALDING || !player->IsInWater())
                                 player->RemoveAurasDueToSpell(SPELL_SCALDINGWATER);
                         }
 
@@ -185,14 +279,6 @@ class instance_serpent_shrine : public InstanceMapScript
                 }
                 else
                     FrenzySpawnTimer -= diff;
-            }
-
-            void OnUnitDeath(Unit* unit) override
-            {
-                // the water around the Lurker Below starts to boil once enough of the inhabitants are dead
-                Creature* creature = unit->ToCreature();
-                if (creature && !creature->IsSummon() && !creature->IsControlledByPlayer() && !creature->IsDungeonBoss())
-                    SetData(DATA_TRASH, 1);
             }
 
             void OnGameObjectCreate(GameObject* go) override
@@ -305,14 +391,6 @@ class instance_serpent_shrine : public InstanceMapScript
                             HandleGameObject(BridgePart[2], true);
                         }
                         break;
-                    case DATA_TRASH:
-                        if (data == 1 && TrashCount < MIN_KILLS)
-                            ++TrashCount;//+1 died
-                        SaveToDB();
-                        break;
-                    case DATA_WATER:
-                        Water = data;
-                        break;
                     case DATA_HYDROSSTHEUNSTABLEEVENT:
                         m_auiEncounter[0] = data;
                         break;
@@ -323,7 +401,9 @@ class instance_serpent_shrine : public InstanceMapScript
                         m_auiEncounter[2] = data;
                         break;
                     case DATA_KARATHRESSEVENT:
-                        m_auiEncounter[3] = data;
+                        // his guards can outlive him, their evade must not bring the encounter back
+                        if (m_auiEncounter[3] != DONE)
+                            m_auiEncounter[3] = data;
                         break;
                     case DATA_MOROGRIMTIDEWALKEREVENT:
                         m_auiEncounter[4] = data;
@@ -404,7 +484,7 @@ class instance_serpent_shrine : public InstanceMapScript
                 OUT_SAVE_INST_DATA;
                 std::ostringstream stream;
                 stream << m_auiEncounter[0] << ' ' << m_auiEncounter[1] << ' ' << m_auiEncounter[2] << ' '
-                    << m_auiEncounter[3] << ' ' << m_auiEncounter[4] << ' ' << m_auiEncounter[5] << ' ' << TrashCount;
+                    << m_auiEncounter[3] << ' ' << m_auiEncounter[4] << ' ' << m_auiEncounter[5];
                 OUT_SAVE_INST_DATA_COMPLETE;
                 return stream.str();
             }
@@ -420,7 +500,7 @@ class instance_serpent_shrine : public InstanceMapScript
                 OUT_LOAD_INST_DATA(in);
                 std::istringstream stream(in);
                 stream >> m_auiEncounter[0] >> m_auiEncounter[1] >> m_auiEncounter[2] >> m_auiEncounter[3]
-                    >> m_auiEncounter[4] >> m_auiEncounter[5] >> TrashCount;
+                    >> m_auiEncounter[4] >> m_auiEncounter[5];
 
                 for (uint8 i = 0; i < MAX_ENCOUNTER; ++i)
                     if (m_auiEncounter[i] == IN_PROGRESS)                // Do not load an encounter as "In Progress" - reset it instead.
@@ -447,7 +527,8 @@ class instance_serpent_shrine : public InstanceMapScript
             uint32 WaterCheckTimer;
             uint32 FrenzySpawnTimer;
             uint32 Water;
-            uint32 TrashCount;
+            std::vector<ObjectGuid::LowType> PlatformSpawnIds;
+            GuidVector Frenzies;
 
             bool ShieldGeneratorDeactivated[4];
             uint32 m_auiEncounter[MAX_ENCOUNTER];

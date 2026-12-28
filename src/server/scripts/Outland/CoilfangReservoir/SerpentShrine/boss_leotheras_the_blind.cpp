@@ -23,6 +23,7 @@ SDCategory: Coilfang Resevoir, Serpent Shrine Cavern
 EndScriptData */
 
 #include "ScriptMgr.h"
+#include "Containers.h"
 #include "InstanceScript.h"
 #include "Map.h"
 #include "MotionMaster.h"
@@ -73,6 +74,14 @@ enum LeotherasTheBlind
     SAY_FINAL_FORM          = 5,
     SAY_FREE                = 6,
     SAY_DEATH               = 7
+};
+
+// The three Greyheart Spellbinders who keep him banished stand around him
+static Position const SpellbinderPos[3] =
+{
+    { 380.117f, -435.482f, 29.5196f, 2.5f },
+    { 362.117f, -437.482f, 29.5196f, 0.9f },
+    { 367.117f, -421.482f, 29.5196f, 5.0f }
 };
 
 class npc_inner_demon : public CreatureScript
@@ -200,7 +209,6 @@ public:
         boss_leotheras_the_blindAI(Creature* creature) : ScriptedAI(creature)
         {
             Initialize();
-            creature->GetPosition(x, y, z);
             instance = creature->GetInstanceScript();
         }
 
@@ -209,7 +217,7 @@ public:
             BanishTimer = 1000;
             Whirlwind_Timer = 15000;
             ChaosBlast_Timer = 1000;
-            SwitchToDemon_Timer = 45000;
+            SwitchToDemon_Timer = 60000;
             SwitchToHuman_Timer = 60000;
             Berserk_Timer = 600000;
             InnerDemons_Timer = 30000;
@@ -238,7 +246,6 @@ public:
         bool DemonForm;
         bool IsFinalForm;
         bool EnrageUsed;
-        float x, y, z;
 
         std::array<ObjectGuid, 5> InnderDemon;
         uint32 InnerDemon_Count;
@@ -266,13 +273,7 @@ public:
                 if (Creature* add = ObjectAccessor::GetCreature(*me, SpellBinderGUID[i]))
                     add->DisappearAndDie();
 
-                float nx = x;
-                float ny = y;
-                float o = 2.4f;
-                if (i == 0) {nx += 10; ny -= 5; o=2.5f;}
-                if (i == 1) {nx -= 8; ny -= 7; o=0.9f;}
-                if (i == 2) {nx -= 3; ny += 9; o=5.0f;}
-                Creature* binder = me->SummonCreature(NPC_SPELLBINDER, nx, ny, z, o, TEMPSUMMON_DEAD_DESPAWN, 0);
+                Creature* binder = me->SummonCreature(NPC_SPELLBINDER, SpellbinderPos[i], TEMPSUMMON_DEAD_DESPAWN);
                 if (binder)
                     SpellBinderGUID[i] = binder->GetGUID();
             }
@@ -304,6 +305,7 @@ public:
         {
             Talk(SAY_AGGRO);
             instance->SetData(DATA_LEOTHERASTHEBLINDEVENT, IN_PROGRESS);
+            DoZoneInCombat();
         }
 
         void CheckBanish()
@@ -525,15 +527,17 @@ public:
                 //Summon Inner Demon
                 if (InnerDemons_Timer <= diff)
                 {
+                    // five random players, never the tank
                     ThreatManager const& mgr = me->GetThreatManager();
                     std::list<Unit*> TargetList;
                     Unit* currentVictim = mgr.GetLastVictim();
                     for (ThreatReference const* ref : mgr.GetSortedThreatList())
                     {
                         if (Player* tempTarget = ref->GetVictim()->ToPlayer())
-                            if (tempTarget != currentVictim && TargetList.size() < 5)
+                            if (tempTarget != currentVictim && tempTarget->IsAlive())
                                 TargetList.push_back(tempTarget);
                     }
+                    Trinity::Containers::RandomResize(TargetList, 5);
                     //SpellInfo* spell = GET_SPELL(SPELL_INSIDIOUS_WHISPER);
                     for (auto itr = TargetList.begin(), end = TargetList.end(); itr != end; ++itr)
                     {
@@ -583,6 +587,7 @@ public:
             if (!IsFinalForm && HealthBelowPct(15))
             {
                 //at this point he divides himself in two parts
+                Talk(SAY_FINAL_FORM);
                 CastConsumingMadness();
                 DespawnDemon();
                 if (Creature* Copy = DoSpawnCreature(DEMON_FORM, 0, 0, 0, 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 6000))
@@ -595,7 +600,16 @@ public:
                 IsFinalForm = true;
                 DemonForm = false;
 
-                Talk(SAY_FINAL_FORM);
+                // the next whirlwind comes later than after a normal change
+                me->RemoveAurasDueToSpell(SPELL_WHIRLWIND);
+                NeedThreatReset = false;
+                Whirlwind_Timer = 22000;
+                if (me->GetVictim())
+                {
+                    me->GetMotionMaster()->Clear();
+                    me->GetMotionMaster()->MoveChase(me->GetVictim());
+                }
+
                 me->SetDisplayId(MODEL_NIGHTELF);
                 me->LoadEquipment();
             }

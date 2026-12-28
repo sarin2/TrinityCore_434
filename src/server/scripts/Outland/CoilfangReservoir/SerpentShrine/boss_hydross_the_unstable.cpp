@@ -61,27 +61,37 @@ enum HydrossTheUnstable
     SPELL_MARK_OF_CORRUPTION6   = 40583,
     SPELL_VILE_SLUDGE           = 38246,
     SPELL_ENRAGE                = 27680,                   //this spell need verification
-    SPELL_SUMMON_WATER_ELEMENT  = 36459,                   //not in use yet(in use ever?)
+    SPELL_SUMMON_WATER_ELEMENT  = 36459,
+    SPELL_PURIFY_ELEMENTAL      = 36461,
     SPELL_ELEMENTAL_SPAWNIN     = 25035,
     SPELL_BLUE_BEAM             = 40227,                   //channeled Hydross Beam Helper (not in use yet)
 
     ENTRY_PURE_SPAWN            = 22035,
     ENTRY_TAINTED_SPAWN         = 22036,
-    ENTRY_BEAM_DUMMY            = 21934
+    ENTRY_BEAM_DUMMY            = 21934,
+    NPC_TAINTED_ELEMENTAL       = 21253,
+    NPC_PURIFIED_ELEMENTAL      = 21260,
+
+    // Way of the elementals past Hydross
+    PATH_WATER_ELEMENTAL        = NPC_TAINTED_ELEMENTAL * 100,
+    NODE_IN_FRONT_OF_HYDROSS    = 5,
+    NODE_END_OF_WAY             = 11
 };
 
 
 #define HYDROSS_X                   -239.439f
 #define HYDROSS_Y                   -363.481f
 
-#define SPAWN_X_DIFF1               6.934003f
-#define SPAWN_Y_DIFF1               -11.255012f
-#define SPAWN_X_DIFF2               -6.934003f
-#define SPAWN_Y_DIFF2               11.255012f
-#define SPAWN_X_DIFF3               -12.577011f
-#define SPAWN_Y_DIFF3               -4.72702f
-#define SPAWN_X_DIFF4               12.577011f
-#define SPAWN_Y_DIFF4               4.72702f
+// The four elementals of a form appear around him
+static constexpr float SpawnDistance = 13.3f;
+static constexpr float SpawnAngles[] = { 5.264f, 2.123f, 3.501f, 0.36f };
+
+// Limit for a raid that never kills them
+static constexpr uint8 MaxSpawns = 20;
+
+// Until the fight begins a tainted elemental comes every 13 seconds and is purified by him
+static constexpr uint32 PurificationInterval = 13000;
+static constexpr uint8 MaxPassingElementals = 10;
 
 class boss_hydross_the_unstable : public CreatureScript
 {
@@ -95,8 +105,9 @@ public:
 
     struct boss_hydross_the_unstableAI : public ScriptedAI
     {
-        boss_hydross_the_unstableAI(Creature* creature) : ScriptedAI(creature), Summons(me)
+        boss_hydross_the_unstableAI(Creature* creature) : ScriptedAI(creature), Summons(me), PassingElementals(me)
         {
+            Purification_Timer = 1000;
             Initialize();
             instance = creature->GetInstanceScript();
         }
@@ -108,7 +119,7 @@ public:
             PosCheck_Timer = 2500;
             MarkOfHydross_Timer = 15000;
             MarkOfCorruption_Timer = 15000;
-            WaterTomb_Timer = 7000;
+            WaterTomb_Timer = urand(10000, 13000);
             VileSludge_Timer = 7000;
             MarkOfHydross_Count = 0;
             MarkOfCorruption_Count = 0;
@@ -132,6 +143,8 @@ public:
         bool CorruptedForm;
         bool beam;
         SummonList Summons;
+        SummonList PassingElementals;
+        uint32 Purification_Timer;
 
         void Reset() override
         {
@@ -182,9 +195,17 @@ public:
             instance->SetData(DATA_HYDROSSTHEUNSTABLEEVENT, IN_PROGRESS);
         }
 
-        void KilledUnit(Unit* /*victim*/) override
+        void KilledUnit(Unit* victim) override
         {
-            Talk(CorruptedForm ? SAY_CORRUPT_SLAY : SAY_CLEAN_SLAY);
+            if (victim->IsPlayer())
+                Talk(CorruptedForm ? SAY_CORRUPT_SLAY : SAY_CLEAN_SLAY);
+        }
+
+        void SpawnElementals(uint32 entry)
+        {
+            for (float angle : SpawnAngles)
+                if (Summons.size() < MaxSpawns)
+                    me->SummonCreature(entry, me->GetFirstCollisionPosition(SpawnDistance, angle - me->GetOrientation()), TEMPSUMMON_CORPSE_DESPAWN);
         }
 
         void JustSummoned(Creature* summoned) override
@@ -201,11 +222,26 @@ public:
                 summoned->CastSpell(summoned, SPELL_ELEMENTAL_SPAWNIN, true);
                 Summons.Summon(summoned);
             }
+
+            if (summoned->GetEntry() == NPC_TAINTED_ELEMENTAL)
+            {
+                PassingElementals.Summon(summoned);
+                summoned->GetMotionMaster()->MovePath(PATH_WATER_ELEMENTAL, false);
+            }
+
+            // they run at the raid at once
+            if (summoned->GetEntry() == ENTRY_PURE_SPAWN || summoned->GetEntry() == ENTRY_TAINTED_SPAWN)
+            {
+                summoned->AI()->DoZoneInCombat();
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.f, true))
+                    summoned->AI()->AttackStart(target);
+            }
         }
 
         void SummonedCreatureDespawn(Creature* summon) override
         {
             Summons.Despawn(summon);
+            PassingElementals.Despawn(summon);
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -218,14 +254,25 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
-            if (!beam)
+            // the beams would be lost on his way home
+            if (!beam && !me->IsInEvadeMode())
             {
                 SummonBeams();
                 beam = true;
             }
             //Return since we have no target
             if (!UpdateVictim())
+            {
+                if (Purification_Timer <= diff)
+                {
+                    if (!me->IsInEvadeMode() && PassingElementals.size() < MaxPassingElementals)
+                        DoCastSelf(SPELL_SUMMON_WATER_ELEMENT, true);
+
+                    Purification_Timer = PurificationInterval;
+                } else Purification_Timer -= diff;
+
                 return;
+            }
 
             // corrupted form
             if (CorruptedForm)
@@ -291,16 +338,15 @@ public:
                         me->SetDisplayId(MODEL_CLEAN);
                         CorruptedForm = false;
                         MarkOfHydross_Count = 0;
+                        MarkOfHydross_Timer = 15000;
+                        WaterTomb_Timer = urand(10000, 13000);
 
                         Talk(SAY_SWITCH_TO_CLEAN);
                         ResetThreatList();
                         SummonBeams();
 
                         // spawn 4 adds
-                        DoSpawnCreature(ENTRY_PURE_SPAWN, SPAWN_X_DIFF1, SPAWN_Y_DIFF1, 3, 0, TEMPSUMMON_CORPSE_DESPAWN, 0);
-                        DoSpawnCreature(ENTRY_PURE_SPAWN, SPAWN_X_DIFF2, SPAWN_Y_DIFF2, 3, 0, TEMPSUMMON_CORPSE_DESPAWN, 0);
-                        DoSpawnCreature(ENTRY_PURE_SPAWN, SPAWN_X_DIFF3, SPAWN_Y_DIFF3, 3, 0, TEMPSUMMON_CORPSE_DESPAWN, 0);
-                        DoSpawnCreature(ENTRY_PURE_SPAWN, SPAWN_X_DIFF4, SPAWN_Y_DIFF4, 3, 0, TEMPSUMMON_CORPSE_DESPAWN, 0);
+                        SpawnElementals(ENTRY_PURE_SPAWN);
 
                         me->SetMeleeDamageSchool(SPELL_SCHOOL_FROST);
                         me->ApplySpellImmune(0, IMMUNITY_SCHOOL, SPELL_SCHOOL_MASK_FROST, true);
@@ -363,7 +409,7 @@ public:
                     if (target)
                         DoCast(target, SPELL_WATER_TOMB);
 
-                    WaterTomb_Timer = 7000;
+                    WaterTomb_Timer = urand(8500, 12000);
                 } else WaterTomb_Timer -= diff;
 
                 //PosCheck_Timer
@@ -374,6 +420,8 @@ public:
                         // switch to corrupted form
                         me->SetDisplayId(MODEL_CORRUPT);
                         MarkOfCorruption_Count = 0;
+                        MarkOfCorruption_Timer = 15000;
+                        VileSludge_Timer = 7000;
                         CorruptedForm = true;
 
                         Talk(SAY_SWITCH_TO_CORRUPT);
@@ -381,10 +429,7 @@ public:
                         DeSummonBeams();
 
                         // spawn 4 adds
-                        DoSpawnCreature(ENTRY_TAINTED_SPAWN, SPAWN_X_DIFF1, SPAWN_Y_DIFF1, 3, 0, TEMPSUMMON_CORPSE_DESPAWN, 0);
-                        DoSpawnCreature(ENTRY_TAINTED_SPAWN, SPAWN_X_DIFF2, SPAWN_Y_DIFF2, 3, 0, TEMPSUMMON_CORPSE_DESPAWN, 0);
-                        DoSpawnCreature(ENTRY_TAINTED_SPAWN, SPAWN_X_DIFF3, SPAWN_Y_DIFF3, 3, 0, TEMPSUMMON_CORPSE_DESPAWN, 0);
-                        DoSpawnCreature(ENTRY_TAINTED_SPAWN, SPAWN_X_DIFF4, SPAWN_Y_DIFF4, 3, 0, TEMPSUMMON_CORPSE_DESPAWN, 0);
+                        SpawnElementals(ENTRY_TAINTED_SPAWN);
 
                         me->SetMeleeDamageSchool(SPELL_SCHOOL_NATURE);
                         me->ApplySpellImmune(0, IMMUNITY_SCHOOL, SPELL_SCHOOL_MASK_NATURE, true);
@@ -406,6 +451,44 @@ public:
         }
     };
 };
+
+// 21253 - Tainted Water Elemental
+struct npc_tainted_water_elemental : public ScriptedAI
+{
+    npc_tainted_water_elemental(Creature* creature) : ScriptedAI(creature) { }
+
+    void WaypointReached(uint32 nodeId, uint32 pathId) override
+    {
+        if (pathId != PATH_WATER_ELEMENTAL)
+            return;
+
+        switch (nodeId)
+        {
+            case NODE_IN_FRONT_OF_HYDROSS:
+                if (TempSummon* summon = me->ToTempSummon())
+                    if (Creature* hydross = summon->GetSummonerCreatureBase())
+                        if (hydross->IsAlive() && !hydross->IsInCombat())
+                            hydross->CastSpell(me, SPELL_PURIFY_ELEMENTAL, true);
+                break;
+            case NODE_END_OF_WAY:
+                me->DespawnOrUnsummon(1s);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void SpellHit(WorldObject* /*caster*/, SpellInfo const* spellInfo) override
+    {
+        if (spellInfo->Id == SPELL_PURIFY_ELEMENTAL && me->GetEntry() == NPC_TAINTED_ELEMENTAL)
+            me->UpdateEntry(NPC_PURIFIED_ELEMENTAL);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        me->DespawnOrUnsummon(1min);
+    }
+};
 }
 
 void AddSC_boss_hydross_the_unstable()
@@ -413,4 +496,5 @@ void AddSC_boss_hydross_the_unstable()
     using namespace SerpentShrine;
     using namespace SerpentShrine::HydrossTheUnstable;
     new boss_hydross_the_unstable();
+    RegisterCreatureAIWithFactory(npc_tainted_water_elemental, GetSerpentshrineCavernAI);
 }

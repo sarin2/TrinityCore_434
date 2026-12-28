@@ -28,6 +28,7 @@ EndScriptData */
 #include "InstanceScript.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "serpent_shrine.h"
@@ -45,7 +46,7 @@ enum Spells
     SPELL_GEYSER            = 37478,
     SPELL_WHIRL             = 37660,
     SPELL_WATERBOLT         = 37138,
-    SPELL_SUBMERGE          = 37550,
+    SPELL_SUBMERGE          = 28819, // visual, holds him under the surface
     SPELL_EMERGE            = 20568,
 
 
@@ -61,6 +62,15 @@ enum Misc
 {
     EMOTE_SPOUT             = 0,     // "The Lurker Below takes a deep breath."
     SPOUT_DIST              = 100
+};
+
+enum Times
+{
+    TIME_SURFACE            = 90000,
+    TIME_SUBMERGED          = 60000,
+    TIME_ADDS_DEAD          = 2000,  // he comes back early when nobody is left to fight for him
+    TIME_SPOUT_BREATH       = 3000,  // cast time of Spout (37431)
+    TIME_SPOUT_TURN         = 18500  // one full turn
 };
 
 enum Creatures
@@ -105,12 +115,13 @@ public:
         void Initialize()
         {
             SpoutAnimTimer = 1000;
+            BreathTimer = 0;
             RotTimer = 0;
             WaterboltTimer = 15000; // give time to get in range when fight starts
-            SpoutTimer = 45000;
+            SpoutTimer = 37000;
             WhirlTimer = 18000; // after avery spout
-            PhaseTimer = 120000;
-            GeyserTimer = rand32() % 5000 + 15000;
+            PhaseTimer = TIME_SURFACE;
+            GeyserTimer = 11000;
             CheckTimer = 15000; // give time to get in range when fight starts
             WaitTimer = 60000; // never reached
             WaitTimer2 = 60000; // never reached
@@ -128,6 +139,7 @@ public:
         bool Submerged;
         bool InRange;
         bool CanStartEvent;
+        uint32 BreathTimer;
         uint32 RotTimer;
         uint32 SpoutAnimTimer;
         uint32 WaterboltTimer;
@@ -156,16 +168,24 @@ public:
 
             instance->SetData(DATA_THELURKERBELOWEVENT, NOT_STARTED);
             instance->SetData(DATA_STRANGE_POOL, NOT_STARTED);
-            DoCast(me, SPELL_SUBMERGE); // submerge anim
             me->SetVisible(false); // we start invis under water, submerged
             me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
             me->SetImmuneToPC(true);
+            me->SetReactState(REACT_AGGRESSIVE); // the raid may have died during a spout
+        }
+
+        // Nothing can kill him while he is under water
+        void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+        {
+            if (Submerged && damage >= me->GetHealth())
+                damage = me->GetHealth() - 1;
         }
 
         void JustDied(Unit* /*killer*/) override
         {
             instance->SetData(DATA_THELURKERBELOWEVENT, DONE);
             instance->SetData(DATA_STRANGE_POOL, IN_PROGRESS);
+            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE); // his corpse has to be lootable
 
             Summons.DespawnAll();
         }
@@ -173,6 +193,25 @@ public:
         void JustEngagedWith(Unit* /*who*/) override
         {
             instance->SetData(DATA_THELURKERBELOWEVENT, IN_PROGRESS);
+        }
+
+        uint32 GetLivingAddsCount() const
+        {
+            uint32 count = 0;
+            for (ObjectGuid guid : Summons)
+                if (Creature* add = ObjectAccessor::GetCreature(*me, guid))
+                    if (add->IsAlive())
+                        ++count;
+
+            return count;
+        }
+
+        void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
+        {
+            Summons.Despawn(summon);
+
+            if (Submerged && Spawned && !GetLivingAddsCount())
+                PhaseTimer = std::min<uint32>(PhaseTimer, TIME_ADDS_DEAD);
         }
 
         void MoveInLineOfSight(Unit* who) override
@@ -201,6 +240,7 @@ public:
                 {
                     if (Submerged)
                     {
+                        DoCast(me, SPELL_SUBMERGE, true);
                         me->SetVisible(true);
                         Submerged = false;
                         WaitTimer2 = 500;
@@ -239,23 +279,32 @@ public:
             {
                 if (PhaseTimer <= diff)
                 {
+                    // the threat has to stay valid under water, therefore he only becomes untargetable
                     me->InterruptNonMeleeSpells(false);
-                    DoCast(me, SPELL_SUBMERGE);
-                    PhaseTimer = 60000; // 60secs submerged
+                    me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+                    me->RemoveAllAttackers();
+                    DoCast(me, SPELL_SUBMERGE, true);
+                    PhaseTimer = TIME_SUBMERGED;
                     Submerged = true;
+                    return;
                 }
                 else
                     PhaseTimer -= diff;
 
                 if (SpoutTimer <= diff)
                 {
-                    Talk(EMOTE_SPOUT);
-                    me->SetReactState(REACT_PASSIVE);
-                    me->GetMotionMaster()->MoveRotate(20000, urand(0, 1) ? ROTATE_DIRECTION_LEFT : ROTATE_DIRECTION_RIGHT);
-                    SpoutTimer = 45000;
-                    WhirlTimer = 20000; // whirl directly after spout
-                    RotTimer = 20000;
-                    return;
+                    // no new spout when there is no time left to finish it
+                    if (!BreathTimer && !RotTimer && PhaseTimer > TIME_SPOUT_BREATH + TIME_SPOUT_TURN)
+                    {
+                        Talk(EMOTE_SPOUT);
+                        me->SetReactState(REACT_PASSIVE);
+                        DoCast(me, SPELL_SPOUT_BREATH);
+                        SpoutTimer = urand(50000, 55000);
+                        WhirlTimer = TIME_SPOUT_BREATH + TIME_SPOUT_TURN + 500; // whirl directly after spout
+                        GeyserTimer = 4000; // stands still during the spout
+                        BreathTimer = TIME_SPOUT_BREATH;
+                        return;
+                    }
                 }
                 else
                     SpoutTimer -= diff;
@@ -286,12 +335,27 @@ public:
                 else
                     CheckTimer -= diff;
 
+                // he takes a deep breath before the water comes
+                if (BreathTimer)
+                {
+                    if (BreathTimer <= diff)
+                    {
+                        BreathTimer = 0;
+                        RotTimer = TIME_SPOUT_TURN;
+                        SpoutAnimTimer = 0;
+                        me->GetMotionMaster()->MoveRotate(TIME_SPOUT_TURN, urand(0, 1) ? ROTATE_DIRECTION_LEFT : ROTATE_DIRECTION_RIGHT);
+                    }
+                    else
+                        BreathTimer -= diff;
+                    return;
+                }
+
                 if (RotTimer)
                 {
                     Map::PlayerList const& PlayerList = me->GetMap()->GetPlayers();
                     for (Map::PlayerList::const_iterator i = PlayerList.begin(); i != PlayerList.end(); ++i)
                     {
-                        if (i->GetSource() && i->GetSource()->IsAlive() && me->HasInArc(diff/20000.f*float(M_PI)*2.f, i->GetSource()) && me->IsWithinDist(i->GetSource(), SPOUT_DIST) && !i->GetSource()->IsInWater())
+                        if (i->GetSource() && i->GetSource()->IsAlive() && me->HasInArc(diff / float(TIME_SPOUT_TURN) * float(M_PI) * 2.f, i->GetSource()) && me->IsWithinDist(i->GetSource(), SPOUT_DIST) && !i->GetSource()->IsInWater())
                             DoCast(i->GetSource(), SPELL_SPOUT, true); // only knock back players in arc, in 100yards, not in water
                     }
 
@@ -317,7 +381,7 @@ public:
                         target = me->GetVictim();
                     if (target)
                         DoCast(target, SPELL_GEYSER, true);
-                    GeyserTimer = rand32() % 5000 + 15000;
+                    GeyserTimer = 11000;
                 }
                 else
                     GeyserTimer -= diff;
@@ -350,12 +414,13 @@ public:
                     Submerged = false;
                     me->InterruptNonMeleeSpells(false); // shouldn't be any
                     me->RemoveAllAuras();
-                    me->SetImmuneToPC(false);
-                    me->RemoveFlag(UNIT_NPC_EMOTESTATE, EMOTE_STATE_SUBMERGED);
-                    DoCast(me, SPELL_EMERGE, true);
+                    me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+                    DoCast(me, SPELL_EMERGE);
                     Spawned = false;
-                    SpoutTimer = 3000; // directly cast Spout after emerging!
-                    PhaseTimer = 120000;
+                    SpoutTimer = 4000; // directly cast Spout after emerging!
+                    WhirlTimer = 18000;
+                    GeyserTimer = 11000;
+                    PhaseTimer = TIME_SURFACE;
                     return;
                 }
                 else
@@ -372,11 +437,14 @@ public:
 
                 if (!Spawned)
                 {
-                    me->SetUInt32Value(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
-                    // spawn adds
-                    for (uint8 i = 0; i < 9; ++i)
+                    // spawn adds, but never more than two groups at once
+                    for (uint8 i = 0; i < 9 && GetLivingAddsCount() < 18; ++i)
                         if (Creature* summoned = me->SummonCreature(i < 6 ? NPC_COILFANG_AMBUSHER : NPC_COILFANG_GUARDIAN, AddPos[i][0], AddPos[i][1], AddPos[i][2], 0, TEMPSUMMON_CORPSE_DESPAWN, 0))
+                        {
                             Summons.Summon(summoned);
+                            if (summoned->IsAIEnabled())
+                                summoned->AI()->DoZoneInCombat();
+                        }
                     Spawned = true;
                 }
             }
@@ -428,6 +496,9 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
+            if (!UpdateVictim())
+                return;
+
             if (MultiShotTimer <= diff)
             {
                 if (me->GetVictim())
@@ -439,12 +510,13 @@ public:
 
             if (ShootBowTimer <= diff)
             {
-                int bp0 = 1100;
                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                    DoCast(target, SPELL_SHOOT, CastSpellExtraArgs(true).AddSpellBP0(bp0));
+                    DoCast(target, SPELL_SHOOT, true);
                 ShootBowTimer = 4000 + rand32() % 5000;
                 MultiShotTimer += 1500; // add global cooldown
             } else ShootBowTimer -= diff;
+
+            DoMeleeAttackIfReady();
         }
     };
 
@@ -466,7 +538,8 @@ class go_strange_pool : public GameObjectScript
                 // 25%
                 if (!urand(0, 3))
                 {
-                    if (instance->GetData(DATA_STRANGE_POOL) == NOT_STARTED)
+                    // a dead Lurker can not be fished again after the instance was saved and loaded
+                    if (instance->GetData(DATA_STRANGE_POOL) == NOT_STARTED && instance->GetData(DATA_THELURKERBELOWEVENT) != DONE)
                     {
                         me->CastSpell(player, 54587);
                         instance->SetData(DATA_STRANGE_POOL, IN_PROGRESS);

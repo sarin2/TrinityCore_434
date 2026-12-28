@@ -27,6 +27,8 @@ EndScriptData */
 #include "Map.h"
 #include "ScriptedCreature.h"
 #include "serpent_shrine.h"
+#include "SpellHistory.h"
+#include "SpellMgr.h"
 #include "TemporarySummon.h"
 
 namespace SerpentShrine::MorogrimTidewalker
@@ -73,18 +75,24 @@ enum Creatures
     NPC_TIDEWALKER_LURKER           = 21920
 };
 
-float MurlocCords[10][4] =
+// at most three waves can be alive at the same time
+size_t const MAX_MURLOCS = 36;
+
+// six at each of the two entrances
+Position const MurlocPos[12] =
 {
       {424.36f, -715.4f,  -7.14f,  0.124f},
       {425.13f, -719.3f,  -7.14f,  0.124f},
       {425.05f, -724.23f, -7.14f,  0.124f},
       {424.91f, -728.68f, -7.14f,  0.124f},
       {424.84f, -732.18f, -7.14f,  0.124f},
+      {424.6f,  -735.8f,  -7.14f,  0.124f},
       {321.05f, -734.2f,  -13.15f, 0.124f},
       {321.05f, -729.4f,  -13.15f, 0.124f},
       {321.05f, -724.03f, -13.15f, 0.124f},
       {321.05f, -718.73f, -13.15f, 0.124f},
-      {321.05f, -714.24f, -13.15f, 0.124f}
+      {321.05f, -714.24f, -13.15f, 0.124f},
+      {321.05f, -709.5f,  -13.15f, 0.124f}
 };
 
 //Morogrim Tidewalker AI
@@ -100,7 +108,7 @@ public:
 
     struct boss_morogrim_tidewalkerAI : public ScriptedAI
     {
-        boss_morogrim_tidewalkerAI(Creature* creature) : ScriptedAI(creature)
+        boss_morogrim_tidewalkerAI(Creature* creature) : ScriptedAI(creature), summons(creature)
         {
             Initialize();
             instance = creature->GetInstanceScript();
@@ -109,15 +117,14 @@ public:
         void Initialize()
         {
             TidalWave_Timer = 10000;
-            WateryGrave_Timer = 30000;
-            Earthquake_Timer = 40000;
+            WateryGrave_Timer = urand(20000, 24000);
+            Earthquake_Timer = urand(40000, 42000);
             WateryGlobules_Timer = 0;
             globulespell[0] = SPELL_SUMMON_WATER_GLOBULE_1;
             globulespell[1] = SPELL_SUMMON_WATER_GLOBULE_2;
             globulespell[2] = SPELL_SUMMON_WATER_GLOBULE_3;
             globulespell[3] = SPELL_SUMMON_WATER_GLOBULE_4;
 
-            Earthquake = false;
             Phase2 = false;
         }
 
@@ -129,12 +136,14 @@ public:
         uint32 WateryGlobules_Timer;
         uint32 globulespell[4];
 
-        bool Earthquake;
         bool Phase2;
+
+        SummonList summons;
 
         void Reset() override
         {
             Initialize();
+            summons.DespawnAll();
 
             instance->SetData(DATA_MOROGRIMTIDEWALKEREVENT, NOT_STARTED);
         }
@@ -146,9 +155,25 @@ public:
             instance->SetData(DATA_MOROGRIMTIDEWALKEREVENT, IN_PROGRESS);
         }
 
-        void KilledUnit(Unit* /*victim*/) override
+        void KilledUnit(Unit* victim) override
         {
-            Talk(SAY_SLAY);
+            if (victim->GetTypeId() == TYPEID_PLAYER)
+                Talk(SAY_SLAY);
+        }
+
+        void JustSummoned(Creature* summon) override
+        {
+            summons.Summon(summon);
+        }
+
+        void SummonedCreatureDespawn(Creature* summon) override
+        {
+            summons.Despawn(summon);
+        }
+
+        void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
+        {
+            summons.Despawn(summon);
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -175,6 +200,12 @@ public:
             }
         }
 
+        // Earthquake and Tidal Wave share a cooldown, the later one has to wait
+        bool CanCast(uint32 spellId) const
+        {
+            return !me->HasUnitState(UNIT_STATE_CASTING) && me->GetSpellHistory()->IsReady(sSpellMgr->AssertSpellInfo(spellId));
+        }
+
         void UpdateAI(uint32 diff) override
         {
             //Return since we have no target
@@ -182,36 +213,35 @@ public:
                 return;
 
             //Earthquake_Timer
-            if (Earthquake_Timer <= diff)
+            if (Earthquake_Timer > diff)
+                Earthquake_Timer -= diff;
+            else if (CanCast(SPELL_EARTHQUAKE))
             {
-                if (!Earthquake)
-                {
-                    DoCastVictim(SPELL_EARTHQUAKE);
-                    Earthquake = true;
-                    Earthquake_Timer = 10000;
-                }
-                else
-                {
-                    Talk(SAY_SUMMON);
+                // the earthquake calls the murlocs at once
+                DoCastVictim(SPELL_EARTHQUAKE);
+                Talk(EMOTE_EARTHQUAKE);
+                Talk(SAY_SUMMON);
 
-                    for (uint8 i = 0; i < 10; ++i)
-                    {
-                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                            if (Creature* Murloc = me->SummonCreature(NPC_TIDEWALKER_LURKER, MurlocCords[i][0], MurlocCords[i][1], MurlocCords[i][2], MurlocCords[i][3], TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 10000))
-                                Murloc->AI()->AttackStart(target);
-                    }
-                    Talk(EMOTE_EARTHQUAKE);
-                    Earthquake = false;
-                    Earthquake_Timer = 40000 + rand32() % 5000;
+                for (Position const& pos : MurlocPos)
+                {
+                    if (summons.size() >= MAX_MURLOCS)
+                        break;
+
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                        if (Creature* Murloc = me->SummonCreature(NPC_TIDEWALKER_LURKER, pos, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 10000))
+                            Murloc->AI()->AttackStart(target);
                 }
-            } else Earthquake_Timer -= diff;
+                Earthquake_Timer = urand(50000, 55000);
+            }
 
             //TidalWave_Timer
-            if (TidalWave_Timer <= diff)
+            if (TidalWave_Timer > diff)
+                TidalWave_Timer -= diff;
+            else if (CanCast(SPELL_TIDAL_WAVE))
             {
                 DoCastVictim(SPELL_TIDAL_WAVE);
                 TidalWave_Timer = 20000;
-            } else TidalWave_Timer -= diff;
+            }
 
             if (!Phase2)
             {
@@ -225,10 +255,8 @@ public:
                     for (Unit* target : targets)
                         ApplyWateryGrave(target, i++);
 
-                    Talk(SAY_SUMMON_BUBL);
-
                     Talk(EMOTE_WATERY_GRAVE);
-                    WateryGrave_Timer = 30000;
+                    WateryGrave_Timer = urand(30000, 45000);
                 } else WateryGrave_Timer -= diff;
 
                 //Start Phase2
@@ -246,6 +274,7 @@ public:
                         for (uint32 spellId : globulespell)  //one unit can't cast more than one spell per update, so a player has to cast for us
                             targets.front()->CastSpell(targets.front(), spellId, true);
                     Talk(EMOTE_WATERY_GLOBULES);
+                    Talk(SAY_SUMMON_BUBL);
                     WateryGlobules_Timer = 25000;
                 } else WateryGlobules_Timer -= diff;
             }
