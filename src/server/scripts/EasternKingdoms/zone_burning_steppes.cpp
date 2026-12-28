@@ -1507,6 +1507,9 @@ struct npc_burning_steppes_obsidian_dragon : public ScriptedAI
 
     void EnterEvadeMode(EvadeReason /*why*/) override { }
 
+    // The AI has to go on while the player flies the dragon
+    void OnCharmed(bool /*isNew*/) override { }
+
     void PassengerBoarded(Unit* passenger, int8 /*seatId*/, bool apply) override
     {
         Player* player = passenger->ToPlayer();

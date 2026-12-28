@@ -30,6 +30,7 @@
 #include "TemporarySummon.h"
 #include "Player.h"
 #include "SpellScript.h"
+#include "Vehicle.h"
 
 namespace MountHyjal
 {
@@ -1083,6 +1084,98 @@ private:
     EventMap _events;
 };
 
+/*######
+## The Emerald Drake (quest 25608 - Slash and Burn)
+######*/
+
+enum SlashAndBurn
+{
+    QUEST_SLASH_AND_BURN            = 25608,
+
+    NPC_TWILIGHT_STORMWAKER         = 40573,
+
+    SPELL_EMERALD_DRAKE_FLIGHT      = 75639,
+    SPELL_AERIAL_SWIPE_EFFECT       = 75669,
+    SPELL_EMERALD_DRAKE_PARACHUTE   = 45472
+};
+
+struct npc_mh_emerald_drake : public ScriptedAI
+{
+    npc_mh_emerald_drake(Creature* creature) : ScriptedAI(creature), _checkTimer(1000), _secondsAlone(0) { }
+
+    static constexpr uint32 MAX_SECONDS_ALONE = 10;
+    static constexpr float SAFE_HEIGHT = 5.0f;
+    // The enemies stand up to 1200 yards away
+    static constexpr float MAX_DISTANCE = 1500.0f;
+
+    void InitializeAI() override
+    {
+        ScriptedAI::InitializeAI();
+        me->SetReactState(REACT_PASSIVE);
+        me->SetCanFly(true);
+        me->SetDisableGravity(true);
+        me->setActive(true);
+    }
+
+    void AttackStart(Unit* /*target*/) override { }
+
+    void EnterEvadeMode(EvadeReason /*why*/) override { }
+
+    // The AI has to go on while the player flies the drake
+    void OnCharmed(bool /*isNew*/) override { }
+
+    void PassengerBoarded(Unit* passenger, int8 /*seatId*/, bool apply) override
+    {
+        Player* player = passenger->ToPlayer();
+        if (!player)
+            return;
+
+        if (apply)
+        {
+            _secondsAlone = 0;
+            DoCastSelf(SPELL_EMERALD_DRAKE_FLIGHT, true);
+            return;
+        }
+
+        if (player->IsAlive() && player->GetPositionZ() > player->GetFloorZ() + SAFE_HEIGHT)
+            player->CastSpell(player, SPELL_EMERALD_DRAKE_PARACHUTE, true);
+
+        me->DespawnOrUnsummon(2s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_checkTimer > diff)
+        {
+            _checkTimer -= diff;
+            return;
+        }
+
+        _checkTimer = 1000;
+
+        Player* player = nullptr;
+        if (Vehicle* vehicle = me->GetVehicleKit())
+            if (Unit* passenger = vehicle->GetPassenger(0))
+                player = passenger->ToPlayer();
+
+        if (!player)
+        {
+            if (++_secondsAlone >= MAX_SECONDS_ALONE)
+                me->DespawnOrUnsummon();
+            return;
+        }
+
+        // The drake serves the attack on the Gates of Sothann only
+        QuestStatus status = player->GetQuestStatus(QUEST_SLASH_AND_BURN);
+        if ((status != QUEST_STATUS_INCOMPLETE && status != QUEST_STATUS_COMPLETE) || me->GetExactDist(me->GetHomePosition()) > MAX_DISTANCE)
+            player->ExitVehicle();
+    }
+
+private:
+    uint32 _checkTimer;
+    uint32 _secondsAlone;
+};
+
 class spell_mh_summon_emerald_flameweaver : public SpellScript
 {
     void SetDest(SpellDestination& dest)
@@ -1108,6 +1201,40 @@ class spell_mh_ragnaros : public SpellScript
     void Register()
     {
         OnDestinationTargetSelect.Register(&spell_mh_ragnaros::SetDest, EFFECT_0, TARGET_DEST_NEARBY_ENTRY);
+    }
+};
+
+// 75668 - Aerial Swipe
+class spell_mh_aerial_swipe : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_AERIAL_SWIPE_EFFECT });
+    }
+
+    SpellCastResult CheckTarget()
+    {
+        Unit* target = GetExplTargetUnit();
+        if (!target || target->GetEntry() != NPC_TWILIGHT_STORMWAKER || !target->IsAlive())
+            return SPELL_FAILED_BAD_TARGETS;
+
+        return SPELL_CAST_OK;
+    }
+
+    // The drake strikes in flight, it does not have to sit down on the drake of the enemy
+    void HandleSwipe(SpellEffIndex effIndex)
+    {
+        PreventHitDefaultEffect(effIndex);
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        caster->CastSpell(target, SPELL_AERIAL_SWIPE_EFFECT, true);
+        Unit::DealDamage(caster, target, target->GetHealth());
+    }
+
+    void Register() override
+    {
+        OnCheckCast.Register(&spell_mh_aerial_swipe::CheckTarget);
+        OnEffectHitTarget.Register(&spell_mh_aerial_swipe::HandleSwipe, EFFECT_0, SPELL_EFFECT_APPLY_AURA);
     }
 };
 
@@ -1215,8 +1342,10 @@ void AddSC_mount_hyjal()
     RegisterCreatureAI(npc_mh_twilight_fissure);
     RegisterCreatureAI(npc_mh_azralon);
     RegisterCreatureAI(npc_mh_goldrinn);
+    RegisterCreatureAI(npc_mh_emerald_drake);
     RegisterSpellScript(spell_mh_summon_emerald_flameweaver);
     RegisterSpellScript(spell_mh_ragnaros);
+    RegisterSpellScript(spell_mh_aerial_swipe);
     RegisterSpellScript(spell_mh_flamebreaker);
     RegisterSpellScript(spell_mh_weakening);
     RegisterSpellScript(spell_mh_inferno);
