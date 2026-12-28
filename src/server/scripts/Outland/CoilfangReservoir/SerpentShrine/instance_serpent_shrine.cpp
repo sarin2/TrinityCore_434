@@ -378,6 +378,8 @@ class instance_serpent_shrine : public InstanceMapScript
 
             void SetData(uint32 type, uint32 data) override
             {
+                bool const wasInProgress = IsEncounterInProgress();
+
                 switch (type)
                 {
                     case DATA_STRANGE_POOL:
@@ -434,6 +436,15 @@ class instance_serpent_shrine : public InstanceMapScript
                     default:
                         break;
                 }
+
+                // the core only does this for encounters with a boss state
+                if (!wasInProgress && IsEncounterInProgress())
+                {
+                    InitializeCombatResurrections();
+                    SendEncounterUnit(ENCOUNTER_FRAME_SET_COMBAT_RES_LIMIT);
+                }
+                else if (wasInProgress && !IsEncounterInProgress())
+                    SendEncounterUnit(ENCOUNTER_FRAME_RESET_COMBAT_RES_LIMIT);
 
                 if (data == DONE)
                     SaveToDB();

@@ -51,7 +51,8 @@ BossBoundaryData::~BossBoundaryData()
         delete it->Boundary;
 }
 
-InstanceScript::InstanceScript(InstanceMap* map) : instance(map), completedEncounters(0), _instanceSpawnGroups(sObjectMgr->GetSpawnGroupsForInstance(map->GetId()))
+InstanceScript::InstanceScript(InstanceMap* map) : instance(map), completedEncounters(0), _combatResurrectionCharges(0),
+    _instanceSpawnGroups(sObjectMgr->GetSpawnGroupsForInstance(map->GetId()))
 {
 #ifdef TRINITY_API_USE_DYNAMIC_LINKING
     uint32 scriptId = sObjectMgr->GetInstanceTemplate(map->GetId())->ScriptId;
@@ -952,7 +953,7 @@ void InstanceScript::UpdatePhasing()
 void InstanceScript::InitializeCombatResurrections()
 {
     if (instance->IsRaid())
-        _combatResurrectionCharges = instance->Is25ManRaid() ? 3 : 1;
+        _combatResurrectionCharges = instance->GetMaxPlayers() > 10 ? 3 : 1; // raids with a single difficulty have up to 40 players
 }
 
 void InstanceScript::UseCombatResurrection()
