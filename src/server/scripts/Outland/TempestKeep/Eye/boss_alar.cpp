@@ -24,8 +24,10 @@ EndScriptData */
 
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
-#include "ObjectAccessor.h"
+#include "Map.h"
 #include "MotionMaster.h"
+#include "ObjectAccessor.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellInfo.h"
 #include "TemporarySummon.h"
@@ -41,8 +43,8 @@ enum Spells
     SPELL_REBIRTH_2              = 35369, // Rebirth(another, without healing to full HP) - after Dive Bomb in phase 2
     SPELL_MELT_ARMOR             = 35410, // Melt Armor - every 60 sec in phase 2
     SPELL_CHARGE                 = 35412, // Charge - 30 sec cooldown
-    SPELL_DIVE_BOMB_VISUAL       = 35367, // Bosskillers says 30 sec cooldown, wowwiki says 30 sec colldown, DBM and BigWigs addons says ~47 sec
-    SPELL_DIVE_BOMB              = 35181, // after watching tonns of movies, set cooldown to 40+rand()%5.
+    SPELL_DIVE_BOMB_VISUAL       = 35367, // First after 30 sec, then every 52 sec, counted from the moment he goes up
+    SPELL_DIVE_BOMB              = 35181,
     SPELL_BERSERK                = 45078, // 10 minutes after phase 2 starts(id is wrong, but proper id is unknown)
 
     CREATURE_EMBER_OF_ALAR       = 19551, // Al'ar summons one Ember of Al'ar every position change in phase 1 and two after Dive Bomb. Also in phase 2 when Ember of Al'ar dies, boss loses 3% health.
@@ -50,6 +52,13 @@ enum Spells
 
     CREATURE_FLAME_PATCH_ALAR    = 20602, // Flame Patch - every 30 sec in phase 2
     SPELL_FLAME_PATCH            = 35380, //
+
+    SPELL_ASHTONGUE_COWL_DISGUISE = 39527
+};
+
+enum Quests
+{
+    QUEST_RUSE_OF_THE_ASHTONGUE  = 10946
 };
 
 static float waypoint[6][3] =
@@ -88,6 +97,7 @@ class boss_alar : public CreatureScript
             {
                 Initialize();
                 DefaultMoveSpeedRate = creature->GetSpeedRate(MOVE_RUN);
+                Berserk_Timer = 0;
                 DiveBomb_Timer = 0;
                 MeltArmor_Timer = 0;
                 Charge_Timer = 0;
@@ -96,7 +106,6 @@ class boss_alar : public CreatureScript
 
             void Initialize()
             {
-                Berserk_Timer = 1200000;
                 Platforms_Move_Timer = 0;
 
                 Phase1 = true;
@@ -105,6 +114,7 @@ class boss_alar : public CreatureScript
                 AfterMoving = false;
                 ForceMove = false;
                 ForceTimer = 5000;
+                QuillsCast = false;
 
                 cur_wp = 4;
             }
@@ -126,6 +136,7 @@ class boss_alar : public CreatureScript
             bool Phase1;
             bool ForceMove;
             uint32 ForceTimer;
+            bool QuillsCast;
 
             int8 cur_wp;
 
@@ -140,19 +151,41 @@ class boss_alar : public CreatureScript
                 //me->SetFloatValue(UNIT_FIELD_COMBATREACH, 10);
                 me->ApplySpellImmune(0, IMMUNITY_SCHOOL, SPELL_SCHOOL_MASK_FIRE, true);
                 me->SetDisableGravity(true);
-                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+                me->SetStandState(UNIT_STAND_STATE_STAND);
+                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
                 me->setActive(false);
+
+                // MoveIdle() took the place of his path through the hall
+                if (me->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_IDLE) != WAYPOINT_MOTION_TYPE)
+                    me->GetMotionMaster()->InitDefault();
             }
 
             void JustEngagedWith(Unit* who) override
             {
                 BossAI::JustEngagedWith(who);
-                me->SetDisableGravity(true); // after enterevademode will be set walk movement
+                me->SetDisableGravity(true);
+                me->SetWalk(false); // after enterevademode will be set walk movement
                 me->setActive(true);
+            }
+
+            void JustDied(Unit* /*killer*/) override
+            {
+                _JustDied();
+
+                // Damage over time can also kill him while he dives
+                me->SetDisplayId(me->GetNativeDisplayId());
+                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+
+                for (MapReference const& ref : me->GetMap()->GetPlayers())
+                    if (Player* player = ref.GetSource())
+                        if (player->HasAura(SPELL_ASHTONGUE_COWL_DISGUISE) && player->IsAtGroupRewardDistance(me))
+                            player->AreaExploredOrEventHappens(QUEST_RUSE_OF_THE_ASHTONGUE);
             }
 
             void JustSummoned(Creature* summon) override
             {
+                summons.Summon(summon);
+
                 if (summon->GetEntry() == CREATURE_EMBER_OF_ALAR)
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
                         summon->AI()->AttackStart(target);
@@ -210,18 +243,42 @@ class boss_alar : public CreatureScript
                 }
             }
 
+            // The time of the dive counts for the other abilities, those which are due follow one after the other as soon as he is back (minimums estimated)
+            void UpdateTimersWhileDiving(uint32 diff)
+            {
+                auto update = [diff](uint32& timer, uint32 minimum)
+                {
+                    timer = std::max(timer - std::min(timer, diff), std::min(timer, minimum));
+                };
+
+                update(DiveBomb_Timer, 5000);
+                update(MeltArmor_Timer, 1000);
+                update(FlamePatch_Timer, 2000);
+                update(Charge_Timer, 3000);
+            }
+
             void UpdateAI(uint32 diff) override
             {
                 if (!me->IsEngaged())
                     return;
 
-                if (Berserk_Timer <= diff)
+                // Nobody may be left while he lies on the ground or dives, too
+                if (!me->IsThreatened())
                 {
-                    DoCast(me, SPELL_BERSERK, true);
-                    Berserk_Timer = 60000;
+                    EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+                    return;
                 }
-                else
-                    Berserk_Timer -= diff;
+
+                if (!Phase1)
+                {
+                    if (Berserk_Timer <= diff)
+                    {
+                        DoCast(me, SPELL_BERSERK, true);
+                        Berserk_Timer = 60000;
+                    }
+                    else
+                        Berserk_Timer -= diff;
+                }
 
                 if (ForceMove)
                 {
@@ -236,6 +293,9 @@ class boss_alar : public CreatureScript
                 }
                 if (WaitEvent)
                 {
+                    if (!Phase1)
+                        UpdateTimersWhileDiving(diff);
+
                     if (WaitTimer)
                     {
                         if (WaitTimer <= diff)
@@ -254,13 +314,14 @@ class boss_alar : public CreatureScript
                             case WE_QUILL:
                                 DoCast(me, SPELL_FLAME_QUILLS, true);
                                 Platforms_Move_Timer = 1;
+                                QuillsCast = true;
                                 WaitTimer = 10000;
                                 WaitEvent = WE_DUMMY;
                                 return;
                             case WE_DIE:
                                 ForceMove = false;
                                 me->SetStandState(UNIT_STAND_STATE_DEAD);
-                                WaitTimer = 5000;
+                                WaitTimer = 11500; // the flight included he is back after 16 seconds
                                 WaitEvent = WE_REVIVE;
                                 return;
                             case WE_REVIVE:
@@ -272,15 +333,16 @@ class boss_alar : public CreatureScript
                                 DoCast(me, SPELL_REBIRTH, true);
                                 MeltArmor_Timer = 60000;
                                 Charge_Timer = 7000;
-                                DiveBomb_Timer = 40000 + rand32() % 5000;
+                                DiveBomb_Timer = urand(28500, 31000);
                                 FlamePatch_Timer = 30000;
+                                Berserk_Timer = 600000;
                                 Phase1 = false;
                                 break;
                             case WE_METEOR:
                                 me->ApplySpellImmune(0, IMMUNITY_SCHOOL, SPELL_SCHOOL_MASK_FIRE, false);
                                 DoCast(me, SPELL_DIVE_BOMB_VISUAL, false);
                                 WaitEvent = WE_DIVE;
-                                WaitTimer = 4000;
+                                WaitTimer = 6500;
                                 return;
                             case WE_DIVE:
                                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
@@ -303,7 +365,7 @@ class boss_alar : public CreatureScript
                                 }
                             case WE_LAND:
                                 WaitEvent = WE_SUMMON;
-                                WaitTimer = 2000;
+                                WaitTimer = 4500;
                                 return;
                             case WE_SUMMON:
                                 for (uint8 i = 0; i < 2; ++i)
@@ -329,17 +391,12 @@ class boss_alar : public CreatureScript
 
                 if (Phase1)
                 {
-                    if (!me->IsThreatened())
-                    {
-                        EnterEvadeMode();
-                        return;
-                    }
-
                     if (Platforms_Move_Timer <= diff)
                     {
                         if (cur_wp == 4)
                         {
-                            cur_wp = 0;
+                            // After the quills he lands on the first or on the last platform
+                            cur_wp = QuillsCast && urand(0, 1) ? 3 : 0;
                             WaitEvent = WE_PLATFORM;
                         }
                         else
@@ -370,6 +427,9 @@ class boss_alar : public CreatureScript
                 }
                 else
                 {
+                    if (!UpdateVictim())
+                        return;
+
                     if (Charge_Timer <= diff)
                     {
                         Unit* target= SelectTarget(SELECT_TARGET_RANDOM, 1, 100, true);
@@ -396,7 +456,7 @@ class boss_alar : public CreatureScript
                         me->SetFloatValue(UNIT_FIELD_BOUNDINGRADIUS, 50);
                         WaitEvent = WE_METEOR;
                         WaitTimer = 0;
-                        DiveBomb_Timer = 40000 + rand32() % 5000;
+                        DiveBomb_Timer = urand(51000, 54000);
                         return;
                     }
                     else
@@ -426,10 +486,32 @@ class boss_alar : public CreatureScript
                 DoMeleeAttackIfReady();
             }
 
+            // He does not leave his platform for anybody, among those who reach him the usual rules of threat apply
+            Unit* SelectVictimOnPlatform() const
+            {
+                Unit* victim = me->IsWithinMeleeRange(me->GetVictim()) ? me->GetVictim() : nullptr;
+                for (ThreatReference const* ref : me->GetThreatManager().GetSortedThreatList())
+                {
+                    if (!ref->IsAvailable() || !me->IsWithinMeleeRange(ref->GetVictim()))
+                        continue;
+
+                    if (!victim || ref->IsTaunting() || ref->GetThreat() > me->GetThreatManager().GetThreat(victim) * 1.1f)
+                        return ref->GetVictim();
+                    break;
+                }
+
+                return victim;
+            }
+
             void DoMeleeAttackIfReady()
             {
                 if (me->isAttackReady() && !me->IsNonMeleeSpellCast(false))
                 {
+                    if (Phase1)
+                        if (Unit* target = SelectVictimOnPlatform())
+                            if (target != me->GetVictim())
+                                AttackStart(target);
+
                     if (me->IsWithinMeleeRange(me->GetVictim()))
                     {
                         me->AttackerStateUpdate(me->GetVictim());
@@ -438,7 +520,10 @@ class boss_alar : public CreatureScript
                     else
                     {
                         if (Unit* target = me->SelectNearestTargetInAttackDistance(5))
-                            AttackStart(target);
+                        {
+                            if (Phase1)
+                                AttackStart(target);
+                        }
                         else
                         {
                             DoCast(me, SPELL_FLAME_BUFFET, true);

@@ -26,12 +26,14 @@ EndScriptData */
 #include "Containers.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "Spell.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 #include "the_eye.h"
 
 namespace Eye::Kaelthas
@@ -153,7 +155,7 @@ enum Spells
     SPELL_SILENCE                               = 30225,
     SPELL_REND                                  = 36965,
     // Lord Sanguinar spells
-    SPELL_BELLOWING_ROAR                        = 40636,
+    SPELL_BELLOWING_ROAR                        = 44863,
     // Grand Astromancer Capernian spells
 
     SPELL_CAPERNIAN_FIREBALL                    = 36971,
@@ -170,7 +172,10 @@ enum Spells
     //Phoenix spell
     SPELL_BURN                                  = 36720,
     SPELL_EMBER_BLAST                           = 34341,
-    SPELL_REBIRTH                               = 41587
+    SPELL_REBIRTH                               = 41587,
+
+    // Infinity Blade
+    SPELL_MAGIC_DISRUPTION                      = 36478
 };
 
 enum Creatures
@@ -338,10 +343,13 @@ struct advisorbase_ai : public ScriptedAI
     void Reset() override
     {
         Initialize();
+        events.Reset();
 
         me->SetStandState(UNIT_STAND_STATE_STAND);
         me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
         me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_STUNNED);
+        if (!me->GetHealth())
+            me->SetFullHealth();
 
         //reset encounter
         if (instance->GetBossState(DATA_KAELTHAS) == IN_PROGRESS)
@@ -372,7 +380,7 @@ struct advisorbase_ai : public ScriptedAI
             _hasRessurrected = true;
             me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_STUNNED);
             me->SetStandState(UNIT_STAND_STATE_STAND);
-            events.ScheduleEvent(EVENT_DELAYED_RESSURECTION, 2000);
+            events.ScheduleEvent(EVENT_DELAYED_RESSURECTION, 6000);
         }
     }
 
@@ -424,6 +432,7 @@ struct advisorbase_ai : public ScriptedAI
                 me->GetMotionMaster()->Clear();
                 me->GetMotionMaster()->MoveChase(Target);
                 AddThreat(Target, 0.0f);
+                DoZoneInCombat();
             }
         }
     }
@@ -462,9 +471,11 @@ class boss_kaelthas : public CreatureScript
             {
                 Initialize();
                 DoAction(ACTION_PREPARE_ADVISORS);
-                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+                me->SetReactState(REACT_AGGRESSIVE);
+                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_PACIFIED);
                 me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_ONESHOT_NONE);
                 me->SetDisableGravity(false);
+                me->SetFall(false);
                 me->SetTarget(ObjectGuid::Empty);
                 me->SetObjectScale(1.0f);
                 BossAI::Reset();
@@ -507,13 +518,23 @@ class boss_kaelthas : public CreatureScript
                         {
                             if (Creature* creature = ObjectAccessor::GetCreature(*me, _advisorGuid[i]))
                             {
-                                creature->Respawn(true);
-                                creature->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-                                creature->AI()->EnterEvadeMode();
+                                if (!creature->IsAlive())
+                                {
+                                    creature->Respawn(true);
+                                    creature->RemoveCorpse(false);
+                                }
+                                else if (creature->IsEngaged())
+                                    creature->AI()->EnterEvadeMode();
+                                else // called up, but nobody was left to fight
+                                    creature->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
                             }
                         }
                         break;
                     case ACTION_ACTIVE_ADVISOR:
+                        // Kael'thas does not wait for those who are still alive when he joins the fight
+                        if (_phase != PHASE_INTRO && _phase != PHASE_REVIVED_ADVISORS)
+                            return;
+
                         // They have already been active, so we are not handling new ones, just counting their death.
                         if (_phase == PHASE_REVIVED_ADVISORS)
                             ++_advisorCounter;
@@ -542,8 +563,9 @@ class boss_kaelthas : public CreatureScript
                                 events.ScheduleEvent(EVENT_SUMMON_WEAPONS, 3500);
                                 break;
                             case MAX_KILLED_ADVISORS:
-                                // Every advisor killed - Phase 3 starts.
-                                events.ScheduleEvent(EVENT_ENGAGE_COMBAT, 5000);
+                                // Every advisor killed - Phase 3 starts before its time.
+                                if (events.GetTimeUntilEvent(EVENT_ENGAGE_COMBAT) > 5000)
+                                    events.RescheduleEvent(EVENT_ENGAGE_COMBAT, 5000);
                                 break;
                             default:
                                 break;
@@ -553,10 +575,21 @@ class boss_kaelthas : public CreatureScript
                         _phase = PHASE_COMBAT;
                         events.SetPhase(PHASE_COMBAT);
                         events.ScheduleEvent(EVENT_FIREBALL, 1000, EVENT_GROUP_COMBAT, PHASE_COMBAT);
-                        events.ScheduleEvent(EVENT_ARCANE_DISRUPTION, 45000, EVENT_GROUP_COMBAT, PHASE_COMBAT);
                         events.ScheduleEvent(EVENT_FLAMESTRIKE, 30000, EVENT_GROUP_COMBAT, PHASE_COMBAT);
-                        events.ScheduleEvent(EVENT_MIND_CONTROL, 40000, EVENT_GROUP_COMBAT, PHASE_COMBAT);
-                        events.ScheduleEvent(EVENT_SUMMON_PHOENIX, 50000, EVENT_GROUP_COMBAT, PHASE_COMBAT);
+                        if (!_hasFullPower)
+                        {
+                            events.ScheduleEvent(EVENT_MIND_CONTROL, 11000, EVENT_GROUP_COMBAT, PHASE_COMBAT);
+                            events.ScheduleEvent(EVENT_ARCANE_DISRUPTION, 24000, EVENT_GROUP_COMBAT, PHASE_COMBAT);
+                            events.ScheduleEvent(EVENT_SUMMON_PHOENIX, 50000, EVENT_GROUP_COMBAT, PHASE_COMBAT);
+                            events.ScheduleEvent(EVENT_PYROBLAST, 60000, EVENT_GROUP_COMBAT, PHASE_COMBAT);
+                        }
+                        else
+                        {
+                            // Gravity Lapse and the phoenixes keep their own time, everything else waits while the raid floats (first Arcane Disruption estimated)
+                            events.ScheduleEvent(EVENT_ARCANE_DISRUPTION, 36000, EVENT_GROUP_COMBAT, PHASE_COMBAT);
+                            events.ScheduleEvent(EVENT_GRAVITY_LAPSE, 12500, EVENT_GROUP_SPECIAL, PHASE_COMBAT);
+                            events.ScheduleEvent(EVENT_SUMMON_PHOENIX, 92000, EVENT_GROUP_SPECIAL, PHASE_COMBAT);
+                        }
                         break;
                     default:
                         break;
@@ -621,7 +654,8 @@ class boss_kaelthas : public CreatureScript
                         events.ScheduleEvent(EVENT_TRANSITION_3, 1000);
                         break;
                     case POINT_TRANSITION_TOP:
-                        events.ScheduleEvent(EVENT_EXPLODE, 10000);
+                        // He fights again after 45 seconds, how the time is divided before and after the explosion is estimated
+                        events.ScheduleEvent(EVENT_EXPLODE, 17000);
                         break;
                     case POINT_TRANSITION_HALFWAY_DESCENDING:
                         events.ScheduleEvent(EVENT_TRANSITION_5, 2000);
@@ -636,7 +670,6 @@ class boss_kaelthas : public CreatureScript
                             AttackStart(target);
 
                         DoAction(ACTION_SCHEDULE_COMBAT_EVENTS);
-                        events.ScheduleEvent(EVENT_GRAVITY_LAPSE, 10000, EVENT_GROUP_COMBAT, PHASE_COMBAT);
                         break;
                     default:
                         break;
@@ -650,19 +683,21 @@ class boss_kaelthas : public CreatureScript
 
             void JustSummoned(Creature* summoned) override
             {
-                // The clouds stay as long as Gravity Lapse lasts
-                if (summoned->GetEntry() == NPC_NETHER_VAPOR)
-                {
-                    summons.Summon(summoned);
-                    summoned->DespawnOrUnsummon(30000);
-                }
-                // if not phoenix, then it's one of the 7 weapons
-                else if (summoned->GetEntry() != NPC_PHOENIX)
-                {
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                        summoned->AI()->AttackStart(target);
+                summons.Summon(summoned);
 
-                    summons.Summon(summoned);
+                switch (summoned->GetEntry())
+                {
+                    case NPC_NETHER_VAPOR:
+                        // The clouds stay as long as Gravity Lapse lasts
+                        summoned->DespawnOrUnsummon(30000);
+                        break;
+                    case NPC_PHOENIX_EGG:
+                        break;
+                    default:
+                        // Phoenix or one of the 7 weapons
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                            summoned->AI()->AttackStart(target);
+                        break;
                 }
             }
 
@@ -675,8 +710,16 @@ class boss_kaelthas : public CreatureScript
             void UpdateAI(uint32 diff) override
             {
                 if (_phase == PHASE_COMBAT)
+                {
                     if (!UpdateVictim())
                         return;
+                }
+                else if (_phase == PHASE_INTRO && _advisorCounter == ADVISOR_THALADRED && !me->IsThreatened())
+                {
+                    // As soon as Thaladred fights the advisors notice themselves that nobody is left
+                    EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+                    return;
+                }
 
                 events.Update(diff);
 
@@ -699,6 +742,8 @@ class boss_kaelthas : public CreatureScript
 
                                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
                                     advisor->AI()->AttackStart(target);
+
+                                DoZoneInCombat(advisor);
                             }
                             ++_advisorCounter;
                             break;
@@ -711,16 +756,20 @@ class boss_kaelthas : public CreatureScript
                             for (uint32 i = 0; i < uiMaxWeapon; ++i)
                                 DoCast(me, m_auiSpellSummonWeapon[i], true);
 
-                            events.ScheduleEvent(EVENT_REVIVE_ADVISORS, 120000);
+                            events.ScheduleEvent(EVENT_REVIVE_ADVISORS, 91500);
                             break;
                         }
                         case EVENT_REVIVE_ADVISORS:
                             _phase = PHASE_REVIVED_ADVISORS;
                             Talk(SAY_PHASE3_ADVANCE);
                             DoCast(me, SPELL_RESSURECTION);
+                            events.ScheduleEvent(EVENT_ENGAGE_COMBAT, 183000);
                             break;
                         case EVENT_ENGAGE_COMBAT:
                             Talk(SAY_PHASE4_INTRO2);
+
+                            // Players who died and came back in the meantime are not known to him anymore
+                            DoZoneInCombat();
 
                             // Sometimes people can collect Aggro in Phase 1-3. Reset threat before releasing Kael.
                             ResetThreatList();
@@ -731,7 +780,6 @@ class boss_kaelthas : public CreatureScript
                                 AttackStart(target);
 
                             DoAction(ACTION_SCHEDULE_COMBAT_EVENTS);
-                            events.ScheduleEvent(EVENT_PYROBLAST, 60000, EVENT_GROUP_COMBAT, PHASE_COMBAT);
                             break;
                         case EVENT_FIREBALL:
                             DoCastVictim(SPELL_FIREBALL);
@@ -739,7 +787,7 @@ class boss_kaelthas : public CreatureScript
                             break;
                         case EVENT_ARCANE_DISRUPTION:
                             DoCastVictim(SPELL_ARCANE_DISRUPTION, true);
-                            events.ScheduleEvent(EVENT_ARCANE_DISRUPTION, 60000, EVENT_GROUP_COMBAT, PHASE_COMBAT);
+                            events.ScheduleEvent(EVENT_ARCANE_DISRUPTION, urand(20000, 30000), EVENT_GROUP_COMBAT, PHASE_COMBAT);
                             break;
                         case EVENT_FLAMESTRIKE:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
@@ -750,12 +798,15 @@ class boss_kaelthas : public CreatureScript
                         case EVENT_MIND_CONTROL:
                             Talk(SAY_MIND_CONTROL);
                             DoCastAOE(SPELL_MIND_CONTROL, true);
-                            events.ScheduleEvent(EVENT_MIND_CONTROL, 60000, EVENT_GROUP_COMBAT, PHASE_COMBAT);
+                            events.ScheduleEvent(EVENT_MIND_CONTROL, urand(20000, 30000), EVENT_GROUP_COMBAT, PHASE_COMBAT);
                             break;
                         case EVENT_SUMMON_PHOENIX:
                             DoCast(me, SPELL_PHOENIX_ANIMATION);
                             Talk(SAY_SUMMON_PHOENIX);
-                            events.ScheduleEvent(EVENT_SUMMON_PHOENIX, urand(45000, 60000), EVENT_GROUP_COMBAT, PHASE_COMBAT);
+                            if (!_hasFullPower)
+                                events.ScheduleEvent(EVENT_SUMMON_PHOENIX, urand(45000, 60000), EVENT_GROUP_COMBAT, PHASE_COMBAT);
+                            else
+                                events.ScheduleEvent(EVENT_SUMMON_PHOENIX, 90000, EVENT_GROUP_SPECIAL, PHASE_COMBAT);
                             break;
                         case EVENT_END_TRANSITION:
                             me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_ONESHOT_NONE);
@@ -768,38 +819,36 @@ class boss_kaelthas : public CreatureScript
                             DoCast(me, SPELL_SHOCK_BARRIER);
                             events.DelayEvents(10000, EVENT_GROUP_COMBAT);
                             events.ScheduleEvent(EVENT_PYROBLAST_CAST, 1000, EVENT_GROUP_SPECIAL, PHASE_COMBAT);
+                            events.ScheduleEvent(EVENT_PYROBLAST, 60000, EVENT_GROUP_COMBAT, PHASE_COMBAT);
                             break;
                         case EVENT_PYROBLAST_CAST:
-                            if (_pyrosCast < 3)
-                            {
-                                DoCastVictim(SPELL_PYROBLAST);
-                                events.ScheduleEvent(EVENT_PYROBLAST_CAST, 3000);
-                                _pyrosCast++;
-                            }
-                            else
-                                events.ScheduleEvent(EVENT_PYROBLAST, 60000, EVENT_GROUP_COMBAT, PHASE_COMBAT);
+                            DoCastVictim(SPELL_PYROBLAST);
+                            if (++_pyrosCast < 3)
+                                events.ScheduleEvent(EVENT_PYROBLAST_CAST, 3000, EVENT_GROUP_SPECIAL, PHASE_COMBAT);
                             break;
                         case EVENT_GRAVITY_LAPSE:
                             Talk(SAY_GRAVITY_LAPSE);
                             DoCastAOE(SPELL_GRAVITY_LAPSE);
                             // Triggered, he is still casting Gravity Lapse
                             DoCast(me, SPELL_SUMMON_NETHER_VAPOR, true);
-                            events.DelayEvents(24000, EVENT_GROUP_COMBAT);
+                            DoCastAOE(SPELL_BANISH, true);
+                            _netherbeamsCast = 0;
+                            events.DelayEvents(32000, EVENT_GROUP_COMBAT);
                             events.ScheduleEvent(EVENT_NETHER_BEAM, 3000, EVENT_GROUP_SPECIAL, PHASE_COMBAT);
-                            events.ScheduleEvent(EVENT_SHOCK_BARRIER, 1000, EVENT_GROUP_SPECIAL, PHASE_COMBAT);
-                            events.ScheduleEvent(EVENT_GRAVITY_LAPSE, 30000, EVENT_GROUP_SPECIAL, PHASE_COMBAT);
+                            // One barrier after the other until the raid is back on the ground (number and times estimated from the 10 seconds a barrier lasts)
+                            for (uint32 time : { 2000, 12000, 22000 })
+                                events.ScheduleEvent(EVENT_SHOCK_BARRIER, time, EVENT_GROUP_SPECIAL, PHASE_COMBAT);
+                            events.ScheduleEvent(EVENT_GRAVITY_LAPSE, 90000, EVENT_GROUP_SPECIAL, PHASE_COMBAT);
+                            break;
+                        case EVENT_SHOCK_BARRIER:
+                            DoCast(me, SPELL_SHOCK_BARRIER);
                             break;
                         case EVENT_NETHER_BEAM:
-                            if (_netherbeamsCast <= 8)
-                            {
-                                if (Unit* unit = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                                    DoCast(unit, SPELL_NETHER_BEAM);
+                            if (Unit* unit = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                                DoCast(unit, SPELL_NETHER_BEAM);
 
-                                _netherbeamsCast++;
-                                events.ScheduleEvent(EVENT_NETHER_BEAM, 3000);
-                            }
-                            else
-                                _netherbeamsCast = 0;
+                            if (++_netherbeamsCast < 10)
+                                events.ScheduleEvent(EVENT_NETHER_BEAM, 3000, EVENT_GROUP_SPECIAL, PHASE_COMBAT);
                             break;
                         case EVENT_TRANSITION_1:
                             me->GetMotionMaster()->MovePoint(POINT_TRANSITION_CENTER_ASCENDING, TransitionPos[1]);
@@ -837,7 +886,7 @@ class boss_kaelthas : public CreatureScript
                             if (GameObject* window = instance->GetGameObject(DATA_TEMPEST_BRIDGE_WINDOW))
                                 window->UseDoorOrButton();
 
-                            events.ScheduleEvent(EVENT_END_TRANSITION, 10000);
+                            events.ScheduleEvent(EVENT_END_TRANSITION, 16000);
                             break;
                         case EVENT_SIZE_INCREASE:
                             switch (_scaleStage)
@@ -946,7 +995,8 @@ class boss_thaladred_the_darkener : public CreatureScript
                 //Gaze_Timer
                 if (Gaze_Timer <= diff)
                 {
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                    // The whole raid is on his list, he does not turn to somebody at the other end of the keep
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f))
                     {
                         ResetThreatList();
                         AddThreat(target, 5000000.0f);
@@ -1009,7 +1059,7 @@ class boss_lord_sanguinar : public CreatureScript
 
             void Initialize()
             {
-                Fear_Timer = 20000;
+                Fear_Timer = 1000;
             }
 
             uint32 Fear_Timer;
@@ -1023,6 +1073,15 @@ class boss_lord_sanguinar : public CreatureScript
             void JustEngagedWith(Unit* /*who*/) override
             {
                 Talk(SAY_SANGUINAR_AGGRO);
+            }
+
+            void SpellHit(WorldObject* caster, SpellInfo const* spell) override
+            {
+                advisorbase_ai::SpellHit(caster, spell);
+
+                // He opens the second fight with a roar, too
+                if (spell->Id == SPELL_RESSURECTION)
+                    Initialize();
             }
 
             void JustDied(Unit* killer) override
@@ -1343,7 +1402,7 @@ class npc_phoenix_tk : public CreatureScript
 
         struct npc_phoenix_tkAI : public ScriptedAI
         {
-            npc_phoenix_tkAI(Creature* creature) : ScriptedAI(creature)
+            npc_phoenix_tkAI(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript())
             {
                 Initialize();
             }
@@ -1353,6 +1412,7 @@ class npc_phoenix_tk : public CreatureScript
                 Cycle_Timer = 2000;
             }
 
+            InstanceScript* _instance;
             uint32 Cycle_Timer;
 
             void Reset() override
@@ -1365,24 +1425,33 @@ class npc_phoenix_tk : public CreatureScript
             {
                 //is this spell in use anylonger?
                 //DoCast(me, SPELL_EMBER_BLAST, true);
-                me->SummonCreature(NPC_PHOENIX_EGG, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), me->GetOrientation(), TEMPSUMMON_TIMED_DESPAWN, 16000);
+
+                // The egg belongs to Kael'thas, it has to vanish with him
+                if (Creature* kaelthas = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_KAELTHAS)))
+                    if (kaelthas->IsAlive() && kaelthas->IsEngaged())
+                        kaelthas->SummonCreature(NPC_PHOENIX_EGG, me->GetPosition(), TEMPSUMMON_TIMED_DESPAWN, 16000);
             }
 
             void UpdateAI(uint32 diff) override
             {
-                if (!UpdateVictim())
-                    return;
-
                 if (Cycle_Timer <= diff)
                 {
-                    //spell Burn should possible do this, but it doesn't, so do this for now.
-                    uint32 dmg = urand(4500, 5500);
-                    if (me->GetHealth() > dmg)
-                        me->ModifyHealth(-int32(dmg));
+                    // Burn only hurts the others: he loses 5% of his health every 2 seconds until nothing but the egg is left
+                    uint32 dmg = me->CountPctFromMaxHealth(5);
+                    if (me->GetHealth() <= dmg)
+                    {
+                        me->KillSelf();
+                        return;
+                    }
+
+                    me->ModifyHealth(-int32(dmg));
                     Cycle_Timer = 2000;
                 }
                 else
                     Cycle_Timer -= diff;
+
+                if (!UpdateVictim())
+                    return;
 
                 DoMeleeAttackIfReady();
             }
@@ -1402,7 +1471,7 @@ class npc_phoenix_egg_tk : public CreatureScript
 
         struct npc_phoenix_egg_tkAI : public ScriptedAI
         {
-            npc_phoenix_egg_tkAI(Creature* creature) : ScriptedAI(creature)
+            npc_phoenix_egg_tkAI(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript())
             {
                 Initialize();
             }
@@ -1412,6 +1481,7 @@ class npc_phoenix_egg_tk : public CreatureScript
                 Rebirth_Timer = 15000;
             }
 
+            InstanceScript* _instance;
             uint32 Rebirth_Timer;
 
             void Reset() override
@@ -1433,12 +1503,6 @@ class npc_phoenix_egg_tk : public CreatureScript
                 }
             }
 
-            void JustSummoned(Creature* summoned) override
-            {
-                AddThreat(me->GetVictim(), 0.0f, summoned);
-                summoned->CastSpell(summoned, SPELL_REBIRTH, false);
-            }
-
             void UpdateAI(uint32 diff) override
             {
                 if (!Rebirth_Timer)
@@ -1446,7 +1510,10 @@ class npc_phoenix_egg_tk : public CreatureScript
 
                 if (Rebirth_Timer <= diff)
                 {
-                    me->SummonCreature(NPC_PHOENIX, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), me->GetOrientation(), TEMPSUMMON_CORPSE_DESPAWN, 5000);
+                    if (Creature* kaelthas = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_KAELTHAS)))
+                        if (Creature* phoenix = kaelthas->SummonCreature(NPC_PHOENIX, me->GetPosition(), TEMPSUMMON_CORPSE_DESPAWN, 5000))
+                            phoenix->CastSpell(phoenix, SPELL_REBIRTH, false);
+
                     Rebirth_Timer = 0;
                 }
                 else
@@ -1544,6 +1611,26 @@ class spell_kael_mind_control : public SpellScript
         OnObjectAreaTargetSelect.Register(&spell_kael_mind_control::FilterTargets, EFFECT_ALL, TARGET_UNIT_SRC_AREA_ENEMY);
     }
 };
+
+// 36478 - Magic Disruption
+class spell_kael_magic_disruption : public SpellScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MIND_CONTROL });
+    }
+
+    // A mind controlled player is an enemy, the dispel effect does not take harmful auras from enemies
+    void HandleDispel(SpellEffIndex /*effIndex*/)
+    {
+        GetHitUnit()->RemoveAurasDueToSpell(SPELL_MIND_CONTROL);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_kael_magic_disruption::HandleDispel, EFFECT_0, SPELL_EFFECT_DISPEL);
+    }
+};
 }
 
 void AddSC_boss_kaelthas()
@@ -1561,4 +1648,5 @@ void AddSC_boss_kaelthas()
     new spell_kael_gravity_lapse();
     RegisterSpellScript(spell_kael_summon_nether_vapor);
     RegisterSpellScript(spell_kael_mind_control);
+    RegisterSpellScript(spell_kael_magic_disruption);
 }

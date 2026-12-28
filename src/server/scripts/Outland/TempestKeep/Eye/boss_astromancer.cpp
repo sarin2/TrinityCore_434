@@ -118,8 +118,8 @@ class boss_high_astromancer_solarian : public CreatureScript
                 Fear_Timer = 20000;
                 VoidBolt_Timer = 10000;
                 Phase1_Timer = 50000;
-                Phase2_Timer = 10000;
-                Phase3_Timer = 15000;
+                Phase2_Timer = 6000;
+                Phase3_Timer = 16000;
                 AppearDelay_Timer = 2000;
                 BlindingLight = false;
                 AppearDelay = false;
@@ -290,8 +290,9 @@ class boss_high_astromancer_solarian : public CreatureScript
                     if (Phase1_Timer <= diff)
                     {
                         Phase = 2;
-                        Phase1_Timer = 50000;
-                        //After these 50 seconds she portals to the middle of the room and disappears, leaving 3 light portals behind.
+                        Phase1_Timer = 68000; // 90 seconds from split to split
+                        Talk(urand(0, 1) ? SAY_SUMMON1 : SAY_SUMMON2);
+                        //After this time she portals to the middle of the room and disappears, leaving 3 light portals behind.
                         me->GetMotionMaster()->Clear();
                         me->SetPosition(CENTER_X, CENTER_Y, CENTER_Z, CENTER_O);
                         for (uint8 i=0; i <= 2; ++i)
@@ -332,7 +333,7 @@ class boss_high_astromancer_solarian : public CreatureScript
                 }
                 else if (Phase == 2)
                 {
-                    //10 seconds after Solarian disappears, 12 mobs spawn out of the three portals.
+                    //6 seconds after Solarian disappears, 12 mobs spawn out of the three portals.
                     me->AttackStop();
                     me->StopMoving();
                     if (Phase2_Timer <= diff)
@@ -342,8 +343,7 @@ class boss_high_astromancer_solarian : public CreatureScript
                             for (int j=1; j <= 4; j++)
                                 SummonMinion(NPC_SOLARIUM_AGENT, Portals[i][0], Portals[i][1], Portals[i][2]);
 
-                        Talk(SAY_SUMMON1);
-                        Phase2_Timer = 10000;
+                        Phase2_Timer = 6000;
                     }
                     else
                         Phase2_Timer -= diff;
@@ -356,7 +356,7 @@ class boss_high_astromancer_solarian : public CreatureScript
                     if (Phase3_Timer <= diff)
                     {
                         Phase = 1;
-                        //15 seconds later Solarian reappears out of one of the 3 portals. Simultaneously, 2 healers appear in the two other portals.
+                        //16 seconds later Solarian reappears out of one of the 3 portals. Simultaneously, 2 healers appear in the two other portals.
                         int i = rand32() % 3;
                         me->GetMotionMaster()->Clear();
                         me->SetPosition(Portals[i][0], Portals[i][1], Portals[i][2], CENTER_O);
@@ -368,9 +368,8 @@ class boss_high_astromancer_solarian : public CreatureScript
                         me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                         me->SetVisible(true);
 
-                        Talk(SAY_SUMMON2);
                         AppearDelay = true;
-                        Phase3_Timer = 15000;
+                        Phase3_Timer = 16000;
                     }
                     else
                         Phase3_Timer -= diff;

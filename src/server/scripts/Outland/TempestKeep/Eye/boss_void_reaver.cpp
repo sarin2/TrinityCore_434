@@ -86,9 +86,9 @@ class boss_void_reaver : public CreatureScript
                 Talk(SAY_AGGRO);
                 BossAI::JustEngagedWith(who);
 
-                events.ScheduleEvent(EVENT_POUNDING, 15000);
+                events.ScheduleEvent(EVENT_POUNDING, 13000);
                 events.ScheduleEvent(EVENT_ARCANE_ORB, 3000);
-                events.ScheduleEvent(EVENT_KNOCK_AWAY, 30000);
+                events.ScheduleEvent(EVENT_KNOCK_AWAY, 15000);
                 events.ScheduleEvent(EVENT_BERSERK, 600000);
             }
 
@@ -139,7 +139,7 @@ class boss_void_reaver : public CreatureScript
                             if (GetThreat(me->GetVictim()))
                                 ModifyThreatByPercent(me->GetVictim(), -25);
 
-                            events.ScheduleEvent(EVENT_KNOCK_AWAY, 30000);
+                            events.ScheduleEvent(EVENT_KNOCK_AWAY, urand(20000, 25000));
                             break;
                         case EVENT_BERSERK:
                             if (!Enraged)
