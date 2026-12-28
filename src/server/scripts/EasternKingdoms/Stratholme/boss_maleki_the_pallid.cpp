@@ -32,7 +32,7 @@ namespace Stratholme::MalekiThePallid
 enum Spells
 {
     SPELL_FROSTBOLT     = 17503,
-    SPELL_DRAINLIFE     = 20743,
+    SPELL_DRAINLIFE     = 17620,
     SPELL_DRAIN_MANA    = 17243,
     SPELL_ICETOMB       = 16869
 };
@@ -65,8 +65,8 @@ public:
         void JustEngagedWith(Unit* /*who*/) override
         {
             _events.ScheduleEvent(EVENT_FROSTBOLT,  1 * IN_MILLISECONDS);
-            _events.ScheduleEvent(EVENT_ICETOMB,   16 * IN_MILLISECONDS);
-            _events.ScheduleEvent(EVENT_DRAINLIFE, 31 * IN_MILLISECONDS);
+            _events.ScheduleEvent(EVENT_ICETOMB,   6400ms);
+            _events.ScheduleEvent(EVENT_DRAINLIFE, 12400ms);
             _events.ScheduleEvent(EVENT_DRAIN_MANA, 22 * IN_MILLISECONDS);
         }
 
@@ -98,12 +98,12 @@ public:
                     case EVENT_ICETOMB:
                         if (rand32() % 65)
                             DoCastVictim(SPELL_ICETOMB);
-                        _events.ScheduleEvent(EVENT_ICETOMB, 28 * IN_MILLISECONDS);
+                        _events.ScheduleEvent(EVENT_ICETOMB, 12100ms);
                         break;
                     case EVENT_DRAINLIFE:
                         if (rand32() % 55)
                             DoCastVictim(SPELL_DRAINLIFE);
-                        _events.ScheduleEvent(EVENT_DRAINLIFE, 31 * IN_MILLISECONDS);
+                        _events.ScheduleEvent(EVENT_DRAINLIFE, 17s);
                         break;
                     case EVENT_DRAIN_MANA:
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, PowerUsersSelector(me, POWER_MANA, 20.0f, true)))
@@ -113,6 +113,9 @@ public:
                     default:
                         break;
                 }
+
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
             }
 
             DoMeleeAttackIfReady();

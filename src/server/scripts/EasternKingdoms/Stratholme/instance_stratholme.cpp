@@ -27,19 +27,88 @@
 #include "MotionMaster.h"
 #include "Player.h"
 #include "stratholme.h"
+#include "TemporarySummon.h"
+#include <array>
+#include <bitset>
 
 namespace Stratholme
 {
 enum InstanceEvents
 {
-    EVENT_BARON_RUN         = 1,
-    EVENT_SLAUGHTER_SQUARE  = 2
+    EVENT_BARON_RUN             = 1,
+    EVENT_CHECK_PROGRESS        = 2,
+    EVENT_CRYSTALS_DESTROYED    = 3,
+    EVENT_RAMSTEIN              = 4,
+    EVENT_CLOSE_RAMSTEIN_DOOR   = 5
 };
 
 enum StratholmeMisc
 {
-    SAY_YSIDA_SAVED         = 0
+    SAY_YSIDA_SAVED             = 0,
+    SAY_ACOLYTE_CRYSTAL_FALLEN  = 0,
+    SAY_SENTRY_INTRO            = 0,
+    SAY_ELIGOR_VICTORY          = 0,
+    DATA_RELIEF_ARRIVED         = 1,        // smart_scripts of Eligor Dawnbringer and Packmaster Stonebruiser
+    RELIEF_AFTER_VICTORY        = 1,
+    RELIEF_AFTER_LOADING        = 2,
+
+    SPAWN_ID_ACOLYTE_HERALD     = 53267,    // stands apart from the ziggurats, his yells are heard everywhere
+
+    ZIGGURAT_COUNT              = 3,
+    POSTBOX_COUNT               = 6,
+    POSTBOXES_FOR_MALOWN        = 3,
+    SENTRY_COUNT                = 5,
+
+    RELIEF_BASTION              = 0,        // map summon groups
+    RELIEF_SLAUGHTERHOUSE       = 1,
+    RELIEF_COUNT                = 2
 };
+
+// Seconds
+uint32 const ReliefDelay = 6;
+uint32 const CrystalRespawnDelay = 7 * DAY;
+
+// Ash'ari Crystals in the order of the ziggurat types (Baroness Anastari, Nerub'enkan, Maleki the Pallid)
+Position const ZigguratPos[ZIGGURAT_COUNT] =
+{
+    { 3847.58f, -3748.46f, 148.2f },
+    { 3838.85f, -3500.02f, 144.3f },
+    { 4057.59f, -3665.95f, 135.7f }
+};
+
+float const ZigguratRadius = 30.0f;
+
+std::array<uint32, POSTBOX_COUNT> const Postboxes = {{ 176346, 176349, 176350, 176351, 176352, 176353 }};
+
+Position const MalownPos[POSTBOX_COUNT] =
+{
+    { 3684.0f, -3408.5f, 133.1f, 2.4f },
+    { 3655.5f, -3170.0f, 127.9f, 2.2f },
+    { 3663.5f, -3474.0f, 138.2f, 3.6f },
+    { 3645.0f, -3637.5f, 138.4f, 3.7f },
+    { 3568.0f, -3350.5f, 130.6f, 3.7f },
+    { 3479.5f, -3297.5f, 131.2f, 2.6f }
+};
+
+Position const RamsteinPos = { 4032.84f, -3390.24f, 119.73f, 4.71f };
+
+Position const SentryPos[SENTRY_COUNT] =
+{
+    { 4032.8f, -3392.2f, 119.4f, 4.71f },
+    { 4029.6f, -3391.4f, 119.5f, 4.71f },
+    { 4036.0f, -3391.4f, 119.5f, 4.71f },
+    { 4031.2f, -3394.6f, 118.9f, 4.71f },
+    { 4034.4f, -3394.6f, 118.9f, 4.71f }
+};
+
+Position const ReliefPos[RELIEF_COUNT] =
+{
+    { 3425.0f, -3056.0f, 136.8f },
+    { 4032.8f, -3404.0f, 116.5f }
+};
+
+// Everything behind the portcullis of the Gauntlet
+RectangleBoundary const SlaughterSquare(3955.0f, 4135.0f, -3502.0f, -3290.0f);
 
 ObjectData const creatureData[] =
 {
@@ -49,6 +118,7 @@ ObjectData const creatureData[] =
     { NPC_WILLEY_HOPEBREAKER,      BOSS_WILLEY_HOPEBREAKER     },
     { NPC_INSTRUCTOR_GALFORD,      BOSS_INSTRUCTOR_GALFORD     },
     { NPC_BALNAZZAR,               BOSS_BALNAZZAR              },
+    { NPC_POSTMASTER_MALOWN,       BOSS_POSTMASTER_MALOWN      },
     { 0,                           0                           }, // END
 };
 
@@ -70,6 +140,15 @@ class instance_stratholme : public InstanceMapScript
 
                 for (uint8 i = 0; i < 5; ++i)
                     IsSilverHandDead[i] = false;
+
+                _openedPostboxes = 0;
+                _malownPostbox = 0;
+                _squareGateClosed = false;
+                _ramsteinCalled = false;
+                _sentriesCalled = false;
+                _reliefDelay.fill(0);
+
+                events.ScheduleEvent(EVENT_CHECK_PROGRESS, 1s);
             }
 
             uint32 EncounterState[MAX_ENCOUNTER_OLD];
@@ -91,22 +170,202 @@ class instance_stratholme : public InstanceMapScript
             ObjectGuid baronGUID;
             ObjectGuid ysidaGUID;
             ObjectGuid ysidaTriggerGUID;
-            GuidSet crystalsGUID;
+            std::array<ObjectGuid, ZIGGURAT_COUNT> _crystalGUIDs;
+            std::array<GuidSet, ZIGGURAT_COUNT> _acolyteGUIDs;
             GuidSet abomnationGUID;
+            GuidSet _armyGUIDs;     // Mindless Undead and Black Guard Sentries
+            ObjectGuid _ramsteinGUID;
+            ObjectGuid _malownGUID;
+            std::array<GuidSet, RELIEF_COUNT> _questGiverGUIDs;
+            std::array<GuidVector, RELIEF_COUNT> _reliefGUIDs;
+            std::array<ObjectGuid, RELIEF_COUNT> _commanderGUIDs;
+            std::array<uint32, RELIEF_COUNT> _reliefDelay;
+            uint32 _openedPostboxes;
+            uint32 _malownPostbox;
+            bool _squareGateClosed;
+            bool _ramsteinCalled;
+            bool _sentriesCalled;
             EventMap events;
 
-            bool StartSlaugtherSquare()
+            // The ziggurats: IN_PROGRESS = the boss is dead and his ziggurat open, DONE = the acolytes are dead and the crystal has fallen
+            bool AreCrystalsDestroyed() const
             {
-                //change to DONE when crystals implemented
-                if (EncounterState[1] == IN_PROGRESS && EncounterState[2] == IN_PROGRESS && EncounterState[3] == IN_PROGRESS)
+                return EncounterState[1] == DONE && EncounterState[2] == DONE && EncounterState[3] == DONE;
+            }
+
+            bool IsSlaughterSquareOpen() const
+            {
+                return AreCrystalsDestroyed() || EncounterState[4] == SPECIAL || EncounterState[4] == DONE || EncounterState[5] == DONE;
+            }
+
+            static uint8 GetZiggurat(Creature const* creature)
+            {
+                for (uint8 i = 0; i < ZIGGURAT_COUNT; ++i)
+                    if (creature->GetHomePosition().GetExactDist2d(&ZigguratPos[i]) < ZigguratRadius)
+                        return i;
+
+                return ZIGGURAT_COUNT;
+            }
+
+            bool IsAnyAlive(GuidSet const& guids) const
+            {
+                for (ObjectGuid const& guid : guids)
+                    if (Creature* creature = instance->GetCreature(guid))
+                        if (creature->IsAlive())
+                            return true;
+
+                return false;
+            }
+
+            bool IsPlayerInSlaughterSquare() const
+            {
+                for (MapReference const& ref : instance->GetPlayers())
+                    if (Player* player = ref.GetSource())
+                        if (player->IsAlive() && !player->IsGameMaster() && SlaughterSquare.IsWithinBoundary(player->GetPosition()))
+                            return true;
+
+                return false;
+            }
+
+            void TalkBaron(uint8 text)
+            {
+                if (Creature* baron = instance->GetCreature(baronGUID))
+                    if (baron->IsAlive())
+                        baron->AI()->Talk(text);
+            }
+
+            void DestroyCrystal(uint8 ziggurat)
+            {
+                if (Creature* crystal = instance->GetCreature(_crystalGUIDs[ziggurat]))
+                {
+                    crystal->SetRespawnDelay(CrystalRespawnDelay);
+                    crystal->KillSelf();
+                }
+
+                if (Creature* herald = instance->GetCreatureBySpawnId(SPAWN_ID_ACOLYTE_HERALD))
+                    if (herald->IsAlive())
+                        herald->AI()->Talk(SAY_ACOLYTE_CRYSTAL_FALLEN);
+
+                if (AreCrystalsDestroyed())
                 {
                     HandleGameObject(portGauntletGUID, true);
                     HandleGameObject(portSlaugtherGUID, true);
-                    return true;
+                    events.ScheduleEvent(EVENT_CRYSTALS_DESTROYED, 2s);
+                }
+            }
+
+            void UpdateZiggurats()
+            {
+                for (uint8 i = 0; i < ZIGGURAT_COUNT; ++i)
+                    if (EncounterState[1 + i] == IN_PROGRESS && instance->IsGridLoaded(ZigguratPos[i]) && !IsAnyAlive(_acolyteGUIDs[i]))
+                        SetData(TYPE_BARONESS + i, DONE);
+            }
+
+            void UpdateSlaughterSquare()
+            {
+                if (!instance->IsGridLoaded(RamsteinPos))
+                    return;
+
+                bool const isPlayerInside = IsPlayerInSlaughterSquare();
+
+                // Nobody is left behind the portcullis: open the way for the next attempt
+                if (_squareGateClosed && !isPlayerInside)
+                {
+                    _squareGateClosed = false;
+                    HandleGameObject(portGauntletGUID, true);
                 }
 
-                TC_LOG_DEBUG("scripts", "Instance Stratholme: Cannot open slaugther square yet.");
-                return false;
+                if (!isPlayerInside || EncounterState[5] == DONE)
+                    return;
+
+                switch (EncounterState[4])
+                {
+                    case NOT_STARTED:
+                    case IN_PROGRESS:
+                    {
+                        Creature* ramstein = instance->GetCreature(_ramsteinGUID);
+                        if (!_ramsteinCalled && !(ramstein && ramstein->IsAlive()) && AreCrystalsDestroyed() && !IsAnyAlive(abomnationGUID))
+                        {
+                            _ramsteinCalled = true;
+                            TalkBaron(SAY_EVENT_RAMSTEIN);
+                            events.ScheduleEvent(EVENT_RAMSTEIN, 5s);
+                        }
+                        break;
+                    }
+                    case SPECIAL:
+                        if (IsAnyAlive(_armyGUIDs))
+                            break;
+
+                        if (_sentriesCalled)
+                        {
+                            SetData(TYPE_RAMSTEIN, DONE);
+                            break;
+                        }
+
+                        _sentriesCalled = true;
+                        for (uint8 i = 0; i < SENTRY_COUNT; ++i)
+                        {
+                            if (Creature* sentry = instance->SummonCreature(NPC_BLACK_GUARD, SentryPos[i]))
+                            {
+                                if (!i)
+                                    sentry->AI()->Talk(SAY_SENTRY_INTRO);
+                                sentry->AI()->AttackStart(sentry->SelectNearestPlayer(100.0f));
+                            }
+                        }
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            void UpdateMalown()
+            {
+                if (!_malownPostbox || GetBossState(BOSS_POSTMASTER_MALOWN) == DONE || instance->GetCreature(_malownGUID))
+                    return;
+
+                if (instance->IsGridLoaded(MalownPos[_malownPostbox - 1]))
+                    instance->SummonCreature(NPC_POSTMASTER_MALOWN, MalownPos[_malownPostbox - 1]);
+            }
+
+            // The Argent Crusade takes over the half of the city whose master is dead
+            void UpdateRelief(uint8 relief, bool isMasterDead)
+            {
+                if (!isMasterDead)
+                    return;
+
+                bool const isFresh = _reliefDelay[relief] != 0;
+                if (isFresh && --_reliefDelay[relief])
+                    return;
+
+                for (ObjectGuid const& guid : _questGiverGUIDs[relief])
+                    if (Creature* questGiver = instance->GetCreature(guid))
+                        questGiver->DespawnOrUnsummon(0, Seconds(CrystalRespawnDelay));
+                _questGiverGUIDs[relief].clear();
+
+                if (!instance->IsGridLoaded(ReliefPos[relief]))
+                    return;
+
+                if (instance->GetCreature(_commanderGUIDs[relief]))
+                    return;
+
+                for (ObjectGuid const& guid : _reliefGUIDs[relief])
+                    if (Creature* summon = instance->GetCreature(guid))
+                        summon->DespawnOrUnsummon();
+                _reliefGUIDs[relief].clear();
+
+                std::list<TempSummon*> summons;
+                instance->SummonCreatureGroup(relief, &summons);
+                for (TempSummon* summon : summons)
+                {
+                    _reliefGUIDs[relief].push_back(summon->GetGUID());
+                    summon->AI()->SetData(DATA_RELIEF_ARRIVED, isFresh ? RELIEF_AFTER_VICTORY : RELIEF_AFTER_LOADING);
+                    if (summon->GetEntry() != NPC_ELIGOR_DAWNBRINGER_BASTION && summon->GetEntry() != NPC_ELIGOR_DAWNBRINGER)
+                        continue;
+
+                    _commanderGUIDs[relief] = summon->GetGUID();
+                    if (isFresh && relief == RELIEF_SLAUGHTERHOUSE)
+                        summon->AI()->Talk(SAY_ELIGOR_VICTORY);
+                }
             }
 
             //if withRestoreTime true, then newState will be ignored and GO should be restored to original state after 10 seconds
@@ -126,6 +385,8 @@ class instance_stratholme : public InstanceMapScript
 
             void OnCreatureCreate(Creature* creature) override
             {
+                InstanceScript::OnCreatureCreate(creature);
+
                 switch (creature->GetEntry())
                 {
                     case NPC_BARON:
@@ -135,11 +396,41 @@ class instance_stratholme : public InstanceMapScript
                         ysidaTriggerGUID = creature->GetGUID();
                         break;
                     case NPC_CRYSTAL:
-                        crystalsGUID.insert(creature->GetGUID());
+                    {
+                        uint8 const ziggurat = GetZiggurat(creature);
+                        if (ziggurat < ZIGGURAT_COUNT)
+                            _crystalGUIDs[ziggurat] = creature->GetGUID();
                         break;
+                    }
+                    case NPC_THUZADIN_ACOLYTE:
+                    {
+                        uint8 const ziggurat = GetZiggurat(creature);
+                        if (ziggurat < ZIGGURAT_COUNT)
+                            _acolyteGUIDs[ziggurat].insert(creature->GetGUID());
+                        break;
+                    }
                     case NPC_ABOM_BILE:
                     case NPC_ABOM_VENOM:
                         abomnationGUID.insert(creature->GetGUID());
+                        break;
+                    case NPC_RAMSTEIN:
+                        _ramsteinGUID = creature->GetGUID();
+                        break;
+                    case NPC_MINDLESS_UNDEAD:
+                    case NPC_BLACK_GUARD:
+                        _armyGUIDs.insert(creature->GetGUID());
+                        break;
+                    case NPC_POSTMASTER_MALOWN:
+                        _malownGUID = creature->GetGUID();
+                        break;
+                    case NPC_ELIGOR_DAWNBRINGER_BASTION:
+                    case NPC_PACKMASTER_STONEBRUISER:
+                        if (creature->GetSpawnId())
+                            _questGiverGUIDs[RELIEF_BASTION].insert(creature->GetGUID());
+                        break;
+                    case NPC_ELIGOR_DAWNBRINGER:
+                        if (creature->GetSpawnId())
+                            _questGiverGUIDs[RELIEF_SLAUGHTERHOUSE].insert(creature->GetGUID());
                         break;
                     case NPC_YSIDA:
                         ysidaGUID = creature->GetGUID();
@@ -154,12 +445,22 @@ class instance_stratholme : public InstanceMapScript
 
                 switch (creature->GetEntry())
                 {
-                    case NPC_CRYSTAL:
-                        crystalsGUID.erase(creature->GetGUID());
+                    case NPC_THUZADIN_ACOLYTE:
+                        for (GuidSet& acolytes : _acolyteGUIDs)
+                            acolytes.erase(creature->GetGUID());
                         break;
                     case NPC_ABOM_BILE:
                     case NPC_ABOM_VENOM:
                         abomnationGUID.erase(creature->GetGUID());
+                        break;
+                    case NPC_BLACK_GUARD:
+                        // Unloaded with their grid: they stand there again for the next attempt
+                        if (creature->IsAlive())
+                            _sentriesCalled = false;
+                        _armyGUIDs.erase(creature->GetGUID());
+                        break;
+                    case NPC_MINDLESS_UNDEAD:
+                        _armyGUIDs.erase(creature->GetGUID());
                         break;
                 }
             }
@@ -178,17 +479,17 @@ class instance_stratholme : public InstanceMapScript
                         break;
                     case GO_ZIGGURAT1:
                         ziggurat1GUID = go->GetGUID();
-                        if (GetData(TYPE_BARONESS) == IN_PROGRESS)
+                        if (GetData(TYPE_BARONESS) == IN_PROGRESS || GetData(TYPE_BARONESS) == DONE)
                             HandleGameObject(ObjectGuid::Empty, true, go);
                         break;
                     case GO_ZIGGURAT2:
                         ziggurat2GUID = go->GetGUID();
-                        if (GetData(TYPE_NERUB) == IN_PROGRESS)
+                        if (GetData(TYPE_NERUB) == IN_PROGRESS || GetData(TYPE_NERUB) == DONE)
                             HandleGameObject(ObjectGuid::Empty, true, go);
                         break;
                     case GO_ZIGGURAT3:
                         ziggurat3GUID = go->GetGUID();
-                        if (GetData(TYPE_PALLID) == IN_PROGRESS)
+                        if (GetData(TYPE_PALLID) == IN_PROGRESS || GetData(TYPE_PALLID) == DONE)
                             HandleGameObject(ObjectGuid::Empty, true, go);
                         break;
                     case GO_ZIGGURAT4:
@@ -203,12 +504,12 @@ class instance_stratholme : public InstanceMapScript
                         break;
                     case GO_PORT_GAUNTLET:
                         portGauntletGUID = go->GetGUID();
-                        if (GetData(TYPE_BARONESS) == IN_PROGRESS && GetData(TYPE_NERUB) == IN_PROGRESS && GetData(TYPE_PALLID) == IN_PROGRESS)
+                        if (IsSlaughterSquareOpen())
                             HandleGameObject(ObjectGuid::Empty, true, go);
                         break;
                     case GO_PORT_SLAUGTHER:
                         portSlaugtherGUID = go->GetGUID();
-                        if (GetData(TYPE_BARONESS) == IN_PROGRESS && GetData(TYPE_NERUB) == IN_PROGRESS && GetData(TYPE_PALLID) == IN_PROGRESS)
+                        if (IsSlaughterSquareOpen())
                             HandleGameObject(ObjectGuid::Empty, true, go);
                         break;
                     case GO_PORT_ELDERS:
@@ -217,7 +518,23 @@ class instance_stratholme : public InstanceMapScript
                     case GO_YSIDA_CAGE:
                         ysidaCageGUID = go->GetGUID();
                         break;
+                    default:
+                        for (uint8 i = 0; i < POSTBOX_COUNT; ++i)
+                            if (go->GetEntry() == Postboxes[i] && (_openedPostboxes & (1 << i)))
+                                go->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+                        break;
                 }
+            }
+
+            bool SetBossState(uint32 type, ::EncounterState state) override
+            {
+                if (!InstanceScript::SetBossState(type, state))
+                    return false;
+
+                if (type == BOSS_BALNAZZAR && state == DONE)
+                    _reliefDelay[RELIEF_BASTION] = ReliefDelay;
+
+                return true;
             }
 
             void SetData(uint32 type, uint32 data) override
@@ -277,68 +594,54 @@ class instance_stratholme : public InstanceMapScript
                         }
                         break;
                     case TYPE_BARONESS:
-                        EncounterState[1] = data;
-                        if (data == IN_PROGRESS)
-                        {
-                            HandleGameObject(ziggurat1GUID, true);
-                            //change to DONE when crystals implemented
-                            StartSlaugtherSquare();
-                        }
-                        break;
                     case TYPE_NERUB:
-                        EncounterState[2] = data;
-                        if (data == IN_PROGRESS)
-                        {
-                            HandleGameObject(ziggurat2GUID, true);
-                            //change to DONE when crystals implemented
-                            StartSlaugtherSquare();
-                        }
-                        break;
                     case TYPE_PALLID:
-                        EncounterState[3] = data;
+                    {
+                        uint8 const ziggurat = type - TYPE_BARONESS;
+                        if (EncounterState[1 + ziggurat] == DONE)
+                            break;
+
+                        EncounterState[1 + ziggurat] = data;
                         if (data == IN_PROGRESS)
                         {
-                            HandleGameObject(ziggurat3GUID, true);
-                            //change to DONE when crystals implemented
-                            StartSlaugtherSquare();
+                            HandleGameObject(ziggurat == 0 ? ziggurat1GUID : ziggurat == 1 ? ziggurat2GUID : ziggurat3GUID, true);
+                            SaveToDB();
                         }
+                        else if (data == DONE)
+                            DestroyCrystal(ziggurat);
                         break;
+                    }
                     case TYPE_RAMSTEIN:
+                        // An abomination which comes back later must not take back the progress
+                        if (data == IN_PROGRESS && (EncounterState[4] == SPECIAL || EncounterState[4] == DONE))
+                            break;
+
                         if (data == IN_PROGRESS)
                         {
                             HandleGameObject(portGauntletGUID, false);
-
-                            uint32 count = abomnationGUID.size();
-                            for (GuidSet::const_iterator i = abomnationGUID.begin(); i != abomnationGUID.end(); ++i)
-                            {
-                                if (Creature* pAbom = instance->GetCreature(*i))
-                                    if (!pAbom->IsAlive())
-                                        --count;
-                            }
-
-                            if (!count)
-                            {
-                                //a bit itchy, it should close the door after 10 secs, but it doesn't. skipping it for now.
-                                //UpdateGoState(ziggurat4GUID, 0, true);
-                                if (Creature* pBaron = instance->GetCreature(baronGUID))
-                                    pBaron->SummonCreature(NPC_RAMSTEIN, 4032.84f, -3390.24f, 119.73f, 4.71f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 1800000);
-                                TC_LOG_DEBUG("scripts", "Instance Stratholme: Ramstein spawned.");
-                            }
-                            else
-                                TC_LOG_DEBUG("scripts", "Instance Stratholme: %u Abomnation left to kill.", count);
+                            _squareGateClosed = true;
                         }
 
-                        if (data == NOT_STARTED)
-                            HandleGameObject(portGauntletGUID, true);
+                        // Ramstein is dead, the rest of the army comes
+                        if (data == SPECIAL)
+                            _sentriesCalled = false;
 
                         if (data == DONE)
                         {
-                            events.ScheduleEvent(EVENT_SLAUGHTER_SQUARE, 60000);
-                            TC_LOG_DEBUG("scripts", "Instance Stratholme: Slaugther event will continue in 1 minute.");
+                            HandleGameObject(ziggurat4GUID, true);
+                            HandleGameObject(ziggurat5GUID, true);
+                            HandleGameObject(portGauntletGUID, true);
+                            _squareGateClosed = false;
+                            TalkBaron(SAY_EVENT_BARON);
                         }
                         EncounterState[4] = data;
+                        if (data == SPECIAL)
+                            SaveToDB();
                         break;
                     case TYPE_BARON:
+                        if (EncounterState[5] == DONE)
+                            break;
+
                         if (data == IN_PROGRESS)
                         {
                             HandleGameObject(ziggurat4GUID, false);
@@ -352,12 +655,22 @@ class instance_stratholme : public InstanceMapScript
                         if (data == DONE)
                         {
                             HandleGameObject(portGauntletGUID, true);
+                            _reliefDelay[RELIEF_SLAUGHTERHOUSE] = ReliefDelay;
                             if (GetData(TYPE_BARON_RUN) == IN_PROGRESS)
                                 DoRemoveAurasDueToSpellOnPlayers(SPELL_BARON_ULTIMATUM);
 
                             SetData(TYPE_BARON_RUN, DONE);
                         }
                         EncounterState[5] = data;
+                        break;
+                    case DATA_POSTBOX:
+                        if (!data || data > POSTBOX_COUNT || (_openedPostboxes & (1 << (data - 1))))
+                            break;
+
+                        _openedPostboxes |= 1 << (data - 1);
+                        if (!_malownPostbox && std::bitset<POSTBOX_COUNT>(_openedPostboxes).count() >= POSTBOXES_FOR_MALOWN)
+                            _malownPostbox = data;
+                        SaveToDB();
                         break;
                     case TYPE_SH_AELMAR:
                         IsSilverHandDead[0] = (data) ? true : false;
@@ -388,6 +701,13 @@ class instance_stratholme : public InstanceMapScript
                 saveStream << EncounterState[0] << ' ' << EncounterState[1] << ' ' << EncounterState[2] << ' '
                     << EncounterState[3] << ' ' << EncounterState[4] << ' ' << EncounterState[5];
 
+                uint32 defeatedBosses = 0;
+                for (uint8 i = 0; i < MAX_ENCOUNTER; ++i)
+                    if (GetBossState(i) == DONE)
+                        defeatedBosses |= 1 << i;
+
+                saveStream << ' ' << defeatedBosses << ' ' << _openedPostboxes << ' ' << _malownPostbox;
+
                 OUT_SAVE_INST_DATA_COMPLETE;
                 return saveStream.str();
             }
@@ -406,7 +726,17 @@ class instance_stratholme : public InstanceMapScript
                 loadStream >> EncounterState[0] >> EncounterState[1] >> EncounterState[2] >> EncounterState[3]
                 >> EncounterState[4] >> EncounterState[5];
 
-                // Do not reset 1, 2 and 3. they are not set to done, yet .
+                // Older saves end here
+                uint32 defeatedBosses = 0;
+                loadStream >> defeatedBosses >> _openedPostboxes >> _malownPostbox;
+                if (_malownPostbox > POSTBOX_COUNT)
+                    _malownPostbox = 0;
+
+                for (uint8 i = 0; i < MAX_ENCOUNTER; ++i)
+                    SetBossState(i, (defeatedBosses & (1 << i)) ? DONE : NOT_STARTED);
+                UpdateSpawnGroups();
+
+                // 1, 2 and 3 are kept: the boss is dead, the acolytes of his ziggurat are not
                 if (EncounterState[0] == IN_PROGRESS)
                     EncounterState[0] = NOT_STARTED;
                 if (EncounterState[4] == IN_PROGRESS)
@@ -468,16 +798,28 @@ class instance_stratholme : public InstanceMapScript
                                 SetData(TYPE_BARON_RUN, FAIL);
                             TC_LOG_DEBUG("scripts", "Instance Stratholme: Baron run event reached end. Event has state %u.", GetData(TYPE_BARON_RUN));
                             break;
-                        case EVENT_SLAUGHTER_SQUARE:
-                            if (Creature* baron = instance->GetCreature(baronGUID))
-                            {
-                                for (uint8 i = 0; i < 4; ++i)
-                                    baron->SummonCreature(NPC_BLACK_GUARD, 4032.84f, -3390.24f, 119.73f, 4.71f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 1800000);
-
-                                HandleGameObject(ziggurat4GUID, true);
-                                HandleGameObject(ziggurat5GUID, true);
-                                TC_LOG_DEBUG("scripts", "Instance Stratholme: Black guard sentries spawned. Opening gates to baron.");
-                            }
+                        case EVENT_CHECK_PROGRESS:
+                            UpdateZiggurats();
+                            UpdateSlaughterSquare();
+                            UpdateMalown();
+                            UpdateRelief(RELIEF_BASTION, GetBossState(BOSS_BALNAZZAR) == DONE);
+                            UpdateRelief(RELIEF_SLAUGHTERHOUSE, EncounterState[5] == DONE);
+                            events.Repeat(1s);
+                            break;
+                        case EVENT_CRYSTALS_DESTROYED:
+                            TalkBaron(SAY_CRYSTALS_DESTROYED);
+                            break;
+                        case EVENT_RAMSTEIN:
+                            _ramsteinCalled = false;
+                            if (!instance->IsGridLoaded(RamsteinPos))
+                                break;
+                            HandleGameObject(ziggurat4GUID, true);
+                            instance->SummonCreature(NPC_RAMSTEIN, RamsteinPos);
+                            events.ScheduleEvent(EVENT_CLOSE_RAMSTEIN_DOOR, 10s);
+                            break;
+                        case EVENT_CLOSE_RAMSTEIN_DOOR:
+                            if (EncounterState[4] != DONE && EncounterState[5] != DONE)
+                                HandleGameObject(ziggurat4GUID, false);
                             break;
                         default:
                             break;

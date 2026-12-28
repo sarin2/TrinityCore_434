@@ -16,6 +16,7 @@
  */
 
 #include "ScriptMgr.h"
+#include "Creature.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "Map.h"
@@ -37,6 +38,15 @@ class instance_scholomance : public InstanceMapScript
             {
                 SetHeaders(DataHeader);
                 SetBossNumber(EncounterCount);
+                _checkTimer = 1000;
+            }
+
+            void OnCreatureCreate(Creature* creature) override
+            {
+                InstanceScript::OnCreatureCreate(creature);
+
+                if (creature->GetEntry() == NPC_DARKMASTER_GANDLING)
+                    GandlingGUID = creature->GetGUID();
             }
 
             void OnGameObjectCreate(GameObject* go) override
@@ -164,7 +174,23 @@ class instance_scholomance : public InstanceMapScript
                 CheckToSpawnGandling();
             }
 
+            void Update(uint32 diff) override
+            {
+                if (_checkTimer > diff)
+                {
+                    _checkTimer -= diff;
+                    return;
+                }
+
+                _checkTimer = 1000;
+
+                // Gandling is gone when his grid was unloaded, he comes back with it
+                if (!instance->GetCreature(GandlingGUID) && instance->IsGridLoaded(GandlingLoc))
+                    CheckToSpawnGandling();
+            }
+
         protected:
+            ObjectGuid GandlingGUID;
             ObjectGuid GateKirtonosGUID;
             ObjectGuid GateGandlingGUID;
             ObjectGuid GateMiliciaGUID;
@@ -174,6 +200,7 @@ class instance_scholomance : public InstanceMapScript
             ObjectGuid GateBarovGUID;
             ObjectGuid GateIlluciaGUID;
             ObjectGuid BrazierOfTheHeraldGUID;
+            uint32 _checkTimer;
         };
 
         InstanceScript* GetInstanceScript(InstanceMap* map) const override

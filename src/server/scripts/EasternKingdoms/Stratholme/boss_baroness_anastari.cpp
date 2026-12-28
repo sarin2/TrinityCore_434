@@ -39,44 +39,64 @@ enum BaronessAnastariEvents
     EVENT_SPELL_BANSHEEWAIL     = 1,
     EVENT_SPELL_BANSHEECURSE    = 2,
     EVENT_SPELL_SILENCE         = 3,
-    EVENT_SPELL_POSSESS         = 4,
-    EVENT_CHECK_POSSESSED       = 5
+    EVENT_SPELL_POSSESS         = 4
 };
 
 struct boss_baroness_anastari : public BossAI
 {
-    boss_baroness_anastari(Creature* creature) : BossAI(creature, TYPE_BARONESS) { }
+    boss_baroness_anastari(Creature* creature) : BossAI(creature, DATA_BARONESS_ANASTARI) { }
 
     ObjectGuid _possessedTargetGuid;
 
     void Reset() override
     {
+        _Reset();
         _possessedTargetGuid.Clear();
 
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_POSSESS);
         instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_POSSESSED);
         me->RemoveAurasDueToSpell(SPELL_POSSESS_INV);
-
-        events.Reset();
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
+        BossAI::JustEngagedWith(who);
         events.ScheduleEvent(EVENT_SPELL_BANSHEEWAIL, 1s);
-        events.ScheduleEvent(EVENT_SPELL_BANSHEECURSE, 11s);
-        events.ScheduleEvent(EVENT_SPELL_SILENCE, 13s);
-        events.ScheduleEvent(EVENT_SPELL_POSSESS, 20s, 30s);
+        events.ScheduleEvent(EVENT_SPELL_BANSHEECURSE, 4900ms);
+        events.ScheduleEvent(EVENT_SPELL_SILENCE, 7300ms);
+        events.ScheduleEvent(EVENT_SPELL_POSSESS, 7300ms);
     }
 
-    void JustDied(Unit* /*killer*/) override
+    void JustDied(Unit* killer) override
     {
-        // needed until crystals implemented,
-        // see line 305 instance_stratholme.cpp
+        BossAI::JustDied(killer);
+        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_POSSESS);
+        instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_POSSESSED);
+
+        // The ziggurat opens, its acolytes keep the crystal upright
         instance->SetData(TYPE_BARONESS, IN_PROGRESS);
     }
 
     void UpdateAI(uint32 diff) override
     {
+        // As long as she is inside of her victim she does nothing else. Has to be checked first: an invisible creature never evades
+        if (!_possessedTargetGuid.IsEmpty())
+        {
+            Player* possessedTarget = ObjectAccessor::GetPlayer(*me, _possessedTargetGuid);
+            if (possessedTarget && possessedTarget->HasAura(SPELL_POSSESSED) && !possessedTarget->HealthBelowPct(50))
+                return;
+
+            if (possessedTarget)
+            {
+                possessedTarget->RemoveAurasDueToSpell(SPELL_POSSESS);
+                possessedTarget->RemoveAurasDueToSpell(SPELL_POSSESSED);
+            }
+
+            me->RemoveAurasDueToSpell(SPELL_POSSESS_INV);
+            _possessedTargetGuid.Clear();
+            events.ScheduleEvent(EVENT_SPELL_POSSESS, 32400ms);
+        }
+
         if (!UpdateVictim())
             return;
 
@@ -95,11 +115,11 @@ struct boss_baroness_anastari : public BossAI
                     break;
                 case EVENT_SPELL_BANSHEECURSE:
                     DoCastVictim(SPELL_BANSHEECURSE);
-                    events.Repeat(18s);
+                    events.Repeat(8500ms);
                     break;
                 case EVENT_SPELL_SILENCE:
                     DoCastVictim(SPELL_SILENCE);
-                    events.Repeat(13s);
+                    events.Repeat(15800ms);
                     break;
                 case EVENT_SPELL_POSSESS:
                     if (Unit* possessTarget = SelectTarget(SELECT_TARGET_RANDOM, 1, 0, true, false))
@@ -108,26 +128,10 @@ struct boss_baroness_anastari : public BossAI
                         DoCast(possessTarget, SPELL_POSSESSED, true);
                         DoCastSelf(SPELL_POSSESS_INV, true);
                         _possessedTargetGuid = possessTarget->GetGUID();
-                        events.ScheduleEvent(EVENT_CHECK_POSSESSED, 0s);
+                        return;
                     }
                     else
-                        events.Repeat(20s, 30s);
-                    break;
-                case EVENT_CHECK_POSSESSED:
-                    if (Player* possessedTarget = ObjectAccessor::GetPlayer(*me, _possessedTargetGuid))
-                    {
-                        if (!possessedTarget->HasAura(SPELL_POSSESSED) || possessedTarget->HealthBelowPct(50))
-                        {
-                            possessedTarget->RemoveAurasDueToSpell(SPELL_POSSESS);
-                            possessedTarget->RemoveAurasDueToSpell(SPELL_POSSESSED);
-                            me->RemoveAurasDueToSpell(SPELL_POSSESS_INV);
-                            _possessedTargetGuid.Clear();
-                            events.ScheduleEvent(EVENT_SPELL_POSSESS, 20s, 30s);
-                            events.CancelEvent(EVENT_CHECK_POSSESSED);
-                        }
-                        else
-                            events.Repeat(1s);
-                    }
+                        events.Repeat(32400ms);
                     break;
             }
 

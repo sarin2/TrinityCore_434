@@ -23,15 +23,13 @@ SDCategory: Stratholme
 EndScriptData */
 
 #include "ScriptMgr.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "stratholme.h"
 
 namespace Stratholme::PostmasterMalown
 {
-
-//Spell ID to summon this guy is 24627 "Summon Postmaster Malown"
-//He should be spawned along with three other elites once the third postbox has been opened
-
+// Summoned by the instance script when the third postbox has been opened
 enum Says
 {
     SAY_KILL                    = 0
@@ -41,7 +39,7 @@ enum Spells
 {
     SPELL_WAILINGDEAD           = 7713,
     SPELL_BACKHAND              = 6253,
-    SPELL_CURSEOFWEAKNESS       = 8552,
+    SPELL_CURSEOFWEAKNESS       = 12741,
     SPELL_CURSEOFTONGUES        = 12889,
     SPELL_CALLOFTHEGRAVE        = 17831
 };
@@ -62,25 +60,28 @@ class boss_postmaster_malown : public CreatureScript
 
         struct boss_postmaster_malownAI : public BossAI
         {
-            boss_postmaster_malownAI(Creature* creature) : BossAI(creature, TYPE_MALOWN) { }
+            boss_postmaster_malownAI(Creature* creature) : BossAI(creature, BOSS_POSTMASTER_MALOWN) { }
 
-            void Reset() override
+            void JustAppeared() override
             {
-                events.Reset();
+                if (Player* player = me->SelectNearestPlayer(50.0f))
+                    AttackStart(player);
             }
 
-            void JustEngagedWith(Unit* /*who*/) override
+            void JustEngagedWith(Unit* who) override
             {
+                BossAI::JustEngagedWith(who);
                 events.ScheduleEvent(EVENT_WAILINGDEAD, 19000);     // lasts 6 sec
-                events.ScheduleEvent(EVENT_BACKHAND, 8000);         // 2 sec stun
-                events.ScheduleEvent(EVENT_CURSEOFWEAKNESS, 20000); // lasts 2 mins
+                events.ScheduleEvent(EVENT_BACKHAND, 9700);         // 2 sec stun
+                events.ScheduleEvent(EVENT_CURSEOFWEAKNESS, 10600);
                 events.ScheduleEvent(EVENT_CURSEOFTONGUES, 22000);
                 events.ScheduleEvent(EVENT_CALLOFTHEGRAVE, 25000);
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                Talk(SAY_KILL);
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_KILL);
             }
 
             void UpdateAI(uint32 diff) override
@@ -103,14 +104,12 @@ class boss_postmaster_malown : public CreatureScript
                             events.ScheduleEvent(EVENT_WAILINGDEAD, 19000);
                             break;
                         case EVENT_BACKHAND:
-                            if (rand32() % 100 < 45) //45% chance to cast
-                                DoCastVictim(SPELL_BACKHAND, true);
-                            events.ScheduleEvent(EVENT_BACKHAND, 8000);
+                            DoCastVictim(SPELL_BACKHAND, true);
+                            events.ScheduleEvent(EVENT_BACKHAND, 7300);
                             break;
                         case EVENT_CURSEOFWEAKNESS:
-                            if (rand32() % 100 < 3) //3% chance to cast
-                                DoCastVictim(SPELL_CURSEOFWEAKNESS, true);
-                            events.ScheduleEvent(EVENT_CURSEOFWEAKNESS, 20000);
+                            DoCastVictim(SPELL_CURSEOFWEAKNESS, true);
+                            events.ScheduleEvent(EVENT_CURSEOFWEAKNESS, 14600);
                             break;
                         case EVENT_CURSEOFTONGUES:
                             if (rand32() % 100 < 3) //3% chance to cast

@@ -44,6 +44,8 @@ enum STRData
     DATA_RAMSTEIN_THE_GORGER        = 11,
     DATA_LORD_AURIUIS_RIVENDARE     = 12,
 
+    BOSS_POSTMASTER_MALOWN          = 13,
+
     MAX_ENCOUNTER
 };
 
@@ -56,7 +58,7 @@ enum STRDataTypes
     TYPE_RAMSTEIN                       = 5,
     TYPE_BARON                          = 6,
 
-    TYPE_MALOWN                         = 7,
+    DATA_POSTBOX                        = 8,    // smart_scripts of the postboxes, data = number of the box (1-6)
 
     DATA_BARON                          = 10,
     DATA_YSIDA_TRIGGER                  = 11,
@@ -82,12 +84,20 @@ enum STRCreatureIds
     NPC_CRYSTAL                         = 10415, // ziggurat crystal
     NPC_BARON                           = 45412, // Lord Aurius Rivendare, replaced Baron Rivendare (10440)
     NPC_YSIDA_TRIGGER                   = 16100, // ziggurat crystal
+    NPC_THUZADIN_ACOLYTE                = 10399,
+
+    NPC_POSTMASTER_MALOWN               = 11143,
 
     NPC_RAMSTEIN                        = 10439,
+    NPC_MINDLESS_UNDEAD                 = 11030,
     NPC_ABOM_BILE                       = 10416,
     NPC_ABOM_VENOM                      = 10417,
     NPC_BLACK_GUARD                     = 10394,
-    NPC_YSIDA                           = 16031
+    NPC_YSIDA                           = 16031,
+
+    NPC_ELIGOR_DAWNBRINGER_BASTION      = 45200,
+    NPC_PACKMASTER_STONEBRUISER         = 45323,
+    NPC_ELIGOR_DAWNBRINGER              = 45329
 };
 
 enum STRGameobjectIds
@@ -104,6 +114,15 @@ enum STRGameobjectIds
     GO_PORT_SLAUGTHER                   = 175373,  // port at slaugther
     GO_PORT_ELDERS                      = 175377,  // port at elders square
     GO_YSIDA_CAGE                       = 181071
+};
+
+enum STRTexts
+{
+    // Lord Aurius Rivendare
+    SAY_EVENT_RAMSTEIN                  = 3,
+    SAY_EVENT_BARON                     = 4,
+    SAY_CRYSTALS_DESTROYED              = 5,
+    EMOTE_RAISE_DEAD                    = 6
 };
 
 enum STRQuestIds

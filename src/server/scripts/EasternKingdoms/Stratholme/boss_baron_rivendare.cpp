@@ -34,9 +34,7 @@ enum Says
 {
     SAY_BARON_RUN_START         = 0,
     SAY_BARON_RUN_BOSS_KILL     = 1,
-    SAY_BARON_RUN_FAIL          = 2,
-    SAY_EVENT_RAMSTEIN          = 3,
-    SAY_EVENT_BARON             = 4
+    SAY_BARON_RUN_FAIL          = 2
 };
 
 enum Spells
@@ -86,7 +84,7 @@ public:
             ShadowBolt_Timer = 5000;
             Cleave_Timer = 8000;
             MortalStrike_Timer = 12000;
-            RaiseDead_Timer = 34000;
+            RaiseDead_Timer = 7100;
         }
 
         InstanceScript* instance;
@@ -165,12 +163,12 @@ public:
             //RaiseDead
             if (RaiseDead_Timer <= diff)
             {
+                Talk(EMOTE_RAISE_DEAD);
                 DoCast(me, SPELL_RAISEDEAD, true);
                 for (uint32 spellId : RaiseDeadSpells)
                     DoCast(me, spellId, true);
 
-                //34 seconds until we should cast this again
-                RaiseDead_Timer = 40000;
+                RaiseDead_Timer = 15800;
             } else RaiseDead_Timer -= diff;
 
             DoMeleeAttackIfReady();

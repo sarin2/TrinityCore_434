@@ -60,7 +60,8 @@ enum Events
     EVENT_SHADOW_BOLT                 = 11,
     EVENT_CURSE_OF_TONGUES            = 12,
     EVENT_DOMINATE_MIND               = 13,
-    EVENT_KIRTONOS_TRANSFORM          = 14
+    EVENT_KIRTONOS_TRANSFORM          = 14,
+    EVENT_CHECK_HALL                  = 15
 };
 
 enum Misc
@@ -75,6 +76,9 @@ Position const PosMove[2] =
     { 299.4884f, 92.76137f, 105.6335f, 0.0f },
     { 314.8673f, 90.30210f, 101.6459f, 0.0f }
 };
+
+float const GateX    = 288.4f;
+float const HallSize = 60.0f;
 
 class boss_kirtonos_the_herald : public CreatureScript
 {
@@ -114,8 +118,15 @@ class boss_kirtonos_the_herald : public CreatureScript
                 _JustDied();
             }
 
-            void EnterEvadeMode(EvadeReason /*why*/) override
+            void EnterEvadeMode(EvadeReason why) override
             {
+                if (!_EnterEvadeMode(why))
+                    return;
+
+                events.Reset();
+                summons.DespawnAll();
+                instance->SetBossState(DATA_KIRTONOS, FAIL);
+
                 if (GameObject* gate = ObjectAccessor::GetGameObject(*me, instance->GetGuidData(GO_GATE_KIRTONOS)))
                     gate->SetGoState(GO_STATE_ACTIVE);
                 if (GameObject* brazier = ObjectAccessor::GetGameObject(*me, instance->GetGuidData(GO_BRAZIER_OF_THE_HERALD)))
@@ -123,6 +134,10 @@ class boss_kirtonos_the_herald : public CreatureScript
                     brazier->ResetDoorOrButton();
                     brazier->SetGoState(GO_STATE_READY);
                 }
+
+                // He flies in again when somebody lights the brazier
+                me->SetReactState(REACT_PASSIVE);
+                me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE|UNIT_FLAG_NOT_SELECTABLE);
                 me->DespawnOrUnsummon(5000);
             }
 
@@ -133,6 +148,16 @@ class boss_kirtonos_the_herald : public CreatureScript
                 me->SetReactState(REACT_PASSIVE);
                 me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE|UNIT_FLAG_NOT_SELECTABLE);
                 Talk(EMOTE_SUMMONED);
+            }
+
+            bool IsAnyPlayerInHall() const
+            {
+                for (MapReference const& ref : me->GetMap()->GetPlayers())
+                    if (Player* player = ref.GetSource())
+                        if (player->IsAlive() && player->GetPositionX() > GateX && player->IsWithinDist3d(&PosMove[1], HallSize))
+                            return true;
+
+                return false;
             }
 
             void JustSummoned(Creature* summon) override
@@ -189,6 +214,14 @@ class boss_kirtonos_the_herald : public CreatureScript
                                 break;
                             case INTRO_6:
                                 me->GetMotionMaster()->MovePoint(0, PosMove[1]);
+                                events.ScheduleEvent(EVENT_CHECK_HALL, 10000);
+                                break;
+                            case EVENT_CHECK_HALL:
+                                // The gate is closed: he would wait for ever when everybody has left the hall
+                                if (IsAnyPlayerInHall())
+                                    events.ScheduleEvent(EVENT_CHECK_HALL, 5000);
+                                else
+                                    EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
                                 break;
                             default:
                                 break;
@@ -292,6 +325,10 @@ class go_brazier_of_the_herald : public GameObjectScript
 
             bool GossipHello(Player* player) override
             {
+                // Lit by several players at once
+                if (me->FindNearestCreature(NPC_KIRTONOS, 200.0f))
+                    return true;
+
                 me->UseDoorOrButton();
                 me->PlayDirectSound(SOUND_SCREECH, 0);
                 player->SummonCreature(NPC_KIRTONOS, PosSummon[0], TEMPSUMMON_DEAD_DESPAWN, 900000);

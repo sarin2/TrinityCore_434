@@ -37,6 +37,14 @@ enum Spells
     SPELL_RAISEUNDEADSCARAB     = 17235
 };
 
+enum Events
+{
+    EVENT_CRYPT_SCARABS         = 1,
+    EVENT_ENCASING_WEBS         = 2,
+    EVENT_PIERCE_ARMOR          = 3,
+    EVENT_RAISE_UNDEAD_SCARAB   = 4
+};
+
 class boss_nerubenkan : public CreatureScript
 {
 public:
@@ -44,34 +52,34 @@ public:
 
     struct boss_nerubenkanAI : public ScriptedAI
     {
-        boss_nerubenkanAI(Creature* creature) : ScriptedAI(creature)
+        boss_nerubenkanAI(Creature* creature) : ScriptedAI(creature), summons(creature)
         {
-            Initialize();
             instance = me->GetInstanceScript();
         }
 
-        void Initialize()
-        {
-            CryptScarabs_Timer = 3000;
-            EncasingWebs_Timer = 7000;
-            PierceArmor_Timer = 19000;
-            RaiseUndeadScarab_Timer = 3000;
-        }
-
         InstanceScript* instance;
-
-        uint32 EncasingWebs_Timer;
-        uint32 PierceArmor_Timer;
-        uint32 CryptScarabs_Timer;
-        uint32 RaiseUndeadScarab_Timer;
+        SummonList summons;
+        EventMap events;
 
         void Reset() override
         {
-            Initialize();
+            events.Reset();
+            summons.DespawnAll();
         }
 
         void JustEngagedWith(Unit* /*who*/) override
         {
+            events.ScheduleEvent(EVENT_CRYPT_SCARABS, 3s);
+            events.ScheduleEvent(EVENT_ENCASING_WEBS, 6100ms);
+            events.ScheduleEvent(EVENT_PIERCE_ARMOR, 8s);
+            events.ScheduleEvent(EVENT_RAISE_UNDEAD_SCARAB, 8500ms);
+        }
+
+        void JustSummoned(Creature* summoned) override
+        {
+            summons.Summon(summoned);
+            if (Unit* victim = me->GetVictim())
+                summoned->AI()->AttackStart(victim);
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -79,46 +87,43 @@ public:
             instance->SetData(TYPE_NERUB, IN_PROGRESS);
         }
 
-        void RaiseUndeadScarab(Unit* victim)
-        {
-            if (Creature* pUndeadScarab = DoSpawnCreature(10876, float(irand(-9, 9)), float(irand(-9, 9)), 0, 0, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 180000))
-                if (pUndeadScarab->AI())
-                    pUndeadScarab->AI()->AttackStart(victim);
-        }
-
         void UpdateAI(uint32 diff) override
         {
             if (!UpdateVictim())
                 return;
 
-            //EncasingWebs
-            if (EncasingWebs_Timer <= diff)
-            {
-                DoCastVictim(SPELL_ENCASINGWEBS);
-                EncasingWebs_Timer = 30000;
-            } else EncasingWebs_Timer -= diff;
+            events.Update(diff);
 
-            //PierceArmor
-            if (PierceArmor_Timer <= diff)
-            {
-                if (urand(0, 3) < 2)
-                    DoCastVictim(SPELL_PIERCEARMOR);
-                PierceArmor_Timer = 35000;
-            } else PierceArmor_Timer -= diff;
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
 
-            //CryptScarabs_Timer
-            if (CryptScarabs_Timer <= diff)
+            while (uint32 eventId = events.ExecuteEvent())
             {
-                DoCastVictim(SPELL_CRYPT_SCARABS);
-                CryptScarabs_Timer = 20000;
-            } else CryptScarabs_Timer -= diff;
+                switch (eventId)
+                {
+                    case EVENT_CRYPT_SCARABS:
+                        DoCastVictim(SPELL_CRYPT_SCARABS);
+                        events.Repeat(20s);
+                        break;
+                    case EVENT_ENCASING_WEBS:
+                        DoCastVictim(SPELL_ENCASINGWEBS);
+                        events.Repeat(10900ms);
+                        break;
+                    case EVENT_PIERCE_ARMOR:
+                        // Comes with the next swing, the cooldown of 45 seconds starts then
+                        events.Repeat(DoCastVictim(SPELL_PIERCEARMOR) == SPELL_CAST_OK ? 45s : 2s);
+                        break;
+                    case EVENT_RAISE_UNDEAD_SCARAB:
+                        DoCastSelf(SPELL_RAISEUNDEADSCARAB);
+                        events.Repeat(27900ms);
+                        break;
+                    default:
+                        break;
+                }
 
-            //RaiseUndeadScarab
-            if (RaiseUndeadScarab_Timer <= diff)
-            {
-                RaiseUndeadScarab(me->GetVictim());
-                RaiseUndeadScarab_Timer = 16000;
-            } else RaiseUndeadScarab_Timer -= diff;
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
+            }
 
             DoMeleeAttackIfReady();
         }

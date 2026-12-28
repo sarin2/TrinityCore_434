@@ -27,51 +27,22 @@ EndScriptData */
 
 namespace Stratholme::CannonMasterWlley
 {
-//front, left
-#define ADD_1X 3553.851807f
-#define ADD_1Y -2945.885986f
-#define ADD_1Z 125.001015f
-#define ADD_1O 0.592007f
-//front, right
-#define ADD_2X 3559.206299f
-#define ADD_2Y -2952.929932f
-#define ADD_2Z 125.001015f
-#define ADD_2O 0.592007f
-//mid, left
-#define ADD_3X 3552.417480f
-#define ADD_3Y -2948.667236f
-#define ADD_3Z 125.001015f
-#define ADD_3O 0.592007f
-//mid, right
-#define ADD_4X 3555.651855f
-#define ADD_4Y -2953.519043f
-#define ADD_4Z 125.001015f
-#define ADD_4O 0.592007f
-//back, left
-#define ADD_5X 3547.927246f
-#define ADD_5Y -2950.977295f
-#define ADD_5Z 125.001015f
-#define ADD_5O 0.592007f
-//back, mid
-#define ADD_6X 3553.094697f
-#define ADD_6Y -2952.123291f
-#define ADD_6Z 125.001015f
-#define ADD_6O 0.592007f
-//back, right
-#define ADD_7X 3552.727539f
-#define ADD_7Y -2957.776123f
-#define ADD_7Z 125.001015f
-#define ADD_7O 0.592007f
-//behind, left
-#define ADD_8X 3547.156250f
-#define ADD_8Y -2953.162354f
-#define ADD_8Z 125.001015f
-#define ADD_8O 0.592007f
-//behind, right
-#define ADD_9X 3550.202148f
-#define ADD_9Y -2957.437744f
-#define ADD_9Z 125.001015f
-#define ADD_9O 0.592007f
+uint32 const NPC_CRIMSON_RIFLEMAN = 11054;
+uint32 const RiflemanDuration = 240000;
+uint32 const MaxRiflemen = 9;
+
+Position const RiflemanPos[] =
+{
+    { 3553.851807f, -2945.885986f, 125.001015f, 0.592007f }, // front, left
+    { 3559.206299f, -2952.929932f, 125.001015f, 0.592007f }, // front, right
+    { 3552.417480f, -2948.667236f, 125.001015f, 0.592007f }, // mid, left
+    { 3555.651855f, -2953.519043f, 125.001015f, 0.592007f }, // mid, right
+    { 3547.927246f, -2950.977295f, 125.001015f, 0.592007f }, // back, left
+    { 3553.094697f, -2952.123291f, 125.001015f, 0.592007f }, // back, mid
+    { 3552.727539f, -2957.776123f, 125.001015f, 0.592007f }, // back, right
+    { 3547.156250f, -2953.162354f, 125.001015f, 0.592007f }, // behind, left
+    { 3550.202148f, -2957.437744f, 125.001015f, 0.592007f }  // behind, right
+};
 
 enum Spells
 {
@@ -93,7 +64,7 @@ public:
 
     struct boss_cannon_master_willeyAI : public ScriptedAI
     {
-        boss_cannon_master_willeyAI(Creature* creature) : ScriptedAI(creature)
+        boss_cannon_master_willeyAI(Creature* creature) : ScriptedAI(creature), summons(creature)
         {
             Initialize();
         }
@@ -102,9 +73,16 @@ public:
         {
             Shoot_Timer = 1000;
             Pummel_Timer = 7000;
-            KnockAway_Timer = 11000;
-            SummonRifleman_Timer = 15000;
+            KnockAway_Timer = 8700;
+            SummonRifleman_Timer = 6400;
         }
+
+        void SummonRifleman(uint8 index)
+        {
+            me->SummonCreature(NPC_CRIMSON_RIFLEMAN, RiflemanPos[index], TEMPSUMMON_TIMED_DESPAWN, RiflemanDuration);
+        }
+
+        SummonList summons;
 
         uint32 KnockAway_Timer;
         uint32 Pummel_Timer;
@@ -114,17 +92,25 @@ public:
         void Reset() override
         {
             Initialize();
+            summons.DespawnAll();
+        }
+
+        void JustSummoned(Creature* summoned) override
+        {
+            summons.Summon(summoned);
+            if (Unit* victim = me->GetVictim())
+                summoned->AI()->AttackStart(victim);
+        }
+
+        void SummonedCreatureDies(Creature* summoned, Unit* /*killer*/) override
+        {
+            summons.Despawn(summoned);
         }
 
         void JustDied(Unit* /*killer*/) override
         {
-            me->SummonCreature(11054, ADD_1X, ADD_1Y, ADD_1Z, ADD_1O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-            me->SummonCreature(11054, ADD_2X, ADD_2Y, ADD_2Z, ADD_2O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-            me->SummonCreature(11054, ADD_3X, ADD_3Y, ADD_3Z, ADD_3O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-            me->SummonCreature(11054, ADD_4X, ADD_4Y, ADD_4Z, ADD_4O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-            me->SummonCreature(11054, ADD_5X, ADD_5Y, ADD_5Z, ADD_5O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-            me->SummonCreature(11054, ADD_7X, ADD_7Y, ADD_7Z, ADD_7O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-            me->SummonCreature(11054, ADD_9X, ADD_9Y, ADD_9Z, ADD_9O, TEMPSUMMON_TIMED_DESPAWN, 240000);
+            for (uint8 index : { 0, 1, 2, 3, 4, 6, 8 })
+                SummonRifleman(index);
         }
 
         void JustEngagedWith(Unit* /*who*/) override
@@ -152,20 +138,16 @@ public:
             //KnockAway
             if (KnockAway_Timer <= diff)
             {
-                //Cast
-                if (rand32() % 100 < 80) //80% chance to cast
-                {
-                    DoCastVictim(SPELL_KNOCKAWAY);
-                }
-                //14 seconds until we should cast this again
-                KnockAway_Timer = 14000;
+                DoCastVictim(SPELL_KNOCKAWAY);
+                KnockAway_Timer = 12200;
             } else KnockAway_Timer -= diff;
 
             //Shoot
             if (Shoot_Timer <= diff)
             {
-                //Cast
-                DoCastVictim(SPELL_SHOOT);
+                // Not at arm's length
+                if (!me->IsWithinMeleeRange(me->GetVictim()))
+                    DoCastVictim(SPELL_SHOOT);
                 //1 seconds until we should cast this again
                 Shoot_Timer = 1000;
             } else Shoot_Timer -= diff;
@@ -173,57 +155,9 @@ public:
             //SummonRifleman
             if (SummonRifleman_Timer <= diff)
             {
-                //Cast
-                switch (rand32() % 9)
-                {
-                case 0:
-                    me->SummonCreature(11054, ADD_1X, ADD_1Y, ADD_1Z, ADD_1O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_2X, ADD_2Y, ADD_2Z, ADD_2O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_4X, ADD_4Y, ADD_4Z, ADD_4O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    break;
-                case 1:
-                    me->SummonCreature(11054, ADD_2X, ADD_2Y, ADD_2Z, ADD_2O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_3X, ADD_3Y, ADD_3Z, ADD_3O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_5X, ADD_5Y, ADD_5Z, ADD_5O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    break;
-                case 2:
-                    me->SummonCreature(11054, ADD_3X, ADD_3Y, ADD_3Z, ADD_3O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_4X, ADD_4Y, ADD_4Z, ADD_4O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_6X, ADD_6Y, ADD_6Z, ADD_6O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    break;
-                case 3:
-                    me->SummonCreature(11054, ADD_4X, ADD_4Y, ADD_4Z, ADD_4O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_5X, ADD_5Y, ADD_5Z, ADD_5O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_7X, ADD_7Y, ADD_7Z, ADD_7O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    break;
-                case 4:
-                    me->SummonCreature(11054, ADD_5X, ADD_5Y, ADD_5Z, ADD_5O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_6X, ADD_6Y, ADD_6Z, ADD_6O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_8X, ADD_8Y, ADD_8Z, ADD_8O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    break;
-                case 5:
-                    me->SummonCreature(11054, ADD_6X, ADD_6Y, ADD_6Z, ADD_6O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_7X, ADD_7Y, ADD_7Z, ADD_7O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_9X, ADD_9Y, ADD_9Z, ADD_9O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    break;
-                case 6:
-                    me->SummonCreature(11054, ADD_7X, ADD_7Y, ADD_7Z, ADD_7O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_8X, ADD_8Y, ADD_8Z, ADD_8O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_1X, ADD_1Y, ADD_1Z, ADD_1O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    break;
-                case 7:
-                    me->SummonCreature(11054, ADD_8X, ADD_8Y, ADD_8Z, ADD_8O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_9X, ADD_9Y, ADD_9Z, ADD_9O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_2X, ADD_2Y, ADD_2Z, ADD_2O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    break;
-                case 8:
-                    me->SummonCreature(11054, ADD_9X, ADD_9Y, ADD_9Z, ADD_9O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_1X, ADD_1Y, ADD_1Z, ADD_1O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    me->SummonCreature(11054, ADD_3X, ADD_3Y, ADD_3Z, ADD_3O, TEMPSUMMON_TIMED_DESPAWN, 240000);
-                    break;
-                }
-                //30 seconds until we should cast this again
-                SummonRifleman_Timer = 30000;
+                if (summons.size() < MaxRiflemen)
+                    SummonRifleman(urand(0, std::size(RiflemanPos) - 1));
+                SummonRifleman_Timer = 6100;
             } else SummonRifleman_Timer -= diff;
 
             DoMeleeAttackIfReady();

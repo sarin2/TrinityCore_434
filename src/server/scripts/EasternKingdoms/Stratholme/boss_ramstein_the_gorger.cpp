@@ -24,22 +24,23 @@ EndScriptData */
 
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "stratholme.h"
 #include "TemporarySummon.h"
 
 namespace Stratholme::RamsteinTheGorger
 {
+enum Says
+{
+    SAY_HUNGER              = 0
+};
+
 enum Spells
 {
     SPELL_TRAMPLE           = 5568,
     SPELL_KNOCKOUT          = 17307,
     SPELL_FLURRY            = 17687
-};
-
-enum CreatureId
-{
-    NPC_MINDLESS_UNDEAD     = 11030
 };
 
 class boss_ramstein_the_gorger : public CreatureScript
@@ -57,8 +58,8 @@ public:
 
         void Initialize()
         {
-            Trample_Timer = 3000;
-            Knockout_Timer = 12000;
+            Trample_Timer = 4900;
+            Knockout_Timer = 8500;
             Flurry_Timer = 20000;
         }
 
@@ -73,19 +74,27 @@ public:
             Initialize();
         }
 
+        void JustAppeared() override
+        {
+            Talk(SAY_HUNGER);
+            if (Player* player = me->SelectNearestPlayer(100.0f))
+                AttackStart(player);
+        }
+
         void JustEngagedWith(Unit* /*who*/) override
         {
+            instance->SetData(TYPE_RAMSTEIN, IN_PROGRESS);
         }
 
         void JustDied(Unit* /*killer*/) override
         {
             for (uint8 i = 0; i < 30; ++i)
             {
-                if (Creature* mob = me->SummonCreature(NPC_MINDLESS_UNDEAD, 3969.35f+irand(-10, 10), -3391.87f+irand(-10, 10), 119.11f, 5.91f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 1800000))
+                if (Creature* mob = me->SummonCreature(NPC_MINDLESS_UNDEAD, 3969.35f+irand(-5, 10), -3391.87f+irand(-10, 10), 119.11f, 5.91f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 1800000))
                     mob->AI()->AttackStart(me->SelectNearestTarget(100.0f));
             }
 
-            instance->SetData(TYPE_RAMSTEIN, DONE);
+            instance->SetData(TYPE_RAMSTEIN, SPECIAL);
         }
 
         void UpdateAI(uint32 diff) override
@@ -98,14 +107,14 @@ public:
             if (Trample_Timer <= diff)
             {
                 DoCast(me, SPELL_TRAMPLE);
-                Trample_Timer = 7000;
+                Trample_Timer = 8500;
             } else Trample_Timer -= diff;
 
             //Knockout
             if (Knockout_Timer <= diff)
             {
                 DoCastVictim(SPELL_KNOCKOUT);
-                Knockout_Timer = 10000;
+                Knockout_Timer = 13400;
             } else Knockout_Timer -= diff;
 
             //Flurry

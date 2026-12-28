@@ -57,6 +57,11 @@ enum Events
     EVENT_SHADOW_PORTAL         = 4
 };
 
+enum Creatures
+{
+    NPC_RISEN_GUARDIAN          = 11598
+};
+
 uint32 const RoomGates[] = { GO_GATE_POLKELT, GO_GATE_THEOLEN, GO_GATE_MALICIA, GO_GATE_ILLUCIA, GO_GATE_BAROV, GO_GATE_RAVENIAN };
 
 class boss_darkmaster_gandling : public CreatureScript
@@ -79,6 +84,14 @@ class boss_darkmaster_gandling : public CreatureScript
             {
                 _Reset();
                 OpenRoomGates();
+
+                // They belong to the teleported players and would become more with every try
+                std::list<Creature*> guardians;
+                me->GetCreatureListWithEntryInGrid(guardians, NPC_RISEN_GUARDIAN, 250.0f);
+                for (Creature* guardian : guardians)
+                    if (guardian->IsSummon())
+                        guardian->DespawnOrUnsummon();
+
                 if (GameObject* gate = ObjectAccessor::GetGameObject(*me, instance->GetGuidData(GO_GATE_GANDLING)))
                     gate->SetGoState(GO_STATE_ACTIVE);
             }
@@ -291,11 +304,6 @@ Position const SummonPos[18] =
     { 112.0000f, -1.105035f, 75.4812f, 3.141593f },
     { 118.0079f, 6.430664f, 75.4812f, 3.141593f },
     { 120.0276f, -7.496636f, 75.4812f, 3.141593f }
-};
-
-enum Creatures
-{
-    NPC_RISEN_GUARDIAN                  = 11598
 };
 
 enum ScriptEventId

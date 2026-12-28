@@ -55,7 +55,7 @@ struct boss_timmy_the_cruel : public BossAI
     {
         BossAI::JustEngagedWith(who);
         Talk(SAY_AGGRO, who);
-        events.ScheduleEvent(EVENT_RAVENOUS_CLAW, 14s);
+        events.ScheduleEvent(EVENT_RAVENOUS_CLAW, 5500ms);
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
@@ -65,7 +65,7 @@ struct boss_timmy_the_cruel : public BossAI
 
     void DamageTaken(Unit* /*attacker*/, uint32& damage) override
     {
-        if (!_enraged && me->HealthBelowPctDamaged(25, damage))
+        if (!_enraged && me->HealthBelowPctDamaged(50, damage))
         {
             _enraged = true;
             events.ScheduleEvent(EVENT_ENRAGE, 1ms);
@@ -88,10 +88,11 @@ struct boss_timmy_the_cruel : public BossAI
             {
                 case EVENT_ENRAGE:
                     DoCastSelf(SPELL_ENRAGE);
+                    events.RescheduleEvent(EVENT_RAVENOUS_CLAW, 2s);
                     break;
                 case EVENT_RAVENOUS_CLAW:
                     DoCastVictim(SPELL_RAVENOUS_CLAW);
-                    events.Repeat(5s, 8s);
+                    events.Repeat(5500ms);
                     break;
                 default:
                     break;

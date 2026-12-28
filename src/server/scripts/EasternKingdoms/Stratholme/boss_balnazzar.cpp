@@ -54,11 +54,11 @@ struct boss_balnazzar : public BossAI
     {
         BossAI::JustEngagedWith(who);
         Talk(SAY_AGGRO, who);
-        events.ScheduleEvent(EVENT_MIND_BLAST, 7s);
-        events.ScheduleEvent(EVENT_SLEEP, 11s);
-        events.ScheduleEvent(EVENT_PSYCHIC_SCREAM, 21s);
-        events.ScheduleEvent(EVENT_DOMINATION, 30s);
-        events.ScheduleEvent(EVENT_SHADOW_SHOCK, 33s);
+        events.ScheduleEvent(EVENT_MIND_BLAST, 6200ms);
+        events.ScheduleEvent(EVENT_SLEEP, 9500ms);
+        events.ScheduleEvent(EVENT_SHADOW_SHOCK, 9800ms);
+        events.ScheduleEvent(EVENT_DOMINATION, 14700ms);
+        events.ScheduleEvent(EVENT_PSYCHIC_SCREAM, 26800ms);
     }
 
     void JustDied(Unit* killer) override
@@ -92,29 +92,32 @@ struct boss_balnazzar : public BossAI
                         DoCast(target, SPELL_MINDBLAST);
                     else
                         DoCastVictim(SPELL_MINDBLAST);
-                    events.Repeat(7s);
+                    events.Repeat(10900ms);
                     break;
                 case EVENT_SLEEP:
                     DoCastVictim(SPELL_SLEEP);
-                    events.Repeat(11s);
+                    events.Repeat(20600ms);
                     break;
                 case EVENT_PSYCHIC_SCREAM:
                     DoCastAOE(SPELL_PSYCHIC_SCREAM);
-                    events.RescheduleEvent(EVENT_MIND_BLAST, 6s);
-                    events.Repeat(27s);
+                    events.Repeat(21800ms);
                     break;
                 case EVENT_DOMINATION:
-                    if (SelectTarget(SELECT_TARGET_RANDOM, 0, 30.f, false, false))
-                        DoCastVictim(SPELL_DOMINATION);
-                    events.Repeat(12s);
+                    // Never the current target: without anybody else the fight would end
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 20.0f, true, false))
+                        DoCast(target, SPELL_DOMINATION);
+                    events.Repeat(29100ms);
                     break;
                 case EVENT_SHADOW_SHOCK:
                     DoCastAOE(SPELL_SHADOW_SHOCK);
-                    // @TODO: need repeat timer
+                    events.Repeat(15800ms);
                     break;
                 default:
                     break;
             }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
         }
 
         DoMeleeAttackIfReady();

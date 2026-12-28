@@ -23,6 +23,8 @@ SDCategory: Stratholme
 EndScriptData */
 
 #include "ScriptMgr.h"
+#include "MotionMaster.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "stratholme.h"
 
@@ -35,6 +37,23 @@ enum Spells
     SPELL_MIGHTYBLOW        = 14099,
     SPELL_FURIOUS_ANGER     = 16791
 };
+
+enum Says
+{
+    SAY_WARN_BARON          = 0
+};
+
+enum Misc
+{
+    PATH_WARN_BARON         = 104350,
+    NODE_SLAUGHTER_SQUARE   = 5
+};
+
+// Before the portcullis of Slaughter Square
+Position const GuardPos = { 4068.284f, -3535.678f, 122.771f, 2.5f };
+
+float const GuardRadius = 60.0f;
+float const AlarmDistance = 45.0f;
 
 enum Models
 {
@@ -54,7 +73,7 @@ public:
 
     struct boss_magistrate_barthilasAI : public ScriptedAI
     {
-        boss_magistrate_barthilasAI(Creature* creature) : ScriptedAI(creature)
+        boss_magistrate_barthilasAI(Creature* creature) : ScriptedAI(creature), _isWarningBaron(false)
         {
             Initialize();
         }
@@ -62,8 +81,8 @@ public:
         void Initialize()
         {
             DrainingBlow_Timer = 20000;
-            CrowdPummel_Timer = 15000;
-            MightyBlow_Timer = 10000;
+            CrowdPummel_Timer = 11800;
+            MightyBlow_Timer = 10100;
             FuriousAnger_Timer = 5000;
             AngerCount = 0;
         }
@@ -73,6 +92,7 @@ public:
         uint32 MightyBlow_Timer;
         uint32 FuriousAnger_Timer;
         uint32 AngerCount;
+        bool _isWarningBaron;
 
         void Reset() override
         {
@@ -85,11 +105,40 @@ public:
         }
 
         void MoveInLineOfSight(Unit* who) override
-
         {
-            //nothing to see here yet
+            if (_isWarningBaron || me->GetExactDist2d(&GuardPos) < GuardRadius)
+            {
+                ScriptedAI::MoveInLineOfSight(who);
+                return;
+            }
 
-            ScriptedAI::MoveInLineOfSight(who);
+            // He does not fight the intruders at the service entrance but warns his lord
+            Player* player = who->ToPlayer();
+            if (!player || player->IsGameMaster() || !player->IsAlive() || me->IsEngaged() || me->IsInEvadeMode() || !me->IsWithinDistInMap(player, AlarmDistance))
+                return;
+
+            _isWarningBaron = true;
+            Talk(SAY_WARN_BARON);
+            me->SetReactState(REACT_PASSIVE);
+            me->setActive(true);
+            me->GetMotionMaster()->MovePath(PATH_WARN_BARON, false);
+        }
+
+        void WaypointReached(uint32 nodeId, uint32 pathId) override
+        {
+            if (pathId != PATH_WARN_BARON || nodeId != NODE_SLAUGHTER_SQUARE)
+                return;
+
+            _isWarningBaron = false;
+            me->SetReactState(REACT_AGGRESSIVE);
+            me->setActive(false);
+        }
+
+        // Stopped on his way: he goes on after the fight
+        void JustReachedHome() override
+        {
+            if (_isWarningBaron)
+                me->SetReactState(REACT_PASSIVE);
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -99,6 +148,7 @@ public:
 
         void JustEngagedWith(Unit* /*who*/) override
         {
+            me->SetReactState(REACT_AGGRESSIVE);
         }
 
         void UpdateAI(uint32 diff) override
@@ -128,14 +178,14 @@ public:
             if (CrowdPummel_Timer <= diff)
             {
                 DoCastVictim(SPELL_CROWDPUMMEL);
-                CrowdPummel_Timer = 15000;
+                CrowdPummel_Timer = 15800;
             } else CrowdPummel_Timer -= diff;
 
             //MightyBlow
             if (MightyBlow_Timer <= diff)
             {
                 DoCastVictim(SPELL_MIGHTYBLOW);
-                MightyBlow_Timer = 20000;
+                MightyBlow_Timer = 11300;
             } else MightyBlow_Timer -= diff;
 
             DoMeleeAttackIfReady();
