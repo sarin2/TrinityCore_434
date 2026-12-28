@@ -613,6 +613,476 @@ struct npc_mh_arch_druid_fandral_staghelm : public PassiveAI
     }
 };
 
+/*######
+## Sethria (quest 25776 - Sethria's Demise)
+######*/
+
+enum Sethria
+{
+    // Texts
+    SAY_SETHRIA_TRANSFORM           = 0,
+    SAY_SETHRIA_DEATH               = 1,
+    SAY_DRUID_ON_THE_WAY            = 0,
+
+    // Spells
+    SPELL_SETHRIA_TWILIGHT_BOLT     = 78129,
+    SPELL_SETHRIA_TWILIGHT_FISSURE  = 78160,
+    SPELL_SETHRIA_TWILIGHT_BREATH   = 78143,
+    SPELL_SETHRIA_DRAGON_TRANSFORM  = 77355,
+    SPELL_SIGNAL_ROCKET             = 77346,
+
+    // Events
+    EVENT_SETHRIA_TWILIGHT_BOLT     = 1,
+    EVENT_SETHRIA_TWILIGHT_FISSURE,
+    EVENT_SETHRIA_TWILIGHT_BREATH,
+    EVENT_SETHRIA_TRANSFORM,
+    EVENT_SETHRIA_DRUIDS_ATTACK,
+
+    // Move Points
+    POINT_DRUID_ARRIVED             = 1,
+
+    // Creatures
+    NPC_SETHRIA                     = 41255,
+    NPC_SETHRIA_DRAGON              = 41261,
+    NPC_DRUID_OF_THE_TALON          = 41287,
+    NPC_TWILIGHT_FISSURE            = 41942
+};
+
+uint32 constexpr SethriaDruidCount = 4;
+float constexpr SethriaDruidFlightSpeed = 20.0f;
+
+// The druids arrive from the shrine in the north, pass over the ledge and turn behind it
+Position const SethriaDruidPath[] =
+{
+    { 3540.0f, -2470.0f, 1045.0f },
+    { 3430.0f, -2436.0f, 1006.0f },
+    { 3366.0f, -2424.0f, 1000.0f },
+    { 3338.0f, -2448.0f, 994.0f  },
+    { 3356.0f, -2478.0f, 988.0f  },
+    { 3396.0f, -2458.0f, 978.0f  },
+    { 3412.0f, -2446.0f, 974.0f  }
+};
+
+struct npc_mh_sethria : public ScriptedAI
+{
+    npc_mh_sethria(Creature* creature) : ScriptedAI(creature), _summons(creature), _druidsCalled(false), _transforming(false) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _summons.DespawnAll();
+        _druidsCalled = false;
+        _transforming = false;
+
+        if (me->GetEntry() != NPC_SETHRIA)
+        {
+            me->RemoveAurasDueToSpell(SPELL_SETHRIA_DRAGON_TRANSFORM);
+            me->UpdateEntry(NPC_SETHRIA, me->GetCreatureData());
+        }
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_SETHRIA_TWILIGHT_BOLT, 1s);
+        _events.ScheduleEvent(EVENT_SETHRIA_TWILIGHT_FISSURE, 6s, 8s);
+    }
+
+    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+    {
+        if (!_transforming && me->HealthBelowPctDamaged(66, damage))
+        {
+            _transforming = true;
+            _events.CancelEvent(EVENT_SETHRIA_TWILIGHT_BOLT);
+            _events.ScheduleEvent(EVENT_SETHRIA_TRANSFORM, 1ms);
+        }
+    }
+
+    void SpellHit(WorldObject* caster, SpellInfo const* spellInfo) override
+    {
+        if (spellInfo->Id != SPELL_SIGNAL_ROCKET || _druidsCalled || !me->IsEngaged() || me->GetEntry() != NPC_SETHRIA_DRAGON)
+            return;
+
+        _druidsCalled = true;
+
+        for (uint32 i = 0; i < SethriaDruidCount; ++i)
+        {
+            // Every druid flies beside the others and keeps this place on the whole way
+            float const offsetX = i % 2 ? 4.0f : -4.0f;
+            float const offsetY = i / 2 ? 4.0f : -4.0f;
+
+            std::vector<Position> path(std::begin(SethriaDruidPath), std::end(SethriaDruidPath));
+            for (Position& point : path)
+                point.RelocateOffset({ offsetX, offsetY });
+
+            Creature* druid = me->SummonCreature(NPC_DRUID_OF_THE_TALON, path.front(), TEMPSUMMON_MANUAL_DESPAWN);
+            if (!druid)
+                continue;
+
+            // They start out of sight, where nothing moves by itself
+            druid->setActive(true);
+            druid->SetReactState(REACT_PASSIVE);
+            druid->SetDisableGravity(true);
+            if (!i && druid->IsAIEnabled())
+                druid->AI()->Talk(SAY_DRUID_ON_THE_WAY, caster);
+
+            druid->GetMotionMaster()->MoveSmoothPath(POINT_DRUID_ARRIVED, path.data(), path.size(), false, true, SethriaDruidFlightSpeed);
+        }
+
+        _events.ScheduleEvent(EVENT_SETHRIA_DRUIDS_ATTACK, 17s);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        _summons.Despawn(summon);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        Talk(SAY_SETHRIA_DEATH);
+        _events.Reset();
+
+        _summons.DespawnEntry(NPC_TWILIGHT_FISSURE);
+        for (ObjectGuid const& guid : _summons)
+            if (Creature* druid = ObjectAccessor::GetCreature(*me, guid))
+                druid->DespawnOrUnsummon(8s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_SETHRIA_TWILIGHT_BOLT:
+                    DoCastVictim(SPELL_SETHRIA_TWILIGHT_BOLT);
+                    _events.Repeat(4s, 6s);
+                    break;
+                case EVENT_SETHRIA_TWILIGHT_FISSURE:
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45.0f, true))
+                        DoCast(target, SPELL_SETHRIA_TWILIGHT_FISSURE);
+                    _events.Repeat(11s, 14s);
+                    break;
+                case EVENT_SETHRIA_TWILIGHT_BREATH:
+                    DoCastVictim(SPELL_SETHRIA_TWILIGHT_BREATH);
+                    _events.Repeat(9s, 12s);
+                    break;
+                case EVENT_SETHRIA_TRANSFORM:
+                    TransformIntoDragon();
+                    break;
+                case EVENT_SETHRIA_DRUIDS_ATTACK:
+                    for (ObjectGuid const& guid : _summons)
+                    {
+                        Creature* druid = ObjectAccessor::GetCreature(*me, guid);
+                        if (!druid || druid->GetEntry() != NPC_DRUID_OF_THE_TALON || !druid->IsAIEnabled())
+                            continue;
+
+                        druid->SetReactState(REACT_AGGRESSIVE);
+                        druid->AI()->AttackStart(me);
+                    }
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    void TransformIntoDragon()
+    {
+        // The dragon has more health and mana, the share that is left stays the same
+        float const healthPct = me->GetHealthPct();
+        float const manaPct = 100.0f * me->GetPower(POWER_MANA) / std::max<int32>(1, me->GetMaxPower(POWER_MANA));
+
+        me->UpdateEntry(NPC_SETHRIA_DRAGON, me->GetCreatureData());
+        me->SetHealth(std::max<uint32>(1, uint32(me->GetMaxHealth() * healthPct / 100.0f)));
+        me->SetPower(POWER_MANA, int32(me->GetMaxPower(POWER_MANA) * manaPct / 100.0f));
+
+        Talk(SAY_SETHRIA_TRANSFORM);
+        DoCastSelf(SPELL_SETHRIA_DRAGON_TRANSFORM, true);
+        _events.ScheduleEvent(EVENT_SETHRIA_TWILIGHT_BREATH, 4s, 6s);
+    }
+
+    EventMap _events;
+    SummonList _summons;
+    bool _druidsCalled;
+    bool _transforming;
+};
+
+/*######
+## Twilight Fissure (summoned by Sethria and by the Twilight Encroachers of Loch Modan)
+######*/
+
+enum TwilightFissure
+{
+    SPELL_VOID_BLAST                = 78162
+};
+
+struct npc_mh_twilight_fissure : public ScriptedAI
+{
+    npc_mh_twilight_fissure(Creature* creature) : ScriptedAI(creature)
+    {
+        me->SetReactState(REACT_PASSIVE);
+        SetCombatMovement(false);
+    }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        // The damage of the explosion depends on the level of whoever opened the fissure
+        me->SetLevel(summoner->getLevel());
+
+        _scheduler.Schedule(5s, [this](TaskContext /*context*/)
+        {
+            DoCastSelf(SPELL_VOID_BLAST, true);
+        });
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _scheduler.Update(diff);
+    }
+
+private:
+    TaskScheduler _scheduler;
+};
+
+/*######
+## Azralon the Gatekeeper and Goldrinn (quest 25555 - The Gatekeeper)
+######*/
+
+enum TheGatekeeper
+{
+    // Texts
+    SAY_AZRALON_HALF_HEALTH         = 0,
+    SAY_GOLDRINN_ARRIVES            = 0,
+    SAY_GOLDRINN_VICTORY            = 1,
+
+    // Spells
+    SPELL_AZRALON_EVIL_CLEAVE       = 80606,
+    SPELL_AZRALON_FIRE_NOVA         = 11969,
+    SPELL_HORN_OF_CENARIUS          = 76421,
+
+    // Events
+    EVENT_AZRALON_EVIL_CLEAVE       = 1,
+    EVENT_AZRALON_FIRE_NOVA,
+    EVENT_AZRALON_CALL_GOLDRINN,
+
+    EVENT_GOLDRINN_VICTORY          = 1,
+    EVENT_GOLDRINN_LEAVE,
+
+    // Actions
+    ACTION_AZRALON_DEFEATED         = 1,
+
+    // Move Points
+    POINT_GOLDRINN_ARRIVE           = 1,
+    POINT_GOLDRINN_LEAVE            = 2,
+
+    // Creatures
+    NPC_NORDRASSIL_DRUID            = 40956,
+    NPC_GOLDRINN                    = 40955
+};
+
+struct npc_mh_azralon : public ScriptedAI
+{
+    npc_mh_azralon(Creature* creature) : ScriptedAI(creature), _summons(creature), _hornBlown(false), _goldrinnCalled(false) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _summons.DespawnAll();
+        _hornBlown = false;
+        _goldrinnCalled = false;
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_AZRALON_EVIL_CLEAVE, 5s, 8s);
+        _events.ScheduleEvent(EVENT_AZRALON_FIRE_NOVA, 9s, 12s);
+    }
+
+    void SpellHit(WorldObject* /*caster*/, SpellInfo const* spellInfo) override
+    {
+        if (spellInfo->Id != SPELL_HORN_OF_CENARIUS || _hornBlown || me->IsInEvadeMode())
+            return;
+
+        _hornBlown = true;
+
+        // Everybody who is close enough to hear the horn comes from the side of the entrance
+        for (uint32 i = urand(3, 8); i > 0; --i)
+        {
+            Position const pos = me->GetFirstCollisionPosition(frand(24.0f, 34.0f), Position::NormalizeOrientation(me->GetHomePosition().GetOrientation() - me->GetOrientation() + frand(-0.7f, 0.7f)));
+            if (Creature* druid = me->SummonCreature(NPC_NORDRASSIL_DRUID, pos, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 10000))
+                if (druid->IsAIEnabled())
+                    druid->AI()->AttackStart(me);
+        }
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        _summons.Despawn(summon);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        _events.Reset();
+
+        for (ObjectGuid const& guid : _summons)
+        {
+            Creature* summon = ObjectAccessor::GetCreature(*me, guid);
+            if (!summon || !summon->IsAlive())
+                continue;
+
+            if (summon->GetEntry() == NPC_GOLDRINN && summon->IsAIEnabled())
+                summon->AI()->DoAction(ACTION_AZRALON_DEFEATED);
+            else
+                summon->DespawnOrUnsummon(10s);
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        if (_hornBlown && !_goldrinnCalled && me->HealthBelowPct(51))
+        {
+            _goldrinnCalled = true;
+            Talk(SAY_AZRALON_HALF_HEALTH);
+            _events.ScheduleEvent(EVENT_AZRALON_CALL_GOLDRINN, 3s);
+        }
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_AZRALON_EVIL_CLEAVE:
+                    DoCastVictim(SPELL_AZRALON_EVIL_CLEAVE);
+                    _events.Repeat(12s, 15s);
+                    break;
+                case EVENT_AZRALON_FIRE_NOVA:
+                    DoCastSelf(SPELL_AZRALON_FIRE_NOVA);
+                    _events.Repeat(14s, 18s);
+                    break;
+                case EVENT_AZRALON_CALL_GOLDRINN:
+                    if (Creature* goldrinn = me->SummonCreature(NPC_GOLDRINN, me->GetFirstCollisionPosition(35.0f, Position::NormalizeOrientation(me->GetHomePosition().GetOrientation() - me->GetOrientation())), TEMPSUMMON_MANUAL_DESPAWN))
+                        goldrinn->GetMotionMaster()->MoveJump(me->GetNearPosition(6.0f, me->GetRelativeAngle(goldrinn)), 24.0f, 12.0f, POINT_GOLDRINN_ARRIVE);
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    EventMap _events;
+    SummonList _summons;
+    bool _hornBlown;
+    bool _goldrinnCalled;
+};
+
+struct npc_mh_goldrinn : public ScriptedAI
+{
+    npc_mh_goldrinn(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(Unit* /*summoner*/) override
+    {
+        me->SetReactState(REACT_PASSIVE);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type != EFFECT_MOTION_TYPE)
+            return;
+
+        if (id == POINT_GOLDRINN_LEAVE)
+            me->DespawnOrUnsummon();
+        else if (id == POINT_GOLDRINN_ARRIVE)
+        {
+            Talk(SAY_GOLDRINN_ARRIVES);
+            me->SetHomePosition(me->GetPosition());
+            me->SetReactState(REACT_AGGRESSIVE);
+            if (Creature* azralon = GetAzralon())
+                AttackStart(azralon);
+        }
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action != ACTION_AZRALON_DEFEATED)
+            return;
+
+        me->SetReactState(REACT_PASSIVE);
+        _events.ScheduleEvent(EVENT_GOLDRINN_VICTORY, 3s);
+        _events.ScheduleEvent(EVENT_GOLDRINN_LEAVE, 8s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_GOLDRINN_VICTORY:
+                    Talk(SAY_GOLDRINN_VICTORY);
+                    break;
+                case EVENT_GOLDRINN_LEAVE:
+                    me->GetMotionMaster()->MoveJump(me->GetFirstCollisionPosition(60.0f, 0.0f), 30.0f, 25.0f, POINT_GOLDRINN_LEAVE);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        if (UpdateVictim())
+            DoMeleeAttackIfReady();
+    }
+
+private:
+    Creature* GetAzralon() const
+    {
+        if (TempSummon* summon = me->ToTempSummon())
+            if (Unit* summoner = summon->GetSummoner())
+                return summoner->ToCreature();
+        return nullptr;
+    }
+
+    EventMap _events;
+};
+
 class spell_mh_summon_emerald_flameweaver : public SpellScript
 {
     void SetDest(SpellDestination& dest)
@@ -741,6 +1211,10 @@ void AddSC_mount_hyjal()
     RegisterCreatureAI(npc_mh_emerald_flameweaver);
     RegisterCreatureAI(npc_mh_raging_firestorm);
     RegisterCreatureAI(npc_mh_arch_druid_fandral_staghelm);
+    RegisterCreatureAI(npc_mh_sethria);
+    RegisterCreatureAI(npc_mh_twilight_fissure);
+    RegisterCreatureAI(npc_mh_azralon);
+    RegisterCreatureAI(npc_mh_goldrinn);
     RegisterSpellScript(spell_mh_summon_emerald_flameweaver);
     RegisterSpellScript(spell_mh_ragnaros);
     RegisterSpellScript(spell_mh_flamebreaker);
