@@ -1243,6 +1243,90 @@ struct npc_vashjir_rift_attacker : public ScriptedAI
 private:
     EventMap _events;
 };
+
+enum Mobus
+{
+    SPELL_MOBUS_ENRAGE              = 8599,
+    SPELL_MOBUS_ALGAE               = 93491,
+    SPELL_MOBUS_RAM                 = 93492,
+    SPELL_MOBUS_WAKE                = 93494,
+
+    EVENT_MOBUS_ALGAE               = 1,
+    EVENT_MOBUS_RAM,
+    EVENT_MOBUS_WAKE
+};
+
+// 50009 - Mobus
+struct npc_vashjir_mobus : public ScriptedAI
+{
+    npc_vashjir_mobus(Creature* creature) : ScriptedAI(creature), _enraged(false) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _enraged = false;
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_MOBUS_RAM, 10s);
+        _events.ScheduleEvent(EVENT_MOBUS_ALGAE, 10s);
+        _events.ScheduleEvent(EVENT_MOBUS_WAKE, 30s);
+    }
+
+    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+    {
+        if (_enraged || !me->HealthBelowPctDamaged(40, damage) || damage >= me->GetHealth())
+            return;
+
+        _enraged = true;
+        DoCastSelf(SPELL_MOBUS_ENRAGE, true);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_MOBUS_ALGAE:
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 80.0f, true))
+                        DoCast(target, SPELL_MOBUS_ALGAE);
+                    _events.Repeat(12s);
+                    break;
+                case EVENT_MOBUS_RAM:
+                    // The minimum range of the spell counts only for a unit target, the cone goes to the front of the caster
+                    DoCastSelf(SPELL_MOBUS_RAM);
+                    break;
+                case EVENT_MOBUS_WAKE:
+                    // The wake pushes everybody away, he follows it with a ram
+                    DoCastSelf(SPELL_MOBUS_WAKE);
+                    _events.RescheduleEvent(EVENT_MOBUS_RAM, 16s);
+                    _events.Repeat(47s, 60s);
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    EventMap _events;
+    bool _enraged;
+};
 }
 
 void AddSC_vashjir_abyssal_depths()
@@ -1265,4 +1349,5 @@ void AddSC_vashjir_abyssal_depths()
     RegisterCreatureAI(npc_vashjir_rift_controller);
     RegisterCreatureAI(npc_vashjir_rift_defender);
     RegisterCreatureAI(npc_vashjir_rift_attacker);
+    RegisterCreatureAI(npc_vashjir_mobus);
 }

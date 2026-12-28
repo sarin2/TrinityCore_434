@@ -29,6 +29,7 @@ EndContentData */
 #include "ScriptMgr.h"
 #include "MotionMaster.h"
 #include "Player.h"
+#include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
 
 namespace Hinterlands
@@ -236,6 +237,160 @@ public:
         return new npc_sharpbeak_AI(creature);
     }
 };
+
+enum Ongolongo
+{
+    NPC_ONGOLONGO_CHAIN_BUNNY_1     = 37522,
+    NPC_ONGOLONGO_CHAIN_BUNNY_2     = 37162,
+
+    SPELL_ONGOLONGO_CHAIN_1         = 79806,
+    SPELL_ONGOLONGO_CHAIN_2         = 79807,
+    SPELL_ONGOLONGO_SMASH           = 79875,
+    SPELL_ONGOLONGO_ENRAGE          = 54427,
+
+    SAY_ONGOLONGO_AGGRO             = 0,
+    SAY_ONGOLONGO_BREAK_FREE        = 1,
+    SAY_ONGOLONGO_ESCAPE            = 2,
+
+    EVENT_ONGOLONGO_SMASH           = 1,
+    EVENT_ONGOLONGO_ENRAGE,
+    EVENT_ONGOLONGO_RUN,
+    EVENT_ONGOLONGO_SHOUT,
+
+    POINT_ONGOLONGO_ESCAPE          = 1
+};
+
+Position const OngolongoEscapePosition = { -530.2f, -3996.4f, 215.9f };
+
+// 42815 - Ongo'longo
+struct npc_hinterlands_ongolongo : public ScriptedAI
+{
+    npc_hinterlands_ongolongo(Creature* creature) : ScriptedAI(creature), _free(false) { }
+
+    void JustAppeared() override
+    {
+        ScriptedAI::JustAppeared();
+        SetChains(true);
+    }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _free = false;
+        me->SetImmuneToAll(false);
+        me->SetReactState(REACT_AGGRESSIVE);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        Talk(SAY_ONGOLONGO_AGGRO);
+        _events.ScheduleEvent(EVENT_ONGOLONGO_SMASH, 8s, 12s);
+        _events.ScheduleEvent(EVENT_ONGOLONGO_ENRAGE, 15s);
+    }
+
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        if (!_free)
+            ScriptedAI::EnterEvadeMode(why);
+    }
+
+    // He is not killed: once he is angry enough he breaks his chains
+    void DamageTaken(Unit* attacker, uint32& damage) override
+    {
+        if (_free)
+        {
+            damage = 0;
+            return;
+        }
+
+        if (!me->HealthBelowPctDamaged(20, damage))
+            return;
+
+        damage = me->GetHealth() > damage ? damage : 0;
+        _free = true;
+
+        Player* player = me->GetLootRecipient();
+        if (!player && attacker)
+            player = attacker->GetCharmerOrOwnerPlayerOrPlayerItself();
+        if (player)
+            player->RewardPlayerAndGroupAtEvent(me->GetEntry(), me);
+
+        _events.Reset();
+        _events.ScheduleEvent(EVENT_ONGOLONGO_RUN, 1ms);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type == POINT_MOTION_TYPE && id == POINT_ONGOLONGO_ESCAPE)
+            me->DespawnOrUnsummon(1s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!_free && !UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_ONGOLONGO_SMASH:
+                    DoCastVictim(SPELL_ONGOLONGO_SMASH);
+                    _events.Repeat(15s, 20s);
+                    break;
+                case EVENT_ONGOLONGO_ENRAGE:
+                    DoCastSelf(SPELL_ONGOLONGO_ENRAGE);
+                    _events.Repeat(25s, 30s);
+                    break;
+                case EVENT_ONGOLONGO_RUN:
+                    me->SetReactState(REACT_PASSIVE);
+                    me->CombatStop(true);
+                    me->SetImmuneToAll(true);
+                    SetChains(false);
+                    Talk(SAY_ONGOLONGO_BREAK_FREE);
+                    me->SetWalk(false);
+                    me->GetMotionMaster()->Clear();
+                    me->GetMotionMaster()->MovePoint(POINT_ONGOLONGO_ESCAPE, OngolongoEscapePosition);
+                    _events.ScheduleEvent(EVENT_ONGOLONGO_SHOUT, 5s);
+                    // In case that he does not find the way
+                    me->DespawnOrUnsummon(20s);
+                    return;
+                case EVENT_ONGOLONGO_SHOUT:
+                    Talk(SAY_ONGOLONGO_ESCAPE);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        if (!_free)
+            DoMeleeAttackIfReady();
+    }
+
+private:
+    void SetChains(bool apply)
+    {
+        for (std::pair<uint32, uint32> const& chain : { std::make_pair(uint32(NPC_ONGOLONGO_CHAIN_BUNNY_1), uint32(SPELL_ONGOLONGO_CHAIN_1)), std::make_pair(uint32(NPC_ONGOLONGO_CHAIN_BUNNY_2), uint32(SPELL_ONGOLONGO_CHAIN_2)) })
+        {
+            Creature* bunny = me->FindNearestCreature(chain.first, 40.0f);
+            if (!bunny)
+                continue;
+
+            if (apply)
+                bunny->CastSpell(me, chain.second, true);
+            else
+                bunny->InterruptNonMeleeSpells(true);
+        }
+    }
+
+    EventMap _events;
+    bool _free;
+};
 }
 
 void AddSC_hinterlands()
@@ -243,4 +398,5 @@ void AddSC_hinterlands()
     using namespace Hinterlands;
     new npc_oox09hl();
     new npc_sharpbeak();
+    RegisterCreatureAI(npc_hinterlands_ongolongo);
 }

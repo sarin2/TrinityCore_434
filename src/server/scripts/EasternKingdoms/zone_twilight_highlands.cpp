@@ -20,6 +20,7 @@
 #include "ScriptedCreature.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "PassiveAI.h"
 #include "Player.h"
 #include "Group.h"
 #include "Spell.h"
@@ -902,6 +903,274 @@ private:
     TaskScheduler _scheduler;
     std::vector<ObjectGuid> _allies;
 };
+
+enum JulakDoom
+{
+    // Spells
+    SPELL_MASSIVE_SHOCKWAVE             = 93610,
+    SPELL_BLACK_BREATH                  = 93611,
+    SPELL_BLACK_BREATH_PERIODIC         = 94635,
+    SPELL_DARK_WHISPERS                 = 93621,
+    SPELL_CAPTIVATING_GAZE_TARGETING    = 94682,
+    SPELL_CAPTIVATING_GAZE_FORCE_BEAM   = 94664,
+    SPELL_CAPTIVATING_GAZE_PERIODIC     = 94662,
+
+    // Events
+    EVENT_MASSIVE_SHOCKWAVE             = 1,
+    EVENT_BLACK_BREATH,
+    EVENT_DARK_WHISPERS,
+    EVENT_CAPTIVATING_GAZE,
+
+    // Creatures
+    NPC_MESMERIZING_GAZE                = 50464,
+    NPC_BLACK_BREATH                    = 51247
+};
+
+struct npc_th_julak_doom : public ScriptedAI
+{
+    npc_th_julak_doom(Creature* creature) : ScriptedAI(creature), _summons(creature) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        // Every second pool of the Black Breath comes together with a Massive Shockwave. The rhythm of the breath and of the gaze is an estimate
+        _events.ScheduleEvent(EVENT_BLACK_BREATH, 9s + 500ms);
+        _events.ScheduleEvent(EVENT_MASSIVE_SHOCKWAVE, 10s);
+        _events.ScheduleEvent(EVENT_CAPTIVATING_GAZE, 15s);
+        _events.ScheduleEvent(EVENT_DARK_WHISPERS, 40s);
+    }
+
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        RemoveSummons();
+        ScriptedAI::EnterEvadeMode(why);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        _events.Reset();
+        RemoveSummons();
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+        if (summon->GetEntry() == NPC_BLACK_BREATH)
+        {
+            summon->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+            summon->CastSpell(summon, SPELL_BLACK_BREATH_PERIODIC, true);
+        }
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        _summons.Despawn(summon);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_MASSIVE_SHOCKWAVE:
+                    DoCastAOE(SPELL_MASSIVE_SHOCKWAVE);
+                    _events.Repeat(28s + 500ms);
+                    break;
+                case EVENT_BLACK_BREATH:
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 60.0f, true))
+                        DoCast(target, SPELL_BLACK_BREATH);
+                    _events.Repeat(14s + 250ms);
+                    break;
+                case EVENT_DARK_WHISPERS:
+                    DoCastAOE(SPELL_DARK_WHISPERS);
+                    _events.Repeat(40s);
+                    break;
+                case EVENT_CAPTIVATING_GAZE:
+                    DoCastAOE(SPELL_CAPTIVATING_GAZE_TARGETING);
+                    _events.Repeat(25s);
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    void RemoveSummons()
+    {
+        _summons.DespawnAll();
+
+        // The gaze belongs to the player who is followed by it
+        std::vector<Creature*> gazes;
+        me->GetCreatureListWithEntryInGrid(gazes, NPC_MESMERIZING_GAZE, 200.0f);
+        for (Creature* gaze : gazes)
+            gaze->DespawnOrUnsummon();
+    }
+
+    EventMap _events;
+    SummonList _summons;
+};
+
+// 50464 - Mesmerizing Gaze
+struct npc_th_mesmerizing_gaze : public NullCreatureAI
+{
+    npc_th_mesmerizing_gaze(Creature* creature) : NullCreatureAI(creature) { }
+
+    void IsSummonedBy(Unit* summoner) override
+    {
+        _targetGUID = summoner->GetGUID();
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
+        me->SetReactState(REACT_PASSIVE);
+        me->SetWalk(true);
+        DoCastSelf(SPELL_CAPTIVATING_GAZE_PERIODIC, true);
+        // The head of Julak-Doom (50091), a passenger of his body, focuses the beam on the gaze
+        DoCastAOE(SPELL_CAPTIVATING_GAZE_FORCE_BEAM, true);
+
+        _scheduler.Schedule(500ms, [this](TaskContext context)
+        {
+            Unit* target = ObjectAccessor::GetUnit(*me, _targetGUID);
+            if (!target || !target->IsAlive())
+            {
+                me->GetMotionMaster()->Clear();
+                me->StopMoving();
+                return;
+            }
+
+            me->GetMotionMaster()->MovePoint(POINT_NONE, target->GetPosition());
+            context.Repeat(500ms);
+        });
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _scheduler.Update(diff);
+    }
+
+private:
+    TaskScheduler _scheduler;
+    ObjectGuid _targetGUID;
+};
+
+// 93612 - Black Breath
+class spell_th_julak_doom_black_breath : public SpellScript
+{
+    // The client data has a radius of 100 yards, the players of the time saw the damage up to about 10 yards outside of the visible pool
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([caster = GetCaster()](WorldObject const* target)
+        {
+            return caster->GetExactDist2d(target) > MaxDistance;
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_th_julak_doom_black_breath::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+
+    static constexpr float MaxDistance = 15.0f;
+};
+
+// 93621 - Dark Whispers
+class spell_th_julak_doom_dark_whispers : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        if (!_selected)
+        {
+            _selected = true;
+
+            // Two or three players near him fall under his control, never the one he attacks: a lone player would end the fight that way
+            // Nobody can be charmed on a mount or a vehicle, he would only get the triple damage of the aura
+            Unit const* victim = GetCaster()->GetVictim();
+            targets.remove_if([victim](WorldObject const* target)
+            {
+                Player const* player = target->ToPlayer();
+                return !player || player == victim || player->IsCharmed() || player->IsMounted() || player->GetVehicle();
+            });
+
+            // While he attacks a pet or a totem somebody has to stay free as well: a lone hunter would kill his own pet
+            std::size_t count = urand(2, 3);
+            if (!victim || victim->GetTypeId() != TYPEID_PLAYER)
+                count = std::min(count, targets.empty() ? 0 : targets.size() - 1);
+
+            Trinity::Containers::RandomResize(targets, count);
+            _targets = targets;
+        }
+        else
+            targets = _targets;
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_th_julak_doom_dark_whispers::FilterTargets, EFFECT_ALL, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+
+    std::list<WorldObject*> _targets;
+    bool _selected = false;
+};
+
+class spell_th_julak_doom_dark_whispers_AuraScript : public AuraScript
+{
+    bool CheckProc(ProcEventInfo& /*eventInfo*/)
+    {
+        return GetTarget()->HealthBelowPct(90);
+    }
+
+    void HandleProc(ProcEventInfo& /*eventInfo*/)
+    {
+        PreventDefaultAction();
+        Remove();
+    }
+
+    void Register() override
+    {
+        DoCheckProc.Register(&spell_th_julak_doom_dark_whispers_AuraScript::CheckProc);
+        OnProc.Register(&spell_th_julak_doom_dark_whispers_AuraScript::HandleProc);
+    }
+};
+
+// 94682 - Captivating Gaze
+class spell_th_julak_doom_captivating_gaze : public SpellScript
+{
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.remove_if([](WorldObject const* target)
+        {
+            Player const* player = target->ToPlayer();
+            return !player || player->IsCharmed();
+        });
+
+        if (targets.size() > 1)
+            targets.remove(GetCaster()->GetVictim());
+
+        if (targets.size() > 1)
+            Trinity::Containers::RandomResize(targets, 1);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect.Register(&spell_th_julak_doom_captivating_gaze::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+    }
+};
 }
 
 void AddSC_twilight_highlands()
@@ -918,4 +1187,9 @@ void AddSC_twilight_highlands()
     RegisterSpellScript(spell_th_charge);
     RegisterSpellScript(spell_th_brawler_explosion);
     RegisterSpellScript(spell_th_poison);
+    RegisterCreatureAI(npc_th_julak_doom);
+    RegisterCreatureAI(npc_th_mesmerizing_gaze);
+    RegisterSpellScript(spell_th_julak_doom_black_breath);
+    RegisterSpellAndAuraScriptPair(spell_th_julak_doom_dark_whispers, spell_th_julak_doom_dark_whispers_AuraScript);
+    RegisterSpellScript(spell_th_julak_doom_captivating_gaze);
 }

@@ -398,6 +398,290 @@ struct npc_bilgewater_rocket_jockey : public ScriptedAI
         return true;
     }
 };
+
+enum FadeToBlack
+{
+    QUEST_FADE_TO_BLACK                 = 24467,
+
+    NPC_TWILIGHT_LORD_KATRANA           = 36638,
+    NPC_KALECGOS                        = 36689,
+
+    SPELL_ARCANE_BOLT                   = 15230,
+    SPELL_MALICION_KILL_CREDIT          = 69853,
+    SPELL_KALECGOS_TO_KALEC_TRANSFORM   = 69852,
+
+    SAY_MALICION_SEIZE                  = 0,
+    SAY_KALECGOS_RESCUE                 = 0,
+
+    EVENT_MALICION_WATCH_KATRANA        = 1,
+    EVENT_MALICION_TAKE_OFF,
+    EVENT_MALICION_FIND_PLAYER,
+    EVENT_MALICION_SEIZE,
+    EVENT_MALICION_RISE,
+    EVENT_MALICION_KALECGOS_ARRIVES,
+    EVENT_MALICION_KALECGOS_SPEAKS,
+    EVENT_MALICION_ARCANE_BOLT,
+    EVENT_MALICION_DIE,
+
+    POINT_MALICION_FLIGHT               = 1
+};
+
+Position const MalicionAltarPosition    = { 4766.2f, -7328.0f, 142.0f, 1.3f };
+Position const KalecgosArrivalPosition  = { 4735.0f, -7275.0f, 165.0f, 5.24f };
+
+/*
+ * 36649 - Malicion
+ * Level 83, he is not meant to be fought: he watches the fight with Twilight Lord Katrana from above, seizes a player after her
+ * death and is killed by Kalecgos
+ */
+struct npc_azshara_malicion : public ScriptedAI
+{
+    npc_azshara_malicion(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _events.ScheduleEvent(EVENT_MALICION_WATCH_KATRANA, 1s);
+        _playerGUID.Clear();
+        _kalecgosGUID.Clear();
+        _katranaGUID.Clear();
+        me->SetReactState(REACT_PASSIVE);
+        me->SetImmuneToAll(true);
+    }
+
+    void AttackStart(Unit* /*target*/) override { }
+
+    void JustReachedHome() override
+    {
+        me->SetDisableGravity(false);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        _events.Reset();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_MALICION_WATCH_KATRANA:
+                    if (!WatchKatrana())
+                        return;
+                    break;
+                case EVENT_MALICION_TAKE_OFF:
+                    FlyTo(MalicionAltarPosition);
+                    break;
+                case EVENT_MALICION_FIND_PLAYER:
+                {
+                    Player* player = FindPlayer();
+                    if (!player)
+                    {
+                        EnterEvadeMode(EVADE_REASON_OTHER);
+                        return;
+                    }
+
+                    _playerGUID = player->GetGUID();
+                    Talk(SAY_MALICION_SEIZE, player);
+                    Position pos = player->GetPosition();
+                    pos.m_positionZ += 2.0f;
+                    FlyTo(pos);
+                    _events.ScheduleEvent(EVENT_MALICION_SEIZE, 2500ms);
+                    break;
+                }
+                case EVENT_MALICION_SEIZE:
+                {
+                    Player* player = ObjectAccessor::GetPlayer(*me, _playerGUID);
+                    if (!player || !player->IsAlive() || !me->IsWithinDistInMap(player, 60.0f))
+                    {
+                        EnterEvadeMode(EVADE_REASON_OTHER);
+                        return;
+                    }
+
+                    player->EnterVehicle(me, 0);
+                    _events.ScheduleEvent(EVENT_MALICION_RISE, 500ms);
+                    break;
+                }
+                case EVENT_MALICION_RISE:
+                {
+                    // Not higher than a player can fall without harm
+                    Position pos = me->GetPosition();
+                    pos.m_positionZ += 7.0f;
+                    FlyTo(pos);
+                    _events.ScheduleEvent(EVENT_MALICION_KALECGOS_ARRIVES, 2500ms);
+                    break;
+                }
+                case EVENT_MALICION_KALECGOS_ARRIVES:
+                    if (Creature* kalecgos = me->SummonCreature(NPC_KALECGOS, KalecgosArrivalPosition, TEMPSUMMON_TIMED_DESPAWN, 2 * MINUTE * IN_MILLISECONDS))
+                    {
+                        _kalecgosGUID = kalecgos->GetGUID();
+                        kalecgos->SetReactState(REACT_PASSIVE);
+                        kalecgos->SetImmuneToAll(true);
+                        kalecgos->SetDisableGravity(true);
+                        float const angle = me->GetAngle(kalecgos);
+                        kalecgos->GetMotionMaster()->MovePoint(POINT_MALICION_FLIGHT, me->GetPositionX() + 22.0f * std::cos(angle), me->GetPositionY() + 22.0f * std::sin(angle), me->GetPositionZ() + 6.0f, false);
+                    }
+                    _events.ScheduleEvent(EVENT_MALICION_KALECGOS_SPEAKS, 3s);
+                    break;
+                case EVENT_MALICION_KALECGOS_SPEAKS:
+                    if (Creature* kalecgos = ObjectAccessor::GetCreature(*me, _kalecgosGUID))
+                    {
+                        kalecgos->SetFacingToObject(me);
+                        kalecgos->AI()->Talk(SAY_KALECGOS_RESCUE);
+                    }
+                    _events.ScheduleEvent(EVENT_MALICION_ARCANE_BOLT, 2s);
+                    break;
+                case EVENT_MALICION_ARCANE_BOLT:
+                    if (Creature* kalecgos = ObjectAccessor::GetCreature(*me, _kalecgosGUID))
+                    {
+                        me->SetImmuneToNPC(false);
+                        kalecgos->SetImmuneToNPC(false);
+                        kalecgos->CastSpell(me, SPELL_ARCANE_BOLT, true);
+                    }
+                    _events.ScheduleEvent(EVENT_MALICION_DIE, 1200ms);
+                    break;
+                case EVENT_MALICION_DIE:
+                    Die();
+                    return;
+                default:
+                    break;
+            }
+        }
+    }
+
+private:
+    // Returns false if he goes home
+    bool WatchKatrana()
+    {
+        // Set while she fights
+        if (!_katranaGUID)
+        {
+            if (Creature* katrana = me->FindNearestCreature(NPC_TWILIGHT_LORD_KATRANA, 60.0f))
+            {
+                if (katrana->IsInCombat())
+                {
+                    _katranaGUID = katrana->GetGUID();
+                    _events.ScheduleEvent(EVENT_MALICION_TAKE_OFF, 3500ms);
+                }
+            }
+
+            _events.Repeat(500ms);
+            return true;
+        }
+
+        Creature* katrana = ObjectAccessor::GetCreature(*me, _katranaGUID);
+        if (katrana && !katrana->IsAlive())
+        {
+            _events.CancelEvent(EVENT_MALICION_TAKE_OFF);
+            _events.ScheduleEvent(EVENT_MALICION_FIND_PLAYER, 1s);
+            return true;
+        }
+
+        if (!katrana || !katrana->IsInCombat())
+        {
+            EnterEvadeMode(EVADE_REASON_OTHER);
+            return false;
+        }
+
+        _events.Repeat(500ms);
+        return true;
+    }
+
+    void FlyTo(Position const& pos)
+    {
+        me->SetDisableGravity(true);
+        me->GetMotionMaster()->MovePoint(POINT_MALICION_FLIGHT, pos, false);
+    }
+
+    // Players on the quest first
+    Player* FindPlayer() const
+    {
+        std::vector<Player*> players;
+        me->GetPlayerListInGrid(players, 60.0f);
+
+        Player* nearest = nullptr;
+        for (Player* player : players)
+        {
+            if (!player->IsAlive() || player->IsGameMaster() || player->GetVehicle())
+                continue;
+
+            if (player->GetQuestStatus(QUEST_FADE_TO_BLACK) != QUEST_STATUS_INCOMPLETE)
+                continue;
+
+            if (!nearest || me->GetDistanceOrder(player, nearest))
+                nearest = player;
+        }
+
+        return nearest;
+    }
+
+    void Die()
+    {
+        Player* player = ObjectAccessor::GetPlayer(*me, _playerGUID);
+        if (player && player->GetVehicleBase() == me)
+            player->ExitVehicle();
+
+        DoCastSelf(SPELL_MALICION_KILL_CREDIT, true);
+
+        if (Creature* kalecgos = ObjectAccessor::GetCreature(*me, _kalecgosGUID))
+        {
+            kalecgos->CombatStop(true);
+            kalecgos->SetImmuneToAll(true);
+
+            // He lands at the place of the dead drake and can take the quest
+            Position const pos = me->GetHomePosition();
+            kalecgos->m_Events.AddEventAtOffset([kalecgos, pos]()
+            {
+                kalecgos->GetMotionMaster()->MoveLand(0, pos);
+            }, 2s);
+            kalecgos->m_Events.AddEventAtOffset([kalecgos]()
+            {
+                kalecgos->SetDisableGravity(false);
+                kalecgos->CastSpell(kalecgos, SPELL_KALECGOS_TO_KALEC_TRANSFORM, true);
+            }, 9s);
+        }
+
+        me->KillSelf();
+    }
+
+    EventMap _events;
+    ObjectGuid _katranaGUID;
+    ObjectGuid _playerGUID;
+    ObjectGuid _kalecgosGUID;
+};
+
+// 69202 - Cryomatic 16 Freezing Lens
+class spell_azshara_cryomatic_freezing_lens : public AuraScript
+{
+    // The frozen drake drops out of the sky
+    void HandleApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
+    {
+        Creature* target = GetTarget()->ToCreature();
+        if (!target)
+            return;
+
+        target->CastSpell(target, aurEff->GetAmount(), true);
+        target->SetDisableGravity(false);
+        target->GetMotionMaster()->MoveFall();
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Creature* target = GetTarget()->ToCreature())
+            if (target->IsAlive())
+                target->SetDisableGravity(target->GetMovementTemplate().IsGravityInitiallyDisabled());
+    }
+
+    void Register() override
+    {
+        AfterEffectApply.Register(&spell_azshara_cryomatic_freezing_lens::HandleApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove.Register(&spell_azshara_cryomatic_freezing_lens::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
 }
 
 void AddSC_azshara()
@@ -413,4 +697,6 @@ void AddSC_azshara()
     RegisterSpellScript(spell_azshara_trial_progress);
     RegisterSpellScript(spell_azshara_trial_cancel_aura);
     RegisterSpellScript(spell_azshara_under_the_shadow);
+    RegisterCreatureAI(npc_azshara_malicion);
+    RegisterSpellScript(spell_azshara_cryomatic_freezing_lens);
 }

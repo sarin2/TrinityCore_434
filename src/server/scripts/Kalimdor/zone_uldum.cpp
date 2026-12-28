@@ -559,6 +559,119 @@ enum FuryOfTheSands
     SPELL_FURY_OF_THE_SANDS_SUMMON  = 93574
 };
 
+enum Akmahat
+{
+    SPELL_STONE_MANTLE              = 93561,
+    SPELL_FURY_OF_THE_SANDS_BOULDER = 93576,
+    SPELL_SANDS_OF_TIME             = 93578,
+    SPELL_FURY_OF_THE_SANDS         = 94946,
+    SPELL_AKMAHAT_SHOCKWAVE         = 94968,
+
+    EVENT_FURY_BOULDERS             = 1,
+    EVENT_FURY_OF_THE_SANDS,
+    EVENT_AKMAHAT_SHOCKWAVE,
+    EVENT_STONE_MANTLE,
+    EVENT_SANDS_OF_TIME
+};
+
+// 50063 - Akma'hat
+struct npc_uldum_akmahat : public ScriptedAI
+{
+    npc_uldum_akmahat(Creature* creature) : ScriptedAI(creature), _summons(me) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        _summons.DespawnAll();
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_SANDS_OF_TIME, 5s);
+        _events.ScheduleEvent(EVENT_FURY_BOULDERS, 8s);
+        _events.ScheduleEvent(EVENT_FURY_OF_THE_SANDS, 11s);
+        _events.ScheduleEvent(EVENT_AKMAHAT_SHOCKWAVE, 16s);
+        _events.ScheduleEvent(EVENT_STONE_MANTLE, 23s);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+    }
+
+    void SummonedCreatureDespawn(Creature* summon) override
+    {
+        _summons.Despawn(summon);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        _events.Reset();
+        _summons.DespawnAll();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_FURY_BOULDERS:
+                    DoCastSelf(SPELL_FURY_OF_THE_SANDS_BOULDER, true);
+                    break;
+                case EVENT_FURY_OF_THE_SANDS:
+                    if (CastOrRetry(SPELL_FURY_OF_THE_SANDS, eventId))
+                    {
+                        _events.ScheduleEvent(EVENT_FURY_BOULDERS, 13s);
+                        _events.Repeat(16s);
+                    }
+                    break;
+                case EVENT_AKMAHAT_SHOCKWAVE:
+                    if (CastOrRetry(SPELL_AKMAHAT_SHOCKWAVE, eventId))
+                        _events.Repeat(16s);
+                    break;
+                case EVENT_STONE_MANTLE:
+                    if (CastOrRetry(SPELL_STONE_MANTLE, eventId))
+                        _events.Repeat(43s, 46s);
+                    break;
+                case EVENT_SANDS_OF_TIME:
+                    if (CastOrRetry(SPELL_SANDS_OF_TIME, eventId))
+                        _events.Repeat(25s);
+                    break;
+                default:
+                    break;
+            }
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    // Three of his spells share a cooldown of two seconds
+    bool CastOrRetry(uint32 spellId, uint32 eventId)
+    {
+        if (DoCastSelf(spellId) == SPELL_CAST_OK)
+            return true;
+
+        _events.ScheduleEvent(eventId, 500ms);
+        return false;
+    }
+
+    EventMap _events;
+    SummonList _summons;
+};
+
 // 93576 - Fury of the Sands (Akma'hat)
 class spell_uldum_fury_of_the_sands_summon : public SpellScript
 {
@@ -1168,6 +1281,7 @@ void AddSC_uldum()
     RegisterSpellScript(spell_summon_schnottz);
     RegisterSpellScript(spell_uldum_draining_venom);
     RegisterSpellScript(spell_uldum_rescue_survivor);
+    RegisterCreatureAI(npc_uldum_akmahat);
     RegisterSpellScript(spell_uldum_fury_of_the_sands_summon);
     RegisterSpellScript(spell_uldum_sweeping_attack);
     RegisterSpellScript(spell_uldum_sweeping_attack_damage);

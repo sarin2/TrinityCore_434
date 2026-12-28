@@ -1327,6 +1327,158 @@ class at_mh_hyjal_barrow_dens : public AreaTriggerScript
             return true;
         }
 };
+
+enum HellsShells
+{
+    NPC_NEMESIS                     = 40340,
+
+    SPELL_NEMESIS_ROAR              = 75580,
+
+    FACTION_NEMESIS_DISTRACTED      = 35,
+
+    EVENT_NEMESIS_ROAR              = 1,
+    EVENT_NEMESIS_GET_ANGRY,
+
+    POINT_NEMESIS_BAIT              = 1
+};
+
+// 40340 - Nemesis
+struct npc_mh_nemesis : public ScriptedAI
+{
+    npc_mh_nemesis(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        SetDistracted(false);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        SetDistracted(false);
+    }
+
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        if (!_baitGUID)
+            ScriptedAI::EnterEvadeMode(why);
+    }
+
+    // The bait: he turns to it and lets the players come close, but not for long
+    void SetGUID(ObjectGuid const& guid, int32 /*id*/) override
+    {
+        Creature* bait = ObjectAccessor::GetCreature(*me, guid);
+        if (!bait || !me->IsAlive() || me->IsInEvadeMode() || _baitGUID)
+            return;
+
+        _baitGUID = guid;
+        SetDistracted(true);
+
+        // Not on along his way after he has reached it
+        me->PauseMovement(12 * IN_MILLISECONDS, MOTION_SLOT_IDLE);
+        float const angle = bait->GetAngle(me);
+        me->GetMotionMaster()->MovePoint(POINT_NEMESIS_BAIT, bait->GetPositionX() + 4.0f * std::cos(angle), bait->GetPositionY() + 4.0f * std::sin(angle), bait->GetPositionZ());
+        _events.ScheduleEvent(EVENT_NEMESIS_ROAR, 7s);
+        _events.ScheduleEvent(EVENT_NEMESIS_GET_ANGRY, 11s);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type == POINT_MOTION_TYPE && id == POINT_NEMESIS_BAIT)
+            if (Creature* bait = ObjectAccessor::GetCreature(*me, _baitGUID))
+                me->SetFacingToObject(bait);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _events.Update(diff);
+
+        while (uint32 eventId = _events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_NEMESIS_ROAR:
+                    DoCastSelf(SPELL_NEMESIS_ROAR);
+                    break;
+                case EVENT_NEMESIS_GET_ANGRY:
+                {
+                    Player* player = nullptr;
+                    if (Creature* bait = ObjectAccessor::GetCreature(*me, _baitGUID))
+                    {
+                        if (TempSummon* summon = bait->ToTempSummon())
+                            if (Unit* summoner = summon->GetSummoner())
+                                player = summoner->ToPlayer();
+                        bait->DespawnOrUnsummon();
+                    }
+
+                    SetDistracted(false);
+                    if (player && me->IsWithinDistInMap(player, 40.0f) && me->IsValidAttackTarget(player))
+                        AttackStart(player);
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+
+        if (_baitGUID || !UpdateVictim())
+            return;
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    void SetDistracted(bool distracted)
+    {
+        if (distracted)
+        {
+            me->SetReactState(REACT_PASSIVE);
+            me->CombatStop(true);
+            me->SetFaction(FACTION_NEMESIS_DISTRACTED);
+            me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+        }
+        else
+        {
+            _events.Reset();
+            _baitGUID.Clear();
+            me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_SPELLCLICK);
+            me->SetFaction(me->GetCreatureTemplate()->faction);
+            me->SetReactState(REACT_AGGRESSIVE);
+        }
+    }
+
+    EventMap _events;
+    ObjectGuid _baitGUID;
+};
+
+// 40500 - Heap of Core Hound Innards
+struct npc_mh_heap_of_core_hound_innards : public NullCreatureAI
+{
+    npc_mh_heap_of_core_hound_innards(Creature* creature) : NullCreatureAI(creature), _checkTimer(500), _found(false) { }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_found)
+            return;
+
+        if (_checkTimer > diff)
+        {
+            _checkTimer -= diff;
+            return;
+        }
+
+        _checkTimer = 1000;
+
+        if (Creature* nemesis = me->FindNearestCreature(NPC_NEMESIS, 30.0f))
+        {
+            _found = true;
+            nemesis->AI()->SetGUID(me->GetGUID(), 0);
+        }
+    }
+
+private:
+    uint32 _checkTimer;
+    bool _found;
+};
 }
 
 void AddSC_mount_hyjal()
@@ -1351,4 +1503,6 @@ void AddSC_mount_hyjal()
     RegisterSpellScript(spell_mh_inferno);
     RegisterSpellScript(spell_mh_fandral_creator_aura);
     new at_mh_hyjal_barrow_dens();
+    RegisterCreatureAI(npc_mh_nemesis);
+    RegisterCreatureAI(npc_mh_heap_of_core_hound_innards);
 }

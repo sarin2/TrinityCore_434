@@ -23,6 +23,7 @@
 #include "Player.h"
 #include "TaskScheduler.h"
 #include "Vehicle.h"
+#include "WaypointManager.h"
 
 namespace Deepholm
 {
@@ -38,7 +39,6 @@ enum Xariona
     EVENT_FURY_OF_THE_TWILIGHT_FLIGHT = 1,
     EVENT_TWILIGHT_BREATH,
     EVENT_TWILIGHT_BUFFET,
-    EVENT_UNLEASHED_MAGIC,
     EVENT_TWILIGHT_FISSURE,
     EVENT_TWILIGHT_ZONE,
 
@@ -59,7 +59,7 @@ enum Xariona
 
 struct npc_deepholm_xariona : public ScriptedAI
 {
-    npc_deepholm_xariona(Creature* creature) : ScriptedAI(creature), _furyOfTheTwilightFlightCount(0)
+    npc_deepholm_xariona(Creature* creature) : ScriptedAI(creature)
     {
         me->SetPowerType(POWER_ENERGY);
         me->SetMaxPower(POWER_ENERGY, 100);
@@ -76,12 +76,17 @@ struct npc_deepholm_xariona : public ScriptedAI
         DoCastSelf(SPELL_ROGUE_CLASS_CRIT_DODGE_DEBUFF);
     }
 
+    void Reset() override
+    {
+        _events.Reset();
+    }
+
     void JustEngagedWith(Unit* /*who`*/) override
     {
         _events.ScheduleEvent(EVENT_FURY_OF_THE_TWILIGHT_FLIGHT, 1s);
         _events.ScheduleEvent(EVENT_TWILIGHT_BREATH, 14s);
-        _events.ScheduleEvent(EVENT_TWILIGHT_BUFFET, 13s);
-        _events.ScheduleEvent(EVENT_TWILIGHT_FISSURE, 29s);
+        _events.ScheduleEvent(EVENT_TWILIGHT_BUFFET, 10s);
+        _events.ScheduleEvent(EVENT_TWILIGHT_FISSURE, 23s);
         _events.ScheduleEvent(EVENT_TWILIGHT_ZONE, 31s);
     }
 
@@ -101,15 +106,53 @@ struct npc_deepholm_xariona : public ScriptedAI
         }
     }
 
-    void EnterEvadeMode(EvadeReason /*why*/) override
+    // She flies back to the place of the pull and keeps her energy for the next fight
+    void EnterEvadeMode(EvadeReason why) override
     {
-        me->DespawnOrUnsummon(0s, 30s);
+        int32 const energy = me->GetPower(POWER_ENERGY);
+        ScriptedAI::EnterEvadeMode(why);
+        if (!me->IsAlive())
+            return;
+
+        DoCastSelf(SPELL_ZERO_POWER, true);
+        DoCastSelf(SPELL_ROGUE_CLASS_CRIT_DODGE_DEBUFF, true);
+        me->SetPower(POWER_ENERGY, energy);
+    }
+
+    // Goes on with her round at the next point of the ring, the default movement would cross the Temple of Earth to its first point
+    void JustReachedHome() override
+    {
+        ScriptedAI::JustReachedHome();
+
+        WaypointPath const* path = sWaypointMgr->GetPath(me->GetCyclicSplinePathId());
+        if (!path || path->Nodes.empty())
+            return;
+
+        size_t nearest = 0;
+        for (size_t i = 1; i < path->Nodes.size(); ++i)
+            if (me->GetExactDist2dSq(path->Nodes[i].X, path->Nodes[i].Y) < me->GetExactDist2dSq(path->Nodes[nearest].X, path->Nodes[nearest].Y))
+                nearest = i;
+
+        std::vector<Position> round = { me->GetPosition() };
+        for (size_t i = 1; i <= path->Nodes.size(); ++i)
+        {
+            WaypointNode const& node = path->Nodes[(nearest + i) % path->Nodes.size()];
+            round.emplace_back(node.X, node.Y, node.Z);
+        }
+
+        me->GetMotionMaster()->MoveCyclicPath(round.data(), round.size(), false, true, path->Nodes.front().Velocity);
+        me->setActive(true); // cyclic splines have to be tracked all the time
     }
 
     void UpdateAI(uint32 diff) override
     {
         if (!UpdateVictim())
+        {
+            // Creatures do not attack anybody who is far away from their home, so it has to move along with her round
+            if (!me->IsInEvadeMode())
+                me->SetHomePosition(me->GetPosition());
             return;
+        }
 
         _events.Update(diff);
 
@@ -122,11 +165,7 @@ struct npc_deepholm_xariona : public ScriptedAI
             {
                 case EVENT_FURY_OF_THE_TWILIGHT_FLIGHT:
                     DoCastSelf(SPELL_FURY_OF_THE_TWILIGHT_FLIGHT);
-                    ++_furyOfTheTwilightFlightCount;
-                    if (_furyOfTheTwilightFlightCount < 2)
-                        _events.Repeat(30s + 500ms);
-                    else
-                        _events.ScheduleEvent(EVENT_UNLEASHED_MAGIC, 32s);
+                    _events.Repeat(30s + 500ms);
                     break;
                 case EVENT_TWILIGHT_BREATH:
                     DoCastVictim(SPELL_TWILIGHT_BREATH);
@@ -134,18 +173,12 @@ struct npc_deepholm_xariona : public ScriptedAI
                     break;
                 case EVENT_TWILIGHT_BUFFET:
                     DoCastAOE(SPELL_TWILIGHT_BUFFET_TARGETING, CastSpellExtraArgs().AddSpellMod(SPELLVALUE_MAX_TARGETS, 1));
-                    _events.Repeat(23s, 25s);
-                    break;
-                case EVENT_UNLEASHED_MAGIC:
-                    DoCastAOE(SPELL_UNLEASHED_MAGIC);
-                    _furyOfTheTwilightFlightCount = 0;
-                    _events.DelayEvents(5s);
-                    _events.ScheduleEvent(EVENT_FURY_OF_THE_TWILIGHT_FLIGHT, 1ms);
+                    _events.Repeat(20s, 22s);
                     break;
                 case EVENT_TWILIGHT_FISSURE:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 45.f, true))
                         DoCast(target, SPELL_TWILIGHT_FISSURE);
-                    _events.Repeat(29s);
+                    _events.Repeat(23s);
                     break;
                 case EVENT_TWILIGHT_ZONE:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 55.f, true))
@@ -160,12 +193,19 @@ struct npc_deepholm_xariona : public ScriptedAI
                 return;
         }
 
+        // Costs all of her energy and has the lowest priority of her spells
+        if (me->GetPower(POWER_ENERGY) >= 100 && DoCastAOE(SPELL_UNLEASHED_MAGIC) == SPELL_CAST_OK)
+        {
+            _events.DelayEvents(5s);
+            _events.RescheduleEvent(EVENT_FURY_OF_THE_TWILIGHT_FLIGHT, 1ms);
+            return;
+        }
+
         DoMeleeAttackIfReady();
     }
 
 private:
     EventMap _events;
-    uint8 _furyOfTheTwilightFlightCount;
 };
 
 enum DeepholmTheRealmOfEarth
