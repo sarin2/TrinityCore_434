@@ -66,15 +66,16 @@ class boss_zereketh_the_unbound : public CreatureScript
             void JustEngagedWith(Unit* who) override
             {
                 BossAI::JustEngagedWith(who);
-                events.ScheduleEvent(EVENT_VOID_ZONE, urand (6000, 10000));
-                events.ScheduleEvent(EVENT_SHADOW_NOVA, urand (6000, 10000));
+                events.ScheduleEvent(EVENT_VOID_ZONE, urand(10000, 13000));
+                events.ScheduleEvent(EVENT_SHADOW_NOVA, urand(11000, 15000));
                 events.ScheduleEvent(EVENT_SEED_OF_CORRUPTION, urand(12000, 20000));
                 Talk(SAY_AGGRO);
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                Talk(SAY_SLAY);
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_SLAY);
             }
 
             void UpdateAI(uint32 diff) override
@@ -94,12 +95,12 @@ class boss_zereketh_the_unbound : public CreatureScript
                         case EVENT_VOID_ZONE:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 100, true))
                                 DoCast(target, SPELL_VOID_ZONE);
-                            events.ScheduleEvent(EVENT_VOID_ZONE, urand (6000, 10000));
+                            events.ScheduleEvent(EVENT_VOID_ZONE, urand(15000, 20000));
                             break;
                         case EVENT_SHADOW_NOVA:
-                            DoCastVictim(SPELL_SHADOW_NOVA, true);
+                            DoCastVictim(SPELL_SHADOW_NOVA);
                             Talk(SAY_SHADOW_NOVA);
-                            events.ScheduleEvent(EVENT_SHADOW_NOVA, urand (6000, 10000));
+                            events.ScheduleEvent(EVENT_SHADOW_NOVA, urand(15000, 22000));
                             break;
                         case EVENT_SEED_OF_CORRUPTION:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 100, true))

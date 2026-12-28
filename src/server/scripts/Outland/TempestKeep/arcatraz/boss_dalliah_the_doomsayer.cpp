@@ -90,16 +90,17 @@ class boss_dalliah_the_doomsayer : public CreatureScript
             {
                 BossAI::JustEngagedWith(who);
                 events.ScheduleEvent(EVENT_GIFT_OF_THE_DOOMSAYER, urand(1000, 4000));
-                events.ScheduleEvent(EVENT_WHIRLWIND, urand(7000, 9000));
+                events.ScheduleEvent(EVENT_WHIRLWIND, urand(12000, 20000));
                 if (IsHeroic())
                     events.ScheduleEvent(EVENT_SHADOW_WAVE, urand(11000, 16000));
                 events.ScheduleEvent(EVENT_ME_FIRST, 6000);
                 Talk(SAY_AGGRO);
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                Talk(SAY_SLAY);
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_SLAY);
             }
 
             void SetData(uint32 /*type*/, uint32 data) override
@@ -155,7 +156,7 @@ class boss_dalliah_the_doomsayer : public CreatureScript
                         case EVENT_WHIRLWIND:
                             DoCast(me, SPELL_WHIRLWIND);
                             Talk(SAY_WHIRLWIND);
-                            events.ScheduleEvent(EVENT_WHIRLWIND, urand(19000, 21000));
+                            events.ScheduleEvent(EVENT_WHIRLWIND, urand(22000, 34000));
                             events.ScheduleEvent(EVENT_HEAL, 6000);
                             break;
                         case EVENT_HEAL:
@@ -182,7 +183,8 @@ class boss_dalliah_the_doomsayer : public CreatureScript
                 if (HealthBelowPct(25) && !soccothratesTaunt)
                 {
                     if (Creature* soccothrates = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_SOCCOTHRATES)))
-                        soccothrates->AI()->Talk(SAY_DALLIAH_25_PERCENT);
+                        if (soccothrates->IsAlive())
+                            soccothrates->AI()->Talk(SAY_DALLIAH_25_PERCENT);
                     soccothratesTaunt = true;
                 }
 

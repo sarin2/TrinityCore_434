@@ -24,10 +24,10 @@ namespace Botanica::ThorngrinTheTender
 enum Says
 {
     SAY_AGGRO                   = 0,
-    SAY_20_PERCENT_HP           = 1,
+    SAY_KILL_2                  = 1,
     SAY_KILL                    = 2,
     SAY_CAST_SACRIFICE          = 3,
-    SAY_50_PERCENT_HP           = 4,
+    SAY_CAST_SACRIFICE_2        = 4,
     SAY_CAST_HELLFIRE           = 5,
     SAY_DEATH                   = 6,
     EMOTE_ENRAGE                = 7
@@ -55,19 +55,6 @@ class boss_thorngrin_the_tender : public CreatureScript
         {
             boss_thorngrin_the_tenderAI(Creature* creature) : BossAI(creature, DATA_THORNGRIN_THE_TENDER)
             {
-                Initialize();
-            }
-
-            void Initialize()
-            {
-                _phase1 = true;
-                _phase2 = true;
-            }
-
-            void Reset() override
-            {
-                _Reset();
-                Initialize();
             }
 
             void JustEngagedWith(Unit* who) override
@@ -79,29 +66,16 @@ class boss_thorngrin_the_tender : public CreatureScript
                 events.ScheduleEvent(EVENT_ENRAGE, 12000);
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                Talk(SAY_KILL);
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(RAND(SAY_KILL, SAY_KILL_2));
             }
 
             void JustDied(Unit* /*killer*/) override
             {
                 _JustDied();
                 Talk(SAY_DEATH);
-            }
-
-            void DamageTaken(Unit* /*killer*/, uint32 &damage) override
-            {
-                if (me->HealthBelowPctDamaged(50, damage) && _phase1)
-                {
-                    _phase1 = false;
-                    Talk(SAY_50_PERCENT_HP);
-                }
-                if (me->HealthBelowPctDamaged(20, damage) && _phase2)
-                {
-                    _phase2 = false;
-                    Talk(SAY_20_PERCENT_HP);
-                }
             }
 
             void UpdateAI(uint32 diff) override
@@ -121,7 +95,7 @@ class boss_thorngrin_the_tender : public CreatureScript
                         case EVENT_SACRIFICE:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 0.0f, true))
                             {
-                                Talk(SAY_CAST_SACRIFICE);
+                                Talk(RAND(SAY_CAST_SACRIFICE, SAY_CAST_SACRIFICE_2));
                                 DoCast(target, SPELL_SACRIFICE, true);
                             }
                             events.ScheduleEvent(EVENT_SACRIFICE, 29400);
@@ -146,10 +120,6 @@ class boss_thorngrin_the_tender : public CreatureScript
 
                 DoMeleeAttackIfReady();
             }
-
-        private:
-            bool _phase1;
-            bool _phase2;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

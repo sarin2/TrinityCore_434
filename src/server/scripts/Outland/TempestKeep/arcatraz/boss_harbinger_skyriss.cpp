@@ -17,8 +17,8 @@
 
 /* ScriptData
 SDName: Boss_Harbinger_Skyriss
-SD%Complete: 45
-SDComment: CombatAI not fully implemented. Timers will need adjustments. Need more docs on how event fully work. Reset all event and force start over if fail at one point?
+SD%Complete: 90
+SDComment: The scene before the fight is in arcatraz.cpp, its reset after a wipe in instance_arcatraz.cpp
 SDCategory: Tempest Keep, The Arcatraz
 EndScriptData */
 
@@ -61,6 +61,20 @@ enum Spells
     H_SPELL_MIND_REND_IMAGE = 39021
 };
 
+enum Events
+{
+    // Scene
+    EVENT_INTRO             = 1,
+    EVENT_KILL_MELLICHAR,
+    EVENT_ATTACK,
+
+    // Fight
+    EVENT_MIND_REND,
+    EVENT_MANA_BURN,
+    EVENT_FEAR,
+    EVENT_DOMINATION
+};
+
 class boss_harbinger_skyriss : public CreatureScript
 {
     public:
@@ -70,51 +84,44 @@ class boss_harbinger_skyriss : public CreatureScript
         {
             boss_harbinger_skyrissAI(Creature* creature) : BossAI(creature, DATA_HARBINGER_SKYRISS)
             {
-                Initialize();
-                Intro = false;
-            }
-
-            void Initialize()
-            {
                 IsImage33 = false;
                 IsImage66 = false;
-
-                Intro_Phase = 1;
-                Intro_Timer = 5000;
-                MindRend_Timer = 3000;
-                Fear_Timer = 15000;
-                Domination_Timer = 30000;
-                ManaBurn_Timer = 25000;
             }
 
-            bool Intro;
             bool IsImage33;
             bool IsImage66;
 
-            uint32 Intro_Phase;
-            uint32 Intro_Timer;
-            uint32 MindRend_Timer;
-            uint32 Fear_Timer;
-            uint32 Domination_Timer;
-            uint32 ManaBurn_Timer;
-
+            // The encounter state belongs to the whole scene, only the instance takes it back
             void Reset() override
             {
-                _Reset();
-
-                me->SetImmuneToAll(!Intro);
-                Initialize();
+                events.Reset();
+                summons.DespawnAll();
+                IsImage33 = false;
+                IsImage66 = false;
             }
 
-            void MoveInLineOfSight(Unit* who) override
+            void JustAppeared() override
             {
-                if (!Intro)
-                    return;
-
-                ScriptedAI::MoveInLineOfSight(who);
+                me->SetReactState(REACT_PASSIVE);
+                me->SetImmuneToAll(true);
+                events.ScheduleEvent(EVENT_INTRO, 5s);
             }
 
-            void JustEngagedWith(Unit* /*who*/) override { }
+            void JustEngagedWith(Unit* who) override
+            {
+                BossAI::JustEngagedWith(who);
+                events.ScheduleEvent(EVENT_MIND_REND, 4500ms);
+                if (IsHeroic())
+                    events.ScheduleEvent(EVENT_MANA_BURN, 9500ms);
+                events.ScheduleEvent(EVENT_FEAR, 12500ms);
+                events.ScheduleEvent(EVENT_DOMINATION, 13s);
+            }
+
+            void EnterEvadeMode(EvadeReason why) override
+            {
+                instance->SetBossState(DATA_HARBINGER_SKYRISS, FAIL);
+                BossAI::EnterEvadeMode(why);
+            }
 
             void JustDied(Unit* /*killer*/) override
             {
@@ -124,27 +131,17 @@ class boss_harbinger_skyriss : public CreatureScript
 
             void JustSummoned(Creature* summon) override
             {
-                if (!summon)
-                    return;
-                if (IsImage66)
-                    summon->SetHealth(summon->CountPctFromMaxHealth(33));
-                else
-                    summon->SetHealth(summon->CountPctFromMaxHealth(66));
-                if (me->GetVictim())
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                        summon->AI()->AttackStart(target);
-
-                summons.Summon(summon);
+                summon->SetHealth(summon->CountPctFromMaxHealth(summon->GetEntry() == NPC_HARBINGER_SKYRISS_66 ? 66 : 33));
+                BossAI::JustSummoned(summon);
                 summon->SetImmuneToAll(false);
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                    summon->AI()->AttackStart(target);
             }
 
             void KilledUnit(Unit* victim) override
             {
-                //won't yell killing pet/other unit
-                if (victim->GetEntry() == NPC_ALPHA_POD_TARGET)
-                    return;
-
-                Talk(SAY_KILL);
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_KILL);
             }
 
             void DoSplit(uint32 val)
@@ -160,116 +157,91 @@ class boss_harbinger_skyriss : public CreatureScript
                     DoCast(me, SPELL_33_ILLUSION);
             }
 
+            // Not the player whom he attacks, unless there is nobody else
+            Unit* SelectSpellTarget()
+            {
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1))
+                    return target;
+
+                return me->GetVictim();
+            }
+
             void UpdateAI(uint32 diff) override
             {
-                if (!Intro)
-                {
-                    if (Intro_Timer <= diff)
-                    {
-                        switch (Intro_Phase)
-                        {
-                        case 1:
-                            Talk(SAY_INTRO);
-                            instance->HandleGameObject(instance->GetGuidData(DATA_WARDENS_SHIELD), true);
-                            ++Intro_Phase;
-                            Intro_Timer = 25000;
-                            break;
-                        case 2:
-                            Talk(SAY_AGGRO);
-                            if (Unit* mellic = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_MELLICHAR)))
-                            {
-                                //should have a better way to do this. possibly spell exist.
-                                mellic->setDeathState(JUST_DIED);
-                                mellic->SetHealth(0);
-                                instance->HandleGameObject(instance->GetGuidData(DATA_WARDENS_SHIELD), false);
-                            }
-                            ++Intro_Phase;
-                            Intro_Timer = 3000;
-                            break;
-                        case 3:
-                            me->SetImmuneToAll(false);
-                            Intro = true;
-                            break;
-                        }
-                    }
-                    else
-                        Intro_Timer -=diff;
-                }
-                if (!UpdateVictim())
+                // He is passive until the end of the scene
+                if (!me->HasReactState(REACT_PASSIVE) && !UpdateVictim())
                     return;
 
-                if (!IsImage66 && !HealthAbovePct(66))
+                if (me->IsEngaged())
                 {
-                    DoSplit(66);
-                    IsImage66 = true;
-                }
-                if (!IsImage33 && !HealthAbovePct(33))
-                {
-                    DoSplit(33);
-                    IsImage33 = true;
-                }
-
-                if (MindRend_Timer <= diff)
-                {
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1))
-                        DoCast(target, SPELL_MIND_REND);
-                    else
-                        DoCastVictim(SPELL_MIND_REND);
-
-                    MindRend_Timer = 8000;
-                }
-                else
-                    MindRend_Timer -=diff;
-
-                if (Fear_Timer <= diff)
-                {
-                    if (me->IsNonMeleeSpellCast(false))
-                        return;
-
-                    Talk(SAY_FEAR);
-
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1))
-                        DoCast(target, SPELL_FEAR);
-                    else
-                        DoCastVictim(SPELL_FEAR);
-
-                    Fear_Timer = 25000;
-                }
-                else
-                    Fear_Timer -=diff;
-
-                if (Domination_Timer <= diff)
-                {
-                    if (me->IsNonMeleeSpellCast(false))
-                        return;
-
-                    Talk(SAY_MIND);
-
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1))
-                        DoCast(target, SPELL_DOMINATION);
-                    else
-                        DoCastVictim(SPELL_DOMINATION);
-
-                    Domination_Timer = 16000 + rand32() % 16000;
-                }
-                else
-                    Domination_Timer -=diff;
-
-                if (IsHeroic())
-                {
-                    if (ManaBurn_Timer <= diff)
+                    if (!IsImage66 && !HealthAbovePct(66))
                     {
-                        if (me->IsNonMeleeSpellCast(false))
-                            return;
-
-                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1))
-                            DoCast(target, H_SPELL_MANA_BURN);
-
-                        ManaBurn_Timer = 16000 + rand32() % 16000;
+                        IsImage66 = true;
+                        DoSplit(66);
                     }
-                    else
-                        ManaBurn_Timer -=diff;
+                    if (!IsImage33 && !HealthAbovePct(33))
+                    {
+                        IsImage33 = true;
+                        DoSplit(33);
+                    }
                 }
+
+                events.Update(diff);
+
+                if (me->HasUnitState(UNIT_STATE_CASTING))
+                    return;
+
+                while (uint32 eventId = events.ExecuteEvent())
+                {
+                    switch (eventId)
+                    {
+                        case EVENT_INTRO:
+                            Talk(SAY_INTRO);
+                            instance->HandleGameObject(instance->GetGuidData(DATA_WARDENS_SHIELD), true);
+                            events.ScheduleEvent(EVENT_KILL_MELLICHAR, 29s);
+                            break;
+                        case EVENT_KILL_MELLICHAR:
+                            Talk(SAY_AGGRO);
+                            if (Creature* mellichar = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_MELLICHAR)))
+                                mellichar->KillSelf();
+                            events.ScheduleEvent(EVENT_ATTACK, 1500ms);
+                            break;
+                        case EVENT_ATTACK:
+                            me->SetImmuneToAll(false);
+                            me->SetReactState(REACT_AGGRESSIVE);
+                            DoZoneInCombat();
+                            return;
+                        case EVENT_MIND_REND:
+                            DoCast(SelectSpellTarget(), SPELL_MIND_REND);
+                            events.ScheduleEvent(EVENT_MIND_REND, 10s);
+                            break;
+                        case EVENT_MANA_BURN:
+                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1))
+                                DoCast(target, H_SPELL_MANA_BURN);
+                            events.ScheduleEvent(EVENT_MANA_BURN, 11s, 14s);
+                            break;
+                        case EVENT_FEAR:
+                            Talk(SAY_FEAR);
+                            DoCast(SelectSpellTarget(), SPELL_FEAR);
+                            events.ScheduleEvent(EVENT_FEAR, 25s);
+                            break;
+                        case EVENT_DOMINATION:
+                            // Never the last player: without an enemy he would leave the fight and the whole scene would start again
+                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 0.0f, true))
+                            {
+                                Talk(SAY_MIND);
+                                DoCast(target, SPELL_DOMINATION);
+                            }
+                            events.ScheduleEvent(EVENT_DOMINATION, 28s, 31s);
+                            break;
+                        default:
+                            break;
+                    }
+
+                    if (me->HasUnitState(UNIT_STATE_CASTING))
+                        return;
+                }
+
                 DoMeleeAttackIfReady();
             }
         };
@@ -291,7 +263,7 @@ class boss_harbinger_skyriss_illusion : public CreatureScript
 
             void Reset() override
             {
-                _mindRendTimer = 3000;
+                _mindRendTimer = 4500;
                 me->SetImmuneToPC(false);
                 me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
             }
@@ -311,7 +283,7 @@ class boss_harbinger_skyriss_illusion : public CreatureScript
 
                     // the timer is an estimate, it is the one of the boss himself
                     DoCast(target, DUNGEON_MODE(SPELL_MIND_REND_IMAGE, H_SPELL_MIND_REND_IMAGE));
-                    _mindRendTimer = 8000;
+                    _mindRendTimer = 10000;
                 }
                 else
                     _mindRendTimer -= diff;
@@ -320,7 +292,7 @@ class boss_harbinger_skyriss_illusion : public CreatureScript
             }
 
         private:
-            uint32 _mindRendTimer = 3000;
+            uint32 _mindRendTimer = 4500;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

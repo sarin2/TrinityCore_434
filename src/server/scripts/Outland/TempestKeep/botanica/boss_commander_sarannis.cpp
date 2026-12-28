@@ -44,8 +44,11 @@ enum Spells
 enum Events
 {
     EVENT_ARCANE_RESONANCE      = 1,
-    EVENT_ARCANE_DEVASTATION    = 2
+    EVENT_ARCANE_DEVASTATION    = 2,
+    EVENT_SUMMON_REINFORCEMENTS = 3
 };
+
+uint32 constexpr MAX_LIVING_SUMMONS = 12; // Estimate, only matters for a group that never kills the reinforcements
 
 class boss_commander_sarannis : public CreatureScript
 {
@@ -75,11 +78,14 @@ class boss_commander_sarannis : public CreatureScript
                 Talk(SAY_AGGRO);
                 events.ScheduleEvent(EVENT_ARCANE_RESONANCE, 42700);
                 events.ScheduleEvent(EVENT_ARCANE_DEVASTATION, 15200);
+                if (IsHeroic())
+                    events.ScheduleEvent(EVENT_SUMMON_REINFORCEMENTS, 60000);
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                Talk(SAY_KILL);
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_KILL);
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -90,18 +96,12 @@ class boss_commander_sarannis : public CreatureScript
 
             void DamageTaken(Unit* /*killer*/, uint32 &damage) override
             {
-                if (me->HealthBelowPctDamaged(50, damage) && _phase)
+                // In heroic mode they come by time
+                if (!IsHeroic() && _phase && me->HealthBelowPctDamaged(50, damage))
                 {
                     _phase = false;
-                    Talk(EMOTE_SUMMON);
-                    Talk(SAY_SUMMON);
-                    DoCast(me, SPELL_SUMMON_REINFORCEMENTS);
+                    events.ScheduleEvent(EVENT_SUMMON_REINFORCEMENTS, 1);
                 }
-            }
-
-            void JustSummoned(Creature* summon) override
-            {
-                BossAI::JustSummoned(summon);
             }
 
             void UpdateAI(uint32 diff) override
@@ -127,6 +127,16 @@ class boss_commander_sarannis : public CreatureScript
                             Talk(SAY_ARCANE_DEVASTATION);
                             DoCastVictim(SPELL_ARCANE_DEVASTATION, true);
                             events.ScheduleEvent(EVENT_ARCANE_DEVASTATION, urand(11000, 19200));
+                            break;
+                        case EVENT_SUMMON_REINFORCEMENTS:
+                            if (summons.size() < MAX_LIVING_SUMMONS)
+                            {
+                                Talk(EMOTE_SUMMON);
+                                Talk(SAY_SUMMON);
+                                DoCast(me, SPELL_SUMMON_REINFORCEMENTS);
+                            }
+                            if (IsHeroic())
+                                events.ScheduleEvent(EVENT_SUMMON_REINFORCEMENTS, 60000);
                             break;
                         default:
                             break;
@@ -175,8 +185,7 @@ class spell_commander_sarannis_summon_reinforcements : public SpellScriptLoader
                 GetCaster()->SummonCreature(NPC_SUMMONED_BLOODWARDER_MENDER, PosSummonReinforcements[0], TEMPSUMMON_CORPSE_DESPAWN);
                 GetCaster()->SummonCreature(NPC_SUMMONED_BLOODWARDER_RESERVIST, PosSummonReinforcements[1], TEMPSUMMON_CORPSE_DESPAWN);
                 GetCaster()->SummonCreature(NPC_SUMMONED_BLOODWARDER_RESERVIST, PosSummonReinforcements[2], TEMPSUMMON_CORPSE_DESPAWN);
-                if (GetCaster()->GetMap()->IsHeroic())
-                    GetCaster()->SummonCreature(NPC_SUMMONED_BLOODWARDER_RESERVIST, PosSummonReinforcements[3], TEMPSUMMON_CORPSE_DESPAWN);
+                GetCaster()->SummonCreature(NPC_SUMMONED_BLOODWARDER_RESERVIST, PosSummonReinforcements[3], TEMPSUMMON_CORPSE_DESPAWN);
             }
 
             void Register() override

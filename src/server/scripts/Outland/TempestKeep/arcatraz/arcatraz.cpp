@@ -36,6 +36,7 @@ EndContentData */
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 
 namespace Arcatraz
 {
@@ -93,6 +94,7 @@ class npc_millhouse_manastorm : public CreatureScript
 
                 Pyroblast_Timer = 1000;
                 Fireball_Timer = 2500;
+                Help_Timer = 1000;
             }
 
             InstanceScript* instance;
@@ -104,6 +106,7 @@ class npc_millhouse_manastorm : public CreatureScript
 
             uint32 Pyroblast_Timer;
             uint32 Fireball_Timer;
+            uint32 Help_Timer;
 
             void Reset() override
             {
@@ -145,8 +148,20 @@ class npc_millhouse_manastorm : public CreatureScript
                 ->FailQuest();*/
             }
 
+            // As soon as he is ready he fights against every prisoner who is free
+            void HelpPlayers()
+            {
+                for (uint32 entry : { NPC_AKKIRIS_LIGHTNING_WAKER, NPC_SULFURON_MAGMA_THROWER, NPC_TWILIGHT_DRAKONAAR, NPC_BLACKWING_DRAKONAAR, NPC_HARBINGER_SKYRISS })
+                    if (Creature* prisoner = me->FindNearestCreature(entry, 80.0f))
+                        if (prisoner->IsEngaged())
+                            return AttackStart(prisoner);
+            }
+
             void UpdateAI(uint32 diff) override
             {
+                if (!me->IsAlive())
+                    return;
+
                 if (!Init)
                 {
                     if (EventProgress_Timer <= diff)
@@ -193,6 +208,16 @@ class npc_millhouse_manastorm : public CreatureScript
                     }
                     else
                         EventProgress_Timer -= diff;
+                }
+                else if (!me->IsEngaged())
+                {
+                    if (Help_Timer <= diff)
+                    {
+                        Help_Timer = 1000;
+                        HelpPlayers();
+                    }
+                    else
+                        Help_Timer -= diff;
                 }
 
                 if (!UpdateVictim())
@@ -249,23 +274,6 @@ enum WardenSays
     YELL_WELCOME        = 7,
 };
 
-enum WardenUnits
-{
-    //phase 2(acid mobs)
-    ENTRY_TRICKSTER    = 20905,
-    ENTRY_PH_HUNTER    = 20906,
-    //phase 3
-    ENTRY_MILLHOUSE    = 20977,
-    //phase 4(acid mobs)
-    ENTRY_AKKIRIS      = 20908,
-    ENTRY_SULFURON     = 20909,
-    //phase 5(acid mobs)
-    ENTRY_TW_DRAK      = 20910,
-    ENTRY_BL_DRAK      = 20911,
-    //phase 6
-    ENTRY_SKYRISS      = 20912,
-};
-
 enum WardenSpells
 {
     //TARGET_SCRIPT
@@ -277,6 +285,32 @@ enum WardenSpells
     SPELL_BUBBLE_VISUAL = 36849,
 };
 
+enum WardenEvents
+{
+    EVENT_INTRO_2       = 1,
+    EVENT_OPEN_ALPHA,
+    EVENT_PRISONER_1,
+    EVENT_FIRST_DEAD,
+    EVENT_OPEN_BETA,
+    EVENT_PRISONER_2,
+    EVENT_OPEN_DELTA,
+    EVENT_PRISONER_3,
+    EVENT_THIRD_DEAD,
+    EVENT_PRISONER_4,
+    EVENT_FOURTH_DEAD,
+    EVENT_PRISONER_5,
+    EVENT_WELCOME
+};
+
+Position const PrisonerPositions[] =
+{
+    { 478.326f, -148.505f, 42.56f, 3.19f }, // Alpha
+    { 413.292f, -148.378f, 42.56f, 6.27f }, // Beta
+    { 420.179f, -174.396f, 42.58f, 0.02f }, // Delta
+    { 471.795f, -174.58f,  42.58f, 3.06f }, // Gamma
+    { 445.763f, -191.639f, 44.64f, 1.60f }  // Omega
+};
+
 class npc_warden_mellichar : public CreatureScript
 {
     public:
@@ -286,236 +320,172 @@ class npc_warden_mellichar : public CreatureScript
         {
             npc_warden_mellicharAI(Creature* creature) : ScriptedAI(creature)
             {
-                Initialize();
                 instance = creature->GetInstanceScript();
             }
 
-            void Initialize()
-            {
-                IsRunning = false;
-                CanSpawn = false;
-
-                EventProgress_Timer = 22000;
-                Phase = 1;
-            }
-
-            InstanceScript* instance;
-
-            bool IsRunning;
-            bool CanSpawn;
-
-            uint32 EventProgress_Timer;
-            uint32 Phase;
-
             void Reset() override
             {
-                Initialize();
-
                 me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-                DoCast(me, SPELL_TARGET_OMEGA);
+                // His body stays until the end of the scene, the instance needs it after a wipe
+                me->SetCorpseDelay(HOUR);
+            }
 
-                instance->SetBossState(DATA_HARBINGER_SKYRISS, NOT_STARTED);
+            void JustAppeared() override
+            {
+                if (instance->GetBossState(DATA_HARBINGER_SKYRISS) == DONE)
+                {
+                    me->DespawnOrUnsummon();
+                    return;
+                }
+
+                DoCast(me, SPELL_TARGET_OMEGA);
             }
 
             void AttackStart(Unit* /*who*/) override { }
 
             void MoveInLineOfSight(Unit* who) override
             {
-                if (IsRunning)
+                if (who->GetTypeId() != TYPEID_PLAYER || !me->CanCreatureAttack(who))
                     return;
 
-                if (!me->GetVictim() && me->CanCreatureAttack(who))
-                {
-                    if (!me->CanFly() && me->GetDistanceZ(who) > CREATURE_Z_ATTACK_RANGE)
-                        return;
-                    if (who->GetTypeId() != TYPEID_PLAYER)
-                        return;
+                if (!me->CanFly() && me->GetDistanceZ(who) > CREATURE_Z_ATTACK_RANGE)
+                    return;
 
-                    float attackRadius = me->GetAttackDistance(who)/10;
-                    if (me->IsWithinDistInMap(who, attackRadius) && me->IsWithinLOSInMap(who))
-                        JustEngagedWith(who);
-                }
+                float attackRadius = me->GetAttackDistance(who) / 10;
+                if (me->IsWithinDistInMap(who, attackRadius) && me->IsWithinLOSInMap(who))
+                    JustEngagedWith(who);
             }
 
             void JustEngagedWith(Unit* /*who*/) override
             {
-                Talk(YELL_INTRO1);
-                DoCast(me, SPELL_BUBBLE_VISUAL);
+                if (instance->GetBossState(DATA_HARBINGER_SKYRISS) != NOT_STARTED)
+                    return;
 
                 instance->SetBossState(DATA_HARBINGER_SKYRISS, IN_PROGRESS);
                 instance->HandleGameObject(instance->GetGuidData(DATA_WARDENS_SHIELD), false);
-                IsRunning = true;
+
+                Talk(YELL_INTRO1);
+                DoCast(me, SPELL_BUBBLE_VISUAL);
+                events.ScheduleEvent(EVENT_INTRO_2, 22s);
+                events.ScheduleEvent(EVENT_OPEN_ALPHA, 32s);
+                events.ScheduleEvent(EVENT_PRISONER_1, 39s);
             }
 
-            void JustSummoned(Creature* summon) override
+            void JustDied(Unit* /*killer*/) override
             {
-                DoZoneInCombat(summon);
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100.0f, true))
-                    summon->AI()->AttackStart(target);
+                events.Reset();
+                // He only comes back when the scene fails, but then also in an instance that was saved after his death
+                me->GetMap()->RemoveRespawnTime(SPAWN_TYPE_CREATURE, me->GetSpawnId(), nullptr, true);
             }
 
-            bool CanProgress()
+            void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
             {
-                if (Phase == 7 && instance->GetData(DATA_WARDEN_4) == DONE)
-                    return true;
-                if (Phase == 6 && instance->GetData(DATA_WARDEN_3) == DONE)
-                    return true;
-                if (Phase == 5 && instance->GetData(DATA_WARDEN_2) == DONE)
-                    return true;
-                if (Phase == 4)
-                    return true;
-                if (Phase == 3 && instance->GetData(DATA_WARDEN_1) == DONE)
-                    return true;
-                if (Phase == 2 && instance->GetBossState(DATA_HARBINGER_SKYRISS) == IN_PROGRESS)
-                    return true;
-                if (Phase == 1 && instance->GetBossState(DATA_HARBINGER_SKYRISS) == IN_PROGRESS)
-                    return true;
-
-                return false;
+                switch (summon->GetEntry())
+                {
+                    case NPC_BLAZING_TRICKSTER:
+                    case NPC_PHASE_HUNTER:
+                        events.ScheduleEvent(EVENT_FIRST_DEAD, 1s);
+                        events.ScheduleEvent(EVENT_OPEN_BETA, 7s);
+                        events.ScheduleEvent(EVENT_PRISONER_2, 15s);
+                        events.ScheduleEvent(EVENT_OPEN_DELTA, 26s);
+                        events.ScheduleEvent(EVENT_PRISONER_3, 43s);
+                        break;
+                    case NPC_AKKIRIS_LIGHTNING_WAKER:
+                    case NPC_SULFURON_MAGMA_THROWER:
+                        events.ScheduleEvent(EVENT_THIRD_DEAD, 1s);
+                        events.ScheduleEvent(EVENT_PRISONER_4, 15s);
+                        break;
+                    case NPC_TWILIGHT_DRAKONAAR:
+                    case NPC_BLACKWING_DRAKONAAR:
+                        events.ScheduleEvent(EVENT_FOURTH_DEAD, 1s);
+                        events.ScheduleEvent(EVENT_PRISONER_5, 9s);
+                        break;
+                    default:
+                        break;
+                }
             }
 
-            void DoPrepareForPhase()
+            void OpenCell(uint32 cell, uint32 beamSpell)
             {
                 me->InterruptNonMeleeSpells(true);
                 me->RemoveAurasByType(SPELL_AURA_DUMMY);
+                if (beamSpell)
+                    DoCast(me, beamSpell);
+                instance->SetData(cell, IN_PROGRESS);
+            }
 
-                switch (Phase)
-                {
-                    case 2:
-                        DoCast(me, SPELL_TARGET_ALPHA);
-                        instance->SetData(DATA_WARDEN_1, IN_PROGRESS);
-                        instance->HandleGameObject(instance->GetGuidData(DATA_WARDENS_SHIELD), false);
-                        break;
-                    case 3:
-                        DoCast(me, SPELL_TARGET_BETA);
-                        instance->SetData(DATA_WARDEN_2, IN_PROGRESS);
-                        break;
-                    case 5:
-                        DoCast(me, SPELL_TARGET_DELTA);
-                        instance->SetData(DATA_WARDEN_3, IN_PROGRESS);
-                        break;
-                    case 6:
-                        DoCast(me, SPELL_TARGET_GAMMA);
-                        instance->SetData(DATA_WARDEN_4, IN_PROGRESS);
-                        break;
-                    case 7:
-                        instance->SetData(DATA_WARDEN_5, IN_PROGRESS);
-                        break;
-                }
-                CanSpawn = true;
+            void SummonPrisoner(uint32 cell, uint32 entry)
+            {
+                Creature* prisoner = me->SummonCreature(entry, PrisonerPositions[cell - DATA_WARDEN_1], TEMPSUMMON_DEAD_DESPAWN);
+                if (!prisoner || entry == NPC_HARBINGER_SKYRISS)
+                    return;
+
+                DoCast(me, SPELL_TARGET_OMEGA);
+                if (entry != NPC_MILLHOUSE)
+                    DoZoneInCombat(prisoner);
             }
 
             void UpdateAI(uint32 diff) override
             {
-                if (!IsRunning)
-                    return;
+                events.Update(diff);
 
-                if (EventProgress_Timer <= diff)
+                while (uint32 eventId = events.ExecuteEvent())
                 {
-                    if (instance->GetBossState(DATA_HARBINGER_SKYRISS) == FAIL)
+                    switch (eventId)
                     {
-                        Reset();
-                        return;
-                    }
-
-                    if (CanSpawn)
-                    {
-                        //continue beam omega pod, unless we are about to summon skyriss
-                        if (Phase != 7)
-                            DoCast(me, SPELL_TARGET_OMEGA);
-
-                        switch (Phase)
-                        {
-                        case 2:
-                            switch (urand(0, 1))
-                            {
-                            case 0:
-                                me->SummonCreature(ENTRY_TRICKSTER, 478.326f, -148.505f, 42.56f, 3.19f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 600000);
-                                break;
-                            case 1:
-                                me->SummonCreature(ENTRY_PH_HUNTER, 478.326f, -148.505f, 42.56f, 3.19f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 600000);
-                                break;
-                            }
+                        case EVENT_INTRO_2:
+                            Talk(YELL_INTRO2);
                             break;
-                        case 3:
-                            me->SummonCreature(ENTRY_MILLHOUSE, 413.292f, -148.378f, 42.56f, 6.27f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 600000);
+                        case EVENT_OPEN_ALPHA:
+                            OpenCell(DATA_WARDEN_1, SPELL_TARGET_ALPHA);
                             break;
-                        case 4:
+                        case EVENT_PRISONER_1:
+                            SummonPrisoner(DATA_WARDEN_1, RAND(NPC_BLAZING_TRICKSTER, NPC_PHASE_HUNTER));
+                            break;
+                        case EVENT_FIRST_DEAD:
+                            Talk(YELL_RELEASE1);
+                            break;
+                        case EVENT_OPEN_BETA:
+                            Talk(YELL_RELEASE2A);
+                            OpenCell(DATA_WARDEN_2, SPELL_TARGET_BETA);
+                            break;
+                        case EVENT_PRISONER_2:
+                            SummonPrisoner(DATA_WARDEN_2, NPC_MILLHOUSE);
+                            break;
+                        case EVENT_OPEN_DELTA:
                             Talk(YELL_RELEASE2B);
+                            OpenCell(DATA_WARDEN_3, SPELL_TARGET_DELTA);
                             break;
-                        case 5:
-                            switch (urand(0, 1))
-                            {
-                            case 0:
-                                me->SummonCreature(ENTRY_AKKIRIS, 420.179f, -174.396f, 42.58f, 0.02f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 600000);
-                                break;
-                            case 1:
-                                me->SummonCreature(ENTRY_SULFURON, 420.179f, -174.396f, 42.58f, 0.02f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 600000);
-                                break;
-                            }
+                        case EVENT_PRISONER_3:
+                            SummonPrisoner(DATA_WARDEN_3, RAND(NPC_AKKIRIS_LIGHTNING_WAKER, NPC_SULFURON_MAGMA_THROWER));
                             break;
-                        case 6:
-                            switch (urand(0, 1))
-                            {
-                            case 0:
-                                me->SummonCreature(ENTRY_TW_DRAK, 471.795f, -174.58f, 42.58f, 3.06f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 600000);
-                                break;
-                            case 1:
-                                me->SummonCreature(ENTRY_BL_DRAK, 471.795f, -174.58f, 42.58f, 3.06f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 600000);
-                                break;
-                            }
+                        case EVENT_THIRD_DEAD:
+                            Talk(YELL_RELEASE3);
+                            OpenCell(DATA_WARDEN_4, SPELL_TARGET_GAMMA);
                             break;
-                        case 7:
-                            me->SummonCreature(ENTRY_SKYRISS, 445.763f, -191.639f, 44.64f, 1.60f, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 600000);
+                        case EVENT_PRISONER_4:
+                            SummonPrisoner(DATA_WARDEN_4, RAND(NPC_TWILIGHT_DRAKONAAR, NPC_BLACKWING_DRAKONAAR));
+                            break;
+                        case EVENT_FOURTH_DEAD:
+                            Talk(YELL_RELEASE4);
+                            OpenCell(DATA_WARDEN_5, 0);
+                            break;
+                        case EVENT_PRISONER_5:
+                            SummonPrisoner(DATA_WARDEN_5, NPC_HARBINGER_SKYRISS);
+                            events.ScheduleEvent(EVENT_WELCOME, 28s);
+                            break;
+                        case EVENT_WELCOME:
                             Talk(YELL_WELCOME);
                             break;
-                        }
-                        CanSpawn = false;
-                        ++Phase;
-                    }
-                    if (CanProgress())
-                    {
-                        switch (Phase)
-                        {
-                        case 1:
-                            Talk(YELL_INTRO2);
-                            EventProgress_Timer = 10000;
-                            ++Phase;
+                        default:
                             break;
-                        case 2:
-                            Talk(YELL_RELEASE1);
-                            DoPrepareForPhase();
-                            EventProgress_Timer = 7000;
-                            break;
-                        case 3:
-                            Talk(YELL_RELEASE2A);
-                            DoPrepareForPhase();
-                            EventProgress_Timer = 10000;
-                            break;
-                        case 4:
-                            DoPrepareForPhase();
-                            EventProgress_Timer = 15000;
-                            break;
-                        case 5:
-                            Talk(YELL_RELEASE3);
-                            DoPrepareForPhase();
-                            EventProgress_Timer = 15000;
-                            break;
-                        case 6:
-                            Talk(YELL_RELEASE4);
-                            DoPrepareForPhase();
-                            EventProgress_Timer = 15000;
-                            break;
-                        case 7:
-                            DoPrepareForPhase();
-                            EventProgress_Timer = 15000;
-                            break;
-                        }
                     }
                 }
-                else
-                    EventProgress_Timer -= diff;
             }
+
+        private:
+            InstanceScript* instance;
+            EventMap events;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

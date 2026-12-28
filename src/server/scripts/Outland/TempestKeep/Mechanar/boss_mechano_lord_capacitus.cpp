@@ -83,17 +83,21 @@ class boss_mechano_lord_capacitus : public CreatureScript
                 BossAI::JustEngagedWith(who);
                 Talk(YELL_AGGRO);
                 events.ScheduleEvent(EVENT_HEADCRACK, 10 * IN_MILLISECONDS);
-                events.ScheduleEvent(EVENT_REFLECTIVE_DAMAGE_SHIELD, 15 * IN_MILLISECONDS);
-                events.ScheduleEvent(EVENT_SUMMON_NETHER_CHARGE, 10 * IN_MILLISECONDS);
-                events.ScheduleEvent(EVENT_BERSERK, 3 * MINUTE * IN_MILLISECONDS);
+                events.ScheduleEvent(EVENT_SUMMON_NETHER_CHARGE, 14 * IN_MILLISECONDS);
 
                 if (IsHeroic())
-                    events.ScheduleEvent(EVENT_POSITIVE_SHIFT, 15 * IN_MILLISECONDS);
+                {
+                    events.ScheduleEvent(EVENT_POSITIVE_SHIFT, urand(28000, 30000));
+                    events.ScheduleEvent(EVENT_BERSERK, 3 * MINUTE * IN_MILLISECONDS);
+                }
+                else
+                    events.ScheduleEvent(EVENT_REFLECTIVE_DAMAGE_SHIELD, 8 * IN_MILLISECONDS);
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                Talk(YELL_KILL);
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(YELL_KILL);
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -122,23 +126,24 @@ class boss_mechano_lord_capacitus : public CreatureScript
                             break;
                         case EVENT_REFLECTIVE_DAMAGE_SHIELD:
                             Talk(YELL_REFLECTIVE_DAMAGE_SHIELD);
-                            DoCast(me, SPELL_REFLECTIVE_DAMAGE_SHIELD);
-                            events.ScheduleEvent(EVENT_REFLECTIVE_MAGIE_SHIELD, 30 * IN_MILLISECONDS);
+                            DoCast(me, SPELL_REFLECTIVE_DAMAGE_SHIELD, TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD);
+                            events.ScheduleEvent(EVENT_REFLECTIVE_MAGIE_SHIELD, 19 * IN_MILLISECONDS);
                             break;
                         case EVENT_REFLECTIVE_MAGIE_SHIELD:
                             Talk(YELL_REFLECTIVE_MAGIC_SHIELD);
-                            DoCast(me, SPELL_REFLECTIVE_MAGIC_SHIELD);
-                            events.ScheduleEvent(EVENT_REFLECTIVE_DAMAGE_SHIELD, 30 * IN_MILLISECONDS);
+                            DoCast(me, SPELL_REFLECTIVE_MAGIC_SHIELD, TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD);
+                            events.ScheduleEvent(EVENT_REFLECTIVE_DAMAGE_SHIELD, 19 * IN_MILLISECONDS);
                             break;
                         case EVENT_POSITIVE_SHIFT:
                             DoCastAOE(SPELL_POLARITY_SHIFT);
-                            events.ScheduleEvent(EVENT_POSITIVE_SHIFT, urand(45, 60) * IN_MILLISECONDS);
+                            events.ScheduleEvent(EVENT_POSITIVE_SHIFT, urand(27500, 32500));
                             break;
                         case EVENT_SUMMON_NETHER_CHARGE:
                         {
-                            Position pos = me->GetRandomNearPosition(5.0f);
+                            // Anywhere on the glass floor
+                            Position const pos(frand(202.0f, 225.0f), frand(-40.0f, 17.0f), -2.1f, frand(0.0f, 2.0f * float(M_PI)));
                             me->SummonCreature(NPC_NETHER_CHARGE, pos, TEMPSUMMON_TIMED_DESPAWN, 18000);
-                            events.ScheduleEvent(EVENT_SUMMON_NETHER_CHARGE, 10 * IN_MILLISECONDS);
+                            events.ScheduleEvent(EVENT_SUMMON_NETHER_CHARGE, urand(2000, 4000));
                             break;
                         }
                         case EVENT_BERSERK:

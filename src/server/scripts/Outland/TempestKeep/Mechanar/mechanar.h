@@ -36,11 +36,33 @@ enum MRDataTypes
     DATA_PATHALEON_THE_CALCULATOR       = 4
 };
 
+enum MRCreatureIds
+{
+    // Waves on the way to Pathaleon
+    NPC_SUNSEEKER_ASTROMAGE             = 19168,
+    NPC_BLOODWARDER_CENTURION           = 19510,
+    NPC_TEMPEST_FORGE_DESTROYER         = 19735,
+    NPC_SUNSEEKER_NETHERBINDER          = 20059,
+    NPC_SUNSEEKER_ENGINEER              = 20988,
+    NPC_BLOODWARDER_PHYSICIAN           = 20990
+};
+
 enum MRGameobjectIds
 {
     GO_DOOR_MOARG_1                     = 184632,
     GO_DOOR_MOARG_2                     = 184322,
     GO_DOOR_NETHERMANCER                = 184449
+};
+
+enum MRQuestIds
+{
+    QUEST_THE_CALCULATOR                = 29658,
+    QUEST_LOST_TREASURE                 = 29659
+};
+
+enum MRSpellIds
+{
+    SPELL_TELEPORT_VISUAL               = 35517
 };
 
 template <class AI, class T>

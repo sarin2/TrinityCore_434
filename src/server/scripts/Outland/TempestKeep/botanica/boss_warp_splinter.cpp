@@ -23,10 +23,8 @@ SDCategory: Tempest Keep, The Botanica
 EndScriptData */
 
 #include "ScriptMgr.h"
-#include "MotionMaster.h"
-#include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
-#include "TemporarySummon.h"
+#include "SpellInfo.h"
 #include "the_botanica.h"
 
 namespace Botanica::WarpSplinter
@@ -42,9 +40,9 @@ enum Says
 enum Spells
 {
     WAR_STOMP          = 34716,
-    SUMMON_TREANTS     = 34727, // DBC: 34727, 34731, 34733, 34734, 34736, 34739, 34741 (with Ancestral Life spell 34742)   // won't work (guardian summon)
+    SUMMON_TREANTS     = 34741, // Triggers Ancestral Life after 25 seconds. The spells that summon the single treants (34727, 34731, 34733, 34734, 34736, 34739) won't work (guardian summon)
     ARCANE_VOLLEY      = 36705,
-    SPELL_HEAL_FATHER  = 6262
+    ANCESTRAL_LIFE     = 34742  // Every treant that is still alive heals him
 };
 
 enum Misc
@@ -76,54 +74,14 @@ class npc_warp_splinter_treant : public CreatureScript
         }
         struct npc_warp_splinter_treantAI  : public ScriptedAI
         {
-            npc_warp_splinter_treantAI(Creature* creature) : ScriptedAI(creature)
-            {
-                Initialize();
-            }
-
-            void Initialize()
-            {
-                check_Timer = 0;
-            }
-
-            ObjectGuid WarpGuid;
-            uint32 check_Timer;
-
-            void Reset() override
-            {
-                Initialize();
-            }
-
-            void JustEngagedWith(Unit* /*who*/) override { }
+            npc_warp_splinter_treantAI(Creature* creature) : ScriptedAI(creature) { }
 
             void MoveInLineOfSight(Unit* /*who*/) override { }
 
-            void UpdateAI(uint32 diff) override
+            void SpellHit(WorldObject* /*caster*/, SpellInfo const* spellInfo) override
             {
-                if (!UpdateVictim() || !me->GetVictim())
-                {
-                    if (WarpGuid && check_Timer <= diff)
-                    {
-                        if (Unit* Warp = ObjectAccessor::GetUnit(*me, WarpGuid))
-                        {
-                            if (me->IsWithinMeleeRange(Warp))
-                            {
-                                int32 CurrentHP_Treant = (int32)me->GetHealth();
-                                Warp->CastSpell(Warp, SPELL_HEAL_FATHER,  CastSpellExtraArgs(me->GetGUID()).AddSpellBP0(CurrentHP_Treant));
-                                me->KillSelf();
-                                return;
-                            }
-                            me->GetMotionMaster()->MoveFollow(Warp, 0, 0);
-                        }
-                        check_Timer = 1000;
-                    }
-                    else
-                        check_Timer -= diff;
-                    return;
-                }
-
-                if (me->EnsureVictim()->GetGUID() != WarpGuid)
-                    DoMeleeAttackIfReady();
+                if (spellInfo->Id == ANCESTRAL_LIFE)
+                    me->KillSelf();
             }
         };
         CreatureAI* GetAI(Creature* creature) const override
@@ -155,7 +113,7 @@ class boss_warp_splinter : public CreatureScript
             void Initialize()
             {
                 War_Stomp_Timer = urand(25000, 40000);
-                Summon_Treants_Timer = 45000;
+                Summon_Treants_Timer = 15000;
                 Arcane_Volley_Timer = urand(8000, 20000);
             }
 
@@ -180,9 +138,10 @@ class boss_warp_splinter : public CreatureScript
                 Talk(SAY_AGGRO);
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                Talk(SAY_SLAY);
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_SLAY);
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -201,9 +160,9 @@ class boss_warp_splinter : public CreatureScript
                     float Y = Treant_Spawn_Pos_Y + float(TREANT_SPAWN_DIST) * std::sin(angle);
                     float O = - me->GetAngle(X, Y);
 
-                    if (Creature* pTreant = me->SummonCreature(CREATURE_TREANT, treant_pos[i][0], treant_pos[i][1], treant_pos[i][2], O, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 25000))
-                        ENSURE_AI(npc_warp_splinter_treant::npc_warp_splinter_treantAI, pTreant->AI())->WarpGuid = me->GetGUID();
+                    me->SummonCreature(CREATURE_TREANT, treant_pos[i][0], treant_pos[i][1], treant_pos[i][2], O, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 25000);
                 }
+                DoCast(me, SUMMON_TREANTS, true);
                 Talk(SAY_SUMMON);
             }
 

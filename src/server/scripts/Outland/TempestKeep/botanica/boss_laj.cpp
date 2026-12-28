@@ -73,7 +73,7 @@ class boss_laj : public CreatureScript
                 CanSummon = false;
                 Teleport_Timer = 20000;
                 Summon_Timer = 2500;
-                Transform_Timer = 30000;
+                Transform_Timer = 20000;
                 Allergic_Timer = 5000;
             }
 
@@ -85,6 +85,8 @@ class boss_laj : public CreatureScript
 
             void Reset() override
             {
+                _Reset();
+
                 me->SetDisplayId(MODEL_DEFAULT);
                 me->ApplySpellImmune(0, IMMUNITY_SCHOOL, SPELL_SCHOOL_MASK_SHADOW, true);
                 me->ApplySpellImmune(0, IMMUNITY_SCHOOL, SPELL_SCHOOL_MASK_ARCANE, false);
@@ -166,14 +168,12 @@ class boss_laj : public CreatureScript
                 CanSummon = false;
             }
 
-            void JustEngagedWith(Unit* /*who*/) override
-            {
-            }
-
             void JustSummoned(Creature* summon) override
             {
-                if (summon && me->GetVictim())
-                    summon->AI()->AttackStart(SelectTarget(SELECT_TARGET_RANDOM, 0));
+                BossAI::JustSummoned(summon);
+
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                    summon->AI()->AttackStart(target);
             }
 
             void UpdateAI(uint32 diff) override
@@ -204,7 +204,7 @@ class boss_laj : public CreatureScript
                 if (Teleport_Timer <= diff)
                 {
                     DoCast(me, SPELL_TELEPORT_SELF);
-                    Teleport_Timer = 30000 + rand32() % 10000;
+                    Teleport_Timer = urand(23000, 38000);
                     CanSummon = true;
                 }
                 else
@@ -213,7 +213,7 @@ class boss_laj : public CreatureScript
                 if (Transform_Timer <= diff)
                 {
                     DoTransform();
-                    Transform_Timer = 25000 + rand32() % 15000;
+                    Transform_Timer = urand(24000, 30000);
                 }
                 else
                     Transform_Timer -= diff;

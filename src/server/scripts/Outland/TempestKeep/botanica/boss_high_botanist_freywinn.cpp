@@ -24,7 +24,6 @@ EndScriptData */
 
 #include "ScriptMgr.h"
 #include "MotionMaster.h"
-#include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "the_botanica.h"
 
@@ -35,7 +34,7 @@ enum Says
     SAY_AGGRO                  = 0,
     SAY_KILL                   = 1,
     SAY_TREE                   = 2,
-    SAY_SUMMON                 = 3,
+    SAY_TREE_2                 = 3,
     SAY_DEATH                  = 4,
     SAY_OOC_RANDOM             = 5
 };
@@ -55,6 +54,8 @@ enum Creatures
 {
     NPC_FRAYER                 = 19953
 };
+
+uint32 constexpr MAX_LIVING_SUMMONS = 20; // Estimate, only matters for a group that never kills the seedlings
 
 class boss_high_botanist_freywinn : public CreatureScript
 {
@@ -89,25 +90,20 @@ class boss_high_botanist_freywinn : public CreatureScript
 
             void Reset() override
             {
-                summons.DespawnAll();
-
+                _Reset();
                 Initialize();
             }
 
-            void JustEngagedWith(Unit* /*who*/) override
+            void JustEngagedWith(Unit* who) override
             {
+                BossAI::JustEngagedWith(who);
                 Talk(SAY_AGGRO);
             }
 
-            void JustSummoned(Creature* summoned) override
+            void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
             {
-                if (summoned->GetEntry() == NPC_FRAYER)
-                    summons.Summon(summoned);
-            }
-
-            void SummonedCreatureDespawn(Creature* summon) override
-            {
-                summons.Despawn(summon);
+                if (summon->GetEntry() == NPC_FRAYER && !MoveFree)
+                    ++DeadAddsCount;
             }
 
             void DoSummonSeedling()
@@ -121,13 +117,15 @@ class boss_high_botanist_freywinn : public CreatureScript
                 }
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                Talk(SAY_KILL);
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_KILL);
             }
 
             void JustDied(Unit* /*killer*/) override
             {
+                _JustDied();
                 Talk(SAY_DEATH);
             }
 
@@ -138,7 +136,7 @@ class boss_high_botanist_freywinn : public CreatureScript
 
                 if (TreeForm_Timer <= diff)
                 {
-                    Talk(SAY_TREE);
+                    Talk(RAND(SAY_TREE, SAY_TREE_2));
 
                     if (me->IsNonMeleeSpellCast(false))
                         me->InterruptNonMeleeSpells(true);
@@ -152,7 +150,8 @@ class boss_high_botanist_freywinn : public CreatureScript
                     me->GetMotionMaster()->MoveIdle();
                     MoveFree = false;
 
-                    TreeForm_Timer = 75000;
+                    DeadAddsCount = 0;
+                    TreeForm_Timer = 60000;
                 }
                 else
                     TreeForm_Timer -= diff;
@@ -161,25 +160,10 @@ class boss_high_botanist_freywinn : public CreatureScript
                 {
                     if (MoveCheck_Timer <= diff)
                     {
-                        for (SummonList::iterator itr = summons.begin(); itr != summons.end(); ++itr)
+                        // The form lasts 45 seconds or until the three frayers are dead
+                        if (DeadAddsCount >= 3 || TreeForm_Timer <= 15000)
                         {
-                            if (Unit* temp = ObjectAccessor::GetUnit(*me, *itr))
-                            {
-                                if (!temp->IsAlive())
-                                {
-                                    summons.erase(itr);
-                                    ++DeadAddsCount;
-                                    break;
-                                }
-                            }
-                        }
-
-                        if (DeadAddsCount < 3 && TreeForm_Timer-30000 <= diff)
-                            DeadAddsCount = 3;
-
-                        if (DeadAddsCount >= 3)
-                        {
-                            summons.DespawnAll();
+                            summons.DespawnEntry(NPC_FRAYER);
                             DeadAddsCount = 0;
 
                             me->InterruptNonMeleeSpells(true);
@@ -201,7 +185,8 @@ class boss_high_botanist_freywinn : public CreatureScript
                 //one random seedling every 5 secs, but not in tree form
                 if (SummonSeedling_Timer <= diff)
                 {
-                    DoSummonSeedling();
+                    if (summons.size() < MAX_LIVING_SUMMONS)
+                        DoSummonSeedling();
                     SummonSeedling_Timer = 6000;
                 }
                 else

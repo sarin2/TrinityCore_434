@@ -85,9 +85,10 @@ class boss_nethermancer_sepethrea : public CreatureScript
                 Talk(SAY_SUMMON);
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                Talk(SAY_SLAY);
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_SLAY);
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -168,7 +169,7 @@ class npc_ragin_flames : public CreatureScript
                     inferno_Timer = 10000;
                     flame_timer = 500;
                     Check_Timer = 2000;
-                    onlyonce = false;
+                    Target_Timer = 1;
                 }
 
                 InstanceScript* instance;
@@ -176,8 +177,7 @@ class npc_ragin_flames : public CreatureScript
                 uint32 inferno_Timer;
                 uint32 flame_timer;
                 uint32 Check_Timer;
-
-                bool onlyonce;
+                uint32 Target_Timer;
 
                 void Reset() override
                 {
@@ -208,17 +208,22 @@ class npc_ragin_flames : public CreatureScript
                     if (!UpdateVictim())
                         return;
 
-                    if (!onlyonce)
+                    // Threat means nothing to them: they follow one player and take a new one after every Inferno
+                    if (Target_Timer)
                     {
-                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                            me->GetMotionMaster()->MoveChase(target);
-                        onlyonce = true;
+                        if (Target_Timer <= diff)
+                        {
+                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
+                                me->GetThreatManager().FixateTarget(target);
+                            Target_Timer = 0;
+                        } else Target_Timer -= diff;
                     }
 
                     if (inferno_Timer <= diff)
                     {
                         DoCastVictim(SPELL_INFERNO);
                         inferno_Timer = 10000;
+                        Target_Timer = 8000;
                     } else inferno_Timer -= diff;
 
                     if (flame_timer <= diff)

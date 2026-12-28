@@ -52,8 +52,16 @@ enum AZCreatureIds
     NPC_DALLIAH                                 = 20885,
     NPC_SOCCOTHRATES                            = 20886,
     NPC_MELLICHAR                               = 20904, // skyriss will kill this unit
-    NPC_ALPHA_POD_TARGET                        = 21436,
-    NPC_MILLHOUSE                               = 20977
+    NPC_BLAZING_TRICKSTER                       = 20905, // first prisoner
+    NPC_PHASE_HUNTER                            = 20906,
+    NPC_MILLHOUSE                               = 20977, // second prisoner
+    NPC_AKKIRIS_LIGHTNING_WAKER                 = 20908, // third prisoner
+    NPC_SULFURON_MAGMA_THROWER                  = 20909,
+    NPC_TWILIGHT_DRAKONAAR                      = 20910, // fourth prisoner
+    NPC_BLACKWING_DRAKONAAR                     = 20911,
+    NPC_HARBINGER_SKYRISS                       = 20912, // fifth prisoner
+    NPC_HARBINGER_SKYRISS_66                    = 21466,
+    NPC_HARBINGER_SKYRISS_33                    = 21467
 };
 
 enum AZGameObjectIds

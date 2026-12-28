@@ -18,7 +18,7 @@
 /* ScriptData
 SDName: Boss Pathaleon the Calculator
 SD%Complete: 50
-SDComment: Event missing. Script for himself 99% blizzlike.
+SDComment: The waves on the way to him are in instance_mechanar.cpp
 SDCategory: Tempest Keep, The Mechanar
 EndScriptData */
 
@@ -86,14 +86,16 @@ class boss_pathaleon_the_calculator : public CreatureScript
                 events.ScheduleEvent(EVENT_MANA_TAP, urand(12000, 20000));
                 events.ScheduleEvent(EVENT_ARCANE_TORRENT, urand(16000, 25000));
                 events.ScheduleEvent(EVENT_DOMINATION, urand(25000, 40000));
-                events.ScheduleEvent(EVENT_ARCANE_EXPLOSION, urand(8000, 13000));
+                if (IsHeroic())
+                    events.ScheduleEvent(EVENT_ARCANE_EXPLOSION, urand(8000, 13000));
                 events.ScheduleEvent(EVENT_DISGRUNTLED_ANGER, urand(50000, 60000));
                 Talk(SAY_AGGRO);
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                Talk(SAY_SLAY);
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_SLAY);
             }
 
             void JustDied(Unit* /*killer*/) override
@@ -108,6 +110,8 @@ class boss_pathaleon_the_calculator : public CreatureScript
                 {
                     DoCast(me, SPELL_FRENZY);
                     Talk(SAY_ENRAGE);
+                    events.CancelEvent(EVENT_SUMMON);
+                    summons.DespawnEntry(NPC_NETHER_WRAITH);
                 }
             }
 
@@ -155,7 +159,7 @@ class boss_pathaleon_the_calculator : public CreatureScript
                             DoCast(me, SPELL_DISGRUNTLED_ANGER);
                             events.ScheduleEvent(EVENT_DISGRUNTLED_ANGER, 300000);
                             break;
-                        case EVENT_ARCANE_EXPLOSION: // Heroic only
+                        case EVENT_ARCANE_EXPLOSION:
                             DoCastVictim(H_SPELL_ARCANE_EXPLOSION, true);
                             events.ScheduleEvent(EVENT_ARCANE_EXPLOSION, urand(10000, 14000));
                             break;

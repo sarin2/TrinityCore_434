@@ -87,6 +87,10 @@ enum Events
     EVENT_CHARGE                    = 14
 };
 
+// After the talk each of them waits at one end of the room
+Position const DalliahPosition      = { 118.6048f, 96.84852f, 22.44115f, 1.51737f };
+Position const SoccothratesPosition = { 122.1035f, 192.7203f, 22.44115f, 4.725722f };
+
 class boss_wrath_scryer_soccothrates : public CreatureScript
 {
     public:
@@ -110,6 +114,13 @@ class boss_wrath_scryer_soccothrates : public CreatureScript
                 DoCast(me, SPELL_FEL_IMMOLATION);
             }
 
+            void JustReachedHome() override
+            {
+                // On his way home he cannot get the aura
+                BossAI::JustReachedHome();
+                DoCast(me, SPELL_FEL_IMMOLATION);
+            }
+
             void JustDied(Unit* /*killer*/) override
             {
                 _JustDied();
@@ -122,17 +133,19 @@ class boss_wrath_scryer_soccothrates : public CreatureScript
 
             void JustEngagedWith(Unit* who) override
             {
+                if (preFight)
+                    EndConversation();
                 BossAI::JustEngagedWith(who);
                 events.ScheduleEvent(EVENT_FELFIRE_SHOCK, urand(12000, 14000));
-                events.ScheduleEvent(EVENT_KNOCK_AWAY, urand(30000, 35000));
+                events.ScheduleEvent(EVENT_KNOCK_AWAY, urand(15000, 32000));
                 events.ScheduleEvent(EVENT_ME_FIRST, 6000);
                 Talk(SAY_AGGRO);
-                preFight = false;
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                Talk(SAY_SLAY);
+                if (victim->GetTypeId() == TYPEID_PLAYER)
+                    Talk(SAY_SLAY);
             }
 
             void JustSummoned(Creature* summon) override
@@ -165,13 +178,37 @@ class boss_wrath_scryer_soccothrates : public CreatureScript
 
             void MoveInLineOfSight(Unit* who) override
             {
-                if (instance->GetData(DATA_CONVERSATION) == NOT_STARTED && who->GetTypeId() == TYPEID_PLAYER && me->IsWithinDistInMap(who, 70.0f))
+                BossAI::MoveInLineOfSight(who);
+
+                if (instance->GetData(DATA_CONVERSATION) == NOT_STARTED && who->GetTypeId() == TYPEID_PLAYER && me->IsWithinDistInMap(who, 70.0f) && CanTalkWithDalliah())
                 {
                     Talk(SAY_SOCCOTHRATES_CONVO_1);
                     instance->SetData(DATA_CONVERSATION, DONE);
 
                     preFight = true;
                     events.ScheduleEvent(EVENT_PREFIGHT_1, 2000);
+                }
+            }
+
+            bool CanTalkWithDalliah() const
+            {
+                Creature* dalliah = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_DALLIAH));
+                return dalliah && dalliah->IsAlive() && !dalliah->IsInCombat() && !me->IsInCombat();
+            }
+
+            // Somebody has attacked one of them, the other one goes to his end of the room
+            void EndConversation()
+            {
+                preFight = false;
+                events.Reset();
+                me->SetHomePosition(SoccothratesPosition);
+                if (me->IsAlive() && !me->IsEngaged())
+                    me->GetMotionMaster()->MoveTargetedHome();
+                if (Creature* dalliah = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_DALLIAH)))
+                {
+                    dalliah->SetHomePosition(DalliahPosition);
+                    if (dalliah->IsAlive() && !dalliah->IsEngaged())
+                        dalliah->GetMotionMaster()->MoveTargetedHome();
                 }
             }
 
@@ -192,6 +229,9 @@ class boss_wrath_scryer_soccothrates : public CreatureScript
             {
                 if (!UpdateVictim())
                 {
+                    if (preFight && !CanTalkWithDalliah())
+                        EndConversation();
+
                     if (preFight)
                     {
                         events.Update(diff);
@@ -229,11 +269,11 @@ class boss_wrath_scryer_soccothrates : public CreatureScript
                                     break;
                                 case EVENT_PREFIGHT_7:
                                     if (Creature* dalliah = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_DALLIAH)))
-                                        dalliah->GetMotionMaster()->MovePoint(0, 118.6048f, 96.84852f, 22.44115f);
+                                        dalliah->GetMotionMaster()->MovePoint(0, DalliahPosition);
                                     events.ScheduleEvent(EVENT_PREFIGHT_8, 4000);
                                     break;
                                 case EVENT_PREFIGHT_8:
-                                    me->GetMotionMaster()->MovePoint(0, 122.1035f, 192.7203f, 22.44115f);
+                                    me->GetMotionMaster()->MovePoint(0, SoccothratesPosition);
                                     events.ScheduleEvent(EVENT_PREFIGHT_9, 4000);
                                     break;
                                 case EVENT_PREFIGHT_9:
@@ -241,8 +281,8 @@ class boss_wrath_scryer_soccothrates : public CreatureScript
                                     {
                                         dalliah->SetFacingToObject(me);
                                         me->SetFacingToObject(dalliah);
-                                        dalliah->SetHomePosition(dalliah->GetPositionX(), dalliah->GetPositionY(), dalliah->GetPositionZ(), 1.51737f);
-                                        me->SetHomePosition(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), 4.725722f);
+                                        dalliah->SetHomePosition(DalliahPosition);
+                                        me->SetHomePosition(SoccothratesPosition);
                                         preFight = false;
                                     }
                                     break;
@@ -318,7 +358,8 @@ class boss_wrath_scryer_soccothrates : public CreatureScript
                 if (HealthBelowPct(25) && !dalliahTaunt)
                 {
                     if (Creature* dalliah = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_DALLIAH)))
-                        dalliah->AI()->Talk(SAY_SOCCOTHRATES_25_PERCENT);
+                        if (dalliah->IsAlive())
+                            dalliah->AI()->Talk(SAY_SOCCOTHRATES_25_PERCENT);
                     dalliahTaunt = true;
                 }
 

@@ -72,9 +72,9 @@ class boss_gatewatcher_iron_hand : public CreatureScript
                 Talk(SAY_AGGRO);
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                if (roll_chance_i(50))
+                if (victim->GetTypeId() == TYPEID_PLAYER && roll_chance_i(50))
                     Talk(SAY_SLAY);
             }
 
