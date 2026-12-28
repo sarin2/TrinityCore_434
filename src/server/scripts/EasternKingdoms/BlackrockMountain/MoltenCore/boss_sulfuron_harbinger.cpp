@@ -162,7 +162,7 @@ class npc_flamewaker_priest : public CreatureScript
             void JustEngagedWith(Unit* victim) override
             {
                 ScriptedAI::JustEngagedWith(victim);
-                events.ScheduleEvent(EVENT_HEAL, urand(15000, 30000));
+                events.ScheduleEvent(EVENT_HEAL, urand(6000, 10000)); // estimate
                 events.ScheduleEvent(EVENT_SHADOW_WORD_PAIN, 2000);
                 events.ScheduleEvent(EVENT_IMMOLATE, 8000);
                 events.ScheduleEvent(EVENT_DARK_STRIKE, 10000); // timers of Sulfuron, estimate
@@ -185,7 +185,7 @@ class npc_flamewaker_priest : public CreatureScript
                         case EVENT_HEAL:
                             if (Unit* target = DoSelectLowestHpFriendly(60.0f, 1))
                                 DoCast(target, SPELL_HEAL);
-                            events.ScheduleEvent(EVENT_HEAL, urand(15000, 20000));
+                            events.ScheduleEvent(EVENT_HEAL, urand(6500, 8000));
                             break;
                         case EVENT_SHADOW_WORD_PAIN:
                             if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true, true, -SPELL_SHADOWWORDPAIN))

@@ -59,7 +59,7 @@ class boss_shazzrah : public CreatureScript
                 events.ScheduleEvent(EVENT_SHAZZRAH_CURSE, 10000);
                 events.ScheduleEvent(EVENT_MAGIC_GROUNDING, 24000);
                 events.ScheduleEvent(EVENT_COUNTERSPELL, 15000);
-                events.ScheduleEvent(EVENT_SHAZZRAH_GATE, 45000);
+                events.ScheduleEvent(EVENT_SHAZZRAH_GATE, urand(30000, 34000));
             }
 
             void UpdateAI(uint32 diff) override
@@ -85,9 +85,8 @@ class boss_shazzrah : public CreatureScript
                             DoCastVictim(SPELL_ARCANE_EXPLOSION);
                             break;
                         case EVENT_SHAZZRAH_CURSE:
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true, true, -SPELL_SHAZZRAH_CURSE))
-                                DoCast(target, SPELL_SHAZZRAH_CURSE);
-                            events.ScheduleEvent(EVENT_SHAZZRAH_CURSE, urand(25000, 30000));
+                            DoCastAOE(SPELL_SHAZZRAH_CURSE);
+                            events.ScheduleEvent(EVENT_SHAZZRAH_CURSE, urand(21000, 26000));
                             break;
                         case EVENT_MAGIC_GROUNDING:
                             DoCast(me, SPELL_MAGIC_GROUNDING);

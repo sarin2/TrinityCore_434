@@ -50,6 +50,11 @@ enum Spells
     SPELL_MANGLE            = 19820
 };
 
+enum Creatures
+{
+    NPC_CORE_RAGER          = 11672
+};
+
 enum Events
 {
     EVENT_PYROBLAST     = 1,
@@ -65,9 +70,20 @@ class boss_golemagg : public CreatureScript
         {
             boss_golemaggAI(Creature* creature) : BossAI(creature, BOSS_GOLEMAGG_THE_INCINERATOR) { }
 
-            void Reset() override
+            void JustAppeared() override
             {
-                BossAI::Reset();
+                BossAI::JustAppeared();
+                CastAuras();
+            }
+
+            void JustReachedHome() override
+            {
+                BossAI::JustReachedHome();
+                CastAuras();
+            }
+
+            void CastAuras()
+            {
                 DoCast(me, SPELL_MAGMASPLASH, true);
                 DoCast(me, SPELL_TRUST_PERIODIC, true);
             }
@@ -78,13 +94,25 @@ class boss_golemagg : public CreatureScript
                 events.ScheduleEvent(EVENT_PYROBLAST, 7000);
             }
 
+            void JustDied(Unit* /*killer*/) override
+            {
+                _JustDied();
+
+                // his dogs do not outlive him
+                std::list<Creature*> ragers;
+                me->GetCreatureListWithEntryInGrid(ragers, NPC_CORE_RAGER, 200.0f);
+                for (Creature* rager : ragers)
+                    if (rager->IsAlive())
+                        rager->KillSelf();
+            }
+
             void DamageTaken(Unit* /*attacker*/, uint32& /*damage*/) override
             {
                 if (!HealthBelowPct(10) || me->HasAura(SPELL_ENRAGE))
                     return;
 
                 DoCast(me, SPELL_ENRAGE, true);
-                events.ScheduleEvent(EVENT_EARTHQUAKE, 3000);
+                events.RescheduleEvent(EVENT_EARTHQUAKE, 3000);
             }
 
             void UpdateAI(uint32 diff) override
@@ -156,7 +184,7 @@ class npc_core_rager : public CreatureScript
                 if (HealthAbovePct(50) || !instance)
                     return;
 
-                if (Creature* pGolemagg = ObjectAccessor::GetCreature(*me, instance->GetGuidData(BOSS_GOLEMAGG_THE_INCINERATOR)))
+                if (Creature* pGolemagg = instance->GetCreature(BOSS_GOLEMAGG_THE_INCINERATOR))
                 {
                     if (pGolemagg->IsAlive())
                     {

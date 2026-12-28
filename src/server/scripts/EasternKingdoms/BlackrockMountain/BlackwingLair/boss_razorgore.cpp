@@ -36,10 +36,10 @@ enum Say
 
 enum Spells
 {
-    // @todo orb uses the wrong spell, this needs sniffs
-    SPELL_MINDCONTROL       = 42013,
-    SPELL_CHANNEL           = 45537,
-    SPELL_EGG_DESTROY       = 19873,
+    SPELL_POSSESS           = 19832,
+    SPELL_MIND_EXHAUSTION   = 23958,
+    SPELL_EXPLOSION         = 20038,
+    SPELL_WARMING_FLAMES    = 23040,
 
     SPELL_CLEAVE            = 19632,
     SPELL_WARSTOMP          = 24375,
@@ -49,13 +49,15 @@ enum Spells
 
 enum Summons
 {
-    NPC_ELITE_DRACHKIN      = 12422,
-    NPC_ELITE_WARRIOR       = 12458,
-    NPC_WARRIOR             = 12416,
-    NPC_MAGE                = 12420,
-    NPC_WARLOCK             = 12459,
+    NPC_BLACKWING_LEGIONNAIRE   = 12416,
+    NPC_BLACKWING_MAGE          = 12420,
+    NPC_DEATH_TALON_DRAGONSPAWN = 12422
+};
 
-    GO_EGG                  = 177807
+enum Misc
+{
+    MAX_ORCS                = 40,
+    MAX_DRAGONSPAWN         = 12
 };
 
 enum EVENTS
@@ -63,7 +65,20 @@ enum EVENTS
     EVENT_CLEAVE            = 1,
     EVENT_STOMP             = 2,
     EVENT_FIREBALL          = 3,
-    EVENT_CONFLAGRATION     = 4
+    EVENT_CONFLAGRATION     = 4,
+    EVENT_SUMMON            = 5
+};
+
+Position const SummonPosition[8] =
+{
+    {-7661.207520f, -1043.268188f, 407.199554f, 6.280452f},
+    {-7644.145020f, -1065.628052f, 407.204956f, 0.501492f},
+    {-7624.260742f, -1095.196899f, 407.205017f, 0.544694f},
+    {-7608.501953f, -1116.077271f, 407.199921f, 0.816443f},
+    {-7531.841797f, -1063.765381f, 407.199615f, 2.874187f},
+    {-7547.319336f, -1040.971924f, 407.205078f, 3.789175f},
+    {-7568.547852f, -1013.112488f, 407.204926f, 3.773467f},
+    {-7584.175781f, -989.6691289f, 407.199585f, 4.527447f},
 };
 
 class boss_razorgore : public CreatureScript
@@ -81,6 +96,7 @@ public:
         void Initialize()
         {
             secondPhase = false;
+            exploding = false;
         }
 
         void Reset() override
@@ -91,16 +107,98 @@ public:
             instance->SetData(DATA_EGG_EVENT, NOT_STARTED);
         }
 
+        void JustEngagedWith(Unit* who) override
+        {
+            BossAI::JustEngagedWith(who);
+
+            instance->SetData(DATA_EGG_EVENT, IN_PROGRESS);
+            events.ScheduleEvent(EVENT_SUMMON, 30000); // 45 seconds since patch 6.0.3
+        }
+
         void JustDied(Unit* /*killer*/) override
         {
             _JustDied();
             Talk(SAY_DEATH);
+        }
 
-            instance->SetData(DATA_EGG_EVENT, NOT_STARTED);
+        // The orb does not replace this AI, the eggs and the adds go on while he is controlled
+        void OnCharmed(bool /*isNew*/) override
+        {
+            if (me->IsCharmed() || !me->IsEngaged())
+                return;
+
+            DoZoneInCombat();
+            if (!me->IsInCombat())
+                EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+        }
+
+        void AttackStart(Unit* who) override
+        {
+            if (me->IsCharmed())
+                me->Attack(who, true);
+            else
+                BossAI::AttackStart(who);
+        }
+
+        void MoveInLineOfSight(Unit* who) override
+        {
+            if (!me->IsCharmed())
+                BossAI::MoveInLineOfSight(who);
+        }
+
+        void JustSummoned(Creature* summon) override
+        {
+            BossAI::JustSummoned(summon);
+
+            // whoever holds the orb is their first target
+            if (Unit* controller = me->GetCharmer())
+                AddThreat(controller, 1000.0f, summon);
+        }
+
+        void SummonAdds()
+        {
+            uint32 orcs = 0;
+            uint32 dragonspawn = 0;
+            for (ObjectGuid const& guid : summons)
+                if (Creature* summon = ObjectAccessor::GetCreature(*me, guid))
+                    if (summon->IsAlive())
+                        ++(summon->GetEntry() == NPC_DEATH_TALON_DRAGONSPAWN ? dragonspawn : orcs);
+
+            for (uint8 i = urand(2, 5); i > 0; --i)
+            {
+                uint32 const entry = RAND(NPC_BLACKWING_LEGIONNAIRE, NPC_BLACKWING_MAGE, NPC_DEATH_TALON_DRAGONSPAWN);
+                if (entry == NPC_DEATH_TALON_DRAGONSPAWN ? dragonspawn >= MAX_DRAGONSPAWN : orcs >= MAX_ORCS)
+                    continue;
+
+                if (me->SummonCreature(entry, SummonPosition[urand(0, 7)], TEMPSUMMON_CORPSE_TIMED_DESPAWN, 30000))
+                    ++(entry == NPC_DEATH_TALON_DRAGONSPAWN ? dragonspawn : orcs);
+            }
+        }
+
+        // Dead before the last egg is broken he takes the whole room with him and everything starts again
+        void Explode()
+        {
+            exploding = false;
+            me->RemoveCharmAuras();
+            Talk(SAY_DEATH);
+            DoCastAOE(SPELL_EXPLOSION, true);
+            EnterEvadeMode(EVADE_REASON_OTHER);
         }
 
         void DoChangePhase()
         {
+            events.CancelEvent(EVENT_SUMMON);
+
+            // the adds run back to their corners and are gone
+            for (ObjectGuid const& guid : summons)
+                if (Creature* summon = ObjectAccessor::GetCreature(*me, guid))
+                    if (summon->IsAlive())
+                    {
+                        summon->SetReactState(REACT_PASSIVE);
+                        summon->AI()->EnterEvadeMode();
+                        summon->DespawnOrUnsummon(10000);
+                    }
+
             events.ScheduleEvent(EVENT_CLEAVE, 15000);
             events.ScheduleEvent(EVENT_STOMP, 35000);
             events.ScheduleEvent(EVENT_FIREBALL, 7000);
@@ -108,25 +206,48 @@ public:
 
             secondPhase = true;
             me->RemoveAllAuras();
-            me->SetFullHealth();
+            DoCastSelf(SPELL_WARMING_FLAMES, true);
         }
 
         void DoAction(int32 action) override
         {
-            if (action == ACTION_PHASE_TWO)
-                DoChangePhase();
+            switch (action)
+            {
+                case ACTION_EGG_DESTROYED:
+                    Talk(RAND(SAY_EGGS_BROKEN1, SAY_EGGS_BROKEN2, SAY_EGGS_BROKEN3));
+                    break;
+                case ACTION_PHASE_TWO:
+                    DoChangePhase();
+                    break;
+                default:
+                    break;
+            }
         }
 
         void DamageTaken(Unit* /*who*/, uint32& damage) override
         {
-            // @todo this is wrong - razorgore should still take damage, he should just nuke the whole room and respawn if he dies during P1
-            if (!secondPhase)
+            if (!secondPhase && damage >= me->GetHealth())
+            {
                 damage = 0;
+                // nothing happens in the moment between the last egg and the second phase
+                exploding = instance->GetData(DATA_EGG_EVENT) != DONE;
+            }
         }
 
         void UpdateAI(uint32 diff) override
         {
-            if (!UpdateVictim())
+            if (exploding)
+            {
+                Explode();
+                return;
+            }
+
+            if (me->IsCharmed())
+            {
+                if (me->GetVictim() && !me->IsValidAttackTarget(me->GetVictim()))
+                    me->AttackStop();
+            }
+            else if (!UpdateVictim())
                 return;
 
             events.Update(diff);
@@ -154,6 +275,10 @@ public:
                         DoCastVictim(SPELL_CONFLAGRATION);
                         events.ScheduleEvent(EVENT_CONFLAGRATION, 30000);
                         break;
+                    case EVENT_SUMMON:
+                        SummonAdds();
+                        events.ScheduleEvent(EVENT_SUMMON, urand(12000, 17000));
+                        break;
                 }
 
                 if (me->HasUnitState(UNIT_STATE_CASTING))
@@ -164,6 +289,7 @@ public:
 
     private:
         bool secondPhase;
+        bool exploding;
     };
 
     CreatureAI* GetAI(Creature* creature) const override
@@ -185,14 +311,11 @@ class go_orb_of_domination : public GameObjectScript
 
             bool GossipHello(Player* player) override
             {
-                if (instance->GetData(DATA_EGG_EVENT) != DONE)
-                {
+                // only while there are eggs left, and never twice in a row for the same player
+                if (instance->GetData(DATA_EGG_EVENT) == IN_PROGRESS && !player->HasAura(SPELL_MIND_EXHAUSTION))
                     if (Creature* razorgore = instance->GetCreature(DATA_RAZORGORE_THE_UNTAMED))
-                    {
-                        razorgore->Attack(player, true);
-                        player->CastSpell(razorgore, SPELL_MINDCONTROL);
-                    }
-                }
+                        if (!razorgore->IsCharmed())
+                            player->CastSpell(razorgore, SPELL_POSSESS);
                 return true;
             }
         };
@@ -201,6 +324,26 @@ class go_orb_of_domination : public GameObjectScript
         {
             return GetBlackwingLairAI<go_orb_of_dominationAI>(go);
         }
+};
+
+// 19832 - Possess
+class spell_razorgore_possess : public AuraScript
+{
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_MIND_EXHAUSTION });
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (Unit* caster = GetCaster())
+            caster->CastSpell(caster, SPELL_MIND_EXHAUSTION, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove.Register(&spell_razorgore_possess::HandleRemove, EFFECT_0, SPELL_AURA_MOD_POSSESS, AURA_EFFECT_HANDLE_REAL);
+    }
 };
 
 class spell_egg_event : public SpellScriptLoader
@@ -235,5 +378,6 @@ void AddSC_boss_razorgore()
     using namespace BlackwingLair::Razorgore;
     new boss_razorgore();
     new go_orb_of_domination();
+    RegisterSpellScript(spell_razorgore_possess);
     new spell_egg_event();
 }

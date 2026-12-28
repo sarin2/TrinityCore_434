@@ -58,7 +58,7 @@ class boss_lucifron : public CreatureScript
             {
                 BossAI::JustEngagedWith(victim);
                 events.ScheduleEvent(EVENT_IMPENDING_DOOM, 10000);
-                events.ScheduleEvent(EVENT_LUCIFRON_CURSE, 20000);
+                events.ScheduleEvent(EVENT_LUCIFRON_CURSE, urand(11000, 16000));
                 events.ScheduleEvent(EVENT_SHADOW_SHOCK, 6000);
             }
 
@@ -82,7 +82,7 @@ class boss_lucifron : public CreatureScript
                             break;
                         case EVENT_LUCIFRON_CURSE:
                             DoCastVictim(SPELL_LUCIFRON_CURSE);
-                            events.ScheduleEvent(EVENT_LUCIFRON_CURSE, 15000);
+                            events.ScheduleEvent(EVENT_LUCIFRON_CURSE, urand(20000, 26000));
                             break;
                         case EVENT_SHADOW_SHOCK:
                             DoCastVictim(SPELL_SHADOW_SHOCK);

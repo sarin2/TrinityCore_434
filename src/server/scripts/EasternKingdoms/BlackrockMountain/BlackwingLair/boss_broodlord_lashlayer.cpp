@@ -17,7 +17,11 @@
 
 #include "ScriptMgr.h"
 #include "blackwing_lair.h"
+#include "GameObject.h"
+#include "GameObjectAI.h"
+#include "InstanceScript.h"
 #include "ScriptedCreature.h"
+#include "SpellInfo.h"
 
 namespace BlackwingLair::BroodlordLashlayer
 {
@@ -32,7 +36,10 @@ enum Spells
     SPELL_CLEAVE            = 26350,
     SPELL_BLASTWAVE         = 23331,
     SPELL_MORTALSTRIKE      = 24573,
-    SPELL_KNOCKBACK         = 25778
+    SPELL_KNOCKBACK         = 18670,
+
+    // Suppression Device
+    SPELL_SUPPRESSION_AURA  = 22247
 };
 
 enum Events
@@ -41,7 +48,11 @@ enum Events
     EVENT_BLASTWAVE         = 2,
     EVENT_MORTALSTRIKE      = 3,
     EVENT_KNOCKBACK         = 4,
-    EVENT_CHECK             = 5
+    EVENT_CHECK             = 5,
+
+    // Suppression Device
+    EVENT_SUPPRESSION       = 1,
+    EVENT_SWITCH_ON         = 2
 };
 
 class boss_broodlord : public CreatureScript
@@ -114,6 +125,81 @@ public:
         return GetBlackwingLairAI<boss_broodlordAI>(creature);
     }
 };
+
+// 179784 - Suppression Device
+class go_suppression_device : public GameObjectScript
+{
+public:
+    go_suppression_device() : GameObjectScript("go_suppression_device") { }
+
+    struct go_suppression_deviceAI : public GameObjectAI
+    {
+        go_suppression_deviceAI(GameObject* go) : GameObjectAI(go), instance(go->GetInstanceScript()) { }
+
+        void Reset() override
+        {
+            events.ScheduleEvent(EVENT_SUPPRESSION, 1ms, 2s);
+        }
+
+        void SwitchOff()
+        {
+            events.Reset();
+            me->SetGoState(GO_STATE_ACTIVE);
+            me->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+        }
+
+        // Disarm Trap switches it off for a while, the device itself stays
+        bool GossipHello(Player* /*player*/) override
+        {
+            return true;
+        }
+
+        void SpellHit(WorldObject* /*caster*/, SpellInfo const* spellInfo) override
+        {
+            if (!spellInfo->HasEffect(SPELL_EFFECT_OPEN_LOCK) || me->GetGoState() != GO_STATE_READY)
+                return;
+
+            SwitchOff();
+            events.ScheduleEvent(EVENT_SWITCH_ON, 30s, 2min);
+        }
+
+        void UpdateAI(uint32 diff) override
+        {
+            events.Update(diff);
+
+            while (uint32 eventId = events.ExecuteEvent())
+            {
+                switch (eventId)
+                {
+                    case EVENT_SWITCH_ON:
+                        me->SetGoState(GO_STATE_READY);
+                        me->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
+                        [[fallthrough]];
+                    case EVENT_SUPPRESSION:
+                        if (instance->GetBossState(DATA_BROODLORD_LASHLAYER) == DONE)
+                        {
+                            SwitchOff();
+                            return;
+                        }
+                        me->CastSpell(nullptr, SPELL_SUPPRESSION_AURA, true);
+                        events.ScheduleEvent(EVENT_SUPPRESSION, 2500ms);
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
+
+    private:
+        InstanceScript* instance;
+        EventMap events;
+    };
+
+    GameObjectAI* GetAI(GameObject* go) const override
+    {
+        return GetBlackwingLairAI<go_suppression_deviceAI>(go);
+    }
+};
 }
 
 void AddSC_boss_broodlord()
@@ -121,4 +207,5 @@ void AddSC_boss_broodlord()
     using namespace BlackwingLair;
     using namespace BlackwingLair::BroodlordLashlayer;
     new boss_broodlord();
+    new go_suppression_device();
 }

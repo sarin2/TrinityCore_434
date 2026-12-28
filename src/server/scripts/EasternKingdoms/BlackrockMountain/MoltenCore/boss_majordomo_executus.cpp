@@ -26,6 +26,7 @@ EndScriptData */
 #include "InstanceScript.h"
 #include "molten_core.h"
 #include "Map.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
@@ -43,17 +44,24 @@ enum Texts
     SAY_DEFEAT          = 4,
 
     SAY_SUMMON_MAJ      = 5,
-    SAY_ARRIVAL2_MAJ    = 6
+    SAY_ARRIVAL2_MAJ    = 6,
+
+    SAY_LAST_HELPER     = 7,
+    SAY_DEFEAT_2        = 8,
+    SAY_DEFEAT_3        = 9,
+    SAY_SUMMON_1        = 10,
+    SAY_SUMMON_2        = 11
 };
 
 enum Spells
 {
     SPELL_SUMMON_RAGNAROS   = 19774,
-    SPELL_BLAST_WAVE        = 20229,
     SPELL_TELEPORT          = 20618,
     SPELL_MAGIC_REFLECTION  = 20619,
     SPELL_AEGIS_OF_RAGNAROS = 20620,
-    SPELL_DAMAGE_REFLECTION = 21075
+    SPELL_DAMAGE_REFLECTION = 21075,
+    SPELL_ENCOURAGEMENT     = 21086,
+    SPELL_SEPARATION_ANXIETY = 21095
 };
 
 enum Extras
@@ -63,15 +71,33 @@ enum Extras
 
 enum Events
 {
-    EVENT_MAGIC_REFLECTION  = 1,
-    EVENT_DAMAGE_REFLECTION = 2,
-    EVENT_BLAST_WAVE        = 3,
+    EVENT_SHIELD            = 1,
+    EVENT_CHECK_DISTANCE    = 2,
     EVENT_TELEPORT          = 4,
 
     EVENT_OUTRO_1           = 5,
     EVENT_OUTRO_2           = 6,
-    EVENT_OUTRO_3           = 7
+    EVENT_OUTRO_3           = 7,
+    EVENT_DEFEAT_2          = 8,
+    EVENT_DEFEAT_3          = 9,
+
+    EVENT_SUMMON_CAST       = 10,
+    EVENT_SUMMON_TALK       = 11,
+    EVENT_RAGNAROS_RISES    = 12
 };
+
+enum Misc
+{
+    HELPERS                 = 8,
+    HELPERS_UNTIL_IMMUNITY  = 4,
+
+    // everything that takes a healer out of the fight
+    CROWD_CONTROL_MECHANICS = (1 << MECHANIC_POLYMORPH) | (1 << MECHANIC_SLEEP) | (1 << MECHANIC_SHACKLE) | (1 << MECHANIC_FREEZE)
+        | (1 << MECHANIC_KNOCKOUT) | (1 << MECHANIC_BANISH) | (1 << MECHANIC_SAPPED) | (1 << MECHANIC_DISORIENTED) | (1 << MECHANIC_FEAR) | (1 << MECHANIC_CHARM)
+};
+
+// estimate
+float const MaxHelperDistance = 45.0f;
 
 Position const SummonPositions[9] =
 {
@@ -93,7 +119,13 @@ class boss_majordomo : public CreatureScript
 
         struct boss_majordomoAI : public BossAI
         {
-            boss_majordomoAI(Creature* creature) : BossAI(creature, BOSS_MAJORDOMO_EXECUTUS) { }
+            boss_majordomoAI(Creature* creature) : BossAI(creature, BOSS_MAJORDOMO_EXECUTUS), _deadHelpers(0) { }
+
+            void JustReachedHome() override
+            {
+                BossAI::JustReachedHome();
+                me->setActive(true); // see SummonMajordomoExecutus
+            }
 
             void KilledUnit(Unit* /*victim*/) override
             {
@@ -105,16 +137,20 @@ class boss_majordomo : public CreatureScript
             {
                 BossAI::JustEngagedWith(who);
                 Talk(SAY_AGGRO);
-                // both shields share a category cooldown of 30 seconds, so they have to take turns
-                events.ScheduleEvent(EVENT_MAGIC_REFLECTION, 46000);
-                events.ScheduleEvent(EVENT_DAMAGE_REFLECTION, 15000);
-                events.ScheduleEvent(EVENT_BLAST_WAVE, 10000);
+                for (ObjectGuid const& guid : summons)
+                    if (Creature* helper = ObjectAccessor::GetCreature(*me, guid))
+                        if (helper->IsAlive())
+                            DoZoneInCombat(helper);
+
+                events.ScheduleEvent(EVENT_SHIELD, urand(26000, 30000));
                 events.ScheduleEvent(EVENT_TELEPORT, 20000);
+                events.ScheduleEvent(EVENT_CHECK_DISTANCE, 5000);
             }
 
             void Reset() override
             {
                 _Reset();
+                _deadHelpers = 0;
                 if (instance->GetBossState(BOSS_MAJORDOMO_EXECUTUS) == DONE)
                     return;
 
@@ -128,12 +164,32 @@ class boss_majordomo : public CreatureScript
                 DoSummon(NPC_FLAMEWAKER_ELITE, SummonPositions[7]);
             }
 
-            void EnterEvadeMode(EvadeReason /*why*/) override
+            void SummonedCreatureDies(Creature* /*helper*/, Unit* /*killer*/) override
             {
-                _EnterEvadeMode();
-                events.Reset();
-                summons.DespawnAll();
-                me->GetMotionMaster()->MoveTargetedHome();
+                if (instance->GetBossState(BOSS_MAJORDOMO_EXECUTUS) == DONE)
+                    return;
+
+                // every loss encourages the others
+                if (++_deadHelpers < HELPERS)
+                    DoCastSelf(SPELL_ENCOURAGEMENT, true);
+
+                if (_deadHelpers == HELPERS - 1)
+                    Talk(SAY_LAST_HELPER);
+
+                if (_deadHelpers == HELPERS_UNTIL_IMMUNITY)
+                {
+                    for (ObjectGuid const& guid : summons)
+                    {
+                        Creature* helper = ObjectAccessor::GetCreature(*me, guid);
+                        if (!helper || !helper->IsAlive() || helper->GetEntry() != NPC_FLAMEWAKER_HEALER)
+                            continue;
+
+                        for (uint32 mechanic = 1; mechanic < 32; ++mechanic)
+                            if (CROWD_CONTROL_MECHANICS & (1 << mechanic))
+                                helper->ApplySpellImmune(0, IMMUNITY_MECHANIC, mechanic, true);
+                        helper->RemoveAurasWithMechanic(CROWD_CONTROL_MECHANICS);
+                    }
+                }
             }
 
             void UpdateAI(uint32 diff) override
@@ -145,7 +201,7 @@ class boss_majordomo : public CreatureScript
 
                     events.Update(diff);
 
-                    if (!me->FindNearestCreature(NPC_FLAMEWAKER_HEALER, 100.0f) && !me->FindNearestCreature(NPC_FLAMEWAKER_ELITE, 100.0f))
+                    if (_deadHelpers >= HELPERS)
                     {
                         instance->UpdateEncounterStateForKilledCreature(me->GetEntry(), me);
                         me->SetFaction(FACTION_FRIENDLY);
@@ -156,6 +212,11 @@ class boss_majordomo : public CreatureScript
                         me->GetMotionMaster()->MoveTargetedHome();
                         me->GetThreatManager().ClearAllThreat();
                         me->CombatStop(true);
+                        if (IsEngaged())
+                            EngagementOver();
+                        // the times of his last two lines are estimates
+                        events.ScheduleEvent(EVENT_DEFEAT_2, 10000);
+                        events.ScheduleEvent(EVENT_DEFEAT_3, 20000);
                         events.ScheduleEvent(EVENT_OUTRO_1, 32000);
                         return;
                     }
@@ -170,22 +231,22 @@ class boss_majordomo : public CreatureScript
                     {
                         switch (eventId)
                         {
-                            case EVENT_MAGIC_REFLECTION:
-                                DoCast(me, SPELL_MAGIC_REFLECTION);
-                                events.ScheduleEvent(EVENT_MAGIC_REFLECTION, 62000);
+                            case EVENT_SHIELD:
+                                // both shields share a category cooldown of 30 seconds
+                                DoCast(me, RAND(SPELL_MAGIC_REFLECTION, SPELL_DAMAGE_REFLECTION));
+                                events.ScheduleEvent(EVENT_SHIELD, 31000);
                                 break;
-                            case EVENT_DAMAGE_REFLECTION:
-                                DoCast(me, SPELL_DAMAGE_REFLECTION);
-                                events.ScheduleEvent(EVENT_DAMAGE_REFLECTION, 62000);
-                                break;
-                            case EVENT_BLAST_WAVE:
-                                DoCastVictim(SPELL_BLAST_WAVE);
-                                events.ScheduleEvent(EVENT_BLAST_WAVE, 10000);
+                            case EVENT_CHECK_DISTANCE:
+                                for (ObjectGuid const& guid : summons)
+                                    if (Creature* helper = ObjectAccessor::GetCreature(*me, guid))
+                                        if (helper->IsAlive() && !me->IsWithinDist(helper, MaxHelperDistance))
+                                            helper->CastSpell(helper, SPELL_SEPARATION_ANXIETY, true);
+                                events.ScheduleEvent(EVENT_CHECK_DISTANCE, 5000);
                                 break;
                             case EVENT_TELEPORT:
                                 if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1))
                                     DoCast(target, SPELL_TELEPORT);
-                                events.ScheduleEvent(EVENT_TELEPORT, 20000);
+                                events.ScheduleEvent(EVENT_TELEPORT, urand(25000, 31000));
                                 break;
                             default:
                                 break;
@@ -205,11 +266,26 @@ class boss_majordomo : public CreatureScript
                     {
                         switch (eventId)
                         {
+                            case EVENT_DEFEAT_2:
+                                Talk(SAY_DEFEAT_2);
+                                break;
+                            case EVENT_DEFEAT_3:
+                                Talk(SAY_DEFEAT_3);
+                                break;
                             case EVENT_OUTRO_1:
                                 me->NearTeleportTo(RagnarosTelePos.GetPositionX(), RagnarosTelePos.GetPositionY(), RagnarosTelePos.GetPositionZ(), RagnarosTelePos.GetOrientation());
                                 me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
                                 break;
+                            case EVENT_SUMMON_CAST:
+                                DoCastSelf(SPELL_SUMMON_RAGNAROS);
+                                break;
+                            case EVENT_SUMMON_TALK:
+                                Talk(SAY_SUMMON_2);
+                                break;
                             case EVENT_OUTRO_2:
+                                Talk(SAY_SUMMON_MAJ);
+                                break;
+                            case EVENT_RAGNAROS_RISES:
                                 instance->instance->SummonCreature(NPC_RAGNAROS, RagnarosSummonPos);
                                 break;
                             case EVENT_OUTRO_3:
@@ -227,15 +303,21 @@ class boss_majordomo : public CreatureScript
                 if (action == ACTION_START_RAGNAROS)
                 {
                     me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
-                    Talk(SAY_SUMMON_MAJ);
-                    events.ScheduleEvent(EVENT_OUTRO_2, 8000);
-                    events.ScheduleEvent(EVENT_OUTRO_3, 24000);
+                    me->SetUnkillable(false); // Ragnaros punishes him
+                    // the fight starts 83 seconds after the cast
+                    events.ScheduleEvent(EVENT_SUMMON_CAST, 3000);
+                    events.ScheduleEvent(EVENT_SUMMON_TALK, 15000); // estimate
+                    events.ScheduleEvent(EVENT_OUTRO_2, 24500);
+                    events.ScheduleEvent(EVENT_RAGNAROS_RISES, 31000);
+                    events.ScheduleEvent(EVENT_OUTRO_3, 49000);
                 }
                 else if (action == ACTION_START_RAGNAROS_ALT)
                 {
                     me->SetFaction(FACTION_FRIENDLY);
                     me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
                 }
+                else if (action == ACTION_MAJORDOMO_APPEARS)
+                    Talk(SAY_SPAWN);
             }
 
             bool GossipSelect(Player* player, uint32 menuId, uint32 /*gossipListId*/) override
@@ -244,15 +326,19 @@ class boss_majordomo : public CreatureScript
                     return false;
 
                 CloseGossipMenuFor(player);
+                Talk(SAY_SUMMON_1, player);
                 DoAction(ACTION_START_RAGNAROS);
                 return true;
             }
 
             void DamageTaken(Unit* /*attacker*/, uint32& damage) override
             {
-                if (damage >= me->GetHealth())
+                if (instance->GetBossState(BOSS_MAJORDOMO_EXECUTUS) != DONE && damage >= me->GetHealth())
                     damage = me->GetHealth() - 1;
             }
+
+        private:
+            uint8 _deadHelpers;
         };
 
         CreatureAI* GetAI(Creature* creature) const override

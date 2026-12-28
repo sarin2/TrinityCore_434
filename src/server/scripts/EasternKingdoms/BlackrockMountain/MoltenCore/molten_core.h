@@ -46,6 +46,7 @@ enum MCActions
 {
     ACTION_START_RAGNAROS       = 0,
     ACTION_START_RAGNAROS_ALT   = 1,
+    ACTION_MAJORDOMO_APPEARS    = 2,
 };
 
 extern Position const RagnarosTelePos;
@@ -70,11 +71,20 @@ enum MCCreatures
 enum MCGameObjects
 {
     GO_CACHE_OF_THE_FIRELORD        = 179703,
+    GO_RUNE_OF_KORO                 = 176951,
+    GO_RUNE_OF_ZETH                 = 176952,
+    GO_RUNE_OF_MAZJ                 = 176953,
+    GO_RUNE_OF_THERI                = 176954,
+    GO_RUNE_OF_BLAZ                 = 176955,
+    GO_RUNE_OF_KRESS                = 176956,
+    GO_RUNE_OF_MOHN                 = 176957,
 };
 
 enum MCData
 {
     DATA_RAGNAROS_ADDS  = 0,
+    DATA_CACHE_OPENED   = 1,
+    DATA_RUNE           = 20,   // + the boss who guards it
 };
 
 template <class AI, class T>

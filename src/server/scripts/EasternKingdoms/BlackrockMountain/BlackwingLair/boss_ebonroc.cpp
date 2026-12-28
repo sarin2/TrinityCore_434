@@ -50,7 +50,7 @@ public:
         {
             BossAI::JustEngagedWith(who);
 
-            events.ScheduleEvent(EVENT_SHADOWFLAME, urand(10000, 20000));
+            events.ScheduleEvent(EVENT_SHADOWFLAME, urand(11000, 20000));
             events.ScheduleEvent(EVENT_WINGBUFFET, 30000);
             events.ScheduleEvent(EVENT_SHADOWOFEBONROC, urand(8000, 10000));
             events.ScheduleEvent(EVENT_THRASH, urand(2000, 3200));
@@ -76,10 +76,12 @@ public:
                         break;
                     case EVENT_SHADOWFLAME:
                         DoCastVictim(SPELL_SHADOWFLAME);
-                        events.ScheduleEvent(EVENT_SHADOWFLAME, urand(10000, 20000));
+                        events.ScheduleEvent(EVENT_SHADOWFLAME, urand(13000, 22000));
                         break;
                     case EVENT_WINGBUFFET:
                         DoCastVictim(SPELL_WINGBUFFET);
+                        if (GetThreat(me->GetVictim()))
+                            ModifyThreatByPercent(me->GetVictim(), -75);
                         events.ScheduleEvent(EVENT_WINGBUFFET, 30000);
                         break;
                     case EVENT_SHADOWOFEBONROC:

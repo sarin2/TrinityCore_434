@@ -65,17 +65,23 @@ class boss_magmadar : public CreatureScript
             {
             }
 
-            void Reset() override
+            void JustAppeared() override
             {
-                BossAI::Reset();
+                BossAI::JustAppeared();
+                DoCast(me, SPELL_MAGMA_SPIT, true);
+            }
+
+            void JustReachedHome() override
+            {
+                BossAI::JustReachedHome();
                 DoCast(me, SPELL_MAGMA_SPIT, true);
             }
 
             void JustEngagedWith(Unit* victim) override
             {
                 BossAI::JustEngagedWith(victim);
-                events.ScheduleEvent(EVENT_FRENZY, 30000);
-                events.ScheduleEvent(EVENT_PANIC, 20000);
+                events.ScheduleEvent(EVENT_FRENZY, urand(7000, 11000));
+                events.ScheduleEvent(EVENT_PANIC, urand(7000, 11000));
                 events.ScheduleEvent(EVENT_LAVA_BOMB, 12000);
             }
 
@@ -96,7 +102,7 @@ class boss_magmadar : public CreatureScript
                         case EVENT_FRENZY:
                             Talk(EMOTE_FRENZY);
                             DoCast(me, SPELL_FRENZY);
-                            events.ScheduleEvent(EVENT_FRENZY, 15000);
+                            events.ScheduleEvent(EVENT_FRENZY, urand(16000, 21000));
                             break;
                         case EVENT_PANIC:
                             DoCastVictim(SPELL_PANIC);

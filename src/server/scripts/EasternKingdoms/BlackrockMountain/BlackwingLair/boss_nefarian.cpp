@@ -20,6 +20,7 @@
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "MotionMaster.h"
+#include "PassiveAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
@@ -37,6 +38,7 @@ enum Events
     EVENT_SHADOW_BOLT          = 2,
     EVENT_FEAR                 = 3,
     EVENT_MIND_CONTROL         = 4,
+    EVENT_NEFARIAN             = 17,
     // Nefarian
     EVENT_SHADOWFLAME          = 5,
     EVENT_VEILOFSHADOW         = 6,
@@ -63,10 +65,10 @@ enum Says
     // BWL
     SAY_GAMESBEGIN_1           = 12,
     SAY_GAMESBEGIN_2           = 13,
- // SAY_VAEL_INTRO             = 14, Not used - when he corrupts Vaelastrasz
+ // 14 and 15 are said beside Vaelastrasz
 
     // Nefarian
-    SAY_RANDOM                 = 0,
+    SAY_LANDING                = 0,
     SAY_RAISE_SKELETONS        = 1,
     SAY_SLAY                   = 2,
     SAY_DEATH                  = 3,
@@ -80,7 +82,9 @@ enum Says
     SAY_WARLOCK                = 10,
     SAY_HUNTER                 = 11,
     SAY_ROGUE                  = 12,
-    SAY_DEATH_KNIGHT           = 13
+    SAY_DEATH_KNIGHT           = 13,
+    SAY_SHADOWFLAME            = 14,
+    SAY_5_PERCENT              = 15
 };
 
 enum Gossip
@@ -103,11 +107,6 @@ enum GameObjects
 
 enum Creatures
 {
-    NPC_BRONZE_DRAKANOID       = 14263,
-    NPC_BLUE_DRAKANOID         = 14261,
-    NPC_RED_DRAKANOID          = 14264,
-    NPC_GREEN_DRAKANOID        = 14262,
-    NPC_BLACK_DRAKANOID        = 14265,
     NPC_CHROMATIC_DRAKANOID    = 14302,
     NPC_BONE_CONSTRUCT         = 14605,
     // UBRS
@@ -132,7 +131,7 @@ enum Spells
     SPELL_SHADOWFLAME_INITIAL   = 22992,
     SPELL_SHADOWFLAME           = 22539,
     SPELL_BELLOWINGROAR         = 22686,
-    SPELL_VEILOFSHADOW          = 7068,
+    SPELL_VEILOFSHADOW          = 22687,
     SPELL_CLEAVE                = 20691,
     SPELL_TAILLASH              = 23364,
 
@@ -173,7 +172,11 @@ Position const NefarianLoc[2] =
     {-7535.456543f, -1279.562500f, 476.798706f, 3.0f}  // nefarian move
 };
 
-uint32 const Entry[5] = {NPC_BRONZE_DRAKANOID, NPC_BLUE_DRAKANOID, NPC_RED_DRAKANOID, NPC_GREEN_DRAKANOID, NPC_BLACK_DRAKANOID};
+enum Misc
+{
+    DRAKONIDS_TO_KILL           = 42,
+    MAX_LIVING_DRAKONIDS        = 40
+};
 
 class boss_victor_nefarius : public CreatureScript
 {
@@ -189,7 +192,8 @@ public:
 
         void Initialize()
         {
-            SpawnedAdds = 0;
+            KilledAdds = 0;
+            NefarianCame = false;
         }
 
         void Reset() override
@@ -201,8 +205,11 @@ public:
                 if (!me->FindNearestCreature(NPC_NEFARIAN, 1000.0f, true))
                     _Reset();
 
-                me->SetVisible(true);
-                me->SetUInt32Value(UNIT_NPC_FLAGS, 1);
+                // after a wipe he stays away for a while
+                bool const away = instance->GetData(DATA_NEFARIUS_AWAY) != 0;
+                me->SetVisible(!away);
+                me->SetUInt32Value(UNIT_NPC_FLAGS, away ? UNIT_NPC_FLAG_NONE : UNIT_NPC_FLAG_GOSSIP);
+                me->SetReactState(REACT_AGGRESSIVE);
                 me->SetFaction(FACTION_FRIENDLY);
                 me->SetStandState(UNIT_STAND_STATE_SIT_HIGH_CHAIR);
                 me->RemoveAura(SPELL_NEFARIANS_BARRIER);
@@ -211,7 +218,60 @@ public:
 
         void JustReachedHome() override
         {
+            _JustReachedHome();
             Reset();
+        }
+
+        void EnterEvadeMode(EvadeReason why) override
+        {
+            bool const failed = me->GetMapId() == 469 && instance->GetBossState(DATA_NEFARIAN) == IN_PROGRESS;
+            BossAI::EnterEvadeMode(why);
+            if (failed)
+                instance->SetBossState(DATA_NEFARIAN, FAIL);
+        }
+
+        void DoAction(int32 action) override
+        {
+            if (action == ACTION_NEFARIAN_DEAD)
+            {
+                summons.DespawnAll();
+                me->DespawnOrUnsummon();
+            }
+        }
+
+        // Dragon form: the Victor himself hides until the fight is over
+        void SummonNefarian()
+        {
+            NefarianCame = true;
+            events.Reset();
+            if (Creature* nefarian = me->SummonCreature(NPC_NEFARIAN, NefarianLoc[0]))
+            {
+                nefarian->setActive(true);
+                nefarian->SetFarVisible(true);
+                nefarian->SetCanFly(true);
+                nefarian->SetDisableGravity(true);
+                nefarian->SetReactState(REACT_PASSIVE);
+                nefarian->CastSpell((Unit*)nullptr, SPELL_SHADOWFLAME_INITIAL);
+                // he lands about 14 seconds after the last drakonid, after his flames
+                nefarian->m_Events.AddEventAtOffset([nefarian] { nefarian->GetMotionMaster()->MovePoint(1, NefarianLoc[1]); }, 4500ms);
+            }
+
+            me->SetVisible(false);
+            me->SetReactState(REACT_PASSIVE);
+            me->CombatStop(true);
+            if (IsEngaged())
+                EngagementOver();
+            me->NearTeleportTo(me->GetHomePosition());
+        }
+
+        uint32 GetLivingDrakonids() const
+        {
+            uint32 count = 0;
+            for (ObjectGuid const& guid : summons)
+                if (Creature* summon = ObjectAccessor::GetCreature(*me, guid))
+                    if (summon->IsAlive())
+                        ++count;
+            return count;
         }
 
         void BeginEvent(Player* target)
@@ -240,6 +300,12 @@ public:
                 summon->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                 summon->SetReactState(REACT_PASSIVE);
                 summon->SetStandState(UNIT_STAND_STATE_DEAD);
+
+                if (++KilledAdds == DRAKONIDS_TO_KILL)
+                {
+                    events.Reset();
+                    events.ScheduleEvent(EVENT_NEFARIAN, 1);
+                }
             }
         }
 
@@ -264,6 +330,9 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
+            if (NefarianCame)
+                return;
+
             if (!UpdateVictim())
             {
                 events.Update(diff);
@@ -314,88 +383,69 @@ public:
                 return;
             }
 
-            // Only do this if we haven't spawned nefarian yet
-            if (UpdateVictim() && SpawnedAdds <= 42)
+            events.Update(diff);
+
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+
+            while (uint32 eventId = events.ExecuteEvent())
             {
-                events.Update(diff);
+                switch (eventId)
+                {
+                    case EVENT_SHADOW_BOLT:
+                        switch (urand(0, 1))
+                        {
+                            case 0:
+                                DoCastVictim(SPELL_SHADOWBOLT_VOLLEY);
+                                break;
+                            case 1:
+                                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40, true))
+                                    DoCast(target, SPELL_SHADOWBOLT);
+                                break;
+                        }
+                        ResetThreatList();
+                        events.ScheduleEvent(EVENT_SHADOW_BOLT, urand(3000, 10000));
+                        break;
+                    case EVENT_FEAR:
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40, true))
+                            DoCast(target, SPELL_FEAR);
+                        events.ScheduleEvent(EVENT_FEAR, urand(10000, 20000));
+                        break;
+                    case EVENT_MIND_CONTROL:
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40, true))
+                            DoCast(target, SPELL_SHADOW_COMMAND);
+                        events.ScheduleEvent(EVENT_MIND_CONTROL, urand(30000, 35000));
+                        break;
+                    case EVENT_SPAWN_ADD:
+                        // one color from each door, now and then a chromatic one
+                        for (uint8 i = 0; i < 2; ++i)
+                        {
+                            if (GetLivingDrakonids() >= MAX_LIVING_DRAKONIDS)
+                                break;
+
+                            uint32 const entry = roll_chance_i(17) ? uint32(NPC_CHROMATIC_DRAKANOID) : instance->GetData(DATA_NEFARIAN_COLOR_1 + i);
+                            if (Creature* dragon = me->SummonCreature(entry, DrakeSpawnLoc[i]))
+                            {
+                                dragon->SetFaction(FACTION_DRAGONFLIGHT_BLACK);
+                                dragon->SetCorpseDelay(HOUR); // the bones are raised again in the last phase
+                                dragon->AI()->AttackStart(me->GetVictim());
+                            }
+                        }
+                        events.ScheduleEvent(EVENT_SPAWN_ADD, 4000);
+                        break;
+                    case EVENT_NEFARIAN:
+                        SummonNefarian();
+                        return;
+                }
 
                 if (me->HasUnitState(UNIT_STATE_CASTING))
                     return;
-
-                while (uint32 eventId = events.ExecuteEvent())
-                {
-                    switch (eventId)
-                    {
-                        case EVENT_SHADOW_BOLT:
-                            switch (urand(0, 1))
-                            {
-                                case 0:
-                                    DoCastVictim(SPELL_SHADOWBOLT_VOLLEY);
-                                    break;
-                                case 1:
-                                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40, true))
-                                        DoCast(target, SPELL_SHADOWBOLT);
-                                    break;
-                            }
-                            ResetThreatList();
-                            events.ScheduleEvent(EVENT_SHADOW_BOLT, urand(3000, 10000));
-                            break;
-                        case EVENT_FEAR:
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40, true))
-                                DoCast(target, SPELL_FEAR);
-                            events.ScheduleEvent(EVENT_FEAR, urand(10000, 20000));
-                            break;
-                        case EVENT_MIND_CONTROL:
-                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40, true))
-                                DoCast(target, SPELL_SHADOW_COMMAND);
-                            events.ScheduleEvent(EVENT_MIND_CONTROL, urand(30000, 35000));
-                            break;
-                        case EVENT_SPAWN_ADD:
-                            for (uint8 i=0; i<2; ++i)
-                            {
-                                uint32 CreatureID;
-                                if (urand(0, 2) == 0)
-                                    CreatureID = NPC_CHROMATIC_DRAKANOID;
-                                else
-                                    CreatureID = Entry[urand(0, 4)];
-                                if (Creature* dragon = me->SummonCreature(CreatureID, DrakeSpawnLoc[i]))
-                                {
-                                    dragon->SetFaction(FACTION_DRAGONFLIGHT_BLACK);
-                                    dragon->SetCorpseDelay(HOUR); // the bones are raised again in the last phase
-                                    dragon->AI()->AttackStart(me->GetVictim());
-                                }
-
-                                if (++SpawnedAdds >= 42)
-                                {
-                                    if (Creature* nefarian = me->SummonCreature(NPC_NEFARIAN, NefarianLoc[0]))
-                                    {
-                                        nefarian->setActive(true);
-                                        nefarian->SetFarVisible(true);
-                                        nefarian->SetCanFly(true);
-                                        nefarian->SetDisableGravity(true);
-                                        nefarian->CastSpell((Unit*)nullptr, SPELL_SHADOWFLAME_INITIAL);
-                                        nefarian->GetMotionMaster()->MovePoint(1, NefarianLoc[1]);
-                                    }
-                                    events.CancelEvent(EVENT_MIND_CONTROL);
-                                    events.CancelEvent(EVENT_FEAR);
-                                    events.CancelEvent(EVENT_SHADOW_BOLT);
-                                    me->SetVisible(false);
-                                    return;
-                                }
-                            }
-                            events.ScheduleEvent(EVENT_SPAWN_ADD, 4000);
-                            break;
-                    }
-
-                    if (me->HasUnitState(UNIT_STATE_CASTING))
-                        return;
-                }
             }
         }
 
         bool GossipSelect(Player* player, uint32 menuId, uint32 gossipListId) override
         {
-            if (menuId == GOSSIP_ID && gossipListId == GOSSIP_OPTION_ID)
+            if (menuId == GOSSIP_ID && gossipListId == GOSSIP_OPTION_ID && instance->GetBossState(DATA_NEFARIAN) == NOT_STARTED)
             {
                 CloseGossipMenuFor(player);
                 Talk(SAY_GAMESBEGIN_1);
@@ -405,11 +455,15 @@ public:
         }
 
         private:
-            uint32 SpawnedAdds;
+            uint32 KilledAdds;
+            bool NefarianCame;
     };
 
     CreatureAI* GetAI(Creature* creature) const override
     {
+        // the one at Vaelastrasz only talks
+        if (creature->GetMapId() == 469 && creature->IsSummon())
+            return new NullCreatureAI(creature);
         return GetBlackwingLairAI<boss_victor_nefariusAI>(creature);
     }
 };
@@ -429,6 +483,7 @@ public:
         void Initialize()
         {
             Phase3 = false;
+            Said5Percent = false;
             canDespawn = false;
             DespawnTimer = 30000;
         }
@@ -436,6 +491,17 @@ public:
         void Reset() override
         {
             Initialize();
+        }
+
+        void IsSummonedBy(Unit* /*summoner*/) override
+        {
+            Talk(SAY_LANDING);
+
+            // the flames reach the raid while he still flies
+            scheduler.Schedule(Seconds(10), [this](TaskContext /*task*/)
+            {
+                Talk(SAY_SHADOWFLAME);
+            });
         }
 
         void JustReachedHome() override
@@ -451,12 +517,12 @@ public:
             events.ScheduleEvent(EVENT_CLEAVE, 7000);
             events.ScheduleEvent(EVENT_TAILLASH, 10000);
             events.ScheduleEvent(EVENT_CLASSCALL, urand(30000, 35000));
-            Talk(SAY_RANDOM);
         }
 
         void JustDied(Unit* /*killer*/) override
         {
             _JustDied();
+            scheduler.CancelAll();
             Talk(SAY_DEATH);
         }
 
@@ -475,9 +541,20 @@ public:
 
             if (id == 1)
             {
+                me->SetCanFly(false);
+                me->SetDisableGravity(false);
+                me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+                me->SetReactState(REACT_AGGRESSIVE);
                 DoZoneInCombat();
                 if (me->GetVictim())
                     AttackStart(me->GetVictim());
+
+                // the raid died or left while he was still in the air
+                if (!me->IsEngaged())
+                {
+                    canDespawn = true;
+                    DespawnTimer = 30000;
+                }
             }
         }
 
@@ -493,6 +570,8 @@ public:
                     (*itr)->DespawnOrUnsummon();
 
             } else DespawnTimer -= diff;
+
+            scheduler.Update(diff);
 
             if (!UpdateVictim())
                 return;
@@ -612,6 +691,12 @@ public:
                 Talk(SAY_RAISE_SKELETONS);
             }
 
+            if (!Said5Percent && HealthBelowPct(5))
+            {
+                Said5Percent = true;
+                Talk(SAY_5_PERCENT);
+            }
+
             DoMeleeAttackIfReady();
         }
 
@@ -619,7 +704,7 @@ public:
         bool canDespawn;
         uint32 DespawnTimer;
         bool Phase3;
-
+        bool Said5Percent;
     };
 
     CreatureAI* GetAI(Creature* creature) const override

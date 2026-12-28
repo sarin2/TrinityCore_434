@@ -39,6 +39,7 @@ enum Spells
     // Adds
     SPELL_ERUPTION          = 19497,
     SPELL_IMMOLATE          = 20294,
+    SPELL_SEPARATION_ANXIETY = 23492,
 };
 
 enum Events
@@ -46,6 +47,9 @@ enum Events
     EVENT_ANTIMAGIC_PULSE    = 1,
     EVENT_MAGMA_SHACKLES     = 2,
 };
+
+// how far a Firesworn may be pulled away from Garr, estimate
+float const MaxFireswornDistance = 45.0f;
 
 class boss_garr : public CreatureScript
 {
@@ -61,8 +65,8 @@ class boss_garr : public CreatureScript
             void JustEngagedWith(Unit* victim) override
             {
                 BossAI::JustEngagedWith(victim);
-                events.ScheduleEvent(EVENT_ANTIMAGIC_PULSE, 25000);
-                events.ScheduleEvent(EVENT_MAGMA_SHACKLES, 15000);
+                events.ScheduleEvent(EVENT_ANTIMAGIC_PULSE, urand(11000, 16000));
+                events.ScheduleEvent(EVENT_MAGMA_SHACKLES, urand(6000, 11000));
             }
 
             void UpdateAI(uint32 diff) override
@@ -81,11 +85,11 @@ class boss_garr : public CreatureScript
                     {
                         case EVENT_ANTIMAGIC_PULSE:
                             DoCast(me, SPELL_ANTIMAGIC_PULSE);
-                            events.ScheduleEvent(EVENT_ANTIMAGIC_PULSE, urand(10000, 15000));
+                            events.ScheduleEvent(EVENT_ANTIMAGIC_PULSE, urand(16000, 21000));
                             break;
                         case EVENT_MAGMA_SHACKLES:
                             DoCast(me, SPELL_MAGMA_SHACKLES);
-                            events.ScheduleEvent(EVENT_MAGMA_SHACKLES, urand(8000, 12000));
+                            events.ScheduleEvent(EVENT_MAGMA_SHACKLES, urand(11000, 16000));
                             break;
                         default:
                             break;
@@ -120,9 +124,11 @@ class npc_firesworn : public CreatureScript
             void Initialize()
             {
                 immolateTimer = 4000;                              //These times are probably wrong
+                separationTimer = 2000;
             }
 
             uint32 immolateTimer;
+            uint32 separationTimer;
 
             void Reset() override
             {
@@ -156,6 +162,16 @@ class npc_firesworn : public CreatureScript
                 }
                 else
                     immolateTimer -= diff;
+
+                if (separationTimer <= diff)
+                {
+                    if (Creature* garr = me->FindNearestCreature(NPC_GARR, 200.0f))
+                        if (!me->IsWithinDist(garr, MaxFireswornDistance))
+                            DoCastSelf(SPELL_SEPARATION_ANXIETY, true);
+                    separationTimer = 2000;
+                }
+                else
+                    separationTimer -= diff;
 
                 DoMeleeAttackIfReady();
             }

@@ -17,6 +17,9 @@
 
 #include "ScriptMgr.h"
 #include "blackwing_lair.h"
+#include "GameObject.h"
+#include "GameObjectAI.h"
+#include "InstanceScript.h"
 #include "Map.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
@@ -42,22 +45,12 @@ enum Spells
     SPELL_NATURE_VULNERABILITY                             = 22280,
     SPELL_ARCANE_VULNERABILITY                             = 22281,
     // Other spells
-    SPELL_INCINERATE                                       = 23308,   //Incinerate 23308, 23309
-    SPELL_TIMELAPSE                                        = 23310,   //Time lapse 23310, 23311(old threat mod that was removed in 2.01)
-    SPELL_CORROSIVEACID                                    = 23313,   //Corrosive Acid 23313, 23314
-    SPELL_IGNITEFLESH                                      = 23315,   //Ignite Flesh 23315, 23316
-    SPELL_FROSTBURN                                        = 23187,   //Frost burn 23187, 23189
     // Brood Affliction 23173 - Scripted Spell that cycles through all targets within 100 yards and has a chance to cast one of the afflictions on them
     // Since Scripted spells arn't coded I'll just write a function that does the same thing
-    SPELL_BROODAF_BLUE                                     = 23153,   //Blue affliction 23153
-    SPELL_BROODAF_BLACK                                    = 23154,   //Black affliction 23154
-    SPELL_BROODAF_RED                                      = 23155,   //Red affliction 23155 (23168 on death)
     SPELL_BROODAF_RED_HEAL                                 = 23168,   //Heals Chromaggus
-    SPELL_BROODAF_BRONZE                                   = 23170,   //Bronze Affliction  23170
-    SPELL_BROODAF_GREEN                                    = 23169,   //Brood Affliction Green 23169
     SPELL_CHROMATIC_MUT_1                                  = 23174,   //Spell cast on player if they get all 5 debuffs
-    SPELL_FRENZY                                           = 28371,   //The frenzy spell may be wrong
-    SPELL_ENRAGE                                           = 28747
+    SPELL_FRENZY                                           = 23128,
+    SPELL_ENRAGE                                           = 23537
 };
 
 enum Events
@@ -80,107 +73,9 @@ public:
         {
             Initialize();
 
-            Breath1_Spell = 0;
-            Breath2_Spell = 0;
-
-            // Select the 2 breaths that we are going to use until despawned
-            // 5 possiblities for the first breath, 4 for the second, 20 total possiblites
-            // This way we don't end up casting 2 of the same breath
-            // TL TL would be stupid
-            switch (urand(0, 19))
-            {
-                // B1 - Incin
-                case 0:
-                    Breath1_Spell = SPELL_INCINERATE;
-                    Breath2_Spell = SPELL_TIMELAPSE;
-                    break;
-                case 1:
-                    Breath1_Spell = SPELL_INCINERATE;
-                    Breath2_Spell = SPELL_CORROSIVEACID;
-                    break;
-                case 2:
-                    Breath1_Spell = SPELL_INCINERATE;
-                    Breath2_Spell = SPELL_IGNITEFLESH;
-                    break;
-                case 3:
-                    Breath1_Spell = SPELL_INCINERATE;
-                    Breath2_Spell = SPELL_FROSTBURN;
-                    break;
-
-                    // B1 - TL
-                case 4:
-                    Breath1_Spell = SPELL_TIMELAPSE;
-                    Breath2_Spell = SPELL_INCINERATE;
-                    break;
-                case 5:
-                    Breath1_Spell = SPELL_TIMELAPSE;
-                    Breath2_Spell = SPELL_CORROSIVEACID;
-                    break;
-                case 6:
-                    Breath1_Spell = SPELL_TIMELAPSE;
-                    Breath2_Spell = SPELL_IGNITEFLESH;
-                    break;
-                case 7:
-                    Breath1_Spell = SPELL_TIMELAPSE;
-                    Breath2_Spell = SPELL_FROSTBURN;
-                    break;
-
-                    //B1 - Acid
-                case 8:
-                    Breath1_Spell = SPELL_CORROSIVEACID;
-                    Breath2_Spell = SPELL_INCINERATE;
-                    break;
-                case 9:
-                    Breath1_Spell = SPELL_CORROSIVEACID;
-                    Breath2_Spell = SPELL_TIMELAPSE;
-                    break;
-                case 10:
-                    Breath1_Spell = SPELL_CORROSIVEACID;
-                    Breath2_Spell = SPELL_IGNITEFLESH;
-                    break;
-                case 11:
-                    Breath1_Spell = SPELL_CORROSIVEACID;
-                    Breath2_Spell = SPELL_FROSTBURN;
-                    break;
-
-                    //B1 - Ignite
-                case 12:
-                    Breath1_Spell = SPELL_IGNITEFLESH;
-                    Breath2_Spell = SPELL_INCINERATE;
-                    break;
-                case 13:
-                    Breath1_Spell = SPELL_IGNITEFLESH;
-                    Breath2_Spell = SPELL_CORROSIVEACID;
-                    break;
-                case 14:
-                    Breath1_Spell = SPELL_IGNITEFLESH;
-                    Breath2_Spell = SPELL_TIMELAPSE;
-                    break;
-                case 15:
-                    Breath1_Spell = SPELL_IGNITEFLESH;
-                    Breath2_Spell = SPELL_FROSTBURN;
-                    break;
-
-                    //B1 - Frost
-                case 16:
-                    Breath1_Spell = SPELL_FROSTBURN;
-                    Breath2_Spell = SPELL_INCINERATE;
-                    break;
-                case 17:
-                    Breath1_Spell = SPELL_FROSTBURN;
-                    Breath2_Spell = SPELL_TIMELAPSE;
-                    break;
-                case 18:
-                    Breath1_Spell = SPELL_FROSTBURN;
-                    Breath2_Spell = SPELL_CORROSIVEACID;
-                    break;
-                case 19:
-                    Breath1_Spell = SPELL_FROSTBURN;
-                    Breath2_Spell = SPELL_IGNITEFLESH;
-                    break;
-            };
-
-            EnterEvadeMode();
+            // two different breaths, always the same ones in one instance
+            Breath1_Spell = instance->GetData(DATA_CHROMAGGUS_BREATH_1);
+            Breath2_Spell = instance->GetData(DATA_CHROMAGGUS_BREATH_2);
         }
 
         void Initialize()
@@ -205,6 +100,16 @@ public:
             events.ScheduleEvent(EVENT_BREATH_2, 60000);
             events.ScheduleEvent(EVENT_AFFLICTION, 10000);
             events.ScheduleEvent(EVENT_FRENZY, 15000);
+        }
+
+        void JustReachedHome() override
+        {
+            BossAI::JustReachedHome();
+
+            if (GameObject* cage = instance->GetGameObject(DATA_CHROMAGGUS_CAGE))
+                cage->SetGoState(GO_STATE_READY);
+            if (GameObject* lever = instance->GetGameObject(DATA_CHROMAGGUS_LEVER))
+                lever->ResetDoorOrButton();
         }
 
         void UpdateAI(uint32 diff) override
@@ -232,7 +137,7 @@ public:
                             DoCast(me, spell);
                             CurrentVurln_Spell = spell;
                             Talk(EMOTE_SHIMMER);
-                            events.ScheduleEvent(EVENT_SHIMMER, 45000);
+                            events.ScheduleEvent(EVENT_SHIMMER, urand(16000, 26000));
                             break;
                         }
                     case EVENT_BREATH_1:
@@ -268,6 +173,7 @@ public:
                         break;
                     case EVENT_FRENZY:
                         DoCast(me, SPELL_FRENZY);
+                        Talk(EMOTE_FRENZY);
                         events.ScheduleEvent(EVENT_FRENZY, urand(10000, 15000));
                         break;
                 }
@@ -299,6 +205,40 @@ public:
     }
 };
 
+// 179148 - Lever
+class go_chromaggus_lever : public GameObjectScript
+{
+public:
+    go_chromaggus_lever() : GameObjectScript("go_chromaggus_lever") { }
+
+    struct go_chromaggus_leverAI : public GameObjectAI
+    {
+        go_chromaggus_leverAI(GameObject* go) : GameObjectAI(go), _instance(go->GetInstanceScript()) { }
+
+        bool GossipHello(Player* player) override
+        {
+            // nothing moves before the three drakes are dead
+            if (_instance->GetBossState(DATA_CHROMAGGUS) != NOT_STARTED || !_instance->CheckRequiredBosses(DATA_CHROMAGGUS, player))
+                return true;
+
+            Creature* chromaggus = _instance->GetCreature(DATA_CHROMAGGUS);
+            if (!chromaggus || !chromaggus->IsAlive() || chromaggus->IsInEvadeMode())
+                return true;
+
+            chromaggus->EngageWithTarget(player);
+            return false;
+        }
+
+    private:
+        InstanceScript* _instance;
+    };
+
+    GameObjectAI* GetAI(GameObject* go) const override
+    {
+        return GetBlackwingLairAI<go_chromaggus_leverAI>(go);
+    }
+};
+
 // 23155 - Brood Affliction: Red
 class spell_chromaggus_brood_affliction_red : public AuraScript
 {
@@ -325,5 +265,6 @@ void AddSC_boss_chromaggus()
     using namespace BlackwingLair;
     using namespace BlackwingLair::Chromaggus;
     new boss_chromaggus();
+    new go_chromaggus_lever();
     RegisterSpellScript(spell_chromaggus_brood_affliction_red);
 }

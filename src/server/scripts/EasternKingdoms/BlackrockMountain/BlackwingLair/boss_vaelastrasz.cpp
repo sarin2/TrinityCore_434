@@ -17,12 +17,15 @@
 
 #include "ScriptMgr.h"
 #include "blackwing_lair.h"
+#include "InstanceScript.h"
+#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
+#include "TemporarySummon.h"
 
 namespace BlackwingLair::Vaelastrasz
 {
@@ -32,7 +35,14 @@ enum Says
    SAY_LINE2                         = 1,
    SAY_LINE3                         = 2,
    SAY_HALFLIFE                      = 3,
-   SAY_KILLTARGET                    = 4
+   SAY_KILLTARGET                    = 4,
+
+   // Lord Victor Nefarius
+   SAY_NEFARIUS_INTRO_1              = 14,
+   SAY_NEFARIUS_INTRO_2              = 15,
+
+   // Blackwing Technician
+   SAY_TECHNICIAN_FLEE               = 0
 };
 
 enum Gossip
@@ -46,7 +56,8 @@ enum Spells
    SPELL_FLAMEBREATH                 = 23461,
    SPELL_FIRENOVA                    = 23462,
    SPELL_TAILSWIPE                   = 15847,
-   SPELL_BURNINGADRENALINE           = 18173,  //Cast this one. It's what 3.3.5 DBM expects.
+   SPELL_BURNINGADRENALINE           = 18173,
+   SPELL_BURNINGADRENALINE_TANK      = 23620,
    SPELL_BURNINGADRENALINE_EXPLOSION = 23478,
    SPELL_CLEAVE                      = 19983   //Chain cleave is most likely named something different and contains a dummy effect
 };
@@ -62,9 +73,11 @@ enum Events
     EVENT_FIRENOVA                  = 7,
     EVENT_TAILSWIPE                 = 8,
     EVENT_CLEAVE                    = 9,
-    EVENT_BURNINGADRENALINE_CASTER  = 10,
-    EVENT_BURNINGADRENALINE_TANK    = 11
+    EVENT_BURNINGADRENALINE         = 10
 };
+
+Position const NefariusIntroPos    = { -7474.0f, -1029.0f, 408.6f, 3.06f };
+Position const TechnicianFleePos   = { -7526.0f, -962.0f, 426.0f, 2.1f };
 
 class boss_vaelastrasz : public CreatureScript
 {
@@ -85,6 +98,35 @@ public:
         {
             PlayerGUID.Clear();
             HasYelled = false;
+            AdrenalineCount = 0;
+        }
+
+        // The first time the raid enters his room the Victor mocks it and the Technicians run away
+        void StartIntro()
+        {
+            instance->SetData(DATA_VAELASTRASZ_INTRO, 1);
+
+            std::list<Creature*> technicians;
+            me->GetCreatureListWithEntryInGrid(technicians, NPC_BLACKWING_TECHNICIAN, 40.0f);
+            technicians.remove_if([](Creature* technician) { return !technician->IsAlive() || technician->IsInCombat(); });
+            if (!technicians.empty())
+                technicians.front()->AI()->Talk(SAY_TECHNICIAN_FLEE);
+
+            for (Creature* technician : technicians)
+            {
+                technician->SetReactState(REACT_PASSIVE);
+                technician->SetWalk(false);
+                technician->GetMotionMaster()->MovePoint(0, TechnicianFleePos);
+                technician->DespawnOrUnsummon(24000);
+            }
+
+            if (Creature* nefarius = me->SummonCreature(NPC_VICTOR_NEFARIUS, NefariusIntroPos, TEMPSUMMON_TIMED_DESPAWN, 24000))
+            {
+                nefarius->SetFaction(FACTION_FRIENDLY);
+                nefarius->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
+                nefarius->m_Events.AddEventAtOffset([nefarius] { nefarius->AI()->Talk(SAY_NEFARIUS_INTRO_1); }, 1s);
+                nefarius->m_Events.AddEventAtOffset([nefarius] { nefarius->AI()->Talk(SAY_NEFARIUS_INTRO_2); }, 18s);
+            }
         }
 
         void Reset() override
@@ -108,8 +150,7 @@ public:
             events.ScheduleEvent(EVENT_FLAMEBREATH, 15000);
             events.ScheduleEvent(EVENT_FIRENOVA, 20000);
             events.ScheduleEvent(EVENT_TAILSWIPE, 11000);
-            events.ScheduleEvent(EVENT_BURNINGADRENALINE_CASTER, 15000);
-            events.ScheduleEvent(EVENT_BURNINGADRENALINE_TANK, 45000);
+            events.ScheduleEvent(EVENT_BURNINGADRENALINE, 15000);
         }
 
         void BeginSpeech(Unit* target)
@@ -134,6 +175,9 @@ public:
             // Speech
             if (!UpdateVictim())
             {
+                if (!instance->GetData(DATA_VAELASTRASZ_INTRO) && instance->GetBossState(DATA_RAZORGORE_THE_UNTAMED) == DONE && me->SelectNearestPlayer(60.0f))
+                    StartIntro();
+
                 while (uint32 eventId = events.ExecuteEvent())
                 {
                     switch (eventId)
@@ -142,17 +186,17 @@ public:
                             Talk(SAY_LINE1);
                             me->SetStandState(UNIT_STAND_STATE_STAND);
                             me->HandleEmoteCommand(EMOTE_ONESHOT_TALK);
-                            events.ScheduleEvent(EVENT_SPEECH_2, 12000);
+                            events.ScheduleEvent(EVENT_SPEECH_2, 13400);
                             break;
                         case EVENT_SPEECH_2:
                             Talk(SAY_LINE2);
                             me->HandleEmoteCommand(EMOTE_ONESHOT_TALK);
-                            events.ScheduleEvent(EVENT_SPEECH_3, 12000);
+                            events.ScheduleEvent(EVENT_SPEECH_3, 19400);
                             break;
                         case EVENT_SPEECH_3:
                             Talk(SAY_LINE3);
                             me->HandleEmoteCommand(EMOTE_ONESHOT_TALK);
-                            events.ScheduleEvent(EVENT_SPEECH_4, 16000);
+                            events.ScheduleEvent(EVENT_SPEECH_4, 10700);
                             break;
                         case EVENT_SPEECH_4:
                             me->SetFaction(FACTION_DRAGONFLIGHT_BLACK);
@@ -187,22 +231,13 @@ public:
                         DoCastVictim(SPELL_TAILSWIPE); // the spell only hits enemies behind him
                         events.ScheduleEvent(EVENT_TAILSWIPE, 15000);
                         break;
-                    case EVENT_BURNINGADRENALINE_CASTER:
-                        {
-                            //selects a random target that isn't the current victim and is a mana user (selects mana users) but not pets
-                            //it also ignores targets who have the aura. We don't want to place the debuff on the same target twice.
-                            if (Unit *target = SelectTarget(SELECT_TARGET_RANDOM, 1, [&](Unit* u) { return u && !u->IsPet() && u->GetPowerType() == POWER_MANA && !u->HasAura(SPELL_BURNINGADRENALINE); }))
-                            {
-                                me->CastSpell(target, SPELL_BURNINGADRENALINE, true);
-                            }
-                        }
-                        //reschedule the event
-                        events.ScheduleEvent(EVENT_BURNINGADRENALINE_CASTER, 15000);
-                        break;
-                    case EVENT_BURNINGADRENALINE_TANK:
-                        //Vael has to cast it himself; contrary to the previous commit's comment. Nothing happens otherwise.
-                        me->CastSpell(me->GetVictim(), SPELL_BURNINGADRENALINE, true);
-                        events.ScheduleEvent(EVENT_BURNINGADRENALINE_TANK, 45000);
+                    case EVENT_BURNINGADRENALINE:
+                        // every third one goes to the tank, the others to a mana user who does not have it yet
+                        if (++AdrenalineCount % 3 == 0)
+                            me->CastSpell(me->GetVictim(), SPELL_BURNINGADRENALINE_TANK, true);
+                        else if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, [&](Unit* u) { return u && !u->IsPet() && u->GetPowerType() == POWER_MANA && !u->HasAura(SPELL_BURNINGADRENALINE); }))
+                            me->CastSpell(target, SPELL_BURNINGADRENALINE, true);
+                        events.ScheduleEvent(EVENT_BURNINGADRENALINE, 15000);
                         break;
                 }
 
@@ -233,6 +268,7 @@ public:
         private:
             ObjectGuid PlayerGUID;
             bool HasYelled;
+            uint8 AdrenalineCount;
     };
 
     CreatureAI* GetAI(Creature* creature) const override
@@ -242,7 +278,7 @@ public:
 };
 
 //Need to define an aurascript for EVENT_BURNINGADRENALINE's death effect.
-// 18173 - Burning Adrenaline
+// 18173, 23620 - Burning Adrenaline
 class spell_vael_burning_adrenaline : public SpellScriptLoader
 {
 public:

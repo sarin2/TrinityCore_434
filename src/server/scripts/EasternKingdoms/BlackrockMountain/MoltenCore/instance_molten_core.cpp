@@ -19,6 +19,7 @@
 #include "Creature.h"
 #include "CreatureAI.h"
 #include "GameObject.h"
+#include "GameObjectAI.h"
 #include "InstanceScript.h"
 #include "Map.h"
 #include "molten_core.h"
@@ -33,6 +34,25 @@ Position const MajodoSummonPos   = { 737.850f, -1145.35f, -120.288f, 4.71368f };
 Position const RagnarosTelePos   = { 829.159f, -815.773f, -228.972f, 5.30500f };
 Position const RagnarosSummonPos = { 838.510f, -829.840f, -232.000f, 2.00000f };
 
+ObjectData const creatureData[] =
+{
+    { NPC_GOLEMAGG_THE_INCINERATOR, BOSS_GOLEMAGG_THE_INCINERATOR             },
+    { NPC_MAJORDOMO_EXECUTUS,       BOSS_MAJORDOMO_EXECUTUS                   },
+    { 0,                            0                                         } // END
+};
+
+ObjectData const gameObjectData[] =
+{
+    { GO_RUNE_OF_KORO,              DATA_RUNE + BOSS_SULFURON_HARBINGER       },
+    { GO_RUNE_OF_ZETH,              DATA_RUNE + BOSS_BARON_GEDDON             },
+    { GO_RUNE_OF_MAZJ,              DATA_RUNE + BOSS_SHAZZRAH                 },
+    { GO_RUNE_OF_THERI,             DATA_RUNE + BOSS_GOLEMAGG_THE_INCINERATOR },
+    { GO_RUNE_OF_BLAZ,              DATA_RUNE + BOSS_GARR                     },
+    { GO_RUNE_OF_KRESS,             DATA_RUNE + BOSS_MAGMADAR                 },
+    { GO_RUNE_OF_MOHN,              DATA_RUNE + BOSS_GEHENNAS                 },
+    { 0,                            0                                         } // END
+};
+
 class instance_molten_core : public InstanceMapScript
 {
     public:
@@ -44,7 +64,9 @@ class instance_molten_core : public InstanceMapScript
             {
                 SetHeaders(DataHeader);
                 SetBossNumber(MAX_ENCOUNTER);
+                LoadObjectData(creatureData, gameObjectData);
                 _executusSchedule = false;
+                _cacheOpened = false;
                 _ragnarosAddDeaths = 0;
             }
 
@@ -54,35 +76,50 @@ class instance_molten_core : public InstanceMapScript
                     SummonMajordomoExecutus();
             }
 
-            void OnCreatureCreate(Creature* creature) override
-            {
-                switch (creature->GetEntry())
-                {
-                    case NPC_GOLEMAGG_THE_INCINERATOR:
-                        _golemaggTheIncineratorGUID = creature->GetGUID();
-                        break;
-                    case NPC_MAJORDOMO_EXECUTUS:
-                        _majordomoExecutusGUID = creature->GetGUID();
-                        break;
-                    default:
-                        break;
-                }
-            }
-
             void OnGameObjectCreate(GameObject* go) override
             {
+                InstanceScript::OnGameObjectCreate(go);
+
                 switch (go->GetEntry())
                 {
                     case GO_CACHE_OF_THE_FIRELORD:
                         _cacheOfTheFirelordGUID = go->GetGUID();
+                        // stays until somebody opens it
+                        if (GetBossState(BOSS_MAJORDOMO_EXECUTUS) == DONE && !_cacheOpened)
+                            go->SetRespawnTime(7 * DAY);
+                        break;
+                    case GO_RUNE_OF_KORO:
+                    case GO_RUNE_OF_ZETH:
+                    case GO_RUNE_OF_MAZJ:
+                    case GO_RUNE_OF_THERI:
+                    case GO_RUNE_OF_BLAZ:
+                    case GO_RUNE_OF_KRESS:
+                    case GO_RUNE_OF_MOHN:
+                        for (ObjectData const& rune : gameObjectData)
+                            if (rune.entry == go->GetEntry() && GetBossState(rune.type - DATA_RUNE) == DONE)
+                                DouseRune(go);
                         break;
                     default:
                         break;
                 }
             }
 
+            // the fire of a rune goes out when its boss is dead
+            static void DouseRune(GameObject* rune)
+            {
+                rune->SetGoState(GO_STATE_ACTIVE);
+                if (GameObject* circle = rune->GetLinkedTrap())
+                    circle->DespawnOrUnsummon();
+            }
+
             void SetData(uint32 type, uint32 data) override
             {
+                if (type == DATA_CACHE_OPENED && !_cacheOpened)
+                {
+                    _cacheOpened = true;
+                    SaveToDB();
+                }
+
                 if (type == DATA_RAGNAROS_ADDS)
                 {
                     if (data == 1)
@@ -103,27 +140,24 @@ class instance_molten_core : public InstanceMapScript
                 return 0;
             }
 
-            ObjectGuid GetGuidData(uint32 type) const override
-            {
-                switch (type)
-                {
-                    case BOSS_GOLEMAGG_THE_INCINERATOR:
-                        return _golemaggTheIncineratorGUID;
-                    case BOSS_MAJORDOMO_EXECUTUS:
-                        return _majordomoExecutusGUID;
-                }
-
-                return ObjectGuid::Empty;
-            }
-
             bool SetBossState(uint32 bossId, EncounterState state) override
             {
                 if (!InstanceScript::SetBossState(bossId, state))
                     return false;
 
-                if (state == DONE && bossId < BOSS_MAJORDOMO_EXECUTUS)
+                // Lucifron guards no rune
+                if (state == DONE && bossId > BOSS_LUCIFRON && bossId < BOSS_MAJORDOMO_EXECUTUS)
+                {
+                    if (GameObject* rune = GetGameObject(DATA_RUNE + bossId))
+                        DouseRune(rune);
+
                     if (CheckMajordomoExecutus())
+                    {
                         SummonMajordomoExecutus();
+                        if (Creature* majordomo = GetCreature(BOSS_MAJORDOMO_EXECUTUS))
+                            majordomo->AI()->DoAction(ACTION_MAJORDOMO_APPEARS);
+                    }
+                }
 
                 if (bossId == BOSS_MAJORDOMO_EXECUTUS && state == DONE)
                     DoRespawnGameObject(_cacheOfTheFirelordGUID, 7 * DAY);
@@ -134,13 +168,17 @@ class instance_molten_core : public InstanceMapScript
             void SummonMajordomoExecutus()
             {
                 _executusSchedule = false;
-                if (_majordomoExecutusGUID)
+                if (GetCreature(BOSS_MAJORDOMO_EXECUTUS))
                     return;
 
-                if (GetBossState(BOSS_MAJORDOMO_EXECUTUS) != DONE)
-                    instance->SummonCreature(NPC_MAJORDOMO_EXECUTUS, MajodoSummonPos);
-                else if (TempSummon* summon = instance->SummonCreature(NPC_MAJORDOMO_EXECUTUS, RagnarosTelePos))
-                    summon->AI()->DoAction(ACTION_START_RAGNAROS_ALT);
+                bool const defeated = GetBossState(BOSS_MAJORDOMO_EXECUTUS) == DONE;
+                if (TempSummon* summon = instance->SummonCreature(NPC_MAJORDOMO_EXECUTUS, defeated ? RagnarosTelePos : MajodoSummonPos))
+                {
+                    // he is summoned once, his grid has to stay loaded also when nobody is near
+                    summon->setActive(true);
+                    if (defeated)
+                        summon->AI()->DoAction(ACTION_START_RAGNAROS_ALT);
+                }
             }
 
             bool CheckMajordomoExecutus() const
@@ -148,24 +186,32 @@ class instance_molten_core : public InstanceMapScript
                 if (GetBossState(BOSS_RAGNAROS) == DONE)
                     return false;
 
-                for (uint8 i = 0; i < BOSS_MAJORDOMO_EXECUTUS; ++i)
+                for (uint8 i = BOSS_MAGMADAR; i < BOSS_MAJORDOMO_EXECUTUS; ++i)
                     if (GetBossState(i) != DONE)
                         return false;
 
                 return true;
             }
 
-            void ReadSaveDataMore(std::istringstream& /*data*/) override
+            void WriteSaveDataMore(std::ostringstream& data) override
             {
+                data << uint32(_cacheOpened) << ' ';
+            }
+
+            void ReadSaveDataMore(std::istringstream& data) override
+            {
+                // older saves do not know whether the chest was opened
+                uint32 opened;
+                _cacheOpened = data >> opened ? opened != 0 : GetBossState(BOSS_MAJORDOMO_EXECUTUS) == DONE;
+
                 if (CheckMajordomoExecutus())
                     _executusSchedule = true;
             }
 
         private:
-            ObjectGuid _golemaggTheIncineratorGUID;
-            ObjectGuid _majordomoExecutusGUID;
             ObjectGuid _cacheOfTheFirelordGUID;
             bool  _executusSchedule;
+            bool  _cacheOpened;
             uint8 _ragnarosAddDeaths;
         };
 
@@ -173,6 +219,149 @@ class instance_molten_core : public InstanceMapScript
         {
             return new instance_molten_core_InstanceMapScript(map);
         }
+};
+
+// 179703 - Cache of the Firelord
+struct go_mc_cache_of_the_firelord : public GameObjectAI
+{
+    go_mc_cache_of_the_firelord(GameObject* go) : GameObjectAI(go) { }
+
+    void OnLootStateChanged(uint32 state, Unit* /*unit*/) override
+    {
+        if (state == GO_ACTIVATED)
+            if (InstanceScript* instance = me->GetInstanceScript())
+                instance->SetData(DATA_CACHE_OPENED, 1);
+    }
+};
+
+enum CoreHound
+{
+    EMOTE_COLLAPSE          = 0,
+    EMOTE_REIGNITE          = 1,
+
+    SPELL_SERRATED_BITE     = 19771,
+    SPELL_PLAY_DEAD         = 19822,
+
+    EVENT_SERRATED_BITE     = 1,
+    EVENT_REIGNITE          = 2
+};
+
+// 11671 - Core Hound
+// the hounds of a pack (creature_formations) stay dead only when all of them are down
+struct npc_mc_core_hound : public ScriptedAI
+{
+    npc_mc_core_hound(Creature* creature) : ScriptedAI(creature), _smoldering(false) { }
+
+    void Reset() override
+    {
+        _events.Reset();
+        if (_smoldering)
+            Reignite();
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        _events.ScheduleEvent(EVENT_SERRATED_BITE, 5s, 8s);
+    }
+
+    void DamageTaken(Unit* /*attacker*/, uint32& damage) override
+    {
+        if (_smoldering)
+        {
+            damage = 0;
+            return;
+        }
+
+        if (damage < me->GetHealth() || !HasFightingPackMember())
+            return;
+
+        damage = me->GetHealth() - 1;
+        _smoldering = true;
+        _events.Reset();
+        Talk(EMOTE_COLLAPSE);
+        me->RemoveAllAurasOnDeath();
+        me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+        me->GetMotionMaster()->Clear();
+        me->GetMotionMaster()->MoveIdle();
+        DoCastSelf(SPELL_PLAY_DEAD, true);
+        _events.ScheduleEvent(EVENT_REIGNITE, 10s);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        _events.Reset();
+        if (HasFightingPackMember())
+            return;
+
+        for (Creature* hound : GetPack())
+            if (hound->IsAlive() && IsSmoldering(hound))
+                hound->KillSelf();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_smoldering)
+        {
+            _events.Update(diff);
+            if (_events.ExecuteEvent() == EVENT_REIGNITE)
+            {
+                Reignite();
+                Talk(EMOTE_REIGNITE);
+                _events.ScheduleEvent(EVENT_SERRATED_BITE, 5s, 8s);
+            }
+            return;
+        }
+
+        if (!UpdateVictim())
+            return;
+
+        _events.Update(diff);
+
+        if (_events.ExecuteEvent() == EVENT_SERRATED_BITE)
+        {
+            DoCastVictim(SPELL_SERRATED_BITE);
+            _events.ScheduleEvent(EVENT_SERRATED_BITE, 16s, 20s);
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    void Reignite()
+    {
+        _smoldering = false;
+        me->RemoveAurasDueToSpell(SPELL_PLAY_DEAD);
+        me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+        me->SetFullHealth();
+    }
+
+    static bool IsSmoldering(Creature const* hound)
+    {
+        npc_mc_core_hound const* ai = dynamic_cast<npc_mc_core_hound const*>(hound->AI());
+        return ai && ai->_smoldering;
+    }
+
+    std::vector<Creature*> GetPack() const
+    {
+        std::vector<Creature*> pack;
+        std::list<Creature*> hounds;
+        me->GetCreatureListWithEntryInGrid(hounds, me->GetEntry(), 150.0f);
+        for (Creature* hound : hounds)
+            if (hound != me && me->GetFormation() && hound->GetFormation() == me->GetFormation())
+                pack.push_back(hound);
+        return pack;
+    }
+
+    bool HasFightingPackMember() const
+    {
+        for (Creature* hound : GetPack())
+            if (hound->IsAlive() && hound->IsEngaged() && !IsSmoldering(hound))
+                return true;
+        return false;
+    }
+
+    EventMap _events;
+    bool _smoldering;
 };
 
 // 19636 - Fire Blossom
@@ -202,5 +391,7 @@ void AddSC_instance_molten_core()
 {
     using namespace MoltenCore;
     new instance_molten_core();
+    RegisterGameObjectAI(go_mc_cache_of_the_firelord);
+    RegisterCreatureAI(npc_mc_core_hound);
     RegisterSpellScript(spell_mc_fire_blossom);
 }

@@ -25,7 +25,7 @@ EndScriptData */
 #include "ScriptMgr.h"
 #include "InstanceScript.h"
 #include "molten_core.h"
-#include "ObjectAccessor.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "TemporarySummon.h"
 
@@ -40,7 +40,7 @@ enum Texts
     SAY_ARRIVAL5_RAG            = 4,
     SAY_REINFORCEMENTS1         = 5,
     SAY_REINFORCEMENTS2         = 6,
-    SAY_HAND                    = 7,
+    SAY_MIGHT                   = 7,
     SAY_WRATH                   = 8,
     SAY_KILL                    = 9,
     SAY_MAGMABURST              = 10
@@ -48,7 +48,9 @@ enum Texts
 
 enum Spells
 {
-    SPELL_HAND_OF_RAGNAROS      = 19780,
+    SPELL_ELEMENTAL_FIRE_KILL   = 19773,                   // kills Majordomo Executus
+    SPELL_MIGHT_OF_RAGNAROS     = 21154,                   // summons a Flame of Ragnaros
+    SPELL_INTENSE_HEAT          = 21155,                   // of the Flame
     SPELL_WRATH_OF_RAGNAROS     = 20566,
     SPELL_LAVA_BURST            = 21158,
     SPELL_MAGMA_BLAST           = 20565,                   // Ranged attack
@@ -64,7 +66,7 @@ enum Events
 {
     EVENT_ERUPTION              = 1,
     EVENT_WRATH_OF_RAGNAROS     = 2,
-    EVENT_HAND_OF_RAGNAROS      = 3,
+    EVENT_MIGHT_OF_RAGNAROS     = 3,
     EVENT_LAVA_BURST            = 4,
     EVENT_ELEMENTAL_FIRE        = 5,
     EVENT_MAGMA_BLAST           = 6,
@@ -75,6 +77,30 @@ enum Events
     EVENT_INTRO_3               = 10,
     EVENT_INTRO_4               = 11,
     EVENT_INTRO_5               = 12
+};
+
+enum Creatures
+{
+    NPC_SON_OF_FLAME            = 12143,
+    NPC_FLAME_OF_RAGNAROS       = 13148
+};
+
+// on the ring round him, all sides but the south one where the raid stands (the exact places are estimates)
+Position const SonsOfFlamePos[8] =
+{
+    { 833.3f, -849.1f, -229.3f, 1.83f },
+    { 843.7f, -849.1f, -229.0f, 1.31f },
+    { 852.6f, -843.9f, -228.3f, 0.79f },
+    { 857.8f, -835.0f, -228.3f, 0.26f },
+    { 857.8f, -824.6f, -228.3f, 6.02f },
+    { 852.6f, -815.7f, -228.9f, 5.50f },
+    { 843.7f, -810.5f, -229.7f, 4.97f },
+    { 833.3f, -810.5f, -228.7f, 4.45f }
+};
+
+enum Misc
+{
+    MELT_WEAPON_CHANCE          = 20                       // estimate, "randomly"
 };
 
 class boss_ragnaros : public CreatureScript
@@ -101,6 +127,19 @@ class boss_ragnaros : public CreatureScript
                 _isBanished = false;
             }
 
+            // he is summoned once, his grid has to stay loaded until he is defeated
+            void JustAppeared() override
+            {
+                BossAI::JustAppeared();
+                me->setActive(true);
+            }
+
+            void JustReachedHome() override
+            {
+                BossAI::JustReachedHome();
+                me->setActive(true);
+            }
+
             void Reset() override
             {
                 BossAI::Reset();
@@ -113,17 +152,54 @@ class boss_ragnaros : public CreatureScript
                 BossAI::JustEngagedWith(victim);
                 events.ScheduleEvent(EVENT_ERUPTION, 15000);
                 events.ScheduleEvent(EVENT_WRATH_OF_RAGNAROS, 30000);
-                events.ScheduleEvent(EVENT_HAND_OF_RAGNAROS, 25000);
+                events.ScheduleEvent(EVENT_MIGHT_OF_RAGNAROS, urand(20000, 30000));
                 events.ScheduleEvent(EVENT_LAVA_BURST, 10000);
                 events.ScheduleEvent(EVENT_ELEMENTAL_FIRE, 3000);
                 events.ScheduleEvent(EVENT_MAGMA_BLAST, 2000);
                 events.ScheduleEvent(EVENT_SUBMERGE, 180000);
             }
 
-            void KilledUnit(Unit* /*victim*/) override
+            void KilledUnit(Unit* victim) override
             {
-                if (urand(0, 99) < 25)
+                if (victim->IsPlayer() && urand(0, 99) < 25)
                     Talk(SAY_KILL);
+            }
+
+            void DamageTaken(Unit* attacker, uint32& /*damage*/) override
+            {
+                if (attacker && attacker->GetTypeId() == TYPEID_PLAYER && attacker->HasUnitState(UNIT_STATE_MELEE_ATTACKING)
+                    && attacker->GetVictim() == me && me->IsWithinMeleeRange(attacker) && roll_chance_i(MELT_WEAPON_CHANCE))
+                    DoCast(attacker, SPELL_MELT_WEAPON, true);
+            }
+
+            void JustSummoned(Creature* summon) override
+            {
+                BossAI::JustSummoned(summon);
+
+                if (summon->GetEntry() == NPC_FLAME_OF_RAGNAROS)
+                {
+                    summon->SetReactState(REACT_PASSIVE);
+                    summon->CastSpell(summon, SPELL_INTENSE_HEAT, true);
+                }
+            }
+
+            bool HasPlayerInMeleeRange() const
+            {
+                for (auto const& pair : me->GetCombatManager().GetPvECombatRefs())
+                {
+                    Unit* target = pair.second->GetOther(me);
+                    if (target->GetTypeId() == TYPEID_PLAYER && target->IsAlive() && me->IsWithinMeleeRange(target))
+                        return true;
+                }
+                return false;
+            }
+
+            void SummonSonsOfFlame()
+            {
+                for (Position const& pos : SonsOfFlamePos)
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                        if (Creature* summoned = me->SummonCreature(NPC_SON_OF_FLAME, pos, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 900000))
+                            summoned->AI()->AttackStart(target);
             }
 
             void UpdateAI(uint32 diff) override
@@ -133,11 +209,12 @@ class boss_ragnaros : public CreatureScript
                     if (!_introState)
                     {
                         me->HandleEmoteCommand(EMOTE_ONESHOT_EMERGE);
-                        events.ScheduleEvent(EVENT_INTRO_1, 4000);
-                        events.ScheduleEvent(EVENT_INTRO_2, 23000);
-                        events.ScheduleEvent(EVENT_INTRO_3, 42000);
-                        events.ScheduleEvent(EVENT_INTRO_4, 43000);
-                        events.ScheduleEvent(EVENT_INTRO_5, 53000);
+                        // Majordomo dies 45 and the fight starts 55 seconds after he rose
+                        events.ScheduleEvent(EVENT_INTRO_1, 5000);
+                        events.ScheduleEvent(EVENT_INTRO_2, 26000);
+                        events.ScheduleEvent(EVENT_INTRO_3, 44500);
+                        events.ScheduleEvent(EVENT_INTRO_4, 50500);
+                        events.ScheduleEvent(EVENT_INTRO_5, 55000);
                         _introState = 1;
                     }
 
@@ -155,11 +232,10 @@ class boss_ragnaros : public CreatureScript
                             break;
                         case EVENT_INTRO_3:
                             me->HandleEmoteCommand(EMOTE_ONESHOT_ATTACK1H);
+                            DoCastAOE(SPELL_ELEMENTAL_FIRE_KILL);
                             break;
                         case EVENT_INTRO_4:
                             Talk(SAY_ARRIVAL5_RAG);
-                            if (Creature* executus = ObjectAccessor::GetCreature(*me, instance->GetGuidData(BOSS_MAJORDOMO_EXECUTUS)))
-                                Unit::Kill(me, executus);
                             break;
                         case EVENT_INTRO_5:
                             me->SetReactState(REACT_AGGRESSIVE);
@@ -185,6 +261,7 @@ class boss_ragnaros : public CreatureScript
                         if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
                             AttackStart(target);
                         instance->SetData(DATA_RAGNAROS_ADDS, 0);
+                        events.RescheduleEvent(EVENT_WRATH_OF_RAGNAROS, urand(26000, 31000));
 
                         //DoCast(me, SPELL_RAGEMERGE); //"phase spells" didnt worked correctly so Ive commented them and wrote solution witch doesnt need core support
                         _isBanished = false;
@@ -212,15 +289,19 @@ class boss_ragnaros : public CreatureScript
                                 break;
                             case EVENT_WRATH_OF_RAGNAROS:
                                 DoCastVictim(SPELL_WRATH_OF_RAGNAROS);
-                                if (urand(0, 1))
-                                    Talk(SAY_WRATH);
+                                Talk(SAY_WRATH);
                                 events.ScheduleEvent(EVENT_WRATH_OF_RAGNAROS, 25000);
                                 break;
-                            case EVENT_HAND_OF_RAGNAROS:
-                                DoCast(me, SPELL_HAND_OF_RAGNAROS);
-                                if (urand(0, 1))
-                                    Talk(SAY_HAND);
-                                events.ScheduleEvent(EVENT_HAND_OF_RAGNAROS, 20000);
+                            case EVENT_MIGHT_OF_RAGNAROS:
+                                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, [this](Unit* unit)
+                                    {
+                                        return unit->GetTypeId() == TYPEID_PLAYER && unit->GetPowerType() == POWER_MANA && !me->IsWithinMeleeRange(unit) && me->IsWithinDist(unit, 100.0f);
+                                    }))
+                                {
+                                    DoCast(target, SPELL_MIGHT_OF_RAGNAROS);
+                                    Talk(SAY_MIGHT);
+                                }
+                                events.ScheduleEvent(EVENT_MIGHT_OF_RAGNAROS, urand(20000, 30000));
                                 break;
                             case EVENT_LAVA_BURST:
                                 DoCastVictim(SPELL_LAVA_BURST);
@@ -233,7 +314,12 @@ class boss_ragnaros : public CreatureScript
                             case EVENT_MAGMA_BLAST:
                                 if (!me->IsWithinMeleeRange(me->GetVictim()))
                                 {
-                                    DoCastVictim(SPELL_MAGMA_BLAST);
+                                    // with nobody in front of him everybody is a target
+                                    if (HasPlayerInMeleeRange())
+                                        DoCastVictim(SPELL_MAGMA_BLAST);
+                                    else if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 0.0f, true))
+                                        DoCast(target, SPELL_MAGMA_BLAST);
+
                                     if (!_hasYelledMagmaBurst)
                                     {
                                         //Say our dialog
@@ -265,11 +351,7 @@ class boss_ragnaros : public CreatureScript
                                     {
                                         Talk(SAY_REINFORCEMENTS1);
 
-                                        // summon 8 elementals
-                                        for (uint8 i = 0; i < 8; ++i)
-                                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                                                if (Creature* summoned = me->SummonCreature(12143, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), 0.0f, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 900000))
-                                                    summoned->AI()->AttackStart(target);
+                                        SummonSonsOfFlame();
 
                                         _hasSubmergedOnce = true;
                                         _isBanished = true;
@@ -281,10 +363,7 @@ class boss_ragnaros : public CreatureScript
                                     {
                                         Talk(SAY_REINFORCEMENTS2);
 
-                                        for (uint8 i = 0; i < 8; ++i)
-                                            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
-                                                if (Creature* summoned = me->SummonCreature(12143, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), 0.0f, TEMPSUMMON_TIMED_OR_CORPSE_DESPAWN, 900000))
-                                                    summoned->AI()->AttackStart(target);
+                                        SummonSonsOfFlame();
 
                                         _isBanished = true;
                                         //DoCast(me, SPELL_RAGSUBMERGE);
@@ -300,6 +379,9 @@ class boss_ragnaros : public CreatureScript
                             default:
                                 break;
                         }
+
+                        if (_isBanished)
+                            return;
                     }
 
                     DoMeleeAttackIfReady();

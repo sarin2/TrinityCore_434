@@ -17,6 +17,7 @@
 
 #include "ScriptMgr.h"
 #include "blackwing_lair.h"
+#include "Containers.h"
 #include "GameObject.h"
 #include "InstanceScript.h"
 #include "Map.h"
@@ -29,13 +30,13 @@ namespace BlackwingLair
 {
 DoorData const doorData[] =
 {
-    { GO_PORTCULLIS,             DATA_RAZORGORE_THE_UNTAMED,  DOOR_TYPE_PASSAGE },
-    { GO_DRAKE_RIDER_PORTCULLIS, DATA_VAELASTRAZ_THE_CORRUPT, DOOR_TYPE_PASSAGE },
-    { GO_ALTERAC_VALLEY_GATE,    DATA_BROODLORD_LASHLAYER,    DOOR_TYPE_PASSAGE },
-    { GO_GATE,                   DATA_FIREMAW,                DOOR_TYPE_PASSAGE },
-    { GO_GATE,                   DATA_EBONROC,                DOOR_TYPE_PASSAGE },
-    { GO_GATE,                   DATA_FLAMEGOR,               DOOR_TYPE_PASSAGE },
-    { GO_VACCUUM_EXIT_GATE,      DATA_CHROMAGGUS,             DOOR_TYPE_PASSAGE },
+    { GO_RAZORGORE_ENTRANCE,     DATA_RAZORGORE_THE_UNTAMED,  DOOR_TYPE_ROOM },
+    { GO_RAZORGORE_EXIT,         DATA_RAZORGORE_THE_UNTAMED,  DOOR_TYPE_PASSAGE },
+    { GO_VAELASTRASZ_EXIT,       DATA_VAELASTRAZ_THE_CORRUPT, DOOR_TYPE_PASSAGE },
+    { GO_BROODLORD_EXIT,         DATA_BROODLORD_LASHLAYER,    DOOR_TYPE_PASSAGE },
+    { GO_CHROMAGGUS_ENTRANCE,    DATA_CHROMAGGUS,             DOOR_TYPE_ROOM },
+    { GO_CHROMAGGUS_EXIT,        DATA_CHROMAGGUS,             DOOR_TYPE_PASSAGE },
+    { GO_NEFARIAN_ENTRANCE,      DATA_NEFARIAN,               DOOR_TYPE_ROOM },
     { 0,                         0,                           DOOR_TYPE_ROOM } // END
 };
 
@@ -53,19 +54,20 @@ ObjectData const creatureData[] =
     { 0,                   0                           } // END
 };
 
-Position const SummonPosition[8] =
+ObjectData const gameObjectData[] =
 {
-    {-7661.207520f, -1043.268188f, 407.199554f, 6.280452f},
-    {-7644.145020f, -1065.628052f, 407.204956f, 0.501492f},
-    {-7624.260742f, -1095.196899f, 407.205017f, 0.544694f},
-    {-7608.501953f, -1116.077271f, 407.199921f, 0.816443f},
-    {-7531.841797f, -1063.765381f, 407.199615f, 2.874187f},
-    {-7547.319336f, -1040.971924f, 407.205078f, 3.789175f},
-    {-7568.547852f, -1013.112488f, 407.204926f, 3.773467f},
-    {-7584.175781f, -989.6691289f, 407.199585f, 4.527447f},
+    { GO_CHROMAGGUS_CAGE,  DATA_CHROMAGGUS_CAGE        },
+    { GO_CHROMAGGUS_LEVER, DATA_CHROMAGGUS_LEVER       },
+    { 0,                   0                           } // END
 };
 
-uint32 const Entry[5] = {12422, 12458, 12416, 12420, 12459};
+uint8 const EggTotal = 30;
+
+// Incinerate, Time Lapse, Corrosive Acid, Ignite Flesh and Frost Burn
+uint32 const ChromaggusBreaths[] = { 23308, 23310, 23313, 23315, 23187 };
+
+// Red, Green, Blue, Bronze and Black Drakonid
+uint32 const DrakonidColors[] = { 14264, 14262, 14261, 14263, 14265 };
 
 class instance_blackwing_lair : public InstanceMapScript
 {
@@ -79,34 +81,49 @@ public:
             SetHeaders(DataHeader);
             SetBossNumber(EncounterCount);
             LoadDoorData(doorData);
-            LoadObjectData(creatureData, nullptr);
+            LoadObjectData(creatureData, gameObjectData);
 
             // Razorgore
             EggCount = 0;
             EggEvent = 0;
+
+            // Vaelastrasz
+            VaelastraszIntroDone = false;
+
+            // The breaths of Chromaggus and the colors of the drakonids stay the same for the whole instance
+            ChooseTwo(ChromaggusBreaths, Breaths);
+            ChooseTwo(DrakonidColors, NefarianColors);
+
+            // Nefarian
+            NefariusAway = false;
+        }
+
+        static void ChooseTwo(uint32 const (&source)[5], std::array<uint32, 2>& chosen)
+        {
+            uint32 const first = urand(0, 4);
+            chosen = { source[first], source[(first + urand(1, 4)) % 5] };
+        }
+
+        uint32 GetCreatureEntry(ObjectGuid::LowType spawnId, CreatureData const* data) override
+        {
+            // Lord Victor Nefarius does not return after his defeat
+            if (data->id == NPC_VICTOR_NEFARIUS && GetBossState(DATA_NEFARIAN) == DONE)
+                return 0;
+            return InstanceScript::GetCreatureEntry(spawnId, data);
         }
 
         void OnCreatureCreate(Creature* creature) override
         {
-            InstanceScript::OnCreatureCreate(creature);
+            // the Victor who mocks the raid at Vaelastrasz is not the one on the throne
+            if (creature->GetEntry() == NPC_VICTOR_NEFARIUS && creature->IsSummon())
+                return;
 
-            switch (creature->GetEntry())
-            {
-                case NPC_BLACKWING_DRAGON:
-                case NPC_BLACKWING_TASKMASTER:
-                case NPC_BLACKWING_LEGIONAIRE:
-                case NPC_BLACKWING_WARLOCK:
-                    if (Creature* razor = GetCreature(DATA_RAZORGORE_THE_UNTAMED))
-                        razor->AI()->JustSummoned(creature);
-                    break;
-                default:
-                    break;
-            }
+            InstanceScript::OnCreatureCreate(creature);
         }
 
         uint32 GetGameObjectEntry(ObjectGuid::LowType /*spawnId*/, uint32 entry) override
         {
-            if (entry == GO_BLACK_DRAGON_EGG && GetBossState(DATA_FIREMAW) == DONE)
+            if (entry == GO_BLACK_DRAGON_EGG && GetBossState(DATA_RAZORGORE_THE_UNTAMED) == DONE)
                 return 0;
             return entry;
         }
@@ -115,8 +132,18 @@ public:
         {
             InstanceScript::OnGameObjectCreate(go);
 
-            if (go->GetEntry() == GO_BLACK_DRAGON_EGG)
-                EggList.push_back(go->GetGUID());
+            switch (go->GetEntry())
+            {
+                case GO_BLACK_DRAGON_EGG:
+                    EggList.push_back(go->GetGUID());
+                    break;
+                case GO_CHROMAGGUS_CAGE:
+                    if (GetBossState(DATA_CHROMAGGUS) == DONE)
+                        go->SetGoState(GO_STATE_ACTIVE);
+                    break;
+                default:
+                    break;
+            }
         }
 
         void OnGameObjectRemove(GameObject* go) override
@@ -171,7 +198,12 @@ public:
                             if (GameObject* egg = instance->GetGameObject(*itr))
                                 egg->SetLootState(GO_JUST_DEACTIVATED);
                     }
-                    SetData(DATA_EGG_EVENT, NOT_STARTED);
+                    break;
+                case DATA_CHROMAGGUS:
+                    // the cage is opened by the lever and shut again when he is back in it
+                    if (state == IN_PROGRESS || state == DONE)
+                        if (GameObject* cage = GetGameObject(DATA_CHROMAGGUS_CAGE))
+                            cage->SetGoState(GO_STATE_ACTIVE);
                     break;
                 case DATA_NEFARIAN:
                     switch (state)
@@ -181,8 +213,15 @@ public:
                                 nefarian->DespawnOrUnsummon();
                             break;
                         case FAIL:
+                            NefariusAway = true;
                             _events.ScheduleEvent(EVENT_RESPAWN_NEFARIUS, 15 * IN_MILLISECONDS * MINUTE);
                             SetBossState(DATA_NEFARIAN, NOT_STARTED);
+                            if (Creature* nefarius = GetCreature(DATA_LORD_VICTOR_NEFARIUS))
+                                nefarius->AI()->Reset();
+                            break;
+                        case DONE:
+                            if (Creature* nefarius = GetCreature(DATA_LORD_VICTOR_NEFARIUS))
+                                nefarius->AI()->DoAction(ACTION_NEFARIAN_DEAD);
                             break;
                         default:
                             break;
@@ -194,44 +233,96 @@ public:
 
         void SetData(uint32 type, uint32 data) override
         {
-            if (type == DATA_EGG_EVENT)
+            if (type == DATA_VAELASTRASZ_INTRO)
+                VaelastraszIntroDone = data != 0;
+            else if (type == DATA_EGG_EVENT)
             {
                 switch (data)
                 {
                     case IN_PROGRESS:
-                        _events.ScheduleEvent(EVENT_RAZOR_SPAWN, 45 * IN_MILLISECONDS);
                         EggEvent = data;
                         EggCount = 0;
                         break;
                     case NOT_STARTED:
-                        _events.CancelEvent(EVENT_RAZOR_SPAWN);
                         EggEvent = data;
                         EggCount = 0;
+                        _events.CancelEvent(EVENT_RAZOR_PHASE_TWO);
+                        // the last egg needs a moment until it is gone
+                        _events.RescheduleEvent(EVENT_RAZOR_ROOM_RESET, 3 * IN_MILLISECONDS);
                         break;
                     case SPECIAL:
-                        if (++EggCount == 15)
+                        if (EggEvent != IN_PROGRESS)
+                            break;
+
+                        if (++EggCount >= EggTotal)
                         {
-                            if (Creature* razor = GetCreature(DATA_RAZORGORE_THE_UNTAMED))
-                            {
-                                SetData(DATA_EGG_EVENT, DONE);
-                                razor->RemoveAurasDueToSpell(42013); // MindControl
-                                DoRemoveAurasDueToSpellOnPlayers(42013);
-                            }
+                            EggEvent = DONE;
                             _events.ScheduleEvent(EVENT_RAZOR_PHASE_TWO, 1 * IN_MILLISECONDS);
-                            _events.CancelEvent(EVENT_RAZOR_SPAWN);
                         }
-                        if (EggEvent == NOT_STARTED)
-                            SetData(DATA_EGG_EVENT, IN_PROGRESS);
+                        else if (Creature* razor = GetCreature(DATA_RAZORGORE_THE_UNTAMED))
+                            razor->AI()->DoAction(ACTION_EGG_DESTROYED);
                         break;
                 }
             }
         }
 
-        void OnUnitDeath(Unit* unit) override
+        uint32 GetData(uint32 type) const override
         {
-            //! HACK, needed because of buggy CreatureAI after charm
-            if (unit->GetEntry() == NPC_RAZORGORE && GetBossState(DATA_RAZORGORE_THE_UNTAMED) != DONE)
-                SetBossState(DATA_RAZORGORE_THE_UNTAMED, DONE);
+            switch (type)
+            {
+                case DATA_EGG_EVENT:
+                    return EggEvent;
+                case DATA_VAELASTRASZ_INTRO:
+                    return VaelastraszIntroDone;
+                case DATA_NEFARIUS_AWAY:
+                    return NefariusAway;
+                case DATA_NEFARIAN_COLOR_1:
+                case DATA_NEFARIAN_COLOR_2:
+                    return NefarianColors[type - DATA_NEFARIAN_COLOR_1];
+                case DATA_CHROMAGGUS_BREATH_1:
+                case DATA_CHROMAGGUS_BREATH_2:
+                    return Breaths[type - DATA_CHROMAGGUS_BREATH_1];
+                default:
+                    return 0;
+            }
+        }
+
+        void WriteSaveDataMore(std::ostringstream& data) override
+        {
+            data << Breaths[0] << ' ' << Breaths[1] << ' ' << NefarianColors[0] << ' ' << NefarianColors[1] << ' ';
+        }
+
+        void ReadSaveDataMore(std::istringstream& data) override
+        {
+            // older saves end with the states of the bosses
+            std::array<uint32, 2> breaths, colors;
+            if (data >> breaths[0] >> breaths[1] >> colors[0] >> colors[1])
+            {
+                Breaths = breaths;
+                NefarianColors = colors;
+            }
+        }
+
+        // Brings back all eggs, Grethok and his guards
+        void ResetRazorgoreRoom()
+        {
+            std::vector<RespawnInfo const*> respawns;
+            instance->GetRespawnInfo(respawns, SpawnObjectTypeMask(SPAWN_TYPEMASK_CREATURE | SPAWN_TYPEMASK_GAMEOBJECT));
+            for (RespawnInfo const* info : respawns)
+            {
+                if (info->type == SPAWN_TYPE_CREATURE && (info->entry == NPC_GRETHOK || info->entry == NPC_BLACKWING_GUARDSMAN))
+                {
+                    std::vector<Creature*> corpses;
+                    for (auto const& pair : Trinity::Containers::MapEqualRange(instance->GetCreatureBySpawnIdStore(), info->spawnId))
+                        corpses.push_back(pair.second);
+                    for (Creature* corpse : corpses)
+                        corpse->RemoveCorpse(false);
+                }
+                else if (info->type != SPAWN_TYPE_GAMEOBJECT || info->entry != GO_BLACK_DRAGON_EGG)
+                    continue;
+
+                instance->Respawn(info->type, info->spawnId);
+            }
         }
 
         void Update(uint32 diff) override
@@ -245,25 +336,28 @@ public:
             {
                 switch (eventId)
                 {
-                    case EVENT_RAZOR_SPAWN:
-                        for (uint8 i = urand(2, 5); i > 0; --i)
-                            if (Creature* summon = instance->SummonCreature(Entry[urand(0, 4)], SummonPosition[urand(0, 7)]))
-                                summon->AI()->DoZoneInCombat();
-                        _events.ScheduleEvent(EVENT_RAZOR_SPAWN, urand(12, 17) * IN_MILLISECONDS);
+                    case EVENT_RAZOR_ROOM_RESET:
+                        if (GetBossState(DATA_RAZORGORE_THE_UNTAMED) == DONE)
+                            break;
+                        // Grethok and his guards come back when Razorgore is home again, otherwise they would fight without him
+                        if (Creature* razor = GetCreature(DATA_RAZORGORE_THE_UNTAMED))
+                        {
+                            if (razor->IsInEvadeMode())
+                            {
+                                _events.ScheduleEvent(EVENT_RAZOR_ROOM_RESET, 1 * IN_MILLISECONDS);
+                                break;
+                            }
+                        }
+                        ResetRazorgoreRoom();
                         break;
                     case EVENT_RAZOR_PHASE_TWO:
-                        _events.CancelEvent(EVENT_RAZOR_SPAWN);
                         if (Creature* razor = GetCreature(DATA_RAZORGORE_THE_UNTAMED))
                             razor->AI()->DoAction(ACTION_PHASE_TWO);
                         break;
                     case EVENT_RESPAWN_NEFARIUS:
+                        NefariusAway = false;
                         if (Creature* nefarius = GetCreature(DATA_LORD_VICTOR_NEFARIUS))
-                        {
-                            nefarius->setActive(true);
-                            nefarius->SetFarVisible(true);
-                            nefarius->Respawn();
-                            nefarius->GetMotionMaster()->MoveTargetedHome();
-                        }
+                            nefarius->AI()->Reset();
                         break;
                 }
             }
@@ -277,7 +371,23 @@ public:
         uint8 EggCount;
         uint32 EggEvent;
         GuidList EggList;
+
+        // Vaelastrasz
+        bool VaelastraszIntroDone;
+
+        // Chromaggus
+        std::array<uint32, 2> Breaths;
+
+        // Nefarian
+        bool NefariusAway;
+        std::array<uint32, 2> NefarianColors;
     };
+
+    void OnPlayerLeave(InstanceMap* /*map*/, Player* player) override
+    {
+        for (uint32 affliction : { SPELL_BROODAF_BLUE, SPELL_BROODAF_BLACK, SPELL_BROODAF_RED, SPELL_BROODAF_GREEN, SPELL_BROODAF_BRONZE })
+            player->RemoveAurasDueToSpell(affliction);
+    }
 
     InstanceScript* GetInstanceScript(InstanceMap* map) const override
     {
