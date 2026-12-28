@@ -861,6 +861,340 @@ struct npc_wounded_hyjal_defender : public SchedulerAI
 private:
     bool _healed;
 };
+/*######
+## Rare beasts of patch 4.2 on the Molten Front and in Mount Hyjal
+######*/
+
+enum RareBeasts
+{
+    SPELL_TAME_BEAST                = 1515,
+
+    // Solix, Skitterflame
+    SPELL_FLASHFIRE                 = 101476,
+    SPELL_FLASHFIRE_ENERGY          = 101477,
+    SPELL_BLAZING_SPEED             = 101483,
+    SPELL_SUPERHEATED               = 101377,
+    SPELL_BURNING_FRENZY            = 101405,
+    SPELL_PYROCLASTIC_CHARGE        = 101395,
+    SPELL_COOLING_DOWN              = 101357,
+    SPELL_COOLING_DOWN_SLOW         = 101512,
+
+    // Deth'tilac
+    SPELL_MOLTEN_WILL               = 101255,
+    SPELL_DETH_METAL                = 101227,
+    SPELL_DETH_METAL_SPEED          = 101261,
+    SPELL_DETH_STRIKE               = 101226,
+    SPELL_AURA_OF_DETHSPAIR         = 101497,
+
+    // Ankha, Magria
+    SPELL_METAL_CLEAVER             = 101630
+};
+
+int32 constexpr RareMaxEnergy = 100;
+int32 constexpr RareTameableEnergy = 20;    // below it the beast has cooled down enough to be tamed
+float constexpr SolixPoolRadius = 12.0f;    // the lava of his cave is not part of the map data
+
+void SetTameImmunity(Creature* me, bool apply)
+{
+    me->ApplySpellImmune(0, IMMUNITY_ID, SPELL_TAME_BEAST, apply);
+}
+
+// Lives on its energy: full in the lava, drained by cold. It can be tamed when little is left and dies without any
+struct EnergyRareAI : public ScriptedAI
+{
+    EnergyRareAI(Creature* creature, uint32 heatSpell) : ScriptedAI(creature), _heatSpell(heatSpell), _hot(false), _checkTimer(0) { }
+
+    void Reset() override
+    {
+        me->RemoveFlag(UNIT_FIELD_FLAGS_2, UNIT_FLAG2_REGENERATE_POWER);
+        me->SetMaxPower(POWER_ENERGY, RareMaxEnergy);
+        me->SetPower(POWER_ENERGY, RareMaxEnergy);
+        me->RemoveAurasDueToSpell(SPELL_COOLING_DOWN);
+        me->RemoveAurasDueToSpell(SPELL_COOLING_DOWN_SLOW);
+        _checkTimer = 0;
+        _hot = false;
+        UpdateHeat();
+    }
+
+    virtual bool IsInLava() const
+    {
+        LiquidData data;
+        ZLiquidStatus const status = me->GetMap()->GetLiquidStatus(me->GetPhaseShift(), me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), map_liquidHeaderTypeFlags::Magma, &data);
+        return (status & (LIQUID_MAP_WATER_WALK | LIQUID_MAP_IN_WATER | LIQUID_MAP_UNDER_WATER)) != 0;
+    }
+
+    void SpellHit(WorldObject* /*caster*/, SpellInfo const* spellInfo) override
+    {
+        // Counts again when it is frozen a second time while the first trap still holds it
+        if (spellInfo->GetAllEffectsMechanicMask() & (1 << MECHANIC_FREEZE))
+            _freezeHit = true;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!me->IsAlive() || me->IsInEvadeMode())
+            return;
+
+        if (_checkTimer <= diff)
+        {
+            _checkTimer = 250;
+            if (!UpdateEnergy())
+                return;
+        }
+        else
+            _checkTimer -= diff;
+
+        if (UpdateVictim())
+            UpdateSkills(diff);
+    }
+
+protected:
+    virtual void UpdateSkills(uint32 /*diff*/) { DoMeleeAttackIfReady(); }
+    virtual void EnergyChanged(int32 /*energy*/) { }
+
+private:
+    bool UpdateEnergy()
+    {
+        // A freezing trap cools it down quickly, cold that only slows it does so slowly
+        if (_freezeHit)
+        {
+            _freezeHit = false;
+            if (me->HasAuraWithMechanic(1 << MECHANIC_FREEZE))
+                me->CastSpell(me, SPELL_COOLING_DOWN, true);
+        }
+
+        bool const chilled = IsChilled();
+        if (chilled != me->HasAura(SPELL_COOLING_DOWN_SLOW))
+        {
+            if (chilled)
+                me->CastSpell(me, SPELL_COOLING_DOWN_SLOW, true);
+            else
+                me->RemoveAurasDueToSpell(SPELL_COOLING_DOWN_SLOW);
+        }
+
+        if (!me->HasAura(SPELL_COOLING_DOWN) && me->GetPower(POWER_ENERGY) < RareMaxEnergy && IsInLava())
+            me->SetPower(POWER_ENERGY, RareMaxEnergy);
+
+        if (me->GetPower(POWER_ENERGY) <= 0)
+        {
+            me->KillSelf();
+            return false;
+        }
+
+        UpdateHeat();
+        return true;
+    }
+
+    bool IsChilled() const
+    {
+        for (AuraEffect const* effect : me->GetAuraEffectsByType(SPELL_AURA_MOD_DECREASE_SPEED))
+            if (effect->GetSpellInfo()->GetSchoolMask() & SPELL_SCHOOL_MASK_FROST)
+                return true;
+        return false;
+    }
+
+    void UpdateHeat()
+    {
+        int32 const energy = me->GetPower(POWER_ENERGY);
+        bool const hot = energy >= RareTameableEnergy;
+        if (hot != _hot)
+        {
+            _hot = hot;
+            SetTameImmunity(me, hot);
+            if (hot)
+                me->CastSpell(me, _heatSpell, true);
+            else
+                me->RemoveAurasDueToSpell(_heatSpell);
+        }
+        EnergyChanged(energy);
+    }
+
+    uint32 _heatSpell;
+    bool _hot;
+    bool _freezeHit = false;
+    uint32 _checkTimer;
+};
+
+// 54321 - Solix
+struct npc_solix : public EnergyRareAI
+{
+    npc_solix(Creature* creature) : EnergyRareAI(creature, SPELL_BLAZING_SPEED) { }
+
+    void Reset() override
+    {
+        EnergyRareAI::Reset();
+        me->CastSpell(me, SPELL_FLASHFIRE, true);
+        me->CastSpell(me, SPELL_FLASHFIRE_ENERGY, true);
+    }
+
+    bool IsInLava() const override
+    {
+        return me->GetExactDist(me->GetHomePosition()) < SolixPoolRadius;
+    }
+};
+
+// 54324 - Skitterflame
+struct npc_skitterflame : public EnergyRareAI
+{
+    npc_skitterflame(Creature* creature) : EnergyRareAI(creature, SPELL_SUPERHEATED), _chargeTimer(0) { }
+
+    void Reset() override
+    {
+        me->CastSpell(me, SPELL_BURNING_FRENZY, true);
+        _chargeTimer = 0;
+        EnergyRareAI::Reset();
+    }
+
+protected:
+    // The frenzy is as strong as the energy that is left
+    void EnergyChanged(int32 energy) override
+    {
+        if (AuraEffect* frenzy = me->GetAuraEffect(SPELL_BURNING_FRENZY, EFFECT_0))
+            if (frenzy->GetAmount() != energy * 10)
+                frenzy->ChangeAmount(energy * 10);
+    }
+
+    void UpdateSkills(uint32 diff) override
+    {
+        _chargeTimer = _chargeTimer > diff ? _chargeTimer - diff : 0;
+        if (!_chargeTimer && !me->HasUnitState(UNIT_STATE_CASTING) && !me->IsWithinMeleeRange(me->GetVictim()) && me->IsWithinDist(me->GetVictim(), 40.0f))
+        {
+            DoCastVictim(SPELL_PYROCLASTIC_CHARGE);
+            _chargeTimer = 12 * IN_MILLISECONDS;
+        }
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    uint32 _chargeTimer;
+};
+
+// 101357, 101512 - Cooling Down, 101477 - Flashfire. The spells they trigger are not in the client data: each takes one energy
+class spell_molten_front_energy_loss : public AuraScript
+{
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        PreventDefaultAction();
+        Creature* target = GetTarget()->ToCreature();
+        if (!target || !target->IsAlive())
+            return;
+
+        if (GetId() == SPELL_FLASHFIRE_ENERGY)
+            if (npc_solix const* ai = dynamic_cast<npc_solix const*>(target->AI()))
+                if (ai->IsInLava() || !target->IsInCombat())
+                    return;
+
+        target->ModifyPower(POWER_ENERGY, -1);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_molten_front_energy_loss::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
+// 54322 - Deth'tilac
+struct npc_dethtilac : public ScriptedAI
+{
+    npc_dethtilac(Creature* creature) : ScriptedAI(creature), _strikeTimer(0), _auraTimer(0), _weakened(false) { }
+
+    void Reset() override
+    {
+        _strikeTimer = 3 * IN_MILLISECONDS;
+        _auraTimer = 0;
+        _weakened = false;
+        SetTameImmunity(me, true);
+        DoCastSelf(SPELL_MOLTEN_WILL, true);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        DoCastSelf(SPELL_DETH_METAL, true);
+    }
+
+    void DamageTaken(Unit* attacker, uint32& damage) override
+    {
+        // Any hit cools the shell again, only the price of his own strike does not
+        if (damage && attacker != me)
+            me->RemoveAurasDueToSpell(SPELL_DETH_METAL_SPEED);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        if (!_weakened && HealthBelowPct(21))
+        {
+            _weakened = true;
+            me->RemoveAurasDueToSpell(SPELL_MOLTEN_WILL);
+            SetTameImmunity(me, false);
+        }
+
+        // Lasts 10 seconds and is always on everybody around him
+        if (_auraTimer <= diff)
+        {
+            DoCastAOE(SPELL_AURA_OF_DETHSPAIR, true);
+            _auraTimer = 9 * IN_MILLISECONDS;
+        }
+        else
+            _auraTimer -= diff;
+
+        _strikeTimer = _strikeTimer > diff ? _strikeTimer - diff : 0;
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        if (!_strikeTimer && me->IsWithinMeleeRange(me->GetVictim()))
+        {
+            DoCastVictim(SPELL_DETH_STRIKE);
+            _strikeTimer = 5 * IN_MILLISECONDS;
+            return;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    uint32 _strikeTimer;
+    uint32 _auraTimer;
+    bool _weakened;
+};
+
+// 101413 - Searing Webs (Anthriss): lava melts them
+class spell_anthriss_searing_webs : public AuraScript
+{
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        Unit* target = GetTarget();
+        LiquidData data;
+        ZLiquidStatus const status = target->GetMap()->GetLiquidStatus(target->GetPhaseShift(), target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), map_liquidHeaderTypeFlags::Magma, &data);
+        if (status & (LIQUID_MAP_IN_WATER | LIQUID_MAP_UNDER_WATER))
+        {
+            PreventDefaultAction();
+            Remove(AuraRemoveFlags::ByEnemySpell);
+        }
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic.Register(&spell_anthriss_searing_webs::HandlePeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+    }
+};
+
+// 101631 - Spirit Claw (Ankha, Magria): Metal Cleaver adds damage in proportion to the armor of the target
+class spell_regrowth_spirit_claw : public SpellScript
+{
+    void HandleHit(SpellEffIndex /*effIndex*/)
+    {
+        if (GetCaster()->HasAura(SPELL_METAL_CLEAVER))
+            SetHitDamage(GetHitDamage() + int32(GetHitUnit()->GetArmor() / 2));
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget.Register(&spell_regrowth_spirit_claw::HandleHit, EFFECT_0, SPELL_EFFECT_SCHOOL_DAMAGE);
+    }
+};
 }
 
 void AddSC_molten_front()
@@ -884,4 +1218,10 @@ void AddSC_molten_front()
     RegisterCreatureAI(npc_firelands_egg_joust);
     RegisterCreatureAI(npc_twilight_firebird_joust);
     RegisterCreatureAI(npc_wounded_hyjal_defender);
+    RegisterCreatureAI(npc_solix);
+    RegisterCreatureAI(npc_skitterflame);
+    RegisterSpellScript(spell_molten_front_energy_loss);
+    RegisterCreatureAI(npc_dethtilac);
+    RegisterSpellScript(spell_anthriss_searing_webs);
+    RegisterSpellScript(spell_regrowth_spirit_claw);
 }

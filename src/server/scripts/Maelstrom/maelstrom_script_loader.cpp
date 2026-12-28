@@ -20,6 +20,7 @@ void AddSC_kezan();
 void AddSC_lost_isles_chapter_1();
 void AddSC_lost_isles_chapter_2();
 void AddSC_deepholm();
+void AddSC_deepholm_aeonaxx();
 void AddSC_instance_stonecore(); // Stonecore
 void AddSC_stonecore();
 void AddSC_boss_corborus();
@@ -35,6 +36,7 @@ void AddMaelstromScripts()
     AddSC_lost_isles_chapter_1();
     AddSC_lost_isles_chapter_2();
     AddSC_deepholm();
+    AddSC_deepholm_aeonaxx();
     AddSC_instance_stonecore(); // Stonecore
     AddSC_stonecore();
     AddSC_boss_corborus();
