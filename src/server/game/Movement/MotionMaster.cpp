@@ -233,11 +233,17 @@ void MotionMaster::MoveTargetedHome()
         return;
     }
 
+    bool const isEvading = owner->IsInEvadeMode();
+
     Clear(false);
 
     Unit* target = owner->GetCharmerOrOwner();
     if (!target)
     {
+        // clearing an older way home ends the evade state
+        if (isEvading)
+            owner->AddUnitState(UNIT_STATE_EVADE);
+
         TC_LOG_DEBUG("movement.motionmaster", "MotionMaster::MoveTargetedHome: '%s', targeted home.", _owner->GetGUID().ToString().c_str());
         Mutate(new HomeMovementGenerator<Creature>(), MOTION_SLOT_ACTIVE);
     }

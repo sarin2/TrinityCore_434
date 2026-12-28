@@ -79,10 +79,11 @@ void HomeMovementGenerator<T>::DoFinalize(T*) { }
 template<>
 void HomeMovementGenerator<Creature>::DoFinalize(Creature* owner)
 {
+    // also when another movement replaces the way home, nobody could attack the creature afterwards
+    owner->ClearUnitState(UNIT_STATE_EVADE);
+
     if (_arrived)
     {
-        // also creatures that keep their health and auras can be attacked again when they are back
-        owner->ClearUnitState(UNIT_STATE_EVADE);
         if (owner->IsStateRestoredOnEvade())
         {
             owner->SetWalk(true);
