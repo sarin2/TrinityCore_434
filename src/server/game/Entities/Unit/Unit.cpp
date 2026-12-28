@@ -503,7 +503,7 @@ void Unit::Update(uint32 p_time)
         _healthRegenerationTimer += UNIT_HEALTH_REGENERATION_INTERVAL;
     }
 
-    if (HasScheduledAIChange() && (GetTypeId() != TYPEID_PLAYER || (IsCharmed() && GetCharmerGUID().IsCreature())))
+    if (HasScheduledAIChange() && (GetTypeId() != TYPEID_PLAYER || (IsCharmed() && GetCharmerGUID().IsCreatureOrVehicle())))
         UpdateCharmAI();
     RefreshAI();
 }

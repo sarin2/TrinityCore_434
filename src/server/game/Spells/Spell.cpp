@@ -4205,7 +4205,7 @@ void Spell::update(uint32 difftime)
         // @todo this is a hack, "creature" movesplines don't differentiate turning/moving right now
         // however, checking what type of movement the spline is for every single spline would be really expensive
         Unit* unitCaster = m_caster->ToUnit();
-        if (!unitCaster->GetCharmerGUID().IsCreature() && (!unitCaster->IsControlledByPlayer() || unitCaster->GetTypeId() == TYPEID_PLAYER))
+        if (!unitCaster->GetCharmerGUID().IsCreatureOrVehicle() && (!unitCaster->IsControlledByPlayer() || unitCaster->GetTypeId() == TYPEID_PLAYER))
             cancel();
     }
 

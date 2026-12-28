@@ -444,7 +444,7 @@ PlayerAI::PlayerAI(Player* player) : UnitAI(player), me(player),
 Creature* PlayerAI::GetCharmer() const
 {
     if (ObjectGuid charmerGUID = me->GetCharmerGUID())
-        if (charmerGUID.IsCreature())
+        if (charmerGUID.IsCreatureOrVehicle())
             return ObjectAccessor::GetCreature(*me, charmerGUID);
     return nullptr;
 }
