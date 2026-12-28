@@ -43,14 +43,14 @@ ObjectData const creatureData[] =
 
 ObjectData const gameObjectData[] =
 {
-    { GO_RUNE_OF_KORO,              DATA_RUNE + BOSS_SULFURON_HARBINGER       },
-    { GO_RUNE_OF_ZETH,              DATA_RUNE + BOSS_BARON_GEDDON             },
-    { GO_RUNE_OF_MAZJ,              DATA_RUNE + BOSS_SHAZZRAH                 },
-    { GO_RUNE_OF_THERI,             DATA_RUNE + BOSS_GOLEMAGG_THE_INCINERATOR },
-    { GO_RUNE_OF_BLAZ,              DATA_RUNE + BOSS_GARR                     },
-    { GO_RUNE_OF_KRESS,             DATA_RUNE + BOSS_MAGMADAR                 },
-    { GO_RUNE_OF_MOHN,              DATA_RUNE + BOSS_GEHENNAS                 },
-    { 0,                            0                                         } // END
+    { GO_RUNE_OF_KORO,              uint32(DATA_RUNE) + BOSS_SULFURON_HARBINGER       },
+    { GO_RUNE_OF_ZETH,              uint32(DATA_RUNE) + BOSS_BARON_GEDDON             },
+    { GO_RUNE_OF_MAZJ,              uint32(DATA_RUNE) + BOSS_SHAZZRAH                 },
+    { GO_RUNE_OF_THERI,             uint32(DATA_RUNE) + BOSS_GOLEMAGG_THE_INCINERATOR },
+    { GO_RUNE_OF_BLAZ,              uint32(DATA_RUNE) + BOSS_GARR                     },
+    { GO_RUNE_OF_KRESS,             uint32(DATA_RUNE) + BOSS_MAGMADAR                 },
+    { GO_RUNE_OF_MOHN,              uint32(DATA_RUNE) + BOSS_GEHENNAS                 },
+    { 0,                            0                                                 } // END
 };
 
 class instance_molten_core : public InstanceMapScript
