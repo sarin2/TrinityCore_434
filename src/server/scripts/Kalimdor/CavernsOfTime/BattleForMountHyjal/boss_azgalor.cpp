@@ -41,7 +41,7 @@ enum Texts
 {
     SAY_ONDEATH             = 0,
     SAY_ONSLAY              = 1,
-    SAY_DOOM                = 2, // Not used?
+    SAY_DOOM                = 2,
     SAY_ONAGGRO             = 3,
 };
 
@@ -56,7 +56,6 @@ public:
         {
             Initialize();
             instance = creature->GetInstanceScript();
-            go = false;
         }
 
         void Initialize()
@@ -64,7 +63,7 @@ public:
             damageTaken = 0;
             RainTimer = 20000;
             DoomTimer = 50000;
-            HowlTimer = 30000;
+            HowlTimer = urand(18000, 25000);
             CleaveTimer = 10000;
             EnrageTimer = 600000;
             enraged = false;
@@ -77,14 +76,11 @@ public:
         uint32 EnrageTimer;
         bool enraged;
 
-        bool go;
-
         void Reset() override
         {
             Initialize();
 
-            if (IsEvent)
-                instance->SetData(DATA_AZGALOREVENT, NOT_STARTED);
+            ResetEncounter(DATA_AZGALOREVENT);
         }
 
         void JustEngagedWith(Unit* /*who*/) override
@@ -102,12 +98,8 @@ public:
 
         void WaypointReached(uint32 waypointId, uint32 /*pathId*/) override
         {
-            if (waypointId == 7 && instance)
-            {
-                Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_THRALL));
-                if (target && target->IsAlive())
-                    AddThreat(target, 0.0f);
-            }
+            if (waypointId == 7)
+                AttackLeader();
         }
 
         void JustDied(Unit* killer) override
@@ -120,25 +112,7 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
-            if (IsEvent)
-            {
-                //Must update EscortAI
-                EscortAI::UpdateAI(diff);
-                if (!go)
-                {
-                    go = true;
-                    AddWaypoint(0, 5492.91f,    -2404.61f,    1462.63f);
-                    AddWaypoint(1, 5531.76f,    -2460.87f,    1469.55f);
-                    AddWaypoint(2, 5554.58f,    -2514.66f,    1476.12f);
-                    AddWaypoint(3, 5554.16f,    -2567.23f,    1479.90f);
-                    AddWaypoint(4, 5540.67f,    -2625.99f,    1480.89f);
-                    AddWaypoint(5, 5508.16f,    -2659.2f,    1480.15f);
-                    AddWaypoint(6, 5489.62f,    -2704.05f,    1482.18f);
-                    AddWaypoint(7, 5457.04f,    -2726.26f,    1485.10f);
-                    Start(false, true);
-                    SetDespawnAtEnd(false);
-                }
-            }
+            hyjal_trashAI::UpdateAI(diff);
 
             //Return since we have no target
             if (!UpdateVictim())
@@ -146,20 +120,31 @@ public:
 
             if (RainTimer <= diff)
             {
-                DoCast(SelectTarget(SELECT_TARGET_RANDOM, 0, 30, true), SPELL_RAIN_OF_FIRE);
-                RainTimer = 20000 + rand32() % 15000;
+                Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 30, true);
+                if (target && DoCast(target, SPELL_RAIN_OF_FIRE) == SPELL_CAST_OK)
+                    RainTimer = 20000 + rand32() % 15000;
+                else
+                    RainTimer = 500;
             } else RainTimer -= diff;
 
             if (DoomTimer <= diff)
             {
-                DoCast(SelectTarget(SELECT_TARGET_RANDOM, 1, 100, true), SPELL_DOOM);//never on tank
-                DoomTimer = 45000 + rand32() % 5000;
+                Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1, 100, true);//never on tank
+                if (target && DoCast(target, SPELL_DOOM) == SPELL_CAST_OK)
+                {
+                    DoomTimer = 45000 + rand32() % 5000;
+                    Talk(SAY_DOOM);
+                }
+                else
+                    DoomTimer = 500;
             } else DoomTimer -= diff;
 
             if (HowlTimer <= diff)
             {
-                DoCast(me, SPELL_HOWL_OF_AZGALOR);
-                HowlTimer = 30000;
+                if (DoCast(me, SPELL_HOWL_OF_AZGALOR) == SPELL_CAST_OK)
+                    HowlTimer = urand(16000, 24000);
+                else
+                    HowlTimer = 500;
             } else HowlTimer -= diff;
 
             if (CleaveTimer <= diff)
@@ -261,7 +246,8 @@ public:
 
             if (CrippleTimer <= diff)
             {
-                DoCast(SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true), SPELL_CRIPPLE);
+                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true))
+                    DoCast(target, SPELL_CRIPPLE);
                 CrippleTimer = 25000 + rand32() % 5000;
             } else CrippleTimer -= diff;
 

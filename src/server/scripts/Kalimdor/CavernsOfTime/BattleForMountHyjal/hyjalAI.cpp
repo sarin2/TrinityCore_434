@@ -23,12 +23,11 @@ SDCategory: Caverns of Time, Mount Hyjal
 EndScriptData */
 
 #include "ScriptMgr.h"
-#include "CellImpl.h"
-#include "GridNotifiersImpl.h"
 #include "hyjal_trash.h"
 #include "hyjalAI.h"
 #include "InstanceScript.h"
 #include "Log.h"
+#include "Map.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "TemporarySummon.h"
@@ -43,8 +42,6 @@ enum Spawns
     SPAWN_WYRM_GATE     = 1,
     SPAWN_NEAR_TOWER    = 2,
 };
-
-#define YELL_HURRY  "Hurry, we don't have much time"
 
 // Locations for summoning gargoyls and frost wyrms in special cases
 float SpawnPointSpecial[3][3]=
@@ -333,10 +330,10 @@ hyjalAI::hyjalAI(Creature* creature) : EscortAI(creature), Summons(me)
     OverrunCounter = 0;
     OverrunCounter2 = 0;
     InfernalPoint = 0;
-    RespawnTimer = 10000;
-    DoRespawn = false;
-    MassTeleportTimer = 0;
-    DoMassTeleport = false;
+
+    // The leaders choose their spells after this, a reset must not take them away again
+    memset(Spells, 0, sizeof(Spell) * HYJAL_AI_MAX_SPELLS);
+    memset(SpellTimer, 0, sizeof(SpellTimer));
 }
 
 void hyjalAI::Initialize()
@@ -356,6 +353,8 @@ void hyjalAI::Initialize()
     // Misc
     WaveCount = 0;
     EnemyCount = 0;
+    PendingInfernals = 0;
+    InfernalTimer = 0;
 
     //Bools
     EventBegun = false;
@@ -368,9 +367,6 @@ void hyjalAI::Initialize()
     //Visibility
     DoHide = true;
 
-    //Initialize spells
-    memset(Spells, 0, sizeof(Spell) * HYJAL_AI_MAX_SPELLS);
-
     Faction = 0;
 }
 
@@ -379,9 +375,82 @@ void hyjalAI::JustSummoned(Creature* summoned)
     Summons.Summon(summoned);
 }
 
+void hyjalAI::SummonedCreatureDies(Creature* /*summoned*/, Unit* /*killer*/)
+{
+    UpdateEnemyCount();
+}
+
 void hyjalAI::SummonedCreatureDespawn(Creature* summoned)
 {
     Summons.Despawn(summoned);
+    UpdateEnemyCount();
+}
+
+void hyjalAI::UpdateEnemyCount()
+{
+    if (!EventBegun)
+        return;
+
+    uint32 count = 0;
+    for (ObjectGuid const& guid : Summons)
+        if (Creature* creature = ObjectAccessor::GetCreature(*me, guid))
+            if (hyjal_trashAI* ai = CAST_AI(hyjal_trashAI, creature->AI()))
+                if (ai->IsEvent && creature->IsAlive())
+                    ++count;
+
+    // The next wave comes as soon as the last enemy is dead
+    if (EnemyCount && !count && !PendingInfernals)
+        NextWaveTimer = std::min<uint32>(NextWaveTimer, 5000);
+
+    EnemyCount = count;
+    instance->SetData(DATA_TRASH, EnemyCount);
+}
+
+void hyjalAI::FailEvent()
+{
+    // The dead ones stay, somebody may still want to loot them
+    std::vector<Creature*> enemies;
+    for (ObjectGuid const& guid : Summons)
+        if (Creature* creature = ObjectAccessor::GetCreature(*me, guid))
+            if (creature->IsAlive())
+                enemies.push_back(creature);
+
+    bool const wasRunning = EventBegun;
+    EventBegun = false;
+    Summon = false;
+    FirstBossDead = false;
+    WaveCount = 0;
+    EnemyCount = 0;
+    PendingInfernals = 0;
+    BossGUID[0].Clear();
+    BossGUID[1].Clear();
+
+    for (Creature* enemy : enemies)
+    {
+        if (enemy->IsAIEnabled())
+            enemy->AI()->Reset();                           // Necromancers take their skeletons along
+
+        enemy->DespawnOrUnsummon();
+    }
+
+    // The other camp may be fighting at this moment
+    if (!wasRunning)
+        return;
+
+    for (uint32 type : { Faction == 0 ? DATA_RAGEWINTERCHILLEVENT : DATA_KAZROGALEVENT, Faction == 0 ? DATA_ANETHERONEVENT : DATA_AZGALOREVENT })
+    {
+        if (instance->GetData(type) == IN_PROGRESS)
+        {
+            instance->SetData(type, FAIL);
+            instance->SetData(type, NOT_STARTED);
+        }
+    }
+
+    instance->SetData(DATA_RESET_RAIDDAMAGE, 0);//reset damage on die
+    instance->SetData(DATA_RESET_TRASH_COUNT, 0);
+    instance->DoUpdateWorldState(WORLD_STATE_WAVES, 0);
+    instance->DoUpdateWorldState(WORLD_STATE_ENEMY, 0);
+    instance->DoUpdateWorldState(WORLD_STATE_ENEMYCOUNT, 0);
 }
 
 void hyjalAI::Reset()
@@ -412,7 +481,7 @@ void hyjalAI::Reset()
     me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
 
     //Reset Instance Data for trash count
-    if ((!instance->GetData(DATA_ALLIANCE_RETREAT) && me->GetEntry() == JAINA) || (instance->GetData(DATA_ALLIANCE_RETREAT) && me->GetEntry() == THRALL))
+    if (me->GetEntry() == uint32(instance->GetData(DATA_ANETHERONEVENT) == DONE ? THRALL : JAINA))
     {
         //Reset World States
         instance->DoUpdateWorldState(WORLD_STATE_WAVES, 0);
@@ -471,21 +540,21 @@ void hyjalAI::SummonCreature(uint32 entry, float Base[4][3])
 
                 if (!FirstBossDead && (WaveCount == 1 || WaveCount == 3))
                 {//summon at tower
-                    creature = me->SummonCreature(entry, SpawnPointSpecial[SPAWN_NEAR_TOWER][0]+irand(-20, 20), SpawnPointSpecial[SPAWN_NEAR_TOWER][1]+irand(-20, 20), SpawnPointSpecial[SPAWN_NEAR_TOWER][2]+irand(-10, 10), 0, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 120000);
+                    creature = me->SummonCreature(entry, SpawnPointSpecial[SPAWN_NEAR_TOWER][0]+irand(-20, 20), SpawnPointSpecial[SPAWN_NEAR_TOWER][1]+irand(-20, 20), SpawnPointSpecial[SPAWN_NEAR_TOWER][2]+irand(-10, 10), 0, TEMPSUMMON_DEAD_DESPAWN);
                     if (creature)
                         ENSURE_AI(hyjal_trashAI, creature->AI())->useFlyPath = true;
                 }
                 else
                 {//summon at gate
-                    creature = me->SummonCreature(entry, SpawnPointSpecial[SPAWN_GARG_GATE][0]+irand(-10, 10), SpawnPointSpecial[SPAWN_GARG_GATE][1]+irand(-10, 10), SpawnPointSpecial[SPAWN_GARG_GATE][2]+irand(-10, 10), 0, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 120000);
+                    creature = me->SummonCreature(entry, SpawnPointSpecial[SPAWN_GARG_GATE][0]+irand(-10, 10), SpawnPointSpecial[SPAWN_GARG_GATE][1]+irand(-10, 10), SpawnPointSpecial[SPAWN_GARG_GATE][2]+irand(-10, 10), 0, TEMPSUMMON_DEAD_DESPAWN);
                 }
                 break;
             case 17907:    //FROST_WYRM,
                 if (FirstBossDead && WaveCount == 1) //summon at gate
-                    creature = me->SummonCreature(entry, SpawnPointSpecial[SPAWN_WYRM_GATE][0], SpawnPointSpecial[SPAWN_WYRM_GATE][1], SpawnPointSpecial[SPAWN_WYRM_GATE][2], 0, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 120000);
+                    creature = me->SummonCreature(entry, SpawnPointSpecial[SPAWN_WYRM_GATE][0], SpawnPointSpecial[SPAWN_WYRM_GATE][1], SpawnPointSpecial[SPAWN_WYRM_GATE][2], 0, TEMPSUMMON_DEAD_DESPAWN);
                 else
                 {
-                    creature = me->SummonCreature(entry, SpawnPointSpecial[SPAWN_NEAR_TOWER][0], SpawnPointSpecial[SPAWN_NEAR_TOWER][1], SpawnPointSpecial[SPAWN_NEAR_TOWER][2], 0, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 120000);
+                    creature = me->SummonCreature(entry, SpawnPointSpecial[SPAWN_NEAR_TOWER][0], SpawnPointSpecial[SPAWN_NEAR_TOWER][1], SpawnPointSpecial[SPAWN_NEAR_TOWER][2], 0, TEMPSUMMON_DEAD_DESPAWN);
                     if (creature)
                         ENSURE_AI(hyjal_trashAI, creature->AI())->useFlyPath = true;
                 }
@@ -494,19 +563,16 @@ void hyjalAI::SummonCreature(uint32 entry, float Base[4][3])
                 ++InfernalCount;
                 if (InfernalCount > 7)
                     InfernalCount = 0;
-                creature = me->SummonCreature(entry, InfernalPos[InfernalCount][0], InfernalPos[InfernalCount][1], InfernalPos[InfernalCount][2], 0, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 120000);
+                creature = me->SummonCreature(entry, InfernalPos[InfernalCount][0], InfernalPos[InfernalCount][1], InfernalPos[InfernalCount][2], 0, TEMPSUMMON_DEAD_DESPAWN);
                 break;
             default:
-                creature = me->SummonCreature(entry, SpawnLoc[0], SpawnLoc[1], SpawnLoc[2], 0, TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, 120000);
+                creature = me->SummonCreature(entry, SpawnLoc[0], SpawnLoc[1], SpawnLoc[2], 0, TEMPSUMMON_DEAD_DESPAWN);
                 break;
 
     }
 
     if (creature)
     {
-        // Increment Enemy Count to be used in World States and instance script
-        ++EnemyCount;
-
         creature->SetWalk(false);
         creature->setActive(true);
         creature->SetFarVisible(true);
@@ -525,8 +591,13 @@ void hyjalAI::SummonCreature(uint32 entry, float Base[4][3])
             case ANETHERON:
             case KAZROGAL:
             case AZGALOR:
-                ENSURE_AI(hyjal_trashAI, creature->AI())->IsEvent = true;
+            {
+                hyjal_trashAI* ai = ENSURE_AI(hyjal_trashAI, creature->AI());
+                ai->IsEvent = true;
+                ai->faction = Faction;
+                ai->Delay = 0;
                 break;
+            }
         }
         if (instance->GetData(DATA_RAIDDAMAGE) < MINRAIDDAMAGE)
             creature->SetDisableReputationGain(true);//no repu for solo farming
@@ -544,14 +615,16 @@ void hyjalAI::SummonNextWave(const Wave wave[18], uint32 Count, float Base[4][3]
 {
     // 1 in 4 chance we give a rally yell. Not sure if the chance is offilike.
     if (rand32() % 4 == 0)
-        Talk(RALLY);
+        Talk(RAND(BEGIN, INCOMING, RALLY));
 
     InfernalCount = 0;//reset infernal count every new wave
+    InfernalTimer = urand(4000, 8000);
 
-    EnemyCount = instance->GetData(DATA_TRASH);
     for (uint8 i = 0; i < 18; ++i)
     {
-        if (wave[Count].Mob[i])
+        if (wave[Count].Mob[i] == GIANT_INFERNAL)
+            ++PendingInfernals;
+        else if (wave[Count].Mob[i])
             SummonCreature(wave[Count].Mob[i], Base);
     }
 
@@ -565,8 +638,6 @@ void hyjalAI::SummonNextWave(const Wave wave[18], uint32 Count, float Base[4][3]
         instance->DoUpdateWorldState(WORLD_STATE_WAVES, stateValue);    // Set world state to our current wave number
         // Enable world state
         instance->DoUpdateWorldState(WORLD_STATE_ENEMY, 1);             // Enable world state
-
-        instance->SetData(DATA_TRASH, EnemyCount);         // Send data for instance script to update count
 
         if (!Debug)
             NextWaveTimer = wave[Count].WaveTimer;
@@ -582,17 +653,15 @@ void hyjalAI::SummonNextWave(const Wave wave[18], uint32 Count, float Base[4][3]
         instance->DoUpdateWorldState(WORLD_STATE_WAVES, 0);
         instance->DoUpdateWorldState(WORLD_STATE_ENEMY, 1);
 
-        // Set World State for enemies invading to 1.
-        instance->DoUpdateWorldState(WORLD_STATE_ENEMYCOUNT, 1);
-
         Summon = false;
     }
+    UpdateEnemyCount();
     CheckTimer = 5000;
 }
 
 void hyjalAI::StartEvent(Player* player)
 {
-    if (!player || IsDummy || !instance)
+    if (!player || IsDummy || !instance || EventBegun)
         return;
 
     Talk(BEGIN);
@@ -603,8 +672,6 @@ void hyjalAI::StartEvent(Player* player)
     NextWaveTimer = 15000;
     CheckTimer = 5000;
     PlayerGUID = player->GetGUID();
-
-    me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
 
     instance->DoUpdateWorldState(WORLD_STATE_WAVES, 0);
     instance->DoUpdateWorldState(WORLD_STATE_ENEMY, 0);
@@ -620,7 +687,11 @@ uint32 hyjalAI::GetInstanceData(uint32 Event)
 
 void hyjalAI::Retreat()
 {
-    instance->SetData(TYPE_RETREAT, SPECIAL);
+    // Only once, and nobody can leave in the middle of a fight
+    if (EventBegun || me->IsEngaged() || instance->GetData(Faction == 0 ? DATA_ALLIANCE_RETREAT : DATA_HORDE_RETREAT))
+        return;
+
+    Talk(FAILURE);
 
     if (Faction == 0)
     {
@@ -710,16 +781,8 @@ void hyjalAI::DeSpawnVeins()
 void hyjalAI::UpdateAI(uint32 diff)
 {
     if (IsDummy)
-    {
-        if (MassTeleportTimer < diff && DoMassTeleport)
-        {
-            DoCast(me, SPELL_MASS_TELEPORT, false);
-            DoMassTeleport = false;
-        }
-        else
-            MassTeleportTimer -= diff;
         return;
-    }
+
     if (DoHide)
     {
         DoHide = false;
@@ -728,50 +791,20 @@ void hyjalAI::UpdateAI(uint32 diff)
             case JAINA:
                 if (instance->GetData(DATA_ALLIANCE_RETREAT))
                 {
-                    me->SetVisible(false);
-                    HideNearPos(me->GetPositionX(), me->GetPositionY());
-                    HideNearPos(5037.76f, -1889.71f);
+                    HideCamp();
                     for (uint8 i = 0; i < 92; ++i)//summon fires
                         me->SummonGameObject(GO_ROARING_FLAME, AllianceFirePos[i][0], AllianceFirePos[i][1], AllianceFirePos[i][2], AllianceFirePos[i][3], QuaternionData(AllianceFirePos[i][4], AllianceFirePos[i][5], AllianceFirePos[i][6], AllianceFirePos[i][7]), 0);
-
                 }
-                else me->SetVisible(true);
                 break;
             case THRALL: //thrall
                 if (instance->GetData(DATA_HORDE_RETREAT))
                 {
-                    me->SetVisible(false);
-                    HideNearPos(me->GetPositionX(), me->GetPositionY());
-                    HideNearPos(5563, -2763.19f);
-                    HideNearPos(5542.2f, -2629.36f);
+                    HideCamp();
                     for (uint8 i = 0; i < 65; ++i)//summon fires
                         me->SummonGameObject(GO_ROARING_FLAME, HordeFirePos[i][0], HordeFirePos[i][1], HordeFirePos[i][2], HordeFirePos[i][3], QuaternionData(HordeFirePos[i][4], HordeFirePos[i][5], HordeFirePos[i][6], HordeFirePos[i][7]), 0);
-
                 }
-                else me->SetVisible(true);
                 break;
         }
-    }
-    if (DoRespawn)
-    {
-        if (RespawnTimer <= diff)
-        {
-            DoRespawn = false;
-            RespawnNearPos(me->GetPositionX(), me->GetPositionY());
-            if (Faction == 0)
-            {
-                RespawnNearPos(5037.76f, -1889.71f);
-            } else if (Faction == 1)
-            {
-                RespawnNearPos(5563, -2763.19f);
-                RespawnNearPos(5542.2f, -2629.36f);
-            }
-            me->SetVisible(true);
-        }else{
-            RespawnTimer -= diff;
-            me->SetVisible(false);
-        }
-        return;
     }
     if (Overrun)
         DoOverrun(Faction, diff);
@@ -781,19 +814,7 @@ void hyjalAI::UpdateAI(uint32 diff)
         {
             IsDummy = true;
             bRetreat = false;
-            HideNearPos(me->GetPositionX(), me->GetPositionY());
-            switch (me->GetEntry())
-            {
-                case JAINA://jaina
-                    HideNearPos(5037.76f, -1889.71f);
-                    break;
-                case THRALL://thrall
-                    HideNearPos(5563, -2763.19f);
-                    HideNearPos(5542.2f, -2629.36f);
-                    HideNearPos(5603.75f, -2853.12f);
-                    break;
-            }
-            me->SetVisible(false);
+            HideCamp();
         } else RetreatTimer -= diff;
     }
 
@@ -802,11 +823,15 @@ void hyjalAI::UpdateAI(uint32 diff)
 
     if (Summon)
     {
-        if (EnemyCount)
+        if (PendingInfernals)
         {
-            EnemyCount = instance->GetData(DATA_TRASH);
-            if (!EnemyCount)
-                NextWaveTimer = 5000;
+            if (InfernalTimer <= diff)
+            {
+                --PendingInfernals;
+                InfernalTimer = urand(1000, 3000);
+                SummonCreature(GIANT_INFERNAL, HordeBase);
+                UpdateEnemyCount();
+            } else InfernalTimer -= diff;
         }
 
         if (NextWaveTimer <= diff)
@@ -826,13 +851,16 @@ void hyjalAI::UpdateAI(uint32 diff)
             if (BossGUID[i])
             {
                 Unit* unit = ObjectAccessor::GetUnit(*me, BossGUID[i]);
-                if (unit && (!unit->IsAlive()))
+                if (!unit)
+                {
+                    FailEvent();
+                    break;
+                }
+
+                if (!unit->IsAlive())
                 {
                     if (BossGUID[i] == BossGUID[0])
-                    {
-                        Talk(INCOMING);
                         FirstBossDead = true;
-                    }
                     else if (BossGUID[i] == BossGUID[1])
                     {
                         Talk(SUCCESS);
@@ -840,7 +868,6 @@ void hyjalAI::UpdateAI(uint32 diff)
                     }
                     EventBegun = false;
                     CheckTimer = 0;
-                    me->SetFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
                     BossGUID[i].Clear();
                     instance->DoUpdateWorldState(WORLD_STATE_ENEMY, 0); // Reset world state for enemies to disable it
                 }
@@ -858,6 +885,11 @@ void hyjalAI::UpdateAI(uint32 diff)
         {
             if (SpellTimer[i] <= diff)
             {
+                // The helpers have to be gone before new ones are called (estimate)
+                if ((Spells[i].SpellId == SPELL_SUMMON_ELEMENTALS && Summons.HasEntry(NPC_WATER_ELEMENTAL)) ||
+                    (Spells[i].SpellId == SPELL_SUMMON_DIRE_WOLF && Summons.HasEntry(NPC_DIRE_WOLF)))
+                    continue;
+
                 if (me->IsNonMeleeSpellCast(false))
                     me->InterruptNonMeleeSpells(false);
 
@@ -892,94 +924,76 @@ void hyjalAI::UpdateAI(uint32 diff)
 
 void hyjalAI::JustDied(Unit* /*killer*/)
 {
-    if (IsDummy)return;
-    me->Respawn();
-    me->SetVisible(false);
-    DoRespawn = true;
-    RespawnTimer = 120000;
+    if (IsDummy)
+        return;
+
     Talk(DEATH);
-    Summons.DespawnAll();//despawn all wave's summons
-    //reset encounter if boss is despawned (ex: thrall is killed, boss despawns, event stucks at inprogress)
-    if (instance->GetData(DATA_RAGEWINTERCHILLEVENT) == IN_PROGRESS)
-        instance->SetData(DATA_RAGEWINTERCHILLEVENT, NOT_STARTED);
-    if (instance->GetData(DATA_ANETHERONEVENT) == IN_PROGRESS)
-        instance->SetData(DATA_ANETHERONEVENT, NOT_STARTED);
-    if (instance->GetData(DATA_KAZROGALEVENT) == IN_PROGRESS)
-        instance->SetData(DATA_KAZROGALEVENT, NOT_STARTED);
-    if (instance->GetData(DATA_AZGALOREVENT) == IN_PROGRESS)
-        instance->SetData(DATA_AZGALOREVENT, NOT_STARTED);
-    instance->SetData(DATA_RESET_RAIDDAMAGE, 0);//reset damage on die
+    FailEvent();
 }
 
-void hyjalAI::HideNearPos(float x, float y)
+void hyjalAI::GetCampDefenders(std::vector<Creature*>& defenders) const
 {
-    // First get all creatures.
-    std::list<Creature*> creatures;
-    Trinity::AllFriendlyCreaturesInGrid creature_check(me);
-    Trinity::CreatureListSearcher<Trinity::AllFriendlyCreaturesInGrid> creature_searcher(me, creatures, creature_check);
-    Cell::VisitGridObjects(x, y, me->GetMap(), creature_searcher, me->GetGridActivationRange());
+    for (auto const& pair : me->GetMap()->GetCreatureBySpawnIdStore())
+        if (pair.second != me && IsCampDefender(pair.second->GetEntry(), Faction == 1))
+            defenders.push_back(pair.second);
+}
 
-    if (!creatures.empty())
+void hyjalAI::HideCamp()
+{
+    std::vector<Creature*> defenders;
+    GetCampDefenders(defenders);
+    defenders.push_back(me);
+
+    for (Creature* defender : defenders)
     {
-        for (std::list<Creature*>::const_iterator itr = creatures.begin(); itr != creatures.end(); ++itr)
-        {
-            (*itr)->SetVisible(false);
-            (*itr)->SetFaction(FACTION_FRIENDLY);//make them friendly so mobs won't attack them
-        }
+        defender->SetVisible(false);
+        defender->SetFaction(FACTION_FRIENDLY);//make them friendly so mobs won't attack them
     }
-}
 
-void hyjalAI::RespawnNearPos(float x, float y)
-{
-    Trinity::RespawnDo u_do;
-    Trinity::WorldObjectWorker<Trinity::RespawnDo> worker(me, u_do);
-    Cell::VisitGridObjects(x, y, me->GetMap(), worker, me->GetGridActivationRange());
+    if (Creature* creature = ObjectAccessor::GetCreature(*me, DummyGuid))
+        creature->DespawnOrUnsummon();
+
+    me->RemoveFlag(UNIT_NPC_FLAGS, UNIT_NPC_FLAG_GOSSIP);
 }
 
 void hyjalAI::WaypointReached(uint32 waypointId, uint32 /*pathId*/)
 {
     if (waypointId == 1 || (waypointId == 0 && me->GetEntry() == THRALL))
     {
-        me->Yell(YELL_HURRY, LANG_UNIVERSAL);
         WaitForTeleport = true;
         TeleportTimer = 20000;
         if (me->GetEntry() == JAINA)
-            DoCast(me, SPELL_MASS_TELEPORT, false);
-        if (me->GetEntry() == THRALL && DummyGuid)
         {
+            Talk(TELEPORT);
+            DoCast(me, SPELL_MASS_TELEPORT, false);
+        }
+        if (me->GetEntry() == THRALL)
+        {
+            Talk(TELEPORT);
             if (Creature* creature = ObjectAccessor::GetCreature(*me, DummyGuid))
             {
-                hyjalAI* ai = ENSURE_AI(hyjalAI, creature->AI());
-                ai->DoMassTeleport = true;
-                ai->MassTeleportTimer = 20000;
+                creature->AI()->Talk(HURRY);
+                creature->AI()->Talk(TELEPORT);
                 creature->CastSpell(me, SPELL_MASS_TELEPORT, false);
             }
         }
-        //do some talking
-        //all alive guards walk near here
-        // First get all creatures.
-        std::list<Creature*> creatures;
-        Trinity::AllFriendlyCreaturesInGrid creature_check(me);
-        Trinity::CreatureListSearcher<Trinity::AllFriendlyCreaturesInGrid> creature_searcher(me, creatures, creature_check);
-        Cell::VisitGridObjects(me, creature_searcher, me->GetGridActivationRange());
 
-        if (!creatures.empty())
+        // Everybody who is still alive gathers round the leader
+        std::vector<Creature*> defenders;
+        GetCampDefenders(defenders);
+        for (Creature* defender : defenders)
         {
-            for (std::list<Creature*>::const_iterator itr = creatures.begin(); itr != creatures.end(); ++itr)
-            {
-                if ((*itr) && (*itr)->IsAlive() && (*itr) != me && (*itr)->GetEntry() != JAINA)
-                {
-                    if (!(*itr)->IsWithinDist(me, 60))
-                        (*itr)->SetWalk(false);
-                    float x, y, z;
-                    (*itr)->SetDefaultMovementType(IDLE_MOTION_TYPE);
-                    (*itr)->GetMotionMaster()->Initialize();
-                    float range = 10;
-                    if (me->GetEntry() == THRALL)range = 20;
-                    me->GetNearPoint(nullptr, x, y, z, range, me->GetAngle((*itr)));
-                    (*itr)->GetMotionMaster()->MovePoint(0, x+irand(-5, 5), y+irand(-5, 5), me->GetPositionZ());
-                }
-            }
+            if (!defender->IsAlive())
+                continue;
+
+            if (!defender->IsWithinDist(me, 60))
+                defender->SetWalk(false);
+
+            float x, y, z;
+            defender->SetDefaultMovementType(IDLE_MOTION_TYPE);
+            defender->GetMotionMaster()->Initialize();
+            me->GetNearPoint(nullptr, x, y, z, me->GetEntry() == THRALL ? 20.0f : 10.0f, me->GetAngle(defender));
+            defender->GetMotionMaster()->MovePoint(0, x+irand(-5, 5), y+irand(-5, 5), me->GetPositionZ());
         }
     }
 }
@@ -990,26 +1004,24 @@ void hyjalAI::DoOverrun(uint32 faction, const uint32 diff)
     {
         if (TeleportTimer <= diff)
         {
-            std::list<Creature*> creatures;
-            Trinity::AllFriendlyCreaturesInGrid creature_check(me);
-            Trinity::CreatureListSearcher<Trinity::AllFriendlyCreaturesInGrid> creature_searcher(me, creatures, creature_check);
-            Cell::VisitGridObjects(me, creature_searcher, me->GetGridActivationRange());
+            std::vector<Creature*> defenders;
+            GetCampDefenders(defenders);
+            if (Creature* creature = ObjectAccessor::GetCreature(*me, DummyGuid))
+                defenders.push_back(creature);
 
-            if (!creatures.empty())
+            for (Creature* defender : defenders)
             {
-                for (std::list<Creature*>::const_iterator itr = creatures.begin(); itr != creatures.end(); ++itr)
-                {
-                    if ((*itr) && (*itr)->IsAlive())
-                    {
-                        (*itr)->CastSpell(*itr, SPELL_TELEPORT_VISUAL, true);
-                        (*itr)->SetFaction(FACTION_FRIENDLY);//make them friendly so mobs won't attack them
-                        (*itr)->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-                    }
-                }
-                DoCast(me, SPELL_TELEPORT_VISUAL);
-                bRetreat = true;
-                RetreatTimer = 1000;
+                if (!defender->IsAlive())
+                    continue;
+
+                defender->CastSpell(defender, SPELL_TELEPORT_VISUAL, true);
+                defender->SetFaction(FACTION_FRIENDLY);//make them friendly so mobs won't attack them
+                defender->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
             }
+
+            DoCast(me, SPELL_TELEPORT_VISUAL, true);
+            bRetreat = true;
+            RetreatTimer = 1000;
 
             WaitForTeleport = false;
             Teleported = true;

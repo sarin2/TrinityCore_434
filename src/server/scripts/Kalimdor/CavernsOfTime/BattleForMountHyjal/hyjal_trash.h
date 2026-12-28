@@ -33,9 +33,18 @@ struct hyjal_trashAI : public EscortAI
 
     void DamageTaken(Unit* done_by, uint32 &damage) override;
 
+    void EnterEvadeMode(EvadeReason why = EVADE_REASON_OTHER) override;
+
+    virtual void StartPath();                               // The way from the place where he appears to the leader of the camp
+
+    void AttackLeader();
+
+    void ResetEncounter(uint32 type);                       // For the bosses
+
     public:
         InstanceScript* instance;
         bool IsEvent;
+        bool go;
         uint32 Delay;
         uint32 LastOverronPos;
         bool IsOverrun;
@@ -44,7 +53,7 @@ struct hyjal_trashAI : public EscortAI
         uint8 faction;
         bool useFlyPath;
         uint32 damageTaken;
-        float DummyTarget[3];
+        uint32 UnreachableTimer;
 
     //private:
 };

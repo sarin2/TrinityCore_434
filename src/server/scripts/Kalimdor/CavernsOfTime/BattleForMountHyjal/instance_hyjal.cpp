@@ -23,16 +23,12 @@ SDCategory: Caverns of Time, Mount Hyjal
 EndScriptData */
 
 #include "ScriptMgr.h"
+#include "CreatureAI.h"
+#include "EventMap.h"
 #include "GameObject.h"
-#include "GameObjectAI.h"
 #include "hyjal.h"
 #include "InstanceScript.h"
-#include "Log.h"
 #include "Map.h"
-#include "Player.h"
-#include "ScriptedCreature.h"
-#include "WorldPacket.h"
-#include "WorldSession.h"
 
 /* Battle of Mount Hyjal encounters:
 0 - Rage Winterchill event
@@ -47,6 +43,11 @@ namespace BattleForMountHyjal
 enum Yells
 {
     YELL_ARCHIMONDE_INTRO = 8
+};
+
+enum Events
+{
+    EVENT_ARCHIMONDE_INTRO = 1
 };
 
 ObjectData const creatureData[] =
@@ -64,25 +65,14 @@ public:
     {
         instance_mount_hyjal_InstanceMapScript(InstanceMap* map) : InstanceScript(map)
         {
-            SetHeaders(DataHeader);
+            // There are no headers: the saved data starts with the states of the bosses
+            SetBossNumber(EncounterCount);
             LoadObjectData(creatureData, nullptr);
-            memset(&m_auiEncounter, 0, sizeof(m_auiEncounter));
 
             RaidDamage = 0;
             Trash = 0;
             hordeRetreat = 0;
             allianceRetreat = 0;
-
-            ArchiYell = false;
-        }
-
-        bool IsEncounterInProgress() const override
-        {
-            for (uint8 i = 0; i < EncounterCount; ++i)
-                if (m_auiEncounter[i] == IN_PROGRESS)
-                    return true;
-
-            return false;
         }
 
         void OnGameObjectCreate(GameObject* go) override
@@ -91,20 +81,11 @@ public:
             {
                 case GO_HORDE_ENCAMPMENT_PORTAL:
                     HordeGate = go->GetGUID();
-                    if (allianceRetreat)
-                        HandleGameObject(ObjectGuid::Empty, true, go);
-                    else
-                        HandleGameObject(ObjectGuid::Empty, false, go);
+                    HandleGameObject(ObjectGuid::Empty, AreDefeated(BOSS_RAGE_WINTERCHILL, BOSS_ANETHERON), go);
                     break;
                 case GO_NIGHT_ELF_VILLAGE_PORTAL:
                     ElfGate = go->GetGUID();
-                    if (hordeRetreat)
-                        HandleGameObject(ObjectGuid::Empty, true, go);
-                    else
-                        HandleGameObject(ObjectGuid::Empty, false, go);
-                    break;
-                case GO_ANCIENT_GEM:
-                    m_uiAncientGemGUID.push_back(go->GetGUID());
+                    HandleGameObject(ObjectGuid::Empty, AreDefeated(BOSS_KAZROGAL, BOSS_AZGALOR), go);
                     break;
             }
         }
@@ -115,23 +96,28 @@ public:
             {
                 case RAGE_WINTERCHILL:
                     RageWinterchill = creature->GetGUID();
+                    InitializeBossState(BOSS_RAGE_WINTERCHILL);
                     break;
                 case ANETHERON:
                     Anetheron = creature->GetGUID();
+                    InitializeBossState(BOSS_ANETHERON);
                     break;
                 case KAZROGAL:
                     Kazrogal = creature->GetGUID();
+                    InitializeBossState(BOSS_KAZROGAL);
                     break;
                 case AZGALOR:
                     Azgalor = creature->GetGUID();
+                    InitializeBossState(BOSS_AZGALOR);
                     break;
                 case ARCHIMONDE:
                     Archimonde = creature->GetGUID();
-                    if (GetData(DATA_AZGALOREVENT) != DONE)
-                        creature->SetVisible(false);
+                    ShowArchimonde(creature, GetBossState(BOSS_AZGALOR) == DONE);
                     break;
                 case JAINA:
-                    JainaProudmoore = creature->GetGUID();
+                    // She also comes to the Horde base to take its defenders away
+                    if (creature->GetSpawnId())
+                        JainaProudmoore = creature->GetGUID();
                     break;
                 case THRALL:
                     Thrall = creature->GetGUID();
@@ -141,7 +127,75 @@ public:
                     break;
             }
 
+            // Nobody returns to an abandoned base
+            if (creature->GetSpawnId())
+            {
+                if ((allianceRetreat && IsCampDefender(creature->GetEntry(), false)) || (hordeRetreat && IsCampDefender(creature->GetEntry(), true)))
+                {
+                    creature->SetVisible(false);
+                    creature->SetFaction(FACTION_FRIENDLY);
+                }
+            }
+
             InstanceScript::OnCreatureCreate(creature);
+        }
+
+        void OnUnitDeath(Unit* unit) override
+        {
+            // Archimonde gets the soul of everybody who falls in the battle against him, no matter what killed him
+            if (unit->GetTypeId() != TYPEID_PLAYER || GetBossState(BOSS_ARCHIMONDE) != IN_PROGRESS)
+                return;
+
+            if (Creature* archimonde = instance->GetCreature(Archimonde))
+                archimonde->AI()->SetGUID(unit->GetGUID(), DATA_FALLEN_PLAYER);
+        }
+
+        bool SetBossState(uint32 id, EncounterState state) override
+        {
+            if (!InstanceScript::SetBossState(id, state))
+                return false;
+
+            if (state == DONE)
+            {
+                switch (id)
+                {
+                    case BOSS_RAGE_WINTERCHILL:
+                    case BOSS_ANETHERON:
+                        HandleGameObject(HordeGate, AreDefeated(BOSS_RAGE_WINTERCHILL, BOSS_ANETHERON));
+                        break;
+                    case BOSS_AZGALOR:
+                        instance->LoadGrid(5581.49f, -3445.63f);
+                        if (Creature* archimonde = instance->GetCreature(Archimonde))
+                            ShowArchimonde(archimonde, true);
+                        events.ScheduleEvent(EVENT_ARCHIMONDE_INTRO, 9s);
+                        [[fallthrough]];
+                    case BOSS_KAZROGAL:
+                        HandleGameObject(ElfGate, AreDefeated(BOSS_KAZROGAL, BOSS_AZGALOR));
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            return true;
+        }
+
+        void Update(uint32 diff) override
+        {
+            events.Update(diff);
+
+            while (uint32 eventId = events.ExecuteEvent())
+            {
+                switch (eventId)
+                {
+                    case EVENT_ARCHIMONDE_INTRO:
+                        if (Creature* archimonde = instance->GetCreature(Archimonde))
+                            archimonde->AI()->Talk(YELL_ARCHIMONDE_INTRO);
+                        break;
+                    default:
+                        break;
+                }
+            }
         }
 
         ObjectGuid GetGuidData(uint32 identifier) const override
@@ -166,66 +220,33 @@ public:
             switch (type)
             {
                 case DATA_RAGEWINTERCHILLEVENT:
-                    m_auiEncounter[0] = data;
+                    SetBossState(BOSS_RAGE_WINTERCHILL, EncounterState(data));
                     break;
                 case DATA_ANETHERONEVENT:
-                    m_auiEncounter[1] = data;
+                    SetBossState(BOSS_ANETHERON, EncounterState(data));
                     break;
                 case DATA_KAZROGALEVENT:
-                    m_auiEncounter[2] = data;
+                    SetBossState(BOSS_KAZROGAL, EncounterState(data));
                     break;
                 case DATA_AZGALOREVENT:
-                    m_auiEncounter[3] = data;
-                    if (data == DONE)
-                    {
-                        instance->LoadGrid(5581.49f, -3445.63f);
-                        if (Creature* archimonde = instance->GetCreature(Archimonde))
-                        {
-                            archimonde->SetVisible(true);
-
-                            if (!ArchiYell)
-                            {
-                                ArchiYell = true;
-                                archimonde->AI()->Talk(YELL_ARCHIMONDE_INTRO);
-
-                            }
-                        }
-                    }
+                    SetBossState(BOSS_AZGALOR, EncounterState(data));
                     break;
                 case DATA_ARCHIMONDEEVENT:
-                    m_auiEncounter[4] = data;
+                    SetBossState(BOSS_ARCHIMONDE, EncounterState(data));
                     break;
                 case DATA_RESET_TRASH_COUNT:
                     Trash = 0;
                     break;
                 case DATA_TRASH:
-                    if (data)
-                        Trash = data;
-                    else
-                        Trash--;
+                    Trash = data;
                     DoUpdateWorldState(WORLD_STATE_ENEMYCOUNT, Trash);
-                    break;
-                case TYPE_RETREAT:
-                    if (data == SPECIAL)
-                    {
-                        if (!m_uiAncientGemGUID.empty())
-                        {
-                            for (GuidList::const_iterator itr = m_uiAncientGemGUID.begin(); itr != m_uiAncientGemGUID.end(); ++itr)
-                            {
-                                //don't know how long it expected
-                                DoRespawnGameObject(*itr, DAY);
-                            }
-                        }
-                    }
                     break;
                 case DATA_ALLIANCE_RETREAT:
                     allianceRetreat = data;
-                    HandleGameObject(HordeGate, true);
                     SaveToDB();
                     break;
                 case DATA_HORDE_RETREAT:
                     hordeRetreat = data;
-                    HandleGameObject(ElfGate, true);
                     SaveToDB();
                     break;
                 case DATA_RAIDDAMAGE:
@@ -237,36 +258,17 @@ public:
                     RaidDamage = 0;
                     break;
             }
-
-             TC_LOG_DEBUG("scripts", "Instance Hyjal: Instance data updated for event %u (Data=%u)", type, data);
-
-            if (data == DONE)
-            {
-                OUT_SAVE_INST_DATA;
-
-                std::ostringstream saveStream;
-                saveStream << m_auiEncounter[0] << ' ' << m_auiEncounter[1] << ' ' << m_auiEncounter[2] << ' '
-                    << m_auiEncounter[3] << ' ' << m_auiEncounter[4]
-                    << ' ' << allianceRetreat << ' ' << hordeRetreat
-                    << ' ' << RaidDamage;
-
-                str_data = saveStream.str();
-
-                SaveToDB();
-                OUT_SAVE_INST_DATA_COMPLETE;
-            }
-
         }
 
         uint32 GetData(uint32 type) const override
         {
             switch (type)
             {
-                case DATA_RAGEWINTERCHILLEVENT: return m_auiEncounter[0];
-                case DATA_ANETHERONEVENT:       return m_auiEncounter[1];
-                case DATA_KAZROGALEVENT:        return m_auiEncounter[2];
-                case DATA_AZGALOREVENT:         return m_auiEncounter[3];
-                case DATA_ARCHIMONDEEVENT:      return m_auiEncounter[4];
+                case DATA_RAGEWINTERCHILLEVENT: return GetBossState(BOSS_RAGE_WINTERCHILL);
+                case DATA_ANETHERONEVENT:       return GetBossState(BOSS_ANETHERON);
+                case DATA_KAZROGALEVENT:        return GetBossState(BOSS_KAZROGAL);
+                case DATA_AZGALOREVENT:         return GetBossState(BOSS_AZGALOR);
+                case DATA_ARCHIMONDEEVENT:      return GetBossState(BOSS_ARCHIMONDE);
                 case DATA_TRASH:                return Trash;
                 case DATA_ALLIANCE_RETREAT:     return allianceRetreat;
                 case DATA_HORDE_RETREAT:        return hordeRetreat;
@@ -275,47 +277,51 @@ public:
             return 0;
         }
 
-        std::string GetSaveData() override
+        void ReadSaveDataMore(std::istringstream& data) override
         {
-            return str_data;
+            data >> allianceRetreat >> hordeRetreat >> RaidDamage;
         }
 
-        void Load(char const* in) override
+        void WriteSaveDataMore(std::ostringstream& data) override
         {
-            if (!in)
-            {
-                OUT_LOAD_INST_DATA_FAIL;
-                return;
-            }
-
-            OUT_LOAD_INST_DATA(in);
-            std::istringstream loadStream(in);
-            loadStream >> m_auiEncounter[0] >> m_auiEncounter[1] >> m_auiEncounter[2] >> m_auiEncounter[3] >> m_auiEncounter[4] >> allianceRetreat >> hordeRetreat >> RaidDamage;
-            for (uint8 i = 0; i < EncounterCount; ++i)
-                if (m_auiEncounter[i] == IN_PROGRESS)                // Do not load an encounter as IN_PROGRESS - reset it instead.
-                    m_auiEncounter[i] = NOT_STARTED;
-            OUT_LOAD_INST_DATA_COMPLETE;
+            data << allianceRetreat << ' ' << hordeRetreat << ' ' << RaidDamage;
         }
 
-        protected:
-            uint32 m_auiEncounter[EncounterCount];
-            std::string str_data;
-            GuidList m_uiAncientGemGUID;
-            ObjectGuid RageWinterchill;
-            ObjectGuid Anetheron;
-            ObjectGuid Kazrogal;
-            ObjectGuid Azgalor;
-            ObjectGuid Archimonde;
-            ObjectGuid JainaProudmoore;
-            ObjectGuid Thrall;
-            ObjectGuid TyrandeWhisperwind;
-            ObjectGuid HordeGate;
-            ObjectGuid ElfGate;
-            uint32 Trash;
-            uint32 hordeRetreat;
-            uint32 allianceRetreat;
-            uint32 RaidDamage;
-            bool ArchiYell;
+    private:
+        bool AreDefeated(uint32 firstBoss, uint32 secondBoss) const
+        {
+            return GetBossState(firstBoss) == DONE && GetBossState(secondBoss) == DONE;
+        }
+
+        // An instance without saved data has no boss states yet, and the first one that is set does not count as a change
+        void InitializeBossState(uint32 id)
+        {
+            if (GetBossState(id) == TO_BE_DECIDED)
+                SetBossState(id, NOT_STARTED);
+        }
+
+        // Archimonde must not attack before he can be seen
+        void ShowArchimonde(Creature* archimonde, bool show)
+        {
+            archimonde->SetVisible(show);
+            archimonde->SetReactState(show ? REACT_AGGRESSIVE : REACT_PASSIVE);
+        }
+
+        EventMap events;
+        ObjectGuid RageWinterchill;
+        ObjectGuid Anetheron;
+        ObjectGuid Kazrogal;
+        ObjectGuid Azgalor;
+        ObjectGuid Archimonde;
+        ObjectGuid JainaProudmoore;
+        ObjectGuid Thrall;
+        ObjectGuid TyrandeWhisperwind;
+        ObjectGuid HordeGate;
+        ObjectGuid ElfGate;
+        uint32 Trash;
+        uint32 hordeRetreat;
+        uint32 allianceRetreat;
+        uint32 RaidDamage;
     };
 
     InstanceScript* GetInstanceScript(InstanceMap* map) const override

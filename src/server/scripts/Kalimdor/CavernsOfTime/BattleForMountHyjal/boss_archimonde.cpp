@@ -17,8 +17,8 @@
 
 /* ScriptData
 SDName: Boss_Archimonde
-SD%Complete: 85
-SDComment: Doomfires not completely offlike due to core limitations for random moving. Tyrande and second phase not fully implemented.
+SD%Complete: 90
+SDComment: Doomfires not completely offlike due to core limitations for random moving.
 SDCategory: Caverns of Time, Mount Hyjal
 EndScriptData */
 
@@ -30,6 +30,7 @@ EndScriptData */
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
 #include "SpellScript.h"
 
 namespace BattleForMountHyjal::Archimonde
@@ -81,6 +82,7 @@ enum Events
     EVENT_AIR_BURST,
     EVENT_DOOMFIRE,
     EVENT_DISTANCE_CHECK,           // This checks if he's too close to the World Tree (75 yards from a point on the tree), if true then he will enrage
+    EVENT_PROTECTION_OF_ELUNE,
     EVENT_SUMMON_WHISP
 };
 
@@ -131,13 +133,24 @@ public:
 
         void JustEngagedWith(Unit* /*who*/) override { }
 
-        void DamageTaken(Unit* /*done_by*/, uint32 &damage) override
+        void DamageTaken(Unit* done_by, uint32 &damage) override
         {
-            damage = 0;
+            if (done_by != me)
+                damage = 0;
+        }
+
+        // The wisps give their lives for the blow
+        void SpellHitTarget(WorldObject* /*target*/, SpellInfo const* spell) override
+        {
+            if (spell->Id == SPELL_ANCIENT_SPARK)
+                me->KillSelf();
         }
 
         void UpdateAI(uint32 diff) override
         {
+            if (!me->IsAlive() || me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+
             if (CheckTimer <= diff)
             {
                 if (Unit* Archimonde = ObjectAccessor::GetUnit(*me, ArchimondeGUID))
@@ -261,7 +274,7 @@ public:
    hardest bit to code. Finger of Death is simply a distance check - if no one is in melee range, then
    select a random target and cast the spell on them. However, if someone IS in melee range, and this
    is NOT the main tank (creature's victim), then we aggro that player and they become the new victim.
-   For Doomfire, we summon a mob (Doomfire Spirit) for the Doomfire mob to follow. It's spirit will
+   For Doomfire, he summons a mob (Doomfire Spirit) for the Doomfire mob to follow. It's spirit will
    randomly select it's target to follow and then we create the random movement making it unpredictable. */
 
 class boss_archimonde : public CreatureScript
@@ -271,7 +284,7 @@ public:
 
     struct boss_archimondeAI : public BossAI
     {
-        boss_archimondeAI(Creature* creature) : BossAI(creature, DATA_ARCHIMONDE)
+        boss_archimondeAI(Creature* creature) : BossAI(creature, BOSS_ARCHIMONDE)
         {
             Initialize();
         }
@@ -294,20 +307,31 @@ public:
 
         void Reset() override
         {
+            if (HasProtected)
+                me->SetReactState(REACT_AGGRESSIVE);
+
             Initialize();
             _Reset();
             me->RemoveAllAuras();                              // Reset Soul Charge auras.
         }
 
+        void EnterEvadeMode(EvadeReason why) override
+        {
+            if (instance->GetBossState(BOSS_ARCHIMONDE) == IN_PROGRESS)
+                instance->SetBossState(BOSS_ARCHIMONDE, FAIL);
+
+            BossAI::EnterEvadeMode(why);
+        }
+
         void JustEngagedWith(Unit* who) override
         {
             BossAI::JustEngagedWith(who);
+            me->InterruptNonMeleeSpells(true);                 // He lets go of the World Tree
             Talk(SAY_AGGRO);
-            events.ScheduleEvent(EVENT_FEAR, 42000);
-            events.ScheduleEvent(EVENT_AIR_BURST, 30000);
-            events.ScheduleEvent(EVENT_GRIP_OF_THE_LEGION, urand(5000, 25000));
-            events.ScheduleEvent(EVENT_DOOMFIRE, 20000);
-            events.ScheduleEvent(EVENT_UNLEASH_SOUL_CHARGE, urand(2000, 30000));
+            events.ScheduleEvent(EVENT_FEAR, urand(35000, 50000));
+            events.ScheduleEvent(EVENT_AIR_BURST, urand(11000, 25000));
+            events.ScheduleEvent(EVENT_GRIP_OF_THE_LEGION, 6000);
+            events.ScheduleEvent(EVENT_DOOMFIRE, 10000);
             events.ScheduleEvent(EVENT_FINGER_OF_DEATH, 15000);
             events.ScheduleEvent(EVENT_HAND_OF_DEATH, 600000);
             events.ScheduleEvent(EVENT_DISTANCE_CHECK, 30000);
@@ -318,6 +342,8 @@ public:
             switch (eventId)
             {
                 case EVENT_HAND_OF_DEATH:
+                    if (!Enraged)
+                        DoAction(ACTION_ENRAGE);
                     DoCastAOE(SPELL_HAND_OF_DEATH);
                     events.ScheduleEvent(EVENT_HAND_OF_DEATH, 2000);
                     break;
@@ -333,27 +359,24 @@ public:
                         break;
 
                     uint32 const chargeSpell = Trinity::Containers::SelectRandomContainerElement(charges);
-                    me->InterruptNonMeleeSpells(false);
-                    me->RemoveAuraFromStack(chargeSpell);
-                    switch (chargeSpell)
-                    {
-                        case SPELL_SOUL_CHARGE_RED:
-                            DoCastVictim(SPELL_UNLEASH_SOUL_RED);
-                            break;
-                        case SPELL_SOUL_CHARGE_YELLOW:
-                            DoCastVictim(SPELL_UNLEASH_SOUL_YELLOW);
-                            break;
-                        default:
-                            DoCastVictim(SPELL_UNLEASH_SOUL_GREEN);
-                            break;
-                    }
-                    events.RescheduleEvent(EVENT_UNLEASH_SOUL_CHARGE, urand(2000, 30000));
+                    uint32 unleashSpell = SPELL_UNLEASH_SOUL_GREEN;
+                    if (chargeSpell == SPELL_SOUL_CHARGE_RED)
+                        unleashSpell = SPELL_UNLEASH_SOUL_RED;
+                    else if (chargeSpell == SPELL_SOUL_CHARGE_YELLOW)
+                        unleashSpell = SPELL_UNLEASH_SOUL_YELLOW;
+
+                    // The three spells share a cooldown, the souls of several players come one after the other
+                    if (DoCastVictim(unleashSpell) == SPELL_CAST_OK)
+                        me->RemoveAuraFromStack(chargeSpell);
+                    else
+                        events.ScheduleEvent(EVENT_UNLEASH_SOUL_CHARGE, 1000);
                     break;
                 }
                 case EVENT_FINGER_OF_DEATH:
                     if (!SelectTarget(SELECT_TARGET_RANDOM, 0, 5.0f)) // Checks if there are no targets in melee range
                     {
-                        DoCast(SelectTarget(SELECT_TARGET_RANDOM, 0), SPELL_FINGER_OF_DEATH);
+                        if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
+                            DoCast(target, SPELL_FINGER_OF_DEATH);
                         events.ScheduleEvent(EVENT_FINGER_OF_DEATH, 1000);
                     }
                     else
@@ -362,25 +385,32 @@ public:
                 case EVENT_GRIP_OF_THE_LEGION:
                     if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0))
                         DoCast(target, SPELL_GRIP_OF_THE_LEGION);
-                    events.ScheduleEvent(EVENT_GRIP_OF_THE_LEGION, urand(5000, 25000));
+                    events.ScheduleEvent(EVENT_GRIP_OF_THE_LEGION, urand(3000, 20000));
                     break;
                 case EVENT_AIR_BURST:
-                    Talk(SAY_AIR_BURST);
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1))
-                        DoCast(target, SPELL_AIR_BURST); //not on tank
-                    events.ScheduleEvent(EVENT_AIR_BURST, urand(25000, 40000));
+                    // Shares a cooldown with his Fear, whatever comes too early is made up for
+                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 1)) //not on tank
+                    {
+                        if (DoCast(target, SPELL_AIR_BURST) != SPELL_CAST_OK)
+                        {
+                            events.ScheduleEvent(EVENT_AIR_BURST, 1000);
+                            break;
+                        }
+                        Talk(SAY_AIR_BURST);
+                    }
+                    events.ScheduleEvent(EVENT_AIR_BURST, urand(12000, 40000));
                     break;
                 case EVENT_FEAR:
-                    DoCastAOE(SPELL_FEAR);
-                    events.ScheduleEvent(EVENT_FEAR, 42000);
+                    if (DoCastAOE(SPELL_FEAR) == SPELL_CAST_OK)
+                        events.ScheduleEvent(EVENT_FEAR, urand(38000, 55000));
+                    else
+                        events.ScheduleEvent(EVENT_FEAR, 1000);
                     break;
                 case EVENT_DOOMFIRE:
-                    Talk(SAY_DOOMFIRE);
-                    if (Unit* temp = SelectTarget(SELECT_TARGET_RANDOM, 1))
-                        SummonDoomfire(temp);
-                    else
-                        SummonDoomfire(me->GetVictim());
-                    events.ScheduleEvent(EVENT_DOOMFIRE, 20000);
+                    if (roll_chance_i(40))
+                        Talk(SAY_DOOMFIRE);
+                    DoCastAOE(SPELL_DOOMFIRE_STRIKE);
+                    events.ScheduleEvent(EVENT_DOOMFIRE, 10000);
                     break;
                 case EVENT_DISTANCE_CHECK:
                     if (Creature* channelTrigger = instance->GetCreature(DATA_CHANNEL_TARGET))
@@ -388,18 +418,24 @@ public:
                         if (!Enraged && me->IsWithinDistInMap(channelTrigger, 75.0f))
                         {
                             // too close to the World Tree, he wipes out the raid
-                            DoAction(ACTION_ENRAGE);
                             events.RescheduleEvent(EVENT_HAND_OF_DEATH, 1000);
                         }
                     }
                     events.ScheduleEvent(EVENT_DISTANCE_CHECK, 5000);
                     break;
+                case EVENT_PROTECTION_OF_ELUNE:
+                    // All members of raid must get this buff
+                    DoCastAOE(SPELL_PROTECTION_OF_ELUNE, true);
+                    break;
                 case EVENT_SUMMON_WHISP:
-                    DoSpawnCreature(NPC_ANCIENT_WISP, float(rand32() % 40), float(rand32() % 40), 0, 0, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 15000);
-                    ++WispCount;
                     if (WispCount >= 30)
+                    {
                         me->KillSelf();
-                    events.ScheduleEvent(EVENT_SUMMON_WHISP, 1500);
+                        break;
+                    }
+                    ++WispCount;
+                    me->SummonCreature(NPC_ANCIENT_WISP, me->GetRandomNearPosition(20.0f), TEMPSUMMON_CORPSE_TIMED_DESPAWN, 3000);
+                    events.ScheduleEvent(EVENT_SUMMON_WHISP, 750);
                     break;
                 default:
                     break;
@@ -408,68 +444,96 @@ public:
 
         void DamageTaken(Unit* /*attacker*/, uint32 &damage) override
         {
-            if (me->HealthBelowPctDamaged(10, damage))
+            if (!HasProtected && !me->HealthBelowPctDamaged(10, damage))
+                return;
+
+            // His health stops at 10 %, the last blow belongs to the wisps
+            uint32 const healthLeft = me->CountPctFromMaxHealth(10);
+            damage = me->GetHealth() > healthLeft ? me->GetHealth() - healthLeft : 0;
+
+            // He has lost: he only stands there until the wisps have killed him
+            if (!HasProtected)
             {
-                if (!Enraged)
-                    DoAction(ACTION_ENRAGE);
-
-                if (!HasProtected)
-                {
-                    me->GetMotionMaster()->Clear(false);
-                    me->GetMotionMaster()->MoveIdle();
-
-                    // All members of raid must get this buff
-                    DoCastAOE(SPELL_PROTECTION_OF_ELUNE, true);
-                    HasProtected = true;
-                    events.ScheduleEvent(EVENT_SUMMON_WHISP, 1500);
-                }
+                HasProtected = true;
+                events.Reset();
+                me->InterruptNonMeleeSpells(true);
+                me->SetReactState(REACT_PASSIVE);
+                me->AttackStop();
+                me->GetMotionMaster()->Clear(false);
+                me->GetMotionMaster()->MoveIdle();
+                Talk(SAY_DEATH);
+                events.ScheduleEvent(EVENT_PROTECTION_OF_ELUNE, 1000);
+                events.ScheduleEvent(EVENT_SUMMON_WHISP, 3000);
             }
         }
 
         void KilledUnit(Unit* victim) override
         {
-            Talk(SAY_SLAY);
-
             if (victim->GetTypeId() == TYPEID_PLAYER)
-            {
-                switch (victim->getClass())
-                {
-                    case CLASS_PRIEST:
-                    case CLASS_PALADIN:
-                    case CLASS_WARLOCK:
-                        victim->CastSpell(me, SPELL_SOUL_CHARGE_RED, true);
-                        break;
-                    case CLASS_MAGE:
-                    case CLASS_ROGUE:
-                    case CLASS_WARRIOR:
-                        victim->CastSpell(me, SPELL_SOUL_CHARGE_YELLOW, true);
-                        break;
-                    case CLASS_DRUID:
-                    case CLASS_SHAMAN:
-                    case CLASS_HUNTER:
-                        victim->CastSpell(me, SPELL_SOUL_CHARGE_GREEN, true);
-                        break;
-                }
+                Talk(SAY_SLAY);
+        }
 
-                events.ScheduleEvent(EVENT_UNLEASH_SOUL_CHARGE, urand(2000, 30000));
+        void SetGUID(ObjectGuid const& guid, int32 id) override
+        {
+            if (id != DATA_FALLEN_PLAYER || HasProtected)
+                return;
+
+            Player* player = ObjectAccessor::GetPlayer(*me, guid);
+            if (!player)
+                return;
+
+            switch (player->getClass())
+            {
+                case CLASS_PRIEST:
+                case CLASS_MAGE:
+                case CLASS_WARLOCK:
+                    player->CastSpell(me, SPELL_SOUL_CHARGE_RED, true);
+                    break;
+                case CLASS_WARRIOR:
+                case CLASS_ROGUE:
+                case CLASS_PALADIN:
+                    player->CastSpell(me, SPELL_SOUL_CHARGE_YELLOW, true);
+                    break;
+                case CLASS_DRUID:
+                case CLASS_SHAMAN:
+                case CLASS_HUNTER:
+                    player->CastSpell(me, SPELL_SOUL_CHARGE_GREEN, true);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        void SpellHit(WorldObject* /*caster*/, SpellInfo const* spell) override
+        {
+            switch (spell->Id)
+            {
+                case SPELL_SOUL_CHARGE_RED:
+                case SPELL_SOUL_CHARGE_YELLOW:
+                case SPELL_SOUL_CHARGE_GREEN:
+                    if (me->IsEngaged() && !HasProtected)
+                        events.ScheduleEvent(EVENT_UNLEASH_SOUL_CHARGE, urand(3000, 7000));
+                    break;
+                default:
+                    break;
             }
         }
 
         void JustReachedHome() override
         {
+            _JustReachedHome();
             DoAction(ACTION_CHANNEL_WORLD_TREE);
         }
 
         void JustDied(Unit* /*killer*/) override
         {
-            Talk(SAY_DEATH);
             _JustDied();
-            // @todo: remove this when instance script gets updated, kept for compatibility only
-            instance->SetData(DATA_ARCHIMONDEEVENT, DONE);
         }
 
         void JustSummoned(Creature* summoned) override
         {
+            summons.Summon(summoned);
+
             switch (summoned->GetEntry())
             {
                 case NPC_ANCIENT_WISP:
@@ -511,21 +575,6 @@ public:
             }
         }
 
-        //this is code doing close to what the summoning spell would do (spell 31903)
-        void SummonDoomfire(Unit* target)
-        {
-            if (!target)
-                return;
-
-            me->SummonCreature(NPC_DOOMFIRE_SPIRIT,
-                target->GetPositionX()+15.0f, target->GetPositionY()+15.0f, target->GetPositionZ(), 0,
-                TEMPSUMMON_TIMED_DESPAWN, 27000);
-
-            me->SummonCreature(NPC_DOOMFIRE,
-                target->GetPositionX()-15.0f, target->GetPositionY()-15.0f, target->GetPositionZ(), 0,
-                TEMPSUMMON_TIMED_DESPAWN, 27000);
-        }
-
     private:
         ObjectGuid DoomfireSpiritGUID;
         uint8 WispCount;
@@ -537,6 +586,78 @@ public:
     {
         return GetHyjalAI<boss_archimondeAI>(creature);
     }
+};
+
+// 32045 - Soul Charge
+// 32051 - Soul Charge
+// 32052 - Soul Charge
+class spell_archimonde_soul_charge : public SpellScriptLoader
+{
+    public:
+        spell_archimonde_soul_charge() : SpellScriptLoader("spell_archimonde_soul_charge") { }
+
+        class spell_archimonde_soul_charge_AuraScript : public AuraScript
+        {
+            // Every other spell would use up all souls at once, only the unleashing itself takes them away
+            bool CheckProc(ProcEventInfo& /*eventInfo*/)
+            {
+                return false;
+            }
+
+            void Register() override
+            {
+                DoCheckProc.Register(&spell_archimonde_soul_charge_AuraScript::CheckProc);
+            }
+        };
+
+        AuraScript* GetAuraScript() const override
+        {
+            return new spell_archimonde_soul_charge_AuraScript();
+        }
+};
+
+// 31944 - Doomfire
+class spell_archimonde_doomfire : public SpellScriptLoader
+{
+    public:
+        spell_archimonde_doomfire() : SpellScriptLoader("spell_archimonde_doomfire") { }
+
+        class spell_archimonde_doomfire_AuraScript : public AuraScript
+        {
+            // The triggered spell is empty: the burn itself does the damage, every tick a little less until it goes out
+            void HandlePeriodic(AuraEffect const* aurEff)
+            {
+                PreventDefaultAction();
+
+                Unit* target = GetTarget();
+                Unit* caster = GetCaster();
+                if (!caster || !target->IsAlive() || !aurEff->GetTotalTicks())
+                    return;
+
+                if (target->IsImmunedToDamage(GetSpellInfo()))
+                {
+                    caster->SendSpellDamageImmune(target, GetId());
+                    return;
+                }
+
+                int32 const damage = aurEff->GetAmount() * int32(aurEff->GetRemainingTicks() + 1) / int32(aurEff->GetTotalTicks());
+                SpellNonMeleeDamage damageInfo(caster, target, GetId(), GetSpellInfo()->GetSchoolMask());
+                caster->CalculateSpellDamageTaken(&damageInfo, damage, GetSpellInfo());
+                Unit::DealDamageMods(target, damageInfo.damage, &damageInfo.absorb);
+                caster->SendSpellNonMeleeDamageLog(&damageInfo);
+                caster->DealSpellDamage(&damageInfo, true);
+            }
+
+            void Register() override
+            {
+                OnEffectPeriodic.Register(&spell_archimonde_doomfire_AuraScript::HandlePeriodic, EFFECT_1, SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+            }
+        };
+
+        AuraScript* GetAuraScript() const override
+        {
+            return new spell_archimonde_doomfire_AuraScript();
+        }
 };
 
 // 39142 - Drain World Tree Dummy
@@ -579,5 +700,7 @@ void AddSC_boss_archimonde()
     new npc_doomfire();
     new npc_doomfire_targetting();
     new npc_ancient_wisp();
+    new spell_archimonde_soul_charge();
+    new spell_archimonde_doomfire();
     new spell_archimonde_drain_world_tree_dummy();
 }

@@ -33,7 +33,8 @@ enum Spells
     SPELL_VAMPIRIC_AURA_HEAL    = 31285,
     SPELL_INFERNO               = 31299,
     SPELL_IMMOLATION            = 31303,
-    SPELL_INFERNO_EFFECT        = 31302
+    SPELL_INFERNO_EFFECT        = 31302,
+    SPELL_BERSERK               = 26662
 };
 
 enum Texts
@@ -57,15 +58,15 @@ public:
         {
             Initialize();
             instance = creature->GetInstanceScript();
-            go = false;
         }
 
         void Initialize()
         {
-            SwarmTimer = 45000;
-            SleepTimer = 60000;
+            SwarmTimer = 10000;
+            SleepTimer = 40000;
             AuraTimer = 5000;
-            InfernoTimer = 45000;
+            InfernoTimer = urand(35000, 45000);
+            BerserkTimer = 600000;
             damageTaken = 0;
         }
 
@@ -73,14 +74,12 @@ public:
         uint32 SleepTimer;
         uint32 AuraTimer;
         uint32 InfernoTimer;
-        bool go;
-
+        uint32 BerserkTimer;
         void Reset() override
         {
             Initialize();
 
-            if (IsEvent)
-                instance->SetData(DATA_ANETHERONEVENT, NOT_STARTED);
+            ResetEncounter(DATA_ANETHERONEVENT);
         }
 
         void JustEngagedWith(Unit* /*who*/) override
@@ -100,11 +99,7 @@ public:
         void WaypointReached(uint32 waypointId, uint32 /*pathId*/) override
         {
             if (waypointId == 7)
-            {
-                Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_JAINAPROUDMOORE));
-                if (target && target->IsAlive())
-                    AddThreat(target, 0.0f);
-            }
+                AttackLeader();
         }
 
         void JustDied(Unit* killer) override
@@ -117,25 +112,7 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
-            if (IsEvent)
-            {
-                //Must update EscortAI
-                EscortAI::UpdateAI(diff);
-                if (!go)
-                {
-                    go = true;
-                    AddWaypoint(0, 4896.08f,    -1576.35f,    1333.65f);
-                    AddWaypoint(1, 4898.68f,    -1615.02f,    1329.48f);
-                    AddWaypoint(2, 4907.12f,    -1667.08f,    1321.00f);
-                    AddWaypoint(3, 4963.18f,    -1699.35f,    1340.51f);
-                    AddWaypoint(4, 4989.16f,    -1716.67f,    1335.74f);
-                    AddWaypoint(5, 5026.27f,    -1736.89f,    1323.02f);
-                    AddWaypoint(6, 5037.77f,    -1770.56f,    1324.36f);
-                    AddWaypoint(7, 5067.23f,    -1789.95f,    1321.17f);
-                    Start(false, true);
-                    SetDespawnAtEnd(false);
-                }
-            }
+            hyjal_trashAI::UpdateAI(diff);
 
             //Return since we have no target
             if (!UpdateVictim())
@@ -143,21 +120,25 @@ public:
 
             if (SwarmTimer <= diff)
             {
-                if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true))
-                    DoCast(target, SPELL_CARRION_SWARM);
-
-                SwarmTimer = urand(45000, 60000);
-                Talk(SAY_SWARM);
+                Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 60, true);
+                if (target && DoCast(target, SPELL_CARRION_SWARM) == SPELL_CAST_OK)
+                {
+                    SwarmTimer = urand(11000, 16000);
+                    if (roll_chance_i(33)) // Estimate
+                        Talk(SAY_SWARM);
+                }
+                else
+                    SwarmTimer = 500;
             } else SwarmTimer -= diff;
 
             if (SleepTimer <= diff)
             {
-                for (uint8 i = 0; i < 3; ++i)
-                {
-                    if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true))
-                        target->CastSpell(target, SPELL_SLEEP, true);
-                }
-                SleepTimer = 60000;
+                std::list<Unit*> targets;
+                SelectTargetList(targets, 3, SELECT_TARGET_RANDOM, 0, 100.0f, true);
+                for (Unit* target : targets)
+                    target->CastSpell(target, SPELL_SLEEP, true);
+
+                SleepTimer = urand(25000, 50000);
                 Talk(SAY_SLEEP);
             } else SleepTimer -= diff;
             if (AuraTimer <= diff)
@@ -167,10 +148,20 @@ public:
             } else AuraTimer -= diff;
             if (InfernoTimer <= diff)
             {
-                DoCast(SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true), SPELL_INFERNO);
-                InfernoTimer = 45000;
-                Talk(SAY_INFERNO);
+                Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 100, true);
+                if (target && DoCast(target, SPELL_INFERNO) == SPELL_CAST_OK)
+                {
+                    InfernoTimer = urand(55000, 62000);
+                    Talk(SAY_INFERNO);
+                }
+                else
+                    InfernoTimer = 500;
             } else InfernoTimer -= diff;
+            if (BerserkTimer <= diff)
+            {
+                DoCast(me, SPELL_BERSERK, true);
+                BerserkTimer = 600000;
+            } else BerserkTimer -= diff;
 
             DoMeleeAttackIfReady();
         }

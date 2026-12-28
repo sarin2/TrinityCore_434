@@ -17,6 +17,8 @@
 
 #include "ScriptMgr.h"
 #include "hyjal_trash.h"
+#include "CellImpl.h"
+#include "GridNotifiersImpl.h"
 #include "hyjalAI.h"
 #include "InstanceScript.h"
 #include "MotionMaster.h"
@@ -46,6 +48,45 @@ enum Spells
     SPELL_FROST_BREATH      = 31688,
     SPELL_GARGOYLE_STRIKE   = 31664,
     SPELL_EXPLODING_SHOT    = 7896,
+};
+
+enum Texts
+{
+    // Shadowy Necromancer
+    SAY_RAISE_DEAD          = 0,
+    SAY_NECROMANCER_DEATH   = 1,
+    SAY_NECROMANCER_SLAY    = 2,
+
+    // Alliance Rifleman
+    SAY_RIFLEMAN_AGGRO      = 0,
+    SAY_RIFLEMAN_DEATH      = 1,
+    SAY_RIFLEMAN_SLAY       = 2
+};
+
+enum Misc
+{
+    NPC_SKELETON_INVADER    = 17902,
+    NPC_SKELETON_MAGE       = 17903,
+    MAX_SKELETONS           = 6,        // Estimate
+    CHANCE_RAISE_DEAD_LINE  = 50,       // Estimate
+    CHANCE_NECROMANCER_LINE = 30,       // Estimate
+    CHANCE_RIFLEMAN_LINE    = 20,       // Estimate
+    TIME_UNREACHABLE        = 10000     // Estimate
+};
+
+class DeadCreatureInRangeCheck
+{
+    public:
+        DeadCreatureInRangeCheck(WorldObject const* object, float range) : _object(object), _range(range) { }
+
+        bool operator()(Creature* creature) const
+        {
+            return !creature->IsAlive() && _object->IsWithinDist(creature, _range, false);
+        }
+
+    private:
+        WorldObject const* _object;
+        float _range;
 };
 
 float HordeWPs[8][3]=//basic waypoints from spawn to leader
@@ -92,7 +133,7 @@ float FlyPathWPs[3][3]=//waypoints for the gargoyls and frost wyrms in horde bas
     {5456.67f, -2725.48f, 1493.08f}
 };
 
-float AllianceOverrunWP[55][3]=//waypoints in the alliance base used in the end in the cleaning wave
+float AllianceOverrunWP[50][3]=//waypoints in the alliance base used in the end in the cleaning wave
 {
     {4976.37f, -1708.02f, 1339.43f}, //0spawn
     {4994.83f, -1725.52f, 1333.25f}, //1 start
@@ -143,13 +184,7 @@ float AllianceOverrunWP[55][3]=//waypoints in the alliance base used in the end 
     {5289.15f, -2219.06f, 1291.12f}, //46 garg2
     {5202.07f, -2136.10f, 1305.07f}, //47 garg3
     {5071.52f, -2425.63f, 1454.48f}, //48 garg4
-    {5120.65f, -2467.92f, 1463.93f}, //49 garg5
-    {5283.04f, -2043.26f, 1300.11f}, //50 garg target1
-    {5313.22f, -2207.60f, 1290.06f}, //51 garg target2
-    {5180.41f, -2121.87f, 1292.62f}, //52 garg target3
-    {5088.68f, -2432.04f, 1441.73f}, //53 garg target4
-    {5111.26f, -2454.73f, 1449.63f}//54 garg target5
-
+    {5120.65f, -2467.92f, 1463.93f}  //49 garg5
 };
 
 float HordeOverrunWP[21][3]=//waypoints in the horde base used in the end in the cleaning wave
@@ -181,6 +216,7 @@ hyjal_trashAI::hyjal_trashAI(Creature* creature) : EscortAI(creature)
 {
     instance = creature->GetInstanceScript();
     IsEvent = false;
+    go = false;
     Delay = 0;
     LastOverronPos = 0;
     IsOverrun = false;
@@ -189,7 +225,8 @@ hyjal_trashAI::hyjal_trashAI(Creature* creature) : EscortAI(creature)
     faction = 0;
     useFlyPath = false;
     damageTaken = 0;
-    memset(DummyTarget, 0, sizeof(DummyTarget));
+    UnreachableTimer = 0;
+    SetRun(true);                                           // The way points take over the way of moving when they are added
     Reset();
 }
 
@@ -202,19 +239,13 @@ void hyjal_trashAI::DamageTaken(Unit* done_by, uint32 &damage)
     }
 }
 
-void hyjal_trashAI::UpdateAI(uint32 /*diff*/)
+void hyjal_trashAI::UpdateAI(uint32 diff)
 {
     if (IsOverrun && !SetupOverrun)
     {
         SetupOverrun = true;
         if (faction == 0)
         {
-            if (me->GetEntry() == GARGOYLE)
-            {
-                DummyTarget[0] = AllianceOverrunWP[50+OverrunType][0]; //+OverrunType 0 - 4
-                DummyTarget[1] = AllianceOverrunWP[50+OverrunType][1];
-                DummyTarget[2] = AllianceOverrunWP[50+OverrunType][2];
-            }
             if (me->GetEntry() == ABOMINATION)
             {
                 for (uint8 i = 0; i < 4; ++i)
@@ -397,13 +428,77 @@ void hyjal_trashAI::UpdateAI(uint32 /*diff*/)
             }
         }
     }
+
+    if (IsEvent || IsOverrun)
+        EscortAI::UpdateAI(diff);
+
+    if (!IsEvent || !me->IsAlive() || me->IsInEvadeMode())
+        return;
+
+    // The core never lets go of a target out of reach in a raid, the wave would never end
+    if (me->IsEngaged() && !me->isWorldBoss() && me->CanNotReachTarget())
+    {
+        UnreachableTimer += diff;
+        if (UnreachableTimer < TIME_UNREACHABLE)
+            return;
+
+        EnterEvadeMode(EVADE_REASON_NO_PATH);
+    }
+    UnreachableTimer = 0;
+
+    if (me->IsEngaged() || me->IsInEvadeMode())
+        return;
+
+    if (!go)
+    {
+        go = true;
+        StartPath();
+    }
+    else if (!HasEscortState(STATE_ESCORT_ESCORTING))
+        AttackLeader();                                     // The way is over, whoever comes back from a fight goes on with the leader
+}
+
+void hyjal_trashAI::EnterEvadeMode(EvadeReason why)
+{
+    bool const onTheWay = HasEscortState(STATE_ESCORT_ESCORTING);
+
+    EscortAI::EnterEvadeMode(why);
+
+    // Whoever is still on his way only returns to it and is not reset by the escort script
+    if (onTheWay)
+        Reset();
+}
+
+void hyjal_trashAI::StartPath()
+{
+    float const (*path)[3] = faction == 1 ? HordeWPs : AllianceWPs;
+    for (uint8 i = 0; i < 8; ++i)
+        AddWaypoint(i, path[i][0]+irand(-3, 3), path[i][1]+irand(-3, 3), path[i][2]);
+
+    Start(false, true);
+    SetDespawnAtEnd(false);
+}
+
+void hyjal_trashAI::AttackLeader()
+{
+    Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(faction == 1 ? DATA_THRALL : DATA_JAINAPROUDMOORE));
+    if (target && target->IsAlive())
+        AddThreat(target, 0.0f);
+}
+
+void hyjal_trashAI::ResetEncounter(uint32 type)
+{
+    if (!IsEvent)
+        return;
+
+    if (instance->GetData(type) == IN_PROGRESS)
+        instance->SetData(type, FAIL);
+
+    instance->SetData(type, NOT_STARTED);
 }
 
 void hyjal_trashAI::JustDied(Unit* /*killer*/)
 {
-    if (IsEvent && !me->isWorldBoss())
-        instance->SetData(DATA_TRASH, 0);//signal trash is dead
-
     if ((instance->GetData(DATA_RAIDDAMAGE) < MINRAIDDAMAGE && !me->isWorldBoss()) || (damageTaken < me->GetMaxHealth()/4 && me->isWorldBoss()))
         me->RemoveFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);//no loot
 }
@@ -421,16 +516,13 @@ public:
             meteor = false;//call once!
             CanMove = false;
             Delay = rand32() % 30000;
-            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE);
-            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
+            me->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_NOT_SELECTABLE);
             me->SetDisplayId(MODEL_INVIS);
-            go = false;
             Reset();
         }
 
         bool meteor;
         bool CanMove;
-        bool go;
         uint32 spawnTimer;
         uint32 FlameBuffetTimer;
         bool imol;
@@ -447,14 +539,14 @@ public:
         void WaypointReached(uint32 waypointId, uint32 /*pathId*/) override
         {
             if (waypointId == 0 && !IsOverrun)
-            {
-                if (instance->GetData(DATA_ALLIANCE_RETREAT))//2.alliance boss down, attack thrall
-                {
-                    Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_THRALL));
-                    if (target && target->IsAlive())
-                        AddThreat(target, 0.0f);
-                }
-            }
+                AttackLeader();
+        }
+
+        void StartPath() override
+        {
+            AddWaypoint(0, HordeWPs[7][0]+irand(-3, 3),    HordeWPs[7][1]+irand(-3, 3),    HordeWPs[7][2]);//HordeWPs[7] infront of thrall
+            Start(true, true);
+            SetDespawnAtEnd(false);
         }
 
         void UpdateAI(uint32 diff) override
@@ -468,7 +560,7 @@ public:
             }
             if (!meteor)
             {
-                if (Creature* trigger = me->SummonCreature(NPC_WORLD_TRIGGER_TINY, me->GetPositionWithOffset({ 8.0f, 8.0f, frand(25.0f, 35.0f), 0.0f }), TEMPSUMMON_TIMED_DESPAWN, 1000))
+                if (Creature* trigger = me->SummonCreature(NPC_WORLD_TRIGGER_TINY, me->GetPositionWithOffset({ 8.0f, 8.0f, frand(25.0f, 35.0f), 0.0f }), TEMPSUMMON_TIMED_DESPAWN, 5000))
                 {
                     trigger->SetVisible(false);
                     trigger->SetFaction(me->GetFaction());
@@ -484,30 +576,12 @@ public:
                     me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_SELECTABLE);
                     me->SetDisplayId(me->GetUInt32Value(UNIT_FIELD_NATIVEDISPLAYID));
                     CanMove = true;
-                    if (instance->GetData(DATA_ALLIANCE_RETREAT) && !instance->GetData(DATA_HORDE_RETREAT))
-                    {
-                        Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_THRALL));
-                        if (target && target->IsAlive())
-                            AddThreat(target, 0.0f);
-                    } else if (instance->GetData(DATA_ALLIANCE_RETREAT) && instance->GetData(DATA_HORDE_RETREAT)){
-                        //do overrun
-                    }
+                    if (IsEvent)
+                        AttackLeader();
                 } else spawnTimer -= diff;
             }
             if (!CanMove)return;
             hyjal_trashAI::UpdateAI(diff);
-            if (IsEvent || IsOverrun)
-                EscortAI::UpdateAI(diff);
-            if (IsEvent)
-            {
-                if (!go)
-                {
-                    go = true;
-                    AddWaypoint(0, HordeWPs[7][0]+irand(-3, 3),    HordeWPs[7][1]+irand(-3, 3),    HordeWPs[7][2]);//HordeWPs[7] infront of thrall
-                    Start(true, true);
-                    SetDespawnAtEnd(false);
-                }
-            }
 
             if (!UpdateVictim())
                 return;
@@ -541,11 +615,9 @@ public:
         npc_abominationAI(Creature* creature) : hyjal_trashAI(creature)
         {
             instance = creature->GetInstanceScript();
-            go = false;
             Reset();
         }
 
-        bool go;
         uint32 KnockDownTimer;
         void Reset() override
         {
@@ -555,20 +627,7 @@ public:
         void WaypointReached(uint32 waypointId, uint32 /*pathId*/) override
         {
             if (waypointId == 7 && !IsOverrun)
-            {
-                if (instance->GetData(DATA_ALLIANCE_RETREAT))//2.alliance boss down, attack thrall
-                {
-                    Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_THRALL));
-                    if (target && target->IsAlive())
-                        AddThreat(target, 0.0f);
-                }
-                else
-                {
-                    Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_JAINAPROUDMOORE));
-                    if (target && target->IsAlive())
-                        AddThreat(target, 0.0f);
-                }
-            }
+                AttackLeader();
             if (waypointId == LastOverronPos && IsOverrun)
             {
                 if ((faction == 0 && LastOverronPos == 17) || (faction == 1 && LastOverronPos == 21))
@@ -583,28 +642,6 @@ public:
         void UpdateAI(uint32 diff) override
         {
             hyjal_trashAI::UpdateAI(diff);
-            if (IsEvent || IsOverrun)
-                EscortAI::UpdateAI(diff);
-            if (IsEvent)
-            {
-                if (!go)
-                {
-                    go = true;
-                    if (instance->GetData(DATA_ALLIANCE_RETREAT))//2.alliance boss down, use horde WPs
-                    {
-                        for (uint8 i = 0; i < 8; ++i)
-                            AddWaypoint(i, HordeWPs[i][0]+irand(-3, 3),    HordeWPs[i][1]+irand(-3, 3),    HordeWPs[i][2]);
-                        Start(false, true);
-                        SetDespawnAtEnd(false);
-                    }else//use alliance WPs
-                    {
-                        for (uint8 i = 0; i < 8; ++i)
-                            AddWaypoint(i, AllianceWPs[i][0]+irand(-3, 3),    AllianceWPs[i][1]+irand(-3, 3),    AllianceWPs[i][2]);
-                        Start(false, true);
-                        SetDespawnAtEnd(false);
-                    }
-                }
-            }
             if (!me->HasAura(SPELL_DISEASE_CLOUD))
                 DoCast(me, SPELL_DISEASE_CLOUD);
             if (!UpdateVictim())
@@ -634,11 +671,9 @@ public:
         npc_ghoulAI(Creature* creature) : hyjal_trashAI(creature)
         {
             instance = creature->GetInstanceScript();
-            go = false;
             Reset();
         }
 
-        bool go;
         uint32 FrenzyTimer;
         uint32 MoveTimer;
         bool RandomMove;
@@ -652,20 +687,7 @@ public:
         void WaypointReached(uint32 waypointId, uint32 /*pathId*/) override
         {
             if (waypointId == 7 && !IsOverrun)
-            {
-                if (instance->GetData(DATA_ALLIANCE_RETREAT))//2.alliance boss down, attack thrall
-                {
-                    Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_THRALL));
-                    if (target && target->IsAlive())
-                        AddThreat(target, 0.0f);
-                }
-                else
-                {
-                    Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_JAINAPROUDMOORE));
-                    if (target && target->IsAlive())
-                        AddThreat(target, 0.0f);
-                }
-            }
+                AttackLeader();
             if (waypointId == LastOverronPos && IsOverrun)
             {
                 me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_ONESHOT_ATTACK_UNARMED);
@@ -681,28 +703,6 @@ public:
         void UpdateAI(uint32 diff) override
         {
             hyjal_trashAI::UpdateAI(diff);
-            if (IsEvent || IsOverrun)
-                EscortAI::UpdateAI(diff);
-            if (IsEvent)
-            {
-                if (!go)
-                {
-                    go = true;
-                    if (instance->GetData(DATA_ALLIANCE_RETREAT))//2.alliance boss down, use horde WPs
-                    {
-                        for (uint8 i = 0; i < 8; ++i)
-                            AddWaypoint(i, HordeWPs[i][0]+irand(-3, 3),    HordeWPs[i][1]+irand(-3, 3),    HordeWPs[i][2]);
-                        Start(false, true);
-                        SetDespawnAtEnd(false);
-                    }else//use alliance WPs
-                    {
-                        for (uint8 i = 0; i < 8; ++i)
-                            AddWaypoint(i, AllianceWPs[i][0]+irand(-3, 3),    AllianceWPs[i][1]+irand(-3, 3),    AllianceWPs[i][2]);
-                        Start(false, true);
-                        SetDespawnAtEnd(false);
-                    }
-                }
-            }
             if (FrenzyTimer <= diff)
             {
                 DoCast(me, SPELL_FRENZY);
@@ -731,26 +731,25 @@ public:
         npc_necromancerAI(Creature* creature) : hyjal_trashAI(creature), summons(me)
         {
             instance = creature->GetInstanceScript();
-            go = false;
             Reset();
         }
 
         SummonList summons;
-        bool go;
         uint32 ShadowBoltTimer;
+        uint32 RaiseDeadTimer;
 
         void Reset() override
         {
             ShadowBoltTimer = 1000 + rand32() % 5000;
+            RaiseDeadTimer = urand(5000, 15000);
             summons.DespawnAll();
         }
 
         void JustSummoned(Creature* summon) override
         {
-            Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 30, true);
-            if (target)
-                summon->Attack(target, false);
             summons.Summon(summon);
+            if (Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 30, true))
+                summon->AI()->AttackStart(target);
         }
 
         void SummonedCreatureDespawn(Creature* summon) override
@@ -761,38 +760,42 @@ public:
         void WaypointReached(uint32 waypointId, uint32 /*pathId*/) override
         {
             if (waypointId == 7 && !IsOverrun)
-            {
-                if (instance->GetData(DATA_ALLIANCE_RETREAT))//2.alliance boss down, attack thrall
-                {
-                    Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_THRALL));
-                    if (target && target->IsAlive())
-                        AddThreat(target, 0.0f);
-                }
-                else
-                {
-                    Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_JAINAPROUDMOORE));
-                    if (target && target->IsAlive())
-                        AddThreat(target, 0.0f);
-                }
-            }
+                AttackLeader();
         }
 
         void KilledUnit(Unit* /*victim*/) override
         {
-            switch (urand(0, 2))
-            {
-                case 0:
-                    DoSpawnCreature(17902, 3, 0, 0, 0, TEMPSUMMON_TIMED_DESPAWN, 60000);
-                    DoSpawnCreature(17902, -3, 0, 0, 0, TEMPSUMMON_TIMED_DESPAWN, 60000);
-                    break;
-                case 1:
-                    DoSpawnCreature(17903, 3, 0, 0, 0, TEMPSUMMON_TIMED_DESPAWN, 60000);
-                    DoSpawnCreature(17903, -3, 0, 0, 0, TEMPSUMMON_TIMED_DESPAWN, 60000);
-                    break;
-                case 2:
-                    DoSpawnCreature(RAND(17902, 17903), 3, 0, 0, 0, TEMPSUMMON_TIMED_DESPAWN, 60000);
-                    break;
-            }
+            if (roll_chance_i(CHANCE_NECROMANCER_LINE))
+                Talk(SAY_NECROMANCER_SLAY);
+        }
+
+        void JustDied(Unit* killer) override
+        {
+            hyjal_trashAI::JustDied(killer);
+
+            if (roll_chance_i(CHANCE_NECROMANCER_LINE))
+                Talk(SAY_NECROMANCER_DEATH);
+        }
+
+        // Returns false when the spell has to be tried again
+        bool RaiseDead()
+        {
+            if (summons.size() >= MAX_SKELETONS)
+                return true;
+
+            Creature* corpse = nullptr;
+            DeadCreatureInRangeCheck check(me, 40.0f);
+            Trinity::CreatureSearcher<DeadCreatureInRangeCheck> searcher(me, corpse, check);
+            Cell::VisitGridObjects(me, searcher, 40.0f);
+            if (!corpse)
+                return true;
+
+            if (DoCast(me, RAND(SPELL_RAISE_DEAD_1, SPELL_RAISE_DEAD_2, SPELL_RAISE_DEAD_3)) != SPELL_CAST_OK)
+                return false;
+
+            if (roll_chance_i(CHANCE_RAISE_DEAD_LINE))
+                Talk(SAY_RAISE_DEAD);
+            return true;
         }
 
         void JustEngagedWith(Unit* /*who*/) override { }
@@ -800,30 +803,6 @@ public:
         void UpdateAI(uint32 diff) override
         {
             hyjal_trashAI::UpdateAI(diff);
-
-            if (IsEvent || IsOverrun)
-                EscortAI::UpdateAI(diff);
-
-            if (IsEvent)
-            {
-                if (!go)
-                {
-                    go = true;
-                    if (instance->GetData(DATA_ALLIANCE_RETREAT))//2.alliance boss down, use horde WPs
-                    {
-                        for (uint8 i = 0; i < 8; ++i)
-                            AddWaypoint(i, HordeWPs[i][0]+irand(-3, 3),    HordeWPs[i][1]+irand(-3, 3),    HordeWPs[i][2]);
-                        Start(true, true);
-                        SetDespawnAtEnd(false);
-                    }else//use alliance WPs
-                    {
-                        for (uint8 i = 0; i < 8; ++i)
-                            AddWaypoint(i, AllianceWPs[i][0]+irand(-3, 3),    AllianceWPs[i][1]+irand(-3, 3),    AllianceWPs[i][2]);
-                        Start(true, true);
-                        SetDespawnAtEnd(false);
-                    }
-                }
-            }
 
             if (!UpdateVictim())
                 return;
@@ -833,6 +812,11 @@ public:
                 DoCastVictim(SPELL_SHADOW_BOLT);
                 ShadowBoltTimer = 20000 + rand32() % 10000;
             } else ShadowBoltTimer -= diff;
+
+            if (RaiseDeadTimer <= diff)
+            {
+                RaiseDeadTimer = RaiseDead() ? urand(15000, 20000) : 1000;
+            } else RaiseDeadTimer -= diff;
 
             DoMeleeAttackIfReady();
         }
@@ -854,11 +838,9 @@ public:
         npc_bansheeAI(Creature* creature) : hyjal_trashAI(creature)
         {
             instance = creature->GetInstanceScript();
-            go = false;
             Reset();
         }
 
-        bool go;
         uint32 CourseTimer;
         uint32 WailTimer;
         uint32 ShellTimer;
@@ -873,20 +855,7 @@ public:
         void WaypointReached(uint32 waypointId, uint32 /*pathId*/) override
         {
             if (waypointId == 7 && !IsOverrun)
-            {
-                if (instance->GetData(DATA_ALLIANCE_RETREAT))//2.alliance boss down, attack thrall
-                {
-                    Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_THRALL));
-                    if (target && target->IsAlive())
-                        AddThreat(target, 0.0f);
-                }
-                else
-                {
-                    Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_JAINAPROUDMOORE));
-                    if (target && target->IsAlive())
-                        AddThreat(target, 0.0f);
-                }
-            }
+                AttackLeader();
         }
 
         void JustEngagedWith(Unit* /*who*/) override { }
@@ -894,28 +863,6 @@ public:
         void UpdateAI(uint32 diff) override
         {
             hyjal_trashAI::UpdateAI(diff);
-            if (IsEvent || IsOverrun)
-                EscortAI::UpdateAI(diff);
-            if (IsEvent)
-            {
-                if (!go)
-                {
-                    go = true;
-                    if (instance->GetData(DATA_ALLIANCE_RETREAT))//2.alliance boss down, use horde WPs
-                    {
-                        for (uint8 i = 0; i < 8; ++i)
-                            AddWaypoint(i, HordeWPs[i][0]+irand(-3, 3),    HordeWPs[i][1]+irand(-3, 3),    HordeWPs[i][2]);
-                        Start(false, true);
-                        SetDespawnAtEnd(false);
-                    }else//use alliance WPs
-                    {
-                        for (uint8 i = 0; i < 8; ++i)
-                            AddWaypoint(i, AllianceWPs[i][0]+irand(-3, 3),    AllianceWPs[i][1]+irand(-3, 3),    AllianceWPs[i][2]);
-                        Start(false, true);
-                        SetDespawnAtEnd(false);
-                    }
-                }
-            }
             if (!UpdateVictim())
                 return;
             if (CourseTimer <= diff)
@@ -953,11 +900,9 @@ public:
         npc_crypt_fiendAI(Creature* creature) : hyjal_trashAI(creature)
         {
             instance = creature->GetInstanceScript();
-            go = false;
             Reset();
         }
 
-        bool go;
         uint32 WebTimer;
 
         void Reset() override
@@ -968,20 +913,7 @@ public:
         void WaypointReached(uint32 waypointId, uint32 /*pathId*/) override
         {
             if (waypointId == 7 && !IsOverrun)
-            {
-                if (instance->GetData(DATA_ALLIANCE_RETREAT))//2.alliance boss down, attack thrall
-                {
-                    Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_THRALL));
-                    if (target && target->IsAlive())
-                        AddThreat(target, 0.0f);
-                }
-                else
-                {
-                    Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_JAINAPROUDMOORE));
-                    if (target && target->IsAlive())
-                        AddThreat(target, 0.0f);
-                }
-            }
+                AttackLeader();
         }
 
         void JustEngagedWith(Unit* /*who*/) override { }
@@ -989,28 +921,6 @@ public:
         void UpdateAI(uint32 diff) override
         {
             hyjal_trashAI::UpdateAI(diff);
-            if (IsEvent || IsOverrun)
-                EscortAI::UpdateAI(diff);
-            if (IsEvent)
-            {
-                if (!go)
-                {
-                    go = true;
-                    if (instance->GetData(DATA_ALLIANCE_RETREAT))//2.alliance boss down, use horde WPs
-                    {
-                        for (uint8 i = 0; i < 8; ++i)
-                            AddWaypoint(i, HordeWPs[i][0]+irand(-3, 3),    HordeWPs[i][1]+irand(-3, 3),    HordeWPs[i][2]);
-                        Start(false, true);
-                        SetDespawnAtEnd(false);
-                    }else//use alliance WPs
-                    {
-                        for (uint8 i = 0; i < 8; ++i)
-                            AddWaypoint(i, AllianceWPs[i][0]+irand(-3, 3),    AllianceWPs[i][1]+irand(-3, 3),    AllianceWPs[i][2]);
-                        Start(false, true);
-                        SetDespawnAtEnd(false);
-                    }
-                }
-            }
             if (!UpdateVictim())
                 return;
             if (WebTimer <= diff)
@@ -1038,11 +948,9 @@ public:
         npc_fel_stalkerAI(Creature* creature) : hyjal_trashAI(creature)
         {
             instance = creature->GetInstanceScript();
-            go = false;
             Reset();
         }
 
-        bool go;
         uint32 ManaBurnTimer;
 
         void Reset() override
@@ -1053,20 +961,7 @@ public:
         void WaypointReached(uint32 waypointId, uint32 /*pathId*/) override
         {
             if (waypointId == 7 && !IsOverrun)
-            {
-                if (instance->GetData(DATA_ALLIANCE_RETREAT))//2.alliance boss down, attack thrall
-                {
-                    Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_THRALL));
-                    if (target && target->IsAlive())
-                        AddThreat(target, 0.0f);
-                }
-                else
-                {
-                    Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_JAINAPROUDMOORE));
-                    if (target && target->IsAlive())
-                        AddThreat(target, 0.0f);
-                }
-            }
+                AttackLeader();
         }
 
         void JustEngagedWith(Unit* /*who*/) override { }
@@ -1074,28 +969,6 @@ public:
         void UpdateAI(uint32 diff) override
         {
             hyjal_trashAI::UpdateAI(diff);
-            if (IsEvent || IsOverrun)
-                EscortAI::UpdateAI(diff);
-            if (IsEvent)
-            {
-                if (!go)
-                {
-                    go = true;
-                    if (instance->GetData(DATA_ALLIANCE_RETREAT))//2.alliance boss down, use horde WPs
-                    {
-                        for (uint8 i = 0; i < 8; ++i)
-                            AddWaypoint(i, HordeWPs[i][0]+irand(-3, 3),    HordeWPs[i][1]+irand(-3, 3),    HordeWPs[i][2]);
-                        Start(false, true);
-                        SetDespawnAtEnd(false);
-                    }else//use alliance WPs
-                    {
-                        for (uint8 i = 0; i < 8; ++i)
-                            AddWaypoint(i, AllianceWPs[i][0]+irand(-3, 3),    AllianceWPs[i][1]+irand(-3, 3),    AllianceWPs[i][2]);
-                        Start(false, true);
-                        SetDespawnAtEnd(false);
-                    }
-                }
-            }
             if (!UpdateVictim())
                 return;
             if (ManaBurnTimer <= diff)
@@ -1124,7 +997,6 @@ public:
         {
             Initialize();
             instance = creature->GetInstanceScript();
-            go = false;
         }
 
         void Initialize()
@@ -1133,7 +1005,6 @@ public:
             MoveTimer = 0;
         }
 
-        bool go;
         uint32 FrostBreathTimer;
         uint32 MoveTimer;
 
@@ -1156,10 +1027,23 @@ public:
             }
         }
 
-        void JustDied(Unit* /*killer*/) override
+        void StartPath() override
         {
-            if (IsEvent)
-                instance->SetData(DATA_TRASH, 0);//signal trash is dead
+            for (uint8 i = 0; i < 3; ++i)
+            {
+                if (!useFlyPath)
+                    AddWaypoint(i, FrostWyrmWPs[i][0],    FrostWyrmWPs[i][1],    FrostWyrmWPs[i][2]);
+                else
+                    AddWaypoint(i, FlyPathWPs[i][0]+irand(-10, 10),    FlyPathWPs[i][1]+irand(-10, 10),    FlyPathWPs[i][2]);
+            }
+
+            Start(false, true);
+            SetDespawnAtEnd(false);
+        }
+
+        void JustDied(Unit* killer) override
+        {
+            hyjal_trashAI::JustDied(killer);
 
             float x, y, z;
             me->GetPosition(x, y, z);
@@ -1173,34 +1057,6 @@ public:
         void UpdateAI(uint32 diff) override
         {
             hyjal_trashAI::UpdateAI(diff);
-
-            if (IsEvent || IsOverrun)
-            {
-                ENSURE_AI(hyjal_trashAI, me->AI())->SetCanAttack(false);
-                EscortAI::UpdateAI(diff);
-            }
-
-            if (IsEvent)
-            {
-                if (!go)
-                {
-                    go = true;
-                    if (!useFlyPath)
-                    {
-                        for (uint8 i = 0; i < 3; ++i)
-                            AddWaypoint(i, FrostWyrmWPs[i][0],    FrostWyrmWPs[i][1],    FrostWyrmWPs[i][2]);
-                        Start(false, true);
-                        SetDespawnAtEnd(false);
-                    }
-                    else
-                    {//fly path FlyPathWPs
-                        for (uint8 i = 0; i < 3; ++i)
-                            AddWaypoint(i, FlyPathWPs[i][0]+irand(-10, 10),    FlyPathWPs[i][1]+irand(-10, 10),    FlyPathWPs[i][2]);
-                        Start(false, true);
-                        SetDespawnAtEnd(false);
-                    }
-                }
-            }
 
             if (!UpdateVictim())
                 return;
@@ -1243,13 +1099,9 @@ public:
         npc_gargoyleAI(Creature* creature) : hyjal_trashAI(creature)
         {
             instance = creature->GetInstanceScript();
-            go = false;
-            for (uint8 i = 0; i < 3; ++i)
-                DummyTarget[i] = 0;
             Reset();
         }
 
-        bool go;
         uint32 StrikeTimer;
         uint32 MoveTimer;
         float Zpos;
@@ -1277,6 +1129,20 @@ public:
             }
         }
 
+        void StartPath() override
+        {
+            for (uint8 i = 0; i < 3; ++i)
+            {
+                if (!useFlyPath)
+                    AddWaypoint(i, GargoyleWPs[i][0]+irand(-10, 10), GargoyleWPs[i][1]+irand(-10, 10), GargoyleWPs[i][2]);
+                else
+                    AddWaypoint(i, FlyPathWPs[i][0]+irand(-10, 10),    FlyPathWPs[i][1]+irand(-10, 10),    FlyPathWPs[i][2]);
+            }
+
+            Start(false, true);
+            SetDespawnAtEnd(false);
+        }
+
         void JustDied(Unit* killer) override
         {
             float x, y, z;
@@ -1290,44 +1156,6 @@ public:
         void UpdateAI(uint32 diff) override
         {
             hyjal_trashAI::UpdateAI(diff);
-
-            if (IsEvent || IsOverrun)
-            {
-                ENSURE_AI(hyjal_trashAI, me->AI())->SetCanAttack(false);
-                EscortAI::UpdateAI(diff);
-            }
-
-            if (IsEvent)
-            {
-                if (!go)
-                {
-                    go = true;
-                    if (!useFlyPath)
-                    {
-                        for (uint8 i = 0; i < 3; ++i)
-                            AddWaypoint(i, GargoyleWPs[i][0]+irand(-10, 10), GargoyleWPs[i][1]+irand(-10, 10), GargoyleWPs[i][2]);
-                        Start(false, true);
-                        SetDespawnAtEnd(false);
-                    }else{//fly path FlyPathWPs
-                        for (uint8 i = 0; i < 3; ++i)
-                            AddWaypoint(i, FlyPathWPs[i][0]+irand(-10, 10),    FlyPathWPs[i][1]+irand(-10, 10),    FlyPathWPs[i][2]);
-                        Start(false, true);
-                        SetDespawnAtEnd(false);
-                    }
-                }
-            }
-
-            if (IsOverrun && !UpdateVictim())
-            {
-                if (faction == 0)//alliance
-                {
-                    if (StrikeTimer <= diff)
-                    {
-                        me->CastSpell(Position{ DummyTarget[0], DummyTarget[1], DummyTarget[2] }, SPELL_GARGOYLE_STRIKE);
-                        StrikeTimer = 2000 + rand32() % 1000;
-                    } else StrikeTimer -= diff;
-                    }
-            }
 
             if (!UpdateVictim())
                 return;
@@ -1393,6 +1221,14 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
+            if (roll_chance_i(CHANCE_RIFLEMAN_LINE))
+                Talk(SAY_RIFLEMAN_DEATH);
+        }
+
+        void KilledUnit(Unit* /*victim*/) override
+        {
+            if (roll_chance_i(CHANCE_RIFLEMAN_LINE))
+                Talk(SAY_RIFLEMAN_SLAY);
         }
 
         void Reset() override
@@ -1416,6 +1252,8 @@ public:
 
         void JustEngagedWith(Unit* /*who*/) override
         {
+            if (roll_chance_i(CHANCE_RIFLEMAN_LINE))
+                Talk(SAY_RIFLEMAN_AGGRO);
         }
 
         void UpdateAI(uint32 diff) override

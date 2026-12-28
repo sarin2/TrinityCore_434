@@ -23,9 +23,17 @@
 namespace BattleForMountHyjal
 {
 #define HyjalScriptName "instance_hyjal"
-constexpr char const* DataHeader = "HY";
 
 uint32 const EncounterCount     = 5;
+
+enum HYBosses
+{
+    BOSS_RAGE_WINTERCHILL       = 0,
+    BOSS_ANETHERON              = 1,
+    BOSS_KAZROGAL               = 2,
+    BOSS_AZGALOR                = 3,
+    BOSS_ARCHIMONDE             = 4
+};
 
 enum HYDataTypes
 {
@@ -48,8 +56,8 @@ enum HYDataTypes
     DATA_HORDE_RETREAT          = 17,
     DATA_RAIDDAMAGE             = 18,
     DATA_RESET_RAIDDAMAGE       = 19,
-    TYPE_RETREAT                = 20,
-    DATA_CHANNEL_TARGET         = 21
+    DATA_CHANNEL_TARGET         = 21,
+    DATA_FALLEN_PLAYER          = 22
 };
 
 enum HYWorldStateIds
@@ -76,6 +84,26 @@ enum HYCreaturesIds
     THRALL                      = 17852,
     TYRANDE                     = 17948,
 
+    // Defenders of the Alliance base
+    NPC_ALLIANCE_FOOTMAN        = 17919,
+    NPC_ALLIANCE_KNIGHT         = 17920,
+    NPC_ALLIANCE_RIFLEMAN       = 17921,
+    NPC_ALLIANCE_SORCERESS      = 17922,
+    NPC_ALLIANCE_PRIEST         = 17928,
+    NPC_ALLIANCE_PEASANT        = 17931,
+
+    // Defenders of the Horde base
+    NPC_HORDE_GRUNT             = 17932,
+    NPC_TAUREN_WARRIOR          = 17933,
+    NPC_HORDE_HEADHUNTER        = 17934,
+    NPC_HORDE_WITCH_DOCTOR      = 17935,
+    NPC_HORDE_SHAMAN            = 17936,
+    NPC_HORDE_PEON              = 17937,
+
+    // Helpers of the leaders
+    NPC_WATER_ELEMENTAL         = 18001,
+    NPC_DIRE_WOLF               = 17854,
+
     // Bosses summoned after every 8 waves
     RAGE_WINTERCHILL            = 17767,
     ANETHERON                   = 17808,
@@ -90,10 +118,35 @@ enum HYGameobjectIds
 {
     GO_HORDE_ENCAMPMENT_PORTAL  = 182060,
     GO_NIGHT_ELF_VILLAGE_PORTAL = 182061,
-    GO_ANCIENT_GEM              = 185557,
     GO_ANCIENT_VEIN             = 185557,
     GO_ROARING_FLAME            = 182592
 };
+
+// The leader of a camp and everybody who leaves it together with him
+inline bool IsCampDefender(uint32 entry, bool horde)
+{
+    switch (entry)
+    {
+        case JAINA:
+        case NPC_ALLIANCE_FOOTMAN:
+        case NPC_ALLIANCE_KNIGHT:
+        case NPC_ALLIANCE_RIFLEMAN:
+        case NPC_ALLIANCE_SORCERESS:
+        case NPC_ALLIANCE_PRIEST:
+        case NPC_ALLIANCE_PEASANT:
+            return !horde;
+        case THRALL:
+        case NPC_HORDE_GRUNT:
+        case NPC_TAUREN_WARRIOR:
+        case NPC_HORDE_HEADHUNTER:
+        case NPC_HORDE_WITCH_DOCTOR:
+        case NPC_HORDE_SHAMAN:
+        case NPC_HORDE_PEON:
+            return horde;
+        default:
+            return false;
+    }
+}
 
 #define MINRAIDDAMAGE 700000 // minimal damage before trash can drop loot and reputation, resets if faction leader dies
 

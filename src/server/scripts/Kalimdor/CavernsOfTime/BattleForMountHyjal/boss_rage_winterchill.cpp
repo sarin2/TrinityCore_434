@@ -29,7 +29,8 @@ enum Spells
     SPELL_FROST_ARMOR           = 31256,
     SPELL_DEATH_AND_DECAY       = 31258,
     SPELL_FROST_NOVA            = 31250,
-    SPELL_ICEBOLT               = 31249
+    SPELL_ICEBOLT               = 31249,
+    SPELL_BERSERK               = 26662
 };
 
 enum Texts
@@ -52,30 +53,28 @@ public:
         {
             Initialize();
             instance = creature->GetInstanceScript();
-            go = false;
         }
 
         void Initialize()
         {
             damageTaken = 0;
             FrostArmorTimer = 37000;
-            DecayTimer = 45000;
+            DecayTimer = urand(25000, 33000);
             NovaTimer = 15000;
-            IceboltTimer = 10000;
+            IceboltTimer = 7000;
+            BerserkTimer = 600000;
         }
 
         uint32 FrostArmorTimer;
         uint32 DecayTimer;
         uint32 NovaTimer;
         uint32 IceboltTimer;
-        bool go;
-
+        uint32 BerserkTimer;
         void Reset() override
         {
             Initialize();
 
-            if (IsEvent)
-                instance->SetData(DATA_RAGEWINTERCHILLEVENT, NOT_STARTED);
+            ResetEncounter(DATA_RAGEWINTERCHILLEVENT);
         }
 
         void JustEngagedWith(Unit* /*who*/) override
@@ -92,12 +91,8 @@ public:
 
         void WaypointReached(uint32 waypointId, uint32 /*pathId*/) override
         {
-            if (waypointId == 7 && instance)
-            {
-                Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_JAINAPROUDMOORE));
-                if (target && target->IsAlive())
-                    AddThreat(target, 0.0f);
-            }
+            if (waypointId == 7)
+                AttackLeader();
         }
 
         void JustDied(Unit* killer) override
@@ -110,25 +105,7 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
-            if (IsEvent)
-            {
-                //Must update EscortAI
-                EscortAI::UpdateAI(diff);
-                if (!go)
-                {
-                    go = true;
-                    AddWaypoint(0, 4896.08f,    -1576.35f,    1333.65f);
-                    AddWaypoint(1, 4898.68f,    -1615.02f,    1329.48f);
-                    AddWaypoint(2, 4907.12f,    -1667.08f,    1321.00f);
-                    AddWaypoint(3, 4963.18f,    -1699.35f,    1340.51f);
-                    AddWaypoint(4, 4989.16f,    -1716.67f,    1335.74f);
-                    AddWaypoint(5, 5026.27f,    -1736.89f,    1323.02f);
-                    AddWaypoint(6, 5037.77f,    -1770.56f,    1324.36f);
-                    AddWaypoint(7, 5067.23f,    -1789.95f,    1321.17f);
-                    Start(false, true);
-                    SetDespawnAtEnd(false);
-                }
-            }
+            hyjal_trashAI::UpdateAI(diff);
 
             //Return since we have no target
             if (!UpdateVictim())
@@ -136,26 +113,44 @@ public:
 
             if (FrostArmorTimer <= diff)
             {
-                DoCast(me, SPELL_FROST_ARMOR);
-                FrostArmorTimer = 40000 + rand32() % 20000;
+                if (DoCast(me, SPELL_FROST_ARMOR) == SPELL_CAST_OK)
+                    FrostArmorTimer = 40000 + rand32() % 20000;
+                else
+                    FrostArmorTimer = 500;
             } else FrostArmorTimer -= diff;
             if (DecayTimer <= diff)
             {
-                DoCastVictim(SPELL_DEATH_AND_DECAY);
-                DecayTimer = 60000 + rand32() % 20000;
-                Talk(SAY_DECAY);
+                if (DoCastVictim(SPELL_DEATH_AND_DECAY) == SPELL_CAST_OK)
+                {
+                    DecayTimer = urand(33000, 50000);
+                    Talk(SAY_DECAY);
+                }
+                else
+                    DecayTimer = 500;
             } else DecayTimer -= diff;
             if (NovaTimer <= diff)
             {
-                DoCastVictim(SPELL_FROST_NOVA);
-                NovaTimer = 30000 + rand32() % 15000;
-                Talk(SAY_NOVA);
+                if (DoCastVictim(SPELL_FROST_NOVA) == SPELL_CAST_OK)
+                {
+                    NovaTimer = 30000 + rand32() % 15000;
+                    Talk(SAY_NOVA);
+                }
+                else
+                    NovaTimer = 500;
             } else NovaTimer -= diff;
             if (IceboltTimer <= diff)
             {
-                DoCast(SelectTarget(SELECT_TARGET_RANDOM, 0, 40, true), SPELL_ICEBOLT);
-                IceboltTimer = 11000 + rand32() % 20000;
+                Unit* target = SelectTarget(SELECT_TARGET_RANDOM, 0, 40, true);
+                if (target && DoCast(target, SPELL_ICEBOLT) == SPELL_CAST_OK)
+                    IceboltTimer = urand(5000, 25000);
+                else
+                    IceboltTimer = 500;
             } else IceboltTimer -= diff;
+            if (BerserkTimer <= diff)
+            {
+                DoCast(me, SPELL_BERSERK, true);
+                BerserkTimer = 600000;
+            } else BerserkTimer -= diff;
 
             DoMeleeAttackIfReady();
         }

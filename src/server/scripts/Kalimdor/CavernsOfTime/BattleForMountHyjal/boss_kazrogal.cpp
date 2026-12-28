@@ -57,14 +57,13 @@ public:
         {
             Initialize();
             instance = creature->GetInstanceScript();
-            go = false;
         }
 
         void Initialize()
         {
             damageTaken = 0;
             CleaveTimer = 5000;
-            WarStompTimer = 15000;
+            WarStompTimer = urand(12000, 24000);
             MarkTimer = 45000;
             MarkTimerBase = 45000;
         }
@@ -73,14 +72,11 @@ public:
         uint32 WarStompTimer;
         uint32 MarkTimer;
         uint32 MarkTimerBase;
-        bool go;
-
         void Reset() override
         {
             Initialize();
 
-            if (IsEvent)
-                instance->SetData(DATA_KAZROGALEVENT, NOT_STARTED);
+            ResetEncounter(DATA_KAZROGALEVENT);
         }
 
         void JustEngagedWith(Unit* /*who*/) override
@@ -97,12 +93,8 @@ public:
 
         void WaypointReached(uint32 waypointId, uint32 /*pathId*/) override
         {
-            if (waypointId == 7 && instance)
-            {
-                Unit* target = ObjectAccessor::GetUnit(*me, instance->GetGuidData(DATA_THRALL));
-                if (target && target->IsAlive())
-                    AddThreat(target, 0.0f);
-            }
+            if (waypointId == 7)
+                AttackLeader();
         }
 
         void JustDied(Unit* killer) override
@@ -115,25 +107,7 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
-            if (IsEvent)
-            {
-                //Must update EscortAI
-                EscortAI::UpdateAI(diff);
-                if (!go)
-                {
-                    go = true;
-                    AddWaypoint(0, 5492.91f,    -2404.61f,    1462.63f);
-                    AddWaypoint(1, 5531.76f,    -2460.87f,    1469.55f);
-                    AddWaypoint(2, 5554.58f,    -2514.66f,    1476.12f);
-                    AddWaypoint(3, 5554.16f,    -2567.23f,    1479.90f);
-                    AddWaypoint(4, 5540.67f,    -2625.99f,    1480.89f);
-                    AddWaypoint(5, 5508.16f,    -2659.2f,    1480.15f);
-                    AddWaypoint(6, 5489.62f,    -2704.05f,    1482.18f);
-                    AddWaypoint(7, 5457.04f,    -2726.26f,    1485.10f);
-                    Start(false, true);
-                    SetDespawnAtEnd(false);
-                }
-            }
+            hyjal_trashAI::UpdateAI(diff);
 
             //Return since we have no target
             if (!UpdateVictim())
@@ -148,7 +122,7 @@ public:
             if (WarStompTimer <= diff)
             {
                 DoCast(me, SPELL_WARSTOMP);
-                WarStompTimer = 60000;
+                WarStompTimer = urand(15000, 30000);
             } else WarStompTimer -= diff;
 
             if (MarkTimer <= diff)

@@ -18,7 +18,7 @@
 /* ScriptData
 SDName: Hyjal
 SD%Complete: 80
-SDComment: gossip text id's unknown
+SDComment:
 SDCategory: Caverns of Time, Mount Hyjal
 EndScriptData */
 
@@ -40,15 +40,44 @@ namespace BattleForMountHyjal
 {
 using namespace BattleForMountHyjal::HyjalAI;
 
-#define GOSSIP_ITEM_BEGIN_ALLY      "My companions and I are with you, Lady Proudmoore."
-#define GOSSIP_ITEM_ANETHERON       "We are ready for whatever Archimonde might send our way, Lady Proudmoore."
+enum GossipIds
+{
+    // Lady Jaina Proudmoore
+    GOSSIP_MENU_JAINA           = 7552,
+    GOSSIP_OPTION_WINTERCHILL   = 0,
+    GOSSIP_OPTION_ANETHERON     = 1,
 
-#define GOSSIP_ITEM_BEGIN_HORDE     "I am with you, Thrall."
-#define GOSSIP_ITEM_AZGALOR         "We have nothing to fear."
+    TEXT_JAINA_START            = 9168,
+    TEXT_JAINA_START_ANSWER     = 9169,
+    TEXT_JAINA_FIGHT            = 9170,
+    TEXT_JAINA_NEXT             = 9380,
+    TEXT_JAINA_NEXT_ANSWER      = 9381,
+    TEXT_JAINA_RETREAT          = 9387,
 
-#define GOSSIP_ITEM_RETREAT         "We can't keep this up. Let's retreat!"
+    // Thrall
+    GOSSIP_MENU_THRALL          = 7581,
+    GOSSIP_OPTION_AZGALOR       = 0,
+    GOSSIP_OPTION_KAZROGAL      = 1,
 
-#define GOSSIP_ITEM_TYRANDE         "Aid us in defending Nordrassil"
+    TEXT_THRALL_START           = 9225,
+    TEXT_THRALL_START_ANSWER    = 9228,
+    TEXT_THRALL_FIGHT           = 9230,
+    TEXT_THRALL_NEXT            = 9396,
+    TEXT_THRALL_NEXT_ANSWER     = 9397,
+    TEXT_THRALL_RETREAT         = 9398,
+
+    // Both
+    GOSSIP_OPTION_RETREAT       = 2,
+    TEXT_NOTHING_TO_SAY         = 907,
+
+    // Tyrande Whisperwind
+    GOSSIP_MENU_TYRANDE         = 7706,
+    GOSSIP_OPTION_TEAR          = 0,
+
+    TEXT_TYRANDE                = 9410,
+    TEXT_TYRANDE_TEAR           = 10675
+};
+
 #define ITEM_TEAR_OF_GODDESS        24494
 
 #define GOSSIP_ITEM_GM1             "[GM] Toggle Debug Timers"
@@ -77,21 +106,47 @@ class npc_jaina_proudmoore : public CreatureScript
                 Spells[2].TargetType = TARGETTYPE_SELF;
             }
 
+            // What the raid can ask for at the moment, 0 while the event is running
+            uint32 GetNextAction()
+            {
+                if (EventBegun)
+                    return 0;
+
+                if (GetInstanceData(DATA_RAGEWINTERCHILLEVENT) != DONE)
+                    return GOSSIP_ACTION_INFO_DEF + 1;
+
+                if (GetInstanceData(DATA_ANETHERONEVENT) != DONE)
+                    return GOSSIP_ACTION_INFO_DEF + 2;
+
+                return GOSSIP_ACTION_INFO_DEF + 3;
+            }
+
             bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 gossipListId) override
             {
                 uint32 const action = player->PlayerTalkClass->GetGossipOptionAction(gossipListId);
                 ClearGossipMenuFor(player);
+
+                // The menu of the player may be older than the last victory
+                if (action != GOSSIP_ACTION_INFO_DEF && action != GetNextAction())
+                {
+                    CloseGossipMenuFor(player);
+                    return true;
+                }
+
                 switch (action)
                 {
                     case GOSSIP_ACTION_INFO_DEF + 1:
                         StartEvent(player);
+                        SendGossipMenuFor(player, TEXT_JAINA_START_ANSWER, me->GetGUID());
                         break;
                     case GOSSIP_ACTION_INFO_DEF + 2:
                         FirstBossDead = true;
                         WaveCount = 9;
                         StartEvent(player);
+                        SendGossipMenuFor(player, TEXT_JAINA_NEXT_ANSWER, me->GetGUID());
                         break;
                     case GOSSIP_ACTION_INFO_DEF + 3:
+                        CloseGossipMenuFor(player);
                         Retreat();
                         break;
                     case GOSSIP_ACTION_INFO_DEF:
@@ -104,22 +159,31 @@ class npc_jaina_proudmoore : public CreatureScript
 
             bool GossipHello(Player* player) override
             {
-                if (EventBegun)
-                    return false;
-
-                uint32 RageEncounter = GetInstanceData(DATA_RAGEWINTERCHILLEVENT);
-                uint32 AnetheronEncounter = GetInstanceData(DATA_ANETHERONEVENT);
-                if (RageEncounter == NOT_STARTED)
-                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_BEGIN_ALLY, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-                else if (RageEncounter == DONE && AnetheronEncounter == NOT_STARTED)
-                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_ANETHERON, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
-                else if (RageEncounter == DONE && AnetheronEncounter == DONE)
-                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_RETREAT, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
+                uint32 textId = TEXT_JAINA_FIGHT;
+                InitGossipMenuFor(player, GOSSIP_MENU_JAINA);
+                if (!EventBegun)
+                {
+                    if (GetInstanceData(DATA_RAGEWINTERCHILLEVENT) != DONE)
+                    {
+                        textId = TEXT_JAINA_START;
+                        AddGossipItemFor(player, GOSSIP_MENU_JAINA, GOSSIP_OPTION_WINTERCHILL, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+                    }
+                    else if (GetInstanceData(DATA_ANETHERONEVENT) != DONE)
+                    {
+                        textId = TEXT_JAINA_NEXT;
+                        AddGossipItemFor(player, GOSSIP_MENU_JAINA, GOSSIP_OPTION_ANETHERON, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
+                    }
+                    else
+                    {
+                        textId = TEXT_JAINA_RETREAT;
+                        AddGossipItemFor(player, GOSSIP_MENU_JAINA, GOSSIP_OPTION_RETREAT, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
+                    }
+                }
 
                 if (player->IsGameMaster())
                     AddGossipItemFor(player, GOSSIP_ICON_TRAINER, GOSSIP_ITEM_GM1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
 
-                SendGossipMenuFor(player, 907, me->GetGUID());
+                SendGossipMenuFor(player, textId, me->GetGUID());
                 return true;
             }
         };
@@ -150,22 +214,48 @@ class npc_thrall : public CreatureScript
                 Spells[1].TargetType = TARGETTYPE_RANDOM;
             }
 
+            // What the raid can ask for at the moment, 0 while the event is running
+            uint32 GetNextAction()
+            {
+                if (EventBegun || GetInstanceData(DATA_ANETHERONEVENT) != DONE)
+                    return 0;
+
+                if (GetInstanceData(DATA_KAZROGALEVENT) != DONE)
+                    return GOSSIP_ACTION_INFO_DEF + 1;
+
+                if (GetInstanceData(DATA_AZGALOREVENT) != DONE)
+                    return GOSSIP_ACTION_INFO_DEF + 2;
+
+                return GOSSIP_ACTION_INFO_DEF + 3;
+            }
+
             bool GossipSelect(Player* player, uint32 /*menuId*/, uint32 gossipListId) override
             {
                 uint32 const action = player->PlayerTalkClass->GetGossipOptionAction(gossipListId);
                 ClearGossipMenuFor(player);
+
+                // The menu of the player may be older than the last victory
+                if (action != GOSSIP_ACTION_INFO_DEF && action != GetNextAction())
+                {
+                    CloseGossipMenuFor(player);
+                    return true;
+                }
+
                 DeSpawnVeins(); //despawn the alliance veins
                 switch (action)
                 {
                     case GOSSIP_ACTION_INFO_DEF + 1:
                         StartEvent(player);
+                        SendGossipMenuFor(player, TEXT_THRALL_START_ANSWER, me->GetGUID());
                         break;
                     case GOSSIP_ACTION_INFO_DEF + 2:
                         FirstBossDead = true;
                         WaveCount = 9;
                         StartEvent(player);
+                        SendGossipMenuFor(player, TEXT_THRALL_NEXT_ANSWER, me->GetGUID());
                         break;
                     case GOSSIP_ACTION_INFO_DEF + 3:
+                        CloseGossipMenuFor(player);
                         Retreat();
                         break;
                     case GOSSIP_ACTION_INFO_DEF:
@@ -178,27 +268,34 @@ class npc_thrall : public CreatureScript
 
             bool GossipHello(Player* player) override
             {
-                if (EventBegun)
-                    return false;
-
-                uint32 AnetheronEvent = GetInstanceData(DATA_ANETHERONEVENT);
-                // Only let them start the Horde phases if Anetheron is dead.
-                if (AnetheronEvent == DONE && GetInstanceData(DATA_ALLIANCE_RETREAT))
+                uint32 textId = TEXT_THRALL_FIGHT;
+                InitGossipMenuFor(player, GOSSIP_MENU_THRALL);
+                if (!EventBegun)
                 {
-                    uint32 KazrogalEvent = GetInstanceData(DATA_KAZROGALEVENT);
-                    uint32 AzgalorEvent = GetInstanceData(DATA_AZGALOREVENT);
-                    if (KazrogalEvent == NOT_STARTED)
-                        AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_BEGIN_HORDE, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
-                    else if (KazrogalEvent == DONE && AzgalorEvent == NOT_STARTED)
-                        AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_AZGALOR, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
-                    else if (AzgalorEvent == DONE)
-                        AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_RETREAT, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
+                    // Only let them start the Horde phases if Anetheron is dead (estimate).
+                    if (GetInstanceData(DATA_ANETHERONEVENT) != DONE)
+                        textId = TEXT_NOTHING_TO_SAY;
+                    else if (GetInstanceData(DATA_KAZROGALEVENT) != DONE)
+                    {
+                        textId = TEXT_THRALL_START;
+                        AddGossipItemFor(player, GOSSIP_MENU_THRALL, GOSSIP_OPTION_KAZROGAL, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+                    }
+                    else if (GetInstanceData(DATA_AZGALOREVENT) != DONE)
+                    {
+                        textId = TEXT_THRALL_NEXT;
+                        AddGossipItemFor(player, GOSSIP_MENU_THRALL, GOSSIP_OPTION_AZGALOR, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
+                    }
+                    else
+                    {
+                        textId = TEXT_THRALL_RETREAT;
+                        AddGossipItemFor(player, GOSSIP_MENU_THRALL, GOSSIP_OPTION_RETREAT, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 3);
+                    }
                 }
 
                 if (player->IsGameMaster())
                     AddGossipItemFor(player, GOSSIP_ICON_TRAINER, GOSSIP_ITEM_GM1, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
 
-                SendGossipMenuFor(player, 907, me->GetGUID());
+                SendGossipMenuFor(player, textId, me->GetGUID());
                 return true;
             }
         };
@@ -233,19 +330,19 @@ class npc_tyrande_whisperwind : public CreatureScript
                         if (Item* item = player->StoreNewItem(dest, ITEM_TEAR_OF_GODDESS, true))
                             player->SendNewItem(item, 1, true, false, true);
 
-                    SendGossipMenuFor(player, 907, me->GetGUID());
+                    SendGossipMenuFor(player, TEXT_TYRANDE_TEAR, me->GetGUID());
                 }
                 return true;
             }
 
             bool GossipHello(Player* player) override
             {
-                uint32 AzgalorEvent = GetInstanceData(DATA_AZGALOREVENT);
+                InitGossipMenuFor(player, GOSSIP_MENU_TYRANDE);
 
                 // Only let them get item if Azgalor is dead.
-                if (AzgalorEvent == DONE && !player->HasItemCount(ITEM_TEAR_OF_GODDESS))
-                    AddGossipItemFor(player, GOSSIP_ICON_CHAT, GOSSIP_ITEM_TYRANDE, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
-                SendGossipMenuFor(player, 907, me->GetGUID());
+                if (GetInstanceData(DATA_AZGALOREVENT) == DONE && !player->HasItemCount(ITEM_TEAR_OF_GODDESS))
+                    AddGossipItemFor(player, GOSSIP_MENU_TYRANDE, GOSSIP_OPTION_TEAR, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF);
+                SendGossipMenuFor(player, TEXT_TYRANDE, me->GetGUID());
                 return true;
             }
         };
