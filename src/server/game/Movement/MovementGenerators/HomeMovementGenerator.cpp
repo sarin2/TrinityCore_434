@@ -81,9 +81,10 @@ void HomeMovementGenerator<Creature>::DoFinalize(Creature* owner)
 {
     if (_arrived)
     {
+        // also creatures that keep their health and auras can be attacked again when they are back
+        owner->ClearUnitState(UNIT_STATE_EVADE);
         if (owner->IsStateRestoredOnEvade())
         {
-            owner->ClearUnitState(UNIT_STATE_EVADE);
             owner->SetWalk(true);
             owner->InitializeMovementCapabilities();
             owner->SetSpawnHealth();
