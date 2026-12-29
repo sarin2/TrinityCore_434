@@ -88,8 +88,8 @@ bool LootItem::AllowedForPlayer(Player const* player, bool isGivenByMasterLooter
     // Master looter can see certain items even if the character can't loot them
     if (!isGivenByMasterLooter && player->GetGroup() && player->GetGroup()->GetMasterLooterGuid() == player->GetGUID())
     {
-        // check quest requirements
-        if (!(pProto->FlagsCu & ITEM_FLAGS_CU_IGNORE_QUEST_STATUS) && (needs_quest || pProto->GetStartQuest()))
+        // check quest requirements, items for quests of the master looter are allowed as for everybody else
+        if (!(pProto->FlagsCu & ITEM_FLAGS_CU_IGNORE_QUEST_STATUS) && (needs_quest || pProto->GetStartQuest()) && !player->HasQuestForItem(itemid))
             return false;
 
         return true;
