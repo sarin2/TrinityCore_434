@@ -24,6 +24,7 @@
 #include "Map.h"
 #include "naxxramas.h"
 #include "TemporarySummon.h"
+#include "Heroic/naxxramas_heroic_entries.h"
 
 namespace Naxxramas
 {
@@ -111,6 +112,17 @@ ObjectData const objectData[] =
     { 0,                        0,                         }
 };
 
+// Creatures of the normal modes that stand for the encounters in the lists of the client, in the order of NAXEncounter
+uint32 const EncounterCreatures[EncounterCount] =
+{
+    NPC_ANUBREKHAN, NPC_FAERLINA, NPC_MAEXXNA, NPC_NOTH, NPC_HEIGAN, NPC_LOATHEB, NPC_PATCHWERK, NPC_GROBBULUS, NPC_GLUTH, NPC_THADDIUS, NPC_RAZUVIOUS, NPC_GOTHIK, 0, NPC_SAPPHIRON, NPC_KEL_THUZAD
+};
+
+enum NAXCreditSpells
+{
+    SPELL_THE_FOUR_HORSEMAN_CREDIT = 59450
+};
+
 class instance_naxxramas : public InstanceMapScript
 {
     public:
@@ -134,7 +146,12 @@ class instance_naxxramas : public InstanceMapScript
 
             void OnCreatureCreate(Creature* creature) override
             {
-                switch (creature->GetEntry())
+                // Every item of the heroic modes drops only once for each kill, also in the raid with 25 players
+                if (instance->GetDifficulty() >= RAID_DIFFICULTY_10MAN_HEROIC)
+                    creature->loot.maxDuplicates = 1;
+
+                // The creatures of the heroic modes have their own entries and take the places of the normal ones
+                switch (Heroic::GetNormalEntry(creature->GetEntry()))
                 {
                     case NPC_ANUBREKHAN:
                         AnubRekhanGUID = creature->GetGUID();
@@ -196,6 +213,10 @@ class instance_naxxramas : public InstanceMapScript
                     case GO_GOTHIK_GATE:
                         GothikGateGUID = go->GetGUID();
                         break;
+                    case GO_HORSEMEN_CHEST_10H:
+                    case GO_HORSEMEN_CHEST_25H:
+                        go->loot.maxDuplicates = 1;
+                        [[fallthrough]];
                     case GO_HORSEMEN_CHEST:
                     case GO_HORSEMEN_CHEST_HERO:
                         HorsemenChestGUID = go->GetGUID();
@@ -257,7 +278,8 @@ class instance_naxxramas : public InstanceMapScript
             {
                 instance->LoadGrid(room.GetPositionX(), room.GetPositionY());
                 if (Creature* speaker = instance->GetCreature(speakerGuid))
-                    speaker->AI()->Talk(text);
+                    if (speaker->IsAlive())
+                        speaker->AI()->Talk(text);
             }
 
             void OnUnitDeath(Unit* unit) override
@@ -269,7 +291,7 @@ class instance_naxxramas : public InstanceMapScript
                 }
 
                 if (Creature* creature = unit->ToCreature())
-                    if (creature->GetEntry() == NPC_BIGGLESWORTH)
+                    if (Heroic::GetNormalEntry(creature->GetEntry()) == NPC_BIGGLESWORTH)
                         TalkInGrid(ThroneRoom, KelthuzadGUID, SAY_KELTHUZAD_CAT_DIED);
             }
 
@@ -358,6 +380,18 @@ class instance_naxxramas : public InstanceMapScript
                 if (!InstanceScript::SetBossState(id, state))
                     return false;
 
+                // The encounters are credited with the creatures of the normal modes (instance_encounters)
+                if (state == DONE && instance->GetDifficulty() >= RAID_DIFFICULTY_10MAN_HEROIC)
+                {
+                    if (id == BOSS_HORSEMEN)
+                        UpdateEncounterStateForSpellCast(SPELL_THE_FOUR_HORSEMAN_CREDIT, nullptr);
+                    else
+                        UpdateEncounterStateForKilledCreature(EncounterCreatures[id], nullptr);
+                }
+
+                // The states are also set when the saved data are read. Nobody is in the raid at that time and nothing is said again
+                bool const isTalkAllowed = instance->HavePlayers();
+
                 switch (id)
                 {
                     case BOSS_MAEXXNA:
@@ -366,7 +400,10 @@ class instance_naxxramas : public InstanceMapScript
                             if (GameObject* teleporter = GetGameObject(DATA_NAXX_PORTAL_ARACHNID))
                                 teleporter->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
 
-                            events.ScheduleEvent(EVENT_KELTHUZAD_WING_TAUNT, Seconds(6));
+                            if (isTalkAllowed)
+                                events.ScheduleEvent(EVENT_KELTHUZAD_WING_TAUNT, Seconds(6));
+                            else
+                                ++CurrentWingTaunt;
                         }
                         break;
                     case BOSS_LOATHEB:
@@ -375,7 +412,10 @@ class instance_naxxramas : public InstanceMapScript
                             if (GameObject* teleporter = GetGameObject(DATA_NAXX_PORTAL_PLAGUE))
                                 teleporter->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
 
-                            events.ScheduleEvent(EVENT_KELTHUZAD_WING_TAUNT, Seconds(6));
+                            if (isTalkAllowed)
+                                events.ScheduleEvent(EVENT_KELTHUZAD_WING_TAUNT, Seconds(6));
+                            else
+                                ++CurrentWingTaunt;
                         }
                         break;
                     case BOSS_THADDIUS:
@@ -384,14 +424,22 @@ class instance_naxxramas : public InstanceMapScript
                             if (GameObject* teleporter = GetGameObject(DATA_NAXX_PORTAL_CONSTRUCT))
                                 teleporter->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
 
-                            events.ScheduleEvent(EVENT_KELTHUZAD_WING_TAUNT, Seconds(6));
+                            if (isTalkAllowed)
+                                events.ScheduleEvent(EVENT_KELTHUZAD_WING_TAUNT, Seconds(6));
+                            else
+                                ++CurrentWingTaunt;
                         }
                         break;
                     case BOSS_GOTHIK:
-                        if (state == DONE)
+                        if (state == DONE && isTalkAllowed && (GetBossState(BOSS_HORSEMEN) == NOT_STARTED || GetBossState(BOSS_HORSEMEN) == FAIL))
                             events.ScheduleEvent(EVENT_DIALOGUE_GOTHIK_KORTHAZZ, Seconds(10));
                         break;
                     case BOSS_HORSEMEN:
+                        // Whoever fights or is dead does not talk about Gothik any more
+                        if (state != NOT_STARTED && state != FAIL)
+                            for (uint32 eventId = EVENT_DIALOGUE_GOTHIK_KORTHAZZ; eventId <= EVENT_DIALOGUE_GOTHIK_RIVENDARE2; ++eventId)
+                                events.CancelEvent(eventId);
+
                         if (state == DONE)
                         {
                             if (GameObject* horsemenChest = instance->GetGameObject(HorsemenChestGUID))
@@ -403,13 +451,17 @@ class instance_naxxramas : public InstanceMapScript
                             if (GameObject* teleporter = GetGameObject(DATA_NAXX_PORTAL_MILITARY))
                                 teleporter->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NOT_SELECTABLE);
 
-                            events.ScheduleEvent(EVENT_KELTHUZAD_WING_TAUNT, Seconds(6));
+                            if (isTalkAllowed)
+                                events.ScheduleEvent(EVENT_KELTHUZAD_WING_TAUNT, Seconds(6));
+                            else
+                                ++CurrentWingTaunt;
                         }
                         break;
                     case BOSS_SAPPHIRON:
-                        if (state == DONE)
+                        if (state == DONE && isTalkAllowed)
                             events.ScheduleEvent(EVENT_DIALOGUE_SAPPHIRON_KELTHUZAD, Seconds(13));
-                        HandleGameObject(KelthuzadDoorGUID, false);
+                        // The door opens at the end of the conversation
+                        HandleGameObject(KelthuzadDoorGUID, state == DONE && !isTalkAllowed);
                         break;
                     case BOSS_KELTHUZAD:
                         if (state == DONE)

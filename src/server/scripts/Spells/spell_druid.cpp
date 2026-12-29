@@ -85,6 +85,9 @@ enum DruidSpells
     SPELL_DRUID_ITEM_T8_BALANCE_RELIC       = 64950,
     SPELL_DRUID_ITEM_T10_FERAL_4P_BONUS     = 70726,
     SPELL_DRUID_ITEM_T11_BALANCE_4P_BONUS   = 90163,
+    SPELL_DRUID_ITEM_NAX_BALANCE_4P_BONUS   = 131161,
+    SPELL_DRUID_ITEM_NAX_FERAL_2P_BONUS     = 131170,
+    SPELL_DRUID_GRACE_OF_THE_DREAMWALKER    = 131162,
     SPELL_DRUID_KING_OF_THE_JUNGLE          = 48492,
     SPELL_DRUID_LACERATE                    = 33745,
     SPELL_DRUID_LEADER_OF_THE_PACK_HEAL     = 34299,
@@ -275,6 +278,7 @@ class spell_dru_dash_AuraScript : public AuraScript
 };
 
 // 48517 - Eclipse (Solar)
+// 48518 - Eclipse (Lunar)
 class spell_dru_eclipse : public AuraScript
 {
     bool Validate(SpellInfo const* /*spellInfo*/) override
@@ -290,6 +294,10 @@ class spell_dru_eclipse : public AuraScript
     void ApplyEffect(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
         Unit* target = GetTarget();
+
+        // Item - Druid Naxxramas Balance 4P Bonus
+        if (target->HasAura(SPELL_DRUID_ITEM_NAX_BALANCE_4P_BONUS))
+            target->CastSpell(target, SPELL_DRUID_GRACE_OF_THE_DREAMWALKER, true);
 
         // Handle Sunfire talent
         if (GetSpellInfo()->Id == SPELL_DRUID_SOLAR_ECLIPSE && target->GetDummyAuraEffect(SPELLFAMILY_DRUID, SPELL_ICON_ID_SUNFIRE, EFFECT_0))
@@ -843,6 +851,9 @@ class spell_dru_savage_defense : public AuraScript
             absorbPct += masteryAurEff->GetAmount();
 
         int32 amount = uint32(CalculatePct(GetTarget()->GetTotalAttackPowerValue(BASE_ATTACK), absorbPct));
+        if (AuraEffect const* setBonus = target->GetAuraEffect(SPELL_DRUID_ITEM_NAX_FERAL_2P_BONUS, EFFECT_1))
+            AddPct(amount, setBonus->GetAmount());
+
         target->CastSpell(target, GetSpellInfo()->Effects[aurEff->GetEffIndex()].TriggerSpell, CastSpellExtraArgs(true).AddSpellBP0(amount));
     }
 

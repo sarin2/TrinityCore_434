@@ -73,6 +73,27 @@ void AddSC_boss_gothik();
 void AddSC_boss_thaddius();
 void AddSC_naxxramas();
 void AddSC_instance_naxxramas();
+void AddSC_boss_anubrekhan_heroic();            //Naxxramas (heroic)
+void AddSC_boss_faerlina_heroic();
+void AddSC_boss_maexxna_heroic();
+void AddSC_naxxramas_arachnid_heroic();
+void AddSC_boss_noth_heroic();
+void AddSC_boss_heigan_heroic();
+void AddSC_boss_loatheb_heroic();
+void AddSC_naxxramas_plague_heroic();
+void AddSC_boss_razuvious_heroic();
+void AddSC_boss_gothik_heroic();
+void AddSC_boss_four_horsemen_heroic();
+void AddSC_naxxramas_military_heroic();
+void AddSC_boss_patchwerk_heroic();
+void AddSC_boss_grobbulus_heroic();
+void AddSC_boss_gluth_heroic();
+void AddSC_boss_thaddius_heroic();
+void AddSC_naxxramas_construct_heroic();
+void AddSC_boss_sapphiron_heroic();
+void AddSC_boss_kelthuzad_heroic();
+void AddSC_naxxramas_frostwyrm_heroic();
+void AddSC_naxxramas_legendaries();
 void AddSC_boss_nexus_commanders();     // The Nexus Nexus
 void AddSC_boss_magus_telestra();
 void AddSC_boss_anomalus();
@@ -257,6 +278,27 @@ void AddNorthrendScripts()
     AddSC_boss_thaddius();
     AddSC_naxxramas();
     AddSC_instance_naxxramas();
+    AddSC_boss_anubrekhan_heroic();            //Naxxramas (heroic)
+    AddSC_boss_faerlina_heroic();
+    AddSC_boss_maexxna_heroic();
+    AddSC_naxxramas_arachnid_heroic();
+    AddSC_boss_noth_heroic();
+    AddSC_boss_heigan_heroic();
+    AddSC_boss_loatheb_heroic();
+    AddSC_naxxramas_plague_heroic();
+    AddSC_boss_razuvious_heroic();
+    AddSC_boss_gothik_heroic();
+    AddSC_boss_four_horsemen_heroic();
+    AddSC_naxxramas_military_heroic();
+    AddSC_boss_patchwerk_heroic();
+    AddSC_boss_grobbulus_heroic();
+    AddSC_boss_gluth_heroic();
+    AddSC_boss_thaddius_heroic();
+    AddSC_naxxramas_construct_heroic();
+    AddSC_boss_sapphiron_heroic();
+    AddSC_boss_kelthuzad_heroic();
+    AddSC_naxxramas_frostwyrm_heroic();
+    AddSC_naxxramas_legendaries();
     AddSC_boss_nexus_commanders();      // The Nexus Nexus
     AddSC_boss_magus_telestra();
     AddSC_boss_anomalus();

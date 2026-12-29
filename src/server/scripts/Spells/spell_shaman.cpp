@@ -98,6 +98,8 @@ enum ShamanSpells
     SPELL_SHAMAN_SPIRIT_LINK_TRANSFER           = 98021,
     SPELL_SHAMAN_ITEM_T9_LAVA_BURST_DOT         = 71824,
     SPELL_SHAMAN_ITEM_T12_ENHANCEMENT_2P_BONUS  = 99209,
+    SPELL_SHAMAN_ITEM_NAX_ELEMENTAL_4P_BONUS    = 131111,
+    SPELL_SHAMAN_FURY_OF_THE_EARTH              = 131112,
     SPELL_SHAMAN_STORM_EARTH_AND_FIRE           = 51483,
     SPELL_SHAMAN_TELLURIC_CURRENTS              = 82987,
     SPELL_SHAMAN_TOTEM_EARTHBIND_EARTHGRAB      = 64695,
@@ -1470,6 +1472,16 @@ class spell_sha_earth_shock : public SpellScript
 
                     caster->CastSpell(target, SPELL_SHAMAN_FULMINATION_DAMAGE, CastSpellExtraArgs(true).AddSpellBP0(bp));
                     caster->RemoveAurasDueToSpell(SPELL_SHAMAN_FULMINATION_PROC);
+
+                    // Item - Shaman Naxxramas Elemental 4P Bonus
+                    if (caster->HasAura(SPELL_SHAMAN_ITEM_NAX_ELEMENTAL_4P_BONUS))
+                    {
+                        // One stack for every consumed charge, the first one comes from the cast itself
+                        caster->CastSpell(caster, SPELL_SHAMAN_FURY_OF_THE_EARTH, true);
+                        if (surplousCharges > 1)
+                            if (Aura* fury = caster->GetAura(SPELL_SHAMAN_FURY_OF_THE_EARTH, caster->GetGUID()))
+                                fury->ModStackAmount(surplousCharges - 1);
+                    }
                 }
             }
         }
